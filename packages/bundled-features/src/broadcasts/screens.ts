@@ -255,7 +255,15 @@ function detailScreen(): ProjectionDetailScreenDefinition {
     layout: {
       sectionStyle: "cards",
       sections: [
-        { visibleWhen: { field: "rejectionNote", ne: "" }, fields: ["rejectionNote"] },
+        // What happened comes first: who stopped or rejected it, when, and why.
+        {
+          visibleWhen: { field: "stoppedText", ne: "" },
+          fields: ["stoppedText", "stopReason"],
+        },
+        {
+          visibleWhen: { field: "rejectionNote", ne: "" },
+          fields: ["rejectedText", "rejectionNote"],
+        },
         { visibleWhen: { field: "approveBlockedText", ne: "" }, fields: ["approveBlockedText"] },
         { visibleWhen: { field: "secondAdminNote", ne: "" }, fields: ["secondAdminNote"] },
         {
@@ -292,8 +300,6 @@ function detailScreen(): ProjectionDetailScreenDefinition {
             "writtenText",
             { field: "submittedText", visible: { field: "submittedText", ne: "" } },
             { field: "approvedText", visible: { field: "approvedText", ne: "" } },
-            { field: "stoppedText", visible: { field: "stoppedText", ne: "" } },
-            { field: "stopReason", visible: { field: "stopReason", ne: "" } },
             { field: "cancelledText", visible: { field: "cancelledText", ne: "" } },
           ],
         },
@@ -302,6 +308,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
     fieldLabels: Object.fromEntries(
       [
         "rejectionNote",
+        "rejectedText",
         "approveBlockedText",
         "secondAdminNote",
         "approveConfirm",
@@ -321,8 +328,8 @@ function detailScreen(): ProjectionDetailScreenDefinition {
       ].map((name) => [name, field(name)]),
     ),
     primaryAction: "submit",
-    inlineActions: ["edit", "probe"],
-    footerActions: ["approve", "reject", "stop", "resume", "cancel"],
+    inlineActions: ["edit", "probe", "recipients"],
+    footerActions: ["approve", "reject", "stop", "resume"],
     actions: [
       {
         kind: "drawer",
@@ -351,6 +358,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         visible: { field: "isDraft", eq: true },
         disabled: { field: "needsSecondAdmin", eq: true },
         disabledReason: i18nKey("broadcasts.submit.needsSecondAdmin"),
+        style: "primary",
         successMessage: i18nKey("broadcasts.action.submit.done"),
       },
       {
@@ -402,6 +410,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         handler: BroadcastHandlers.resume,
         payload: idAndVersion,
         confirm: "broadcasts.resume.confirm",
+        style: "primary",
         visible: { field: "isStopped", eq: true },
       },
       {
@@ -412,6 +421,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         payload: idAndVersion,
         confirm: "broadcasts.cancel.confirm",
         style: "danger",
+        placement: "menu",
         visible: { field: "isStopped", eq: true },
       },
       {
@@ -439,8 +449,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         label: i18nKey("broadcasts.action.recipients"),
         icon: "users",
         screen: BroadcastScreens.recipients,
-        entityId: "id",
-        visible: { field: "hasResults", eq: true },
+        filter: { field: "id", valueField: "id", labelField: "subject" },
       },
       {
         kind: "clientAction",
@@ -474,6 +483,8 @@ function recipientsScreen(): ProjectionListScreenDefinition {
         narrowInline: true,
       },
     ],
+    // Set by the "Who gets it" action of the detail; the query needs the message id.
+    facets: [{ type: "param", field: "id", label: i18nKey("broadcasts.recipients.col.message") }],
     pagination: false,
     pageSize: MAX_LIST_LIMIT,
     emptyState: { title: i18nKey("broadcasts.recipients.empty") },

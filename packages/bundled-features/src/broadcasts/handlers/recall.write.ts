@@ -25,7 +25,7 @@ export const recallBroadcastWrite = defineWriteHandler({
       {
         id: row.id,
         version: row.version,
-        changes: { ...DRAFT_RESET, rejectionNote: null },
+        changes: { ...DRAFT_RESET, rejectionNote: null, rejectedByUserId: null, rejectedAt: null },
       },
       systemUser,
       db,

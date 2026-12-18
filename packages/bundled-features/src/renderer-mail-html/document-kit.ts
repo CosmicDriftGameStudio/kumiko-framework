@@ -25,6 +25,7 @@ import {
   isUuid,
   SYSTEM_TENANT_ID,
   TENANT_CURRENCY_CONFIG_KEY,
+  type TemplateVariables,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
@@ -130,6 +131,26 @@ function isStepInState(value: unknown, index: unknown, keys: unknown, state: unk
       : -1;
   if (current < 0) return false;
   return state === "current" ? index === current : index <= current;
+}
+
+const LINE_BREAKS = /\r\n|\r|\n/g;
+const HAS_LINE_BREAK = /[\r\n]/;
+
+// A text variable that spans lines keeps them in the mail body. The value is escaped first and
+// only then gets its breaks, so markup typed into it stays visible text. Single-line values stay
+// plain strings: a link or attribute reference never sees the wrapper.
+export function withTextLineBreaks(
+  hbs: typeof Handlebars,
+  context: Readonly<Record<string, unknown>>,
+  variables: TemplateVariables,
+): Readonly<Record<string, unknown>> {
+  const out: Record<string, unknown> = { ...context };
+  for (const [name, def] of Object.entries(variables)) {
+    const value = context[name];
+    if (def.type !== "text" || typeof value !== "string" || !HAS_LINE_BREAK.test(value)) continue;
+    out[name] = new hbs.SafeString(hbs.escapeExpression(value).replace(LINE_BREAKS, "<br>"));
+  }
+  return out;
 }
 
 const KNOWN_HELPERS = {

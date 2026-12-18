@@ -37,6 +37,8 @@ export const changeBroadcastWrite = defineWriteHandler({
           ...(row.state === BroadcastState.draft ? {} : DRAFT_RESET),
           lastChangedByUserId: event.user.id,
           rejectionNote: null,
+          rejectedByUserId: null,
+          rejectedAt: null,
         },
       },
       systemUser,

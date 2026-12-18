@@ -42,6 +42,8 @@ export const submitBroadcastWrite = defineWriteHandler({
           submittedByUserId: event.user.id,
           submittedAt: Temporal.Now.instant(),
           rejectionNote: null,
+          rejectedByUserId: null,
+          rejectedAt: null,
         },
       },
       systemUser,

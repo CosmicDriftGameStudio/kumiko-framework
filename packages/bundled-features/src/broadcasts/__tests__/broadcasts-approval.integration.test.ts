@@ -20,7 +20,15 @@ let thirdOperator: Operator;
 let fourthOperator: Operator;
 let peopleInFirstTenant = 0;
 
-type Detail = { id: string; version: number; state: string; countNow: number; canApprove: boolean };
+type Detail = {
+  id: string;
+  version: number;
+  state: string;
+  countNow: number;
+  canApprove: boolean;
+  rejectionNote: string;
+  rejectedText: string;
+};
 
 beforeAll(async () => {
   stack = await setupBroadcastStack();
@@ -133,6 +141,23 @@ describe("approval needs a second person", () => {
     const approved = await detail(id, reviewer);
     expect(approved.state).toBe(BroadcastState.approved);
     expect(approved.countNow).toBeGreaterThanOrEqual(peopleInFirstTenant);
+  });
+
+  test("a rejection shows who said no, and a new submission clears it", async () => {
+    const id = await draftBy(author);
+    const review = await inReview(id, author);
+    await stack.http.writeOk(
+      BroadcastHandlers.reject,
+      { id, version: review.version, note: "Bitte kürzer fassen." },
+      reviewer,
+    );
+    const rejected = await detail(id, author);
+    expect(rejected.rejectionNote).toBe("Bitte kürzer fassen.");
+    expect(rejected.rejectedText).toContain("Ben Betrieb");
+    await stack.http.writeOk(BroadcastHandlers.submit, { id, version: rejected.version }, author);
+    const again = await detail(id, author);
+    expect(again.rejectionNote).toBe("");
+    expect(again.rejectedText).toBe("");
   });
 
   test("a different count than the one shown is refused", async () => {

@@ -102,8 +102,8 @@ export async function loadResults(db: TenantDb, row: BroadcastRow): Promise<Broa
   };
   const perUser = new Map<string, PersonResult>();
   for (const person of people) {
-    const _mail = mailByUser.get(person.userId);
-    const result = personResult(person.state, mailByUser.get(person.userId), {
+    const mail = mailByUser.get(person.userId);
+    const result = personResult(person.state, mail, {
       closed: closed.has(person.tenantId),
       ended,
     });

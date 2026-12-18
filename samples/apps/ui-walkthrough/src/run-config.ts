@@ -8,10 +8,7 @@ import { AuthMailNotificationTypes } from "@cosmicdrift/kumiko-bundled-features/
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
 import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
-import {
-  createChannelEmailFeature,
-  createInMemoryTransport,
-} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import { createChannelEmailFeature } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
 import {
   createChannelPushFeature,
@@ -35,7 +32,8 @@ import { createDocumentDesignerFeature } from "@cosmicdrift/kumiko-document-desi
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { localeEs } from "@cosmicdrift/kumiko-locale-es";
-import { NOTICES_TENANTS, TENANT_ADMIN_EMAIL } from "./app/auth-constants";
+import { NOTICES_TENANTS } from "./app/auth-constants";
+import { demoMailTransport, demoResolveEmail } from "./app/mail-demo";
 import { alarmsFeature } from "./features/alarms";
 import { billingFeature } from "./features/billing";
 import { noticesFeature } from "./features/notices";
@@ -141,10 +139,10 @@ export const APP_FEATURES = [
   ...(process.env["WALKTHROUGH_ALARMS"] === "1" ? [alarmsFeature] : []),
   // In-memory transport: the test mail of the mail editor is rendered and
   // "sent" for real, nothing leaves the process. Every user resolves to the
-  // tenant admin's address because the sample has no per-user mail lookup.
+  // tenant admin's address because the sample has no per-user mail lookup; one demo mailbox is gone.
   createChannelEmailFeature({
-    transport: createInMemoryTransport(),
-    resolveEmail: async () => TENANT_ADMIN_EMAIL,
+    transport: demoMailTransport,
+    resolveEmail: demoResolveEmail,
   }),
   // In-memory transport: the native app's devices register for real, nothing leaves the process.
   createChannelPushFeature({ transport: createInMemoryPushTransport() }),

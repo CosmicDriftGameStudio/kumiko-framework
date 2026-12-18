@@ -5,7 +5,12 @@ import * as z from "zod";
 import { loadTenantNames } from "../../delivery/index.ts";
 import { resolveUserDisplayNames } from "../../user/index.ts";
 import { chosenTenantIdsOf, resolveAudience } from "../audience.ts";
-import { BroadcastReach, BroadcastState, type BroadcastStateValue } from "../constants.ts";
+import {
+  BroadcastReach,
+  BroadcastScope,
+  BroadcastState,
+  type BroadcastStateValue,
+} from "../constants.ts";
 import { mailTextOf } from "../notifications.ts";
 import { loadResults } from "../results.ts";
 import { isOwnText } from "../rules.ts";
@@ -20,6 +25,27 @@ import {
   textOf,
 } from "./query-text.ts";
 import { operator } from "./shared.ts";
+
+// The card shows the headline, not the roster: the full list is one click away.
+const MAX_TENANT_NAMES = 10;
+
+function tenantsSentence(
+  scope: string,
+  reachedTenantIds: readonly string[],
+  tenantNames: ReadonlyMap<string, string>,
+  text: Text,
+  locale: string,
+): string {
+  const ids = [...new Set(reachedTenantIds)];
+  if (scope === BroadcastScope.all) {
+    return text("broadcasts.tenants.all", { n: ids.length.toLocaleString(locale) });
+  }
+  const names = ids.map((id) => tenantNames.get(id) ?? id);
+  const more = names.length - MAX_TENANT_NAMES;
+  return more > 0
+    ? `${names.slice(0, MAX_TENANT_NAMES).join(", ")} ${text("broadcasts.tenants.more", { n: more.toLocaleString(locale) })}`
+    : names.join(", ");
+}
 
 async function reachOf(db: TenantDb, row: BroadcastRow) {
   const frozen = row.recipientCount !== null;
@@ -51,6 +77,7 @@ function actorNames(db: TenantDb, row: BroadcastRow): Promise<ReadonlyMap<string
     row.submittedByUserId,
     row.approvedByUserId,
     row.stoppedByUserId,
+    row.rejectedByUserId,
     row.cancelledByUserId,
   ].filter((id): id is string => id !== null);
   return resolveUserDisplayNames(db, [...new Set(userIds)]);
@@ -82,6 +109,7 @@ function actorTexts(row: BroadcastRow, names: ReadonlyMap<string, string>, text:
     submittedText: who(row.submittedByUserId, row.submittedAt, "broadcasts.who.submitted"),
     approvedText: who(row.approvedByUserId, row.approvedAt, "broadcasts.who.approved"),
     stoppedText: who(row.stoppedByUserId, row.stoppedAt, "broadcasts.who.stopped"),
+    rejectedText: who(row.rejectedByUserId, row.rejectedAt, "broadcasts.who.rejected"),
     cancelledText: who(row.cancelledByUserId, row.cancelledAt, "broadcasts.who.cancelled"),
   };
 }
@@ -165,7 +193,7 @@ export const broadcastDetailQuery = defineQueryHandler({
       countText: text(frozen ? "broadcasts.count.frozen" : "broadcasts.count.now", {
         n: n(countNow),
       }),
-      tenantsText: [...new Set(reachedTenantIds)].map((id) => tenantNames.get(id) ?? id).join(", "),
+      tenantsText: tenantsSentence(row.scope, reachedTenantIds, tenantNames, text, ctx.locale),
       excludedText: excludedSentence(excluded, tenantNames, text),
       ...actorTexts(row, names, text, ctx),
       stopReason: row.stopReason ?? "",

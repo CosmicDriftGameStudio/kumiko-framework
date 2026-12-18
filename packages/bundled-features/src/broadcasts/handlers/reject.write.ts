@@ -1,4 +1,5 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { inAppTarget } from "../../channel-in-app/index.ts";
 import {
@@ -32,7 +33,12 @@ export const rejectBroadcastWrite = defineWriteHandler({
       {
         id: row.id,
         version: row.version,
-        changes: { ...DRAFT_RESET, rejectionNote: event.payload.note },
+        changes: {
+          ...DRAFT_RESET,
+          rejectionNote: event.payload.note,
+          rejectedByUserId: event.user.id,
+          rejectedAt: Temporal.Now.instant(),
+        },
       },
       systemUser,
       db,

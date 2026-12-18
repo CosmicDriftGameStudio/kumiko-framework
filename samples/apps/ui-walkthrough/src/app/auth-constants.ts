@@ -135,3 +135,7 @@ export const DELIVERY_ADMIN_TENANT = {
   tenantKey: "seeblick",
   tenantName: "Seeblick Hausverwaltung",
 } as const;
+
+// The broadcast mail that really went through the send job and the mail renderer: the seed writes
+// it here, the screenshot spec opens it. Both resolve the name against the temp directory.
+export const BROADCAST_MAIL_FILE_NAME = "kumiko-walkthrough-broadcast-mail.html";

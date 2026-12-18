@@ -67,6 +67,7 @@ import {
   readDocumentFormat,
   readTenantName,
   resolveResourceFileRefs,
+  withTextLineBreaks,
 } from "./document-kit.ts";
 import {
   buildRenderedPdfAttachments,
@@ -274,23 +275,27 @@ async function renderMailBody(
       template,
       collectDocumentResourceKeys(template.content),
     );
-    const handlebarsSource = compileDocumentBodyToHandlebars(
-      template.content,
-      resolveTemplateVariables(ctx.registry, template.slug, template.variableSchema),
-      {
-        resourceSrc: mailResourceSrc(resourceFileRefs, brandingLogoUrl),
-        resourceImageMaxWidthPx: MAIL_IMAGE_MAX_WIDTH_PX,
-        alignmentAsInlineStyle: true,
-        buttonAsInlineStyle: true,
-        tableAsInlineStyle: true,
-        headingAsInlineStyle: true,
-        stepsColor,
-        ...(buttonInlineStyle !== undefined && { buttonInlineStyle }),
-        ...(linkColor !== undefined && { linkColor }),
-      },
+    const variables = resolveTemplateVariables(
+      ctx.registry,
+      template.slug,
+      template.variableSchema,
     );
+    const handlebarsSource = compileDocumentBodyToHandlebars(template.content, variables, {
+      resourceSrc: mailResourceSrc(resourceFileRefs, brandingLogoUrl),
+      resourceImageMaxWidthPx: MAIL_IMAGE_MAX_WIDTH_PX,
+      alignmentAsInlineStyle: true,
+      buttonAsInlineStyle: true,
+      tableAsInlineStyle: true,
+      headingAsInlineStyle: true,
+      stepsColor,
+      ...(buttonInlineStyle !== undefined && { buttonInlineStyle }),
+      ...(linkColor !== undefined && { linkColor }),
+    });
     return {
-      contentHtml: compileDocumentSource(hbs, handlebarsSource)(context),
+      contentHtml: compileDocumentSource(
+        hbs,
+        handlebarsSource,
+      )(withTextLineBreaks(hbs, context, variables)),
       resourceFileRefs,
     };
   } catch (e) {

@@ -2,6 +2,8 @@
 // The operator masks for broadcast messages, seen by the author and by the second person. Runs only
 // with SCREENSHOT_DIR set. One serial file: the pictures build on the messages of seed-broadcasts.
 
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   captureScreenshot,
   E2E_TIMEOUT_MS,
@@ -10,6 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { Page } from "@playwright/test";
 import {
+  BROADCAST_MAIL_FILE_NAME,
   PLATFORM_ADMIN_EMAIL,
   PLATFORM_ADMIN_PASSWORD,
   SECOND_OPERATOR_EMAIL,
@@ -110,8 +113,43 @@ test("a stopped message can go on or end", async ({ page }) => {
   await shot(page, "rund-angehalten");
 });
 
+test("the second person checks who gets it", async ({ page }) => {
+  await signIn(page, SECOND);
+  await openMessage(page, "Wartung am Samstag");
+  await page.getByRole("button", { name: "Wer sie bekommt" }).click();
+  await expect(page.getByText("Anna Berger").first()).toBeVisible();
+  await expect(page.getByText("Hausverwaltung Berger").first()).toBeVisible();
+  await expect(page.getByText("Dev Tenant")).toHaveCount(0);
+  await shot(page, "rund-empfaenger");
+});
+
+test("the empty form for a new message", async ({ page }) => {
+  await signIn(page, AUTHOR);
+  await page.goto("/broadcast-list");
+  await page.getByRole("button", { name: "Neue Nachricht" }).first().click();
+  await expect(page.getByLabel("Betreff")).toBeVisible();
+  await shot(page, "rund-neu");
+});
+
+// The message went through the send job and the mail renderer; the seed saved what arrived.
+test("the mail as the recipient reads it", async ({ page }) => {
+  await signIn(page, AUTHOR);
+  await openMessage(page, "Neue Funktion: Mitteilungen");
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByText("zurückgekommen").first()).toBeVisible({
+      timeout: E2E_TIMEOUT_MS.expect,
+    });
+  }).toPass({ timeout: E2E_TIMEOUT_MS.poll });
+  await page.goto(`file://${join(tmpdir(), BROADCAST_MAIL_FILE_NAME)}`);
+  await expect(page.getByText("Wer keine E-Mails möchte").first()).toBeVisible();
+  await shot(page, "rund-mail");
+});
+
 test("a sent message with its proof", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openMessage(page, "Neue Funktion: Mitteilungen");
+  await expect(page.getByText("zurückgekommen").first()).toBeVisible();
+  await expect(page.getByText("nur in der App").first()).toBeVisible();
   await shot(page, "rund-ergebnis");
 });

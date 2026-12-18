@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { compileDocumentBodyToHandlebars } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { templateVariable } from "@cosmicdrift/kumiko-framework/engine";
-import { compileDocumentSource, createDocumentHandlebars } from "../document-kit";
+import {
+  compileDocumentSource,
+  createDocumentHandlebars,
+  withTextLineBreaks,
+} from "../document-kit";
 
 function renderInvoiceLine(locale: string): string {
   const hbs = createDocumentHandlebars({ locale, currency: "EUR" });
@@ -256,5 +260,28 @@ describe("renderer-mail-html :: richTextPlain helper", () => {
 
   test("a non-string value renders empty", () => {
     expect(compileDocumentSource(hbs, "{{richTextPlain note}}")({ note: 5 })).toBe("");
+  });
+});
+
+describe("renderer-mail-html :: line breaks in text variables", () => {
+  const variables = { text: templateVariable.text(), url: templateVariable.link() };
+  const hbs = createDocumentHandlebars({ locale: "en", currency: "EUR" });
+  const source = compileDocumentBodyToHandlebars(
+    '<p><span data-variable="text"></span></p>',
+    variables,
+  );
+
+  test("a blank line and markup in the value stay escaped and come out as breaks", () => {
+    const html = compileDocumentSource(
+      hbs,
+      source,
+    )(withTextLineBreaks(hbs, { text: "Hello,\r\n\r\n<b>two</b>\nBye" }, variables));
+    expect(html).toContain("Hello,<br><br>&lt;b&gt;two&lt;/b&gt;<br>Bye");
+    expect(html).not.toContain("<b>");
+  });
+
+  test("a single-line value and a link variable stay untouched", () => {
+    const context = { text: "one line", url: "https://example.com/a\nb" };
+    expect(withTextLineBreaks(hbs, context, variables)).toEqual(context);
   });
 });
