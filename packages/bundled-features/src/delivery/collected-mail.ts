@@ -296,8 +296,10 @@ const targetSchema = z.object({
     .optional(),
 });
 
+// Parsed, not just compared: the mail's link variable rejects an address that is no URL, and that
+// would stop every other line of the mail too.
 const isAbsoluteHttps = (value: unknown): value is string =>
-  typeof value === "string" && value.startsWith("https://");
+  typeof value === "string" && URL.canParse(value) && new URL(value).protocol === "https:";
 
 // The address the notification brings wins; otherwise its target, if the app can place it.
 function linkOf(
@@ -391,7 +393,9 @@ function lineOf(
   if (origin?.title !== undefined) {
     return { title: origin.title, text: origin.text ?? message.body };
   }
-  if (message.title !== row.notificationType) return { title: message.title, text: message.body };
+  if (message.title !== "" && message.title !== row.notificationType) {
+    return { title: message.title, text: message.body };
+  }
   return { title: basics.labelOf(row.notificationType), text: origin?.text ?? message.body };
 }
 
