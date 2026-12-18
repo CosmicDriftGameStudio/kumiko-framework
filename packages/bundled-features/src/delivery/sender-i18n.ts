@@ -11,7 +11,7 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "delivery.errors.senderTestFailed": { en: "The test mail could not be sent" },
   "delivery.sender.intro": {
-    en: "Your mails arrive under this name, and replies come back to the address below. The sender address itself stays the same. Nothing changes until you save.",
+    en: "Your mails arrive under this name, and replies come back to the address below. The sender address itself stays the same. Login and security mails still come under the name of the app. Nothing changes until you save.",
   },
   "delivery.sender.field.senderName": { en: "Sender name" },
   "delivery.sender.field.replyTo": { en: "Replies go to" },
@@ -42,6 +42,9 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.team.appliesToAll": { en: "Everyone" },
   "delivery.team.appliesToRole": { en: "{role} ({count})" },
   "delivery.team.roleLikeAll": { en: "Same as for everyone. People affected: {count}" },
+  "delivery.team.introRole": {
+    en: "This is how notifications are preset for the role {role}. Anyone with several roles gets the stronger setting.",
+  },
   "delivery.team.roleOwn": { en: "Own default for this role. People affected: {count}" },
   "delivery.team.lockedForAll": { en: "Fixed for everyone, so this role cannot go below it." },
   "delivery.team.resetToAll": { en: "Same as for everyone" },

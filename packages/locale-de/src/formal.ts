@@ -682,7 +682,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.category.waitlist.hint":
     "Die Bestätigung, nachdem Sie sich auf eine Warteliste eingetragen haben.",
   "delivery.sender.intro":
-    "Ihre Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Nichts ändert sich, bis Sie speichern.",
+    "Ihre Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Login- und Sicherheitsmails kommen weiter unter dem Namen der App. Nichts ändert sich, bis Sie speichern.",
   "delivery.sender.test.description":
     "Schickt eine Mail nur an Ihre eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
   "delivery.sender.test.sent": "Die Test-Mail ist an Ihre Adresse abgeschickt.",

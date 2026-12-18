@@ -7,7 +7,7 @@ export const deliverySenderEs: Readonly<Record<string, string>> = {
     "Esta cuenta no tiene dirección de correo, por eso no se puede enviar un correo de prueba",
   "delivery.errors.senderTestFailed": "No se pudo enviar el correo de prueba",
   "delivery.sender.intro":
-    "Tus correos llegan con este nombre y las respuestas vuelven a la dirección de abajo. La dirección del remitente sigue siendo la misma. Nada cambia hasta que guardes.",
+    "Tus correos llegan con este nombre y las respuestas vuelven a la dirección de abajo. La dirección del remitente sigue siendo la misma. Los correos de inicio de sesión y de seguridad siguen llegando con el nombre de la app. Nada cambia hasta que guardes.",
   "delivery.sender.field.senderName": "Nombre del remitente",
   "delivery.sender.field.replyTo": "Las respuestas van a",
   "delivery.sender.help.senderName":
@@ -36,9 +36,10 @@ export const deliverySenderEs: Readonly<Record<string, string>> = {
   "delivery.team.appliesToAll": "Todos",
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Igual que para todos. Personas afectadas: {count}",
+  "delivery.team.introRole":
+    "Así están preconfiguradas las notificaciones para el rol {role}. Quien tiene varios roles recibe el ajuste más fuerte.",
   "delivery.team.roleOwn": "Valor propio para este rol. Personas afectadas: {count}",
-  "delivery.team.lockedForAll":
-    "Fijado para todos, por eso este rol no puede quedar por debajo.",
+  "delivery.team.lockedForAll": "Fijado para todos, por eso este rol no puede quedar por debajo.",
   "delivery.team.resetToAll": "Igual que para todos",
   "delivery.team.resetToAllDone":
     "«{role}» vuelve a recibir el valor de todos. Personas afectadas: {count}",

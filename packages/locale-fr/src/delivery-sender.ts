@@ -7,7 +7,7 @@ export const deliverySenderFr: Readonly<Record<string, string>> = {
     "Ce compte n'a pas d'adresse e-mail, aucun e-mail de test ne peut donc être envoyé",
   "delivery.errors.senderTestFailed": "L'e-mail de test n'a pas pu être envoyé",
   "delivery.sender.intro":
-    "Vos e-mails arrivent sous ce nom et les réponses reviennent à l'adresse ci-dessous. L'adresse de l'expéditeur reste la même. Rien ne change tant que vous n'enregistrez pas.",
+    "Vos e-mails arrivent sous ce nom et les réponses reviennent à l'adresse ci-dessous. L'adresse de l'expéditeur reste la même. Les e-mails de connexion et de sécurité continuent d'arriver sous le nom de l'app. Rien ne change tant que vous n'enregistrez pas.",
   "delivery.sender.field.senderName": "Nom de l'expéditeur",
   "delivery.sender.field.replyTo": "Les réponses vont à",
   "delivery.sender.help.senderName":
@@ -36,6 +36,8 @@ export const deliverySenderFr: Readonly<Record<string, string>> = {
   "delivery.team.appliesToAll": "Tout le monde",
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Comme pour tout le monde. Personnes concernées : {count}",
+  "delivery.team.introRole":
+    "Voici le préréglage des notifications pour le rôle {role}. Qui a plusieurs rôles reçoit le réglage le plus fort.",
   "delivery.team.roleOwn": "Réglage propre à ce rôle. Personnes concernées : {count}",
   "delivery.team.lockedForAll":
     "Fixé pour tout le monde, ce rôle ne peut donc pas descendre en dessous.",

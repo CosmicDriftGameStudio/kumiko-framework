@@ -7,7 +7,7 @@ export const deliverySenderDe: Readonly<Record<string, string>> = {
     "Zu diesem Konto ist keine E-Mail-Adresse hinterlegt, deshalb kann keine Test-Mail rausgehen",
   "delivery.errors.senderTestFailed": "Die Test-Mail konnte nicht abgeschickt werden",
   "delivery.sender.intro":
-    "Deine Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Nichts ändert sich, bis du speicherst.",
+    "Deine Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Login- und Sicherheitsmails kommen weiter unter dem Namen der App. Nichts ändert sich, bis du speicherst.",
   "delivery.sender.field.senderName": "Absendername",
   "delivery.sender.field.replyTo": "Antworten gehen an",
   "delivery.sender.help.senderName":
@@ -36,6 +36,8 @@ export const deliverySenderDe: Readonly<Record<string, string>> = {
   "delivery.team.appliesToAll": "Alle",
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Wie für alle. Betroffen: {count}",
+  "delivery.team.introRole":
+    "So sind Mitteilungen für die Rolle {role} voreingestellt. Wer mehrere Rollen hat, für den gilt das Stärkere.",
   "delivery.team.roleOwn": "Eigene Vorgabe für diese Rolle. Betroffen: {count}",
   "delivery.team.lockedForAll": "Für alle festgelegt, auch diese Rolle kann nicht darunter gehen.",
   "delivery.team.resetToAll": "Wie für alle",

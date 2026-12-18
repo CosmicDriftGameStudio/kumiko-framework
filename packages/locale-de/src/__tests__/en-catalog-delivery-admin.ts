@@ -11,7 +11,7 @@ export const deliveryAdminEnCatalog: Readonly<Record<string, string>> = {
   "screen:delivery-hold-form.title": "Hold sending",
   "delivery:nav.blockedAddresses": "Blocked addresses",
   "delivery:nav.holds": "Held deliveries",
-  "delivery.log.searchByAddress": "Search by address",
+  "delivery.log.searchByAddress": "Find address",
   "delivery.search.field.address": "Email address",
   "delivery.search.field.reason": "Reason",
   "delivery.search.help.reason":

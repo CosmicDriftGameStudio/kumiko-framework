@@ -4,6 +4,12 @@ type LocalizedString = { readonly en: string };
 
 export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-proof-detail.title": { en: "Proof of delivery" },
+  "delivery.proof.subline": { en: "Email to {name}, {when}" },
+  "delivery.proof.section.send": { en: "Delivery" },
+  "delivery.proof.section.known": { en: "What we know" },
+  "delivery.proof.section.text": { en: "Text of the mail" },
+  "delivery.proof.field.tenant": { en: "Property management" },
+  "delivery.proof.field.kind": { en: "Kind of message" },
   "delivery.proof.field.address": { en: "Address" },
   "delivery.proof.field.when": { en: "Date and time" },
   "delivery.proof.field.onBehalf": { en: "Substitution" },
@@ -12,7 +18,6 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.field.stepBounced": { en: "Came back" },
   "delivery.proof.field.read": { en: "Read" },
   "delivery.proof.field.nextStep": { en: "What to do next" },
-  "delivery.proof.field.subject": { en: "Subject" },
   "delivery.proof.field.text": { en: "Text" },
   "delivery.proof.field.keep": { en: "Kept" },
   "delivery.proof.yes": { en: "Yes" },
@@ -48,6 +53,6 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.log.facet.result": { en: "Result" },
   "delivery.log.facet.notArrived": { en: "Not arrived" },
   "delivery.log.facet.when": { en: "Time" },
-  "delivery.log.search": { en: "Search by person or kind of message" },
+  "delivery.log.search": { en: "Person or kind" },
   "delivery.log.openProof": { en: "Open details" },
 };

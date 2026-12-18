@@ -4,7 +4,8 @@
 export const deliveryAbsenceFr: Readonly<Record<string, string>> = {
   "screen:delivery-absences.title": "Remplacements",
   "screen:delivery-absence-form.title": "Enregistrer un remplacement",
-  "delivery.absence.notice": "Pendant une absence, les messages qui demandent une action arrivent aussi chez le remplaçant. Les dossiers et les droits ne changent pas.",
+  "delivery.absence.notice":
+    "Les messages qui demandent une réaction arrivent pendant ce temps aussi chez le remplaçant. La personne absente les reçoit toujours. Les droits ne changent pas.",
   "delivery.absence.col.person": "Personne",
   "delivery.absence.col.substitute": "Remplaçant",
   "delivery.absence.col.from": "Du",
@@ -16,16 +17,20 @@ export const deliveryAbsenceFr: Readonly<Record<string, string>> = {
   "delivery.absence.removedPerson": "Personne qui n'est plus dans l'équipe",
   "delivery.absence.enter": "Enregistrer un remplacement",
   "delivery.absence.end": "Terminer",
-  "delivery.absence.end.confirm": "Mettre fin au remplacement maintenant ? Ensuite plus rien n'arrive chez le remplaçant.",
+  "delivery.absence.end.confirm":
+    "Mettre fin au remplacement maintenant ? Ensuite plus rien n'arrive chez le remplaçant.",
   "delivery.absence.end.done": "Le remplacement est terminé.",
   "delivery.absence.empty.title": "Pas encore de remplacement",
-  "delivery.absence.empty.hint": "Indique qui prend le relais pendant une absence. Le remplacement se termine tout seul le dernier jour.",
+  "delivery.absence.empty.hint":
+    "Indique qui prend le relais pendant une absence. Le remplacement se termine tout seul le dernier jour.",
   "delivery.absence.field.userId": "Qui est absent",
   "delivery.absence.field.substituteUserId": "Remplaçant",
   "delivery.absence.field.startsOn": "Du",
   "delivery.absence.field.endsOn": "Au (inclus)",
-  "delivery.absence.help.substituteUserId": "Cette personne reçoit aussi les messages et lit pour qui elle intervient.",
-  "delivery.absence.help.endsOn": "Le dernier jour de l'absence. Ensuite plus rien n'arrive chez le remplaçant.",
+  "delivery.absence.help.substituteUserId":
+    "Cette personne reçoit aussi les messages et lit pour qui elle intervient.",
+  "delivery.absence.help.endsOn":
+    "Le dernier jour de l'absence. Ensuite plus rien n'arrive chez le remplaçant.",
   "delivery.absence.submit": "Enregistrer le remplacement",
   "delivery.absence.done": "Le remplacement est enregistré.",
   "delivery.absence.titleFor": "Remplacement de {name}",
@@ -35,7 +40,8 @@ export const deliveryAbsenceFr: Readonly<Record<string, string>> = {
   "delivery.errors.absenceEndBeforeStart": "Le dernier jour ne peut pas précéder le premier.",
   "delivery.errors.absenceInPast": "Le dernier jour est déjà passé.",
   "delivery.errors.absenceNotMember": "Les deux personnes doivent faire partie de l'équipe.",
-  "delivery.errors.absenceOverlap": "{name} a déjà un remplaçant du {from} au {to}. Mets-y d'abord fin ou choisis d'autres jours.",
+  "delivery.errors.absenceOverlap":
+    "{name} a déjà un remplaçant du {from} au {to}. Mets-y d'abord fin ou choisis d'autres jours.",
   "delivery.errors.absenceNotFound": "Ce remplacement n'existe pas.",
   "delivery.errors.absenceAlreadyEnded": "Ce remplacement est déjà terminé.",
 };

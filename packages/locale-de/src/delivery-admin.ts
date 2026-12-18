@@ -12,7 +12,7 @@ export const deliveryAdminDe: Readonly<Record<string, string>> = {
   "screen:delivery-hold-form.title": "Versand anhalten",
   "delivery:nav.blockedAddresses": "Gesperrte Adressen",
   "delivery:nav.holds": "Versandpausen",
-  "delivery.log.searchByAddress": "Nach Adresse suchen",
+  "delivery.log.searchByAddress": "Adresse suchen",
   "delivery.search.field.address": "E-Mail-Adresse",
   "delivery.search.field.reason": "Anlass",
   "delivery.search.help.reason":

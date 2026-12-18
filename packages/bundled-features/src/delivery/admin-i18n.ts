@@ -13,7 +13,7 @@ export const DELIVERY_ADMIN_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-hold-form.title": { en: "Hold sending" },
   "delivery:nav.blockedAddresses": { en: "Blocked addresses" },
   "delivery:nav.holds": { en: "Held deliveries" },
-  "delivery.log.searchByAddress": { en: "Search by address" },
+  "delivery.log.searchByAddress": { en: "Find address" },
   "delivery.search.field.address": { en: "Email address" },
   "delivery.search.field.reason": { en: "Reason" },
   "delivery.search.help.reason": {

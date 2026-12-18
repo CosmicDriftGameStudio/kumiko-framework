@@ -6,7 +6,7 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
     "There is no email address for this account, so no test mail can go out",
   "delivery.errors.senderTestFailed": "The test mail could not be sent",
   "delivery.sender.intro":
-    "Your mails arrive under this name, and replies come back to the address below. The sender address itself stays the same. Nothing changes until you save.",
+    "Your mails arrive under this name, and replies come back to the address below. The sender address itself stays the same. Login and security mails still come under the name of the app. Nothing changes until you save.",
   "delivery.sender.field.senderName": "Sender name",
   "delivery.sender.field.replyTo": "Replies go to",
   "delivery.sender.help.senderName":
@@ -35,6 +35,8 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.team.appliesToAll": "Everyone",
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Same as for everyone. People affected: {count}",
+  "delivery.team.introRole":
+    "This is how notifications are preset for the role {role}. Anyone with several roles gets the stronger setting.",
   "delivery.team.roleOwn": "Own default for this role. People affected: {count}",
   "delivery.team.lockedForAll": "Fixed for everyone, so this role cannot go below it.",
   "delivery.team.resetToAll": "Same as for everyone",

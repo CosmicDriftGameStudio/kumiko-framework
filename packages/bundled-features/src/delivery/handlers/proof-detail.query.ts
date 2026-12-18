@@ -6,6 +6,7 @@ import {
   type Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError } from "@cosmicdrift/kumiko-framework/errors";
+import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { USER_STATUS, userTable } from "../../user/index.ts";
@@ -16,6 +17,7 @@ import type { ProofNote } from "../proof-names.ts";
 import { proofPlainText, proofStages } from "../proof-view.ts";
 import { openProofContent } from "../proofs.ts";
 import { deliveryAttemptsTable, deliveryProofsTable } from "../tables.ts";
+import { loadTenantNames } from "../tenant-names.ts";
 import {
   type DeliveryLogRow,
   loadDisplayNames,
@@ -119,6 +121,10 @@ export function createProofDetailQuery(roles: readonly string[]) {
       const stages = proofStages({ ...row, error: toClientError(row.error) });
       const timeZone = ctx.tz.tenant;
       const onBehalfNote = onBehalfNoteOf(row, displayNames);
+      const tenantNames = await loadTenantNames(db, [tenantId]);
+      const whenText = row.createdAt
+        .toZonedDateTimeISO(timeZone)
+        .toLocaleString(ctx.locale, { dateStyle: "long", timeStyle: "short" });
       const expired =
         keepDays !== undefined &&
         row.createdAt.add({ hours: keepDays * 24 }).epochMilliseconds <
@@ -129,9 +135,14 @@ export function createProofDetailQuery(roles: readonly string[]) {
         typeLabel: shown.typeLabel,
         recipientLabel: shown.recipientLabel,
         address: shown.recipient,
-        whenText: row.createdAt
-          .toZonedDateTimeISO(timeZone)
-          .toLocaleString(ctx.locale, { dateStyle: "long", timeStyle: "short" }),
+        tenantName: tenantNames.get(tenantId) ?? "",
+        // The mail's own subject titles the page; without a kept text the kind does.
+        heading: content?.subject ?? shown.typeLabel,
+        subline: createDeclaredI18n(ctx.registry).t("delivery.proof.subline", ctx.locale, {
+          name: shown.recipientLabel,
+          when: whenText,
+        }),
+        whenText,
         onBehalfNote,
         isOnBehalf: onBehalfNote !== null,
         hasContent: content !== null,

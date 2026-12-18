@@ -18,6 +18,7 @@ import {
 } from "../src/app/auth-constants";
 
 const DESKTOP = { width: 1440, height: 900 } as const;
+const A4 = { width: 794, height: 1123 } as const;
 const PHONE = { width: 390, height: 844 } as const;
 
 test.use({ locale: "de-DE", viewport: DESKTOP });
@@ -77,9 +78,18 @@ test("proof of a mail with text", async ({ page }) => {
   await signInAtSeeblick(page);
   await openProofOf(page, /^(?!.*(Unzustellbar|Nicht gesendet|Wartet)).*$/s);
   await shot(page, "nachweis", true);
+  // The sheet is judged as an A4 page, not as a wide screen.
   await page.emulateMedia({ media: "print" });
+  await page.setViewportSize(A4);
   await shot(page, "nachweis-druck");
+  await page.setViewportSize(DESKTOP);
   await page.emulateMedia({ media: "screen" });
+});
+
+test("proof of a mail without a kept text", async ({ page }) => {
+  await signInAtSeeblick(page);
+  await openProofOf(page, "Nicht gesendet");
+  await shot(page, "nachweis-ohne-text", true);
 });
 
 test("proof of a mail that came back", async ({ page }) => {

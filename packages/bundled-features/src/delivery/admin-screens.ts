@@ -49,6 +49,7 @@ function logScreen(roles: readonly string[]): ProjectionListScreenDefinition {
     defaultSort: { field: "createdAt", dir: "desc" },
     searchable: true,
     searchPlaceholder: i18nKey("delivery.log.search"),
+    table: { columnPicker: true },
     facets: [
       {
         type: "select",
@@ -104,15 +105,33 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
     type: "projectionDetail",
     query: PROOF_DETAIL_QUERY,
     listScreenId: DeliveryScreens.log,
-    header: { title: "typeLabel", subtitle: "recipientLabel" },
+    header: { title: "heading", subtitle: "subline" },
     layout: {
+      sectionStyle: "cards",
       sections: [
-        { fields: ["typeLabel", "recipientLabel", "address", "whenText"] },
         {
-          visibleWhen: { field: "isOnBehalf", eq: true },
-          fields: [{ field: "onBehalfNote", renderer: NOTE_RENDERER }],
+          visibleWhen: { field: "cameBack", eq: true },
+          fields: [{ field: "nextStepNote", renderer: NOTE_RENDERER }],
         },
         {
+          title: i18nKey("delivery.proof.section.send"),
+          width: "half",
+          fields: [
+            "tenantName",
+            "typeLabel",
+            "recipientLabel",
+            "address",
+            "whenText",
+            {
+              field: "onBehalfNote",
+              renderer: NOTE_RENDERER,
+              visible: { field: "isOnBehalf", eq: true },
+            },
+          ],
+        },
+        {
+          title: i18nKey("delivery.proof.section.known"),
+          width: "half",
           fields: [
             { field: "stepSent", renderer: NOTE_RENDERER },
             { field: "stepAccepted", renderer: NOTE_RENDERER },
@@ -121,18 +140,23 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
           ],
         },
         {
-          visibleWhen: { field: "cameBack", eq: true },
-          fields: [{ field: "nextStepNote", renderer: NOTE_RENDERER }],
+          title: i18nKey("delivery.proof.section.text"),
+          visibleWhen: { field: "hasContent", eq: true },
+          fields: [
+            { field: "text", renderer: TEXT_RENDERER },
+            { field: "keepNote", renderer: NOTE_RENDERER },
+          ],
         },
         {
-          visibleWhen: { field: "hasContent", eq: true },
-          fields: ["subject", { field: "text", renderer: TEXT_RENDERER }],
+          title: i18nKey("delivery.proof.section.text"),
+          visibleWhen: { field: "hasContent", eq: false },
+          fields: [{ field: "keepNote", renderer: NOTE_RENDERER }],
         },
-        { fields: [{ field: "keepNote", renderer: NOTE_RENDERER }] },
       ],
     },
     fieldLabels: {
-      typeLabel: i18nKey("delivery.log.col.type"),
+      tenantName: i18nKey("delivery.proof.field.tenant"),
+      typeLabel: i18nKey("delivery.proof.field.kind"),
       recipientLabel: i18nKey("delivery.log.col.recipient"),
       address: i18nKey("delivery.proof.field.address"),
       whenText: i18nKey("delivery.proof.field.when"),
@@ -142,7 +166,6 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
       stepBounced: i18nKey("delivery.proof.field.stepBounced"),
       notReadNote: i18nKey("delivery.proof.field.read"),
       nextStepNote: i18nKey("delivery.proof.field.nextStep"),
-      subject: i18nKey("delivery.proof.field.subject"),
       text: i18nKey("delivery.proof.field.text"),
       keepNote: i18nKey("delivery.proof.field.keep"),
     },

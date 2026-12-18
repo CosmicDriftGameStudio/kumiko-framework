@@ -3,6 +3,12 @@
 
 export const deliveryProofEs: Readonly<Record<string, string>> = {
   "screen:delivery-proof-detail.title": "Justificante del correo",
+  "delivery.proof.subline": "Correo a {name}, {when}",
+  "delivery.proof.section.send": "Envío",
+  "delivery.proof.section.known": "Lo que sabemos",
+  "delivery.proof.section.text": "Texto del correo",
+  "delivery.proof.field.tenant": "Administración",
+  "delivery.proof.field.kind": "Tipo de mensaje",
   "delivery.proof.field.address": "Dirección",
   "delivery.proof.field.when": "Fecha y hora",
   "delivery.proof.field.onBehalf": "Suplencia",
@@ -11,7 +17,6 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.field.stepBounced": "Devuelto",
   "delivery.proof.field.read": "Leído",
   "delivery.proof.field.nextStep": "Cómo continuar",
-  "delivery.proof.field.subject": "Asunto",
   "delivery.proof.field.text": "Texto",
   "delivery.proof.field.keep": "Conservación",
   "delivery.proof.yes": "Sí",
@@ -26,11 +31,15 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.notRead": "No sabemos si se leyó el correo.",
   "delivery.proof.keep.until": "El texto se conserva hasta el {date}.",
   "delivery.proof.keep.none": "El texto de este tipo de mensaje no se conserva.",
-  "delivery.proof.keep.deleted": "El texto se borró junto con la cuenta. El tipo, la hora y el resultado se conservan.",
-  "delivery.proof.keep.expired": "El texto ya no se conserva. El tipo, la hora y el resultado se conservan.",
-  "delivery.proof.keep.missing": "No se conservó ningún texto de este mensaje. El tipo, la hora y el resultado se conservan.",
+  "delivery.proof.keep.deleted":
+    "El texto se borró junto con la cuenta. El tipo, la hora y el resultado se conservan.",
+  "delivery.proof.keep.expired":
+    "El texto ya no se conserva. El tipo, la hora y el resultado se conservan.",
+  "delivery.proof.keep.missing":
+    "No se conservó ningún texto de este mensaje. El tipo, la hora y el resultado se conservan.",
   "delivery.proof.keep.locked": "El texto se conserva, pero ahora mismo no se puede abrir.",
-  "delivery.proof.next.bounced": "Mira la dirección. El siguiente paso es otra dirección o el correo postal. Esta página no vuelve a enviar nada.",
+  "delivery.proof.next.bounced":
+    "Mira la dirección. El siguiente paso es otra dirección o el correo postal. Esta página no vuelve a enviar nada.",
   "delivery.proof.viewAddress": "Ver la dirección",
   "delivery.proof.print": "Imprimir",
   "delivery.log.onBehalf": "Suplencia de {name}",
@@ -39,6 +48,6 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.log.facet.result": "Resultado",
   "delivery.log.facet.notArrived": "No ha llegado",
   "delivery.log.facet.when": "Hora",
-  "delivery.log.search": "Buscar por persona o tipo de mensaje",
+  "delivery.log.search": "Persona o tipo",
   "delivery.log.openProof": "Abrir detalles",
 };

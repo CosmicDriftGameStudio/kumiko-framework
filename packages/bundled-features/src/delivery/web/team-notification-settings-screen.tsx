@@ -111,6 +111,7 @@ function TeamBody({
 }): ReactNode {
   const t = useTranslation();
   const { Text } = usePrimitives();
+  const roleLabel = useRoleLabel();
   const { busy, save, resetToAll } = useTeamPolicySave({
     memberCount: data.memberCount,
     role: data.role,
@@ -124,7 +125,11 @@ function TeamBody({
   );
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
-      <Text variant="muted">{t("delivery.team.intro", { workspace: data.tenantName })}</Text>
+      <Text variant="muted">
+        {data.role === ""
+          ? t("delivery.team.intro", { workspace: data.tenantName })
+          : t("delivery.team.introRole", { role: roleLabel(data.role) })}
+      </Text>
 
       {data.roles.length > 1 && (
         <RoleSelector data={data} role={data.role} onChange={onRoleChange} />
@@ -311,7 +316,7 @@ function DeviatingPeople({
   );
   const more = total - people.length;
   // Under a fixed default only stronger choices still count, so the number drops; the words say why.
-  const isFixed = category.policy?.locked === true;
+  const isFixed = category.policy?.locked === true || category.lockedForAll;
   const countKey =
     total === 1
       ? isFixed

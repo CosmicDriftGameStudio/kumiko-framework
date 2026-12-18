@@ -60,6 +60,11 @@ export function proofPlainText(content: ProofContent): string {
     selectors: [
       { selector: "a", options: { ignoreHref: true } },
       { selector: "img", format: "skip" },
+      // The mail's own capitalisation stays: an uppercased heading reads like shouting on a proof.
+      ...(["h1", "h2", "h3", "h4", "h5", "h6"] as const).map((selector) => ({
+        selector,
+        options: { uppercase: false },
+      })),
     ],
   });
 }

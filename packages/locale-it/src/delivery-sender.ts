@@ -7,7 +7,7 @@ export const deliverySenderIt: Readonly<Record<string, string>> = {
     "Questo account non ha un indirizzo e-mail, quindi non si può inviare un'e-mail di prova",
   "delivery.errors.senderTestFailed": "Non è stato possibile inviare l'e-mail di prova",
   "delivery.sender.intro":
-    "Le tue e-mail arrivano con questo nome e le risposte tornano all'indirizzo qui sotto. L'indirizzo del mittente resta lo stesso. Nulla cambia finché non salvi.",
+    "Le tue e-mail arrivano con questo nome e le risposte tornano all'indirizzo qui sotto. L'indirizzo del mittente resta lo stesso. Le e-mail di accesso e di sicurezza continuano ad arrivare con il nome dell'app. Nulla cambia finché non salvi.",
   "delivery.sender.field.senderName": "Nome del mittente",
   "delivery.sender.field.replyTo": "Le risposte vanno a",
   "delivery.sender.help.senderName":
@@ -36,10 +36,10 @@ export const deliverySenderIt: Readonly<Record<string, string>> = {
   "delivery.team.appliesToAll": "Tutti",
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Come per tutti. Persone interessate: {count}",
-  "delivery.team.roleOwn":
-    "Impostazione propria per questo ruolo. Persone interessate: {count}",
-  "delivery.team.lockedForAll":
-    "Fissato per tutti, quindi questo ruolo non può scendere sotto.",
+  "delivery.team.introRole":
+    "Così sono preimpostate le notifiche per il ruolo {role}. Chi ha più ruoli riceve l'impostazione più forte.",
+  "delivery.team.roleOwn": "Impostazione propria per questo ruolo. Persone interessate: {count}",
+  "delivery.team.lockedForAll": "Fissato per tutti, quindi questo ruolo non può scendere sotto.",
   "delivery.team.resetToAll": "Come per tutti",
   "delivery.team.resetToAllDone":
     "«{role}» riceve di nuovo l'impostazione per tutti. Persone interessate: {count}",
