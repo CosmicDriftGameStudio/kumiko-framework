@@ -4,19 +4,30 @@ import type { AppSchema } from "../../app/feature-schema.ts";
 await import("../test-setup/react-native-web-alias.ts");
 const { opensWithLargeTitle } = await import("../native-shell.tsx");
 
-const app = {
+const app: AppSchema = {
   features: [
     {
       featureName: "core",
       entities: {},
       screens: [
-        { id: "deadline-list", type: "projectionList" },
-        { id: "unit-list", type: "entityList" },
-        { id: "unit-form", type: "actionForm" },
+        {
+          id: "deadline-list",
+          type: "projectionList",
+          query: "core:query:deadline:overview",
+          columns: ["title"],
+        },
+        { id: "unit-list", type: "entityList", entity: "unit", columns: ["name"] },
+        {
+          id: "unit-form",
+          type: "actionForm",
+          handler: "core:write:rename",
+          fields: {},
+          layout: { sections: [] },
+        },
       ],
     },
   ],
-} as unknown as AppSchema; // @cast-boundary test fixture
+};
 
 const translations: Record<string, string> = {
   "nav.deadlines": "Deadlines",
