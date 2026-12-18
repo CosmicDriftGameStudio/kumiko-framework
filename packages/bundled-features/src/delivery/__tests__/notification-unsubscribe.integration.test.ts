@@ -167,6 +167,9 @@ type PrefRow = { notificationType: string; enabled: boolean; onlyUnread?: boolea
 const prefRows = (userId: string, tenantId: TenantId) =>
   selectMany<PrefRow>(stack.db, notificationPreferencesTable, { userId, tenantId });
 
+const LOCKED_SENTENCE =
+  "In another workspace these emails keep coming. That was set there for everyone.";
+
 // Thomas locks the mail in tenant A; Anna belongs to A and B and has an unrelated third tenant C.
 async function scenario() {
   const thomas = await person("Thomas Berger", [tenantA], ["TenantAdmin"]);
@@ -176,17 +179,20 @@ async function scenario() {
 }
 
 describe("the page names where the link works and where not", () => {
-  test("opening it writes nothing, says B works and A keeps coming by Thomas Berger's rule, and shows the address masked", async () => {
+  test("opening it writes nothing, says the mails stop where they can and keep coming elsewhere, without naming a workspace or person, and shows the address masked", async () => {
     const { anna } = await scenario();
 
     const res = await openPage(await tokenFor(anna.id, tenantA));
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(html).toContain("WEG-Verwaltung Nord");
-    expect(html).toContain("keep coming");
-    expect(html).toContain("Hausverwaltung Berger");
-    expect(html).toContain("Thomas Berger");
+    expect(html).toContain(
+      "You will no longer get these emails. You still see everything in the app.",
+    );
+    expect(html.split(LOCKED_SENTENCE)).toHaveLength(2);
+    expect(html).not.toContain("WEG-Verwaltung Nord");
+    expect(html).not.toContain("Hausverwaltung Berger");
+    expect(html).not.toContain("Thomas Berger");
     expect(html).toContain(`${anna.email.charAt(0)}\u2022\u2022\u2022@hv-berger.example`);
     expect(html).not.toContain(anna.email);
     expect(await prefRows(anna.id, tenantA)).toHaveLength(0);
@@ -201,8 +207,11 @@ describe("the page names where the link works and where not", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(html).toContain("WEG-Verwaltung Nord");
-    expect(html).toContain("Hausverwaltung Berger");
+    expect(html).toContain("In the app and on your phone everything stays as before.");
+    expect(html.split(LOCKED_SENTENCE)).toHaveLength(2);
+    expect(html).not.toContain("WEG-Verwaltung Nord");
+    expect(html).not.toContain("Hausverwaltung Berger");
+    expect(html).not.toContain("Thomas Berger");
     expect(await prefRows(anna.id, tenantB)).toHaveLength(1);
     expect(await prefRows(anna.id, tenantA)).toHaveLength(0);
     expect(await prefRows(dora.id, tenantC)).toHaveLength(0);

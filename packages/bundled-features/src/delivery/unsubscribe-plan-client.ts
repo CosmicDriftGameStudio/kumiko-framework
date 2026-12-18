@@ -20,9 +20,7 @@ const planSchema: z.ZodType<UnsubscribePlan | null> = z
     entries: z.array(
       z.object({
         tenantId: z.string(),
-        tenantName: z.string(),
         state: z.enum(["will-unsubscribe", "already-off", "locked"]),
-        lockedBy: setterSchema.optional(),
       }),
     ),
     maskedAddress: z.string().nullable(),
@@ -109,12 +107,7 @@ export async function applyUnsubscribePlan(
       continue;
     }
     if (answer.data.status === "locked") {
-      entries.push({
-        tenantId: entry.tenantId,
-        tenantName: entry.tenantName,
-        state: "locked",
-        ...(answer.data.lockedBy === null ? {} : { lockedBy: answer.data.lockedBy }),
-      });
+      entries.push({ tenantId: entry.tenantId, state: "locked" });
     } else {
       anyChanged = true;
       const { restore: undo } = answer.data;
@@ -122,11 +115,7 @@ export async function applyUnsubscribePlan(
       if (undo != null && (undo.mode !== "never" || undo.rows.length > 0)) {
         restore.push({ tenantId: entry.tenantId, ...undo });
       }
-      entries.push({
-        tenantId: entry.tenantId,
-        tenantName: entry.tenantName,
-        state: "will-unsubscribe",
-      });
+      entries.push({ tenantId: entry.tenantId, state: "will-unsubscribe" });
     }
   }
   if (anyFailed) return { kind: "failed" };

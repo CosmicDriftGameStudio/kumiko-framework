@@ -162,30 +162,19 @@ function isWorking(entry: UnsubscribePlan["entries"][number]): boolean {
   return entry.state !== "locked";
 }
 
-// Where the link takes effect and where it does not, by tenant name; the address is shown masked.
+// Where the link takes effect and where it does not; names of workspaces and people stay in the app's settings.
 function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
-  const works = plan.entries.filter(isWorking).map((entry) => entry.tenantName);
   const lines: string[] = [];
-  if (works.length > 0) {
-    // Done: the title already says what stopped; name the workspaces only where there is more than one to tell apart.
-    const doneKey =
-      plan.entries.length > 1
-        ? "mail.unsubscribe.scopeWorksDoneIn"
-        : "mail.unsubscribe.scopeWorksDone";
-    const key = done ? doneKey : "mail.unsubscribe.scopeWorks";
-    lines.push(mailT(lang, key, { workspaces: works.join(", ") }));
-  }
-  for (const entry of plan.entries.filter((candidate) => !isWorking(candidate))) {
+  const works = plan.entries.some(isWorking);
+  if (works) {
     lines.push(
-      entry.lockedBy?.kind === "person"
-        ? mailT(lang, "mail.unsubscribe.scopeLocked", {
-            workspace: entry.tenantName,
-            person: entry.lockedBy.displayName,
-          })
-        : mailT(lang, "mail.unsubscribe.scopeLockedRemoved", { workspace: entry.tenantName }),
+      mailT(lang, done ? "mail.unsubscribe.scopeWorksDone" : "mail.unsubscribe.scopeWorks"),
     );
   }
-  if (!done && plan.maskedAddress !== null && works.length > 0) {
+  if (plan.entries.some((entry) => !isWorking(entry))) {
+    lines.push(mailT(lang, "mail.unsubscribe.scopeLocked"));
+  }
+  if (!done && plan.maskedAddress !== null && works) {
     lines.push(mailT(lang, "mail.unsubscribe.scopeAddress", { address: plan.maskedAddress }));
   }
   return lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("\n");

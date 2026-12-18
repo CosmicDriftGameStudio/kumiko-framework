@@ -186,13 +186,9 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonDefault":
     'You get this email because "{topic}" is set to arrive by email.',
   "mail.footerNote.reasonLocked":
-    'You get this email because {person} set for everyone at {workspace} that "{topic}" arrives by email. Ask {person} if you do not want this.',
+    'You get this email because your workspace set that "{topic}" arrives by email. Ask someone with admin rights if you do not want this.',
   "mail.footerNote.reasonLockedWhenUnread":
-    'You get this email because you did not open the notice in the app for {minutes} minutes. {person} set for everyone at {workspace} that "{topic}" then arrives by email. Ask {person} if you do not want this.',
-  "mail.footerNote.reasonLockedRemoved":
-    'You get this email because it was set for everyone at {workspace} that "{topic}" arrives by email. Ask someone with admin rights if you do not want this.',
-  "mail.footerNote.reasonLockedRemovedWhenUnread":
-    'You get this email because you did not open the notice in the app for {minutes} minutes. It was set for everyone at {workspace} that "{topic}" then arrives by email. Ask someone with admin rights if you do not want this.',
+    'You get this email because you did not open the notice in the app for {minutes} minutes. Your workspace set that "{topic}" then arrives by email. Ask someone with admin rights if you do not want this.',
   "mail.footerNote.settingsLink": "Change notification settings",
   "mail.footerNote.settingsLinkLocked": "View notification settings",
   "mail.footerNote.topicLink": "Stop {topic} by email",
@@ -218,14 +214,10 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.unsubscribe.failedTitle": "Something went wrong",
   "mail.unsubscribe.resubscribeLimitReached": "This address cannot be subscribed again here.",
   "mail.unsubscribe.scopeWorks":
-    "You will no longer get these emails from {workspaces}. You still see everything in the app.",
+    "You will no longer get these emails. You still see everything in the app.",
   "mail.unsubscribe.scopeWorksDone": "In the app and on your phone everything stays as before.",
-  "mail.unsubscribe.scopeWorksDoneIn":
-    "Applies to {workspaces}. In the app and on your phone everything stays as before.",
   "mail.unsubscribe.scopeLocked":
-    "The emails from {workspace} keep coming. {person} set that for everyone there.",
-  "mail.unsubscribe.scopeLockedRemoved":
-    "The emails from {workspace} keep coming. That was set for everyone there.",
+    "In another workspace these emails keep coming. That was set there for everyone.",
   "mail.unsubscribe.scopeAddress":
     "Applies to {address}. You can switch it on again at any time in your settings.",
   "mail.unsubscribe.lockedTitle": "These emails keep coming",

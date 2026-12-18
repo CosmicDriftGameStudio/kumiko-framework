@@ -330,24 +330,25 @@ describe("the footer of a fixed default names who to ask", () => {
     return id;
   }
 
-  test("fixed to right away: names the person and says to ask them, anyone could change it", async () => {
+  test("fixed to right away: names neither the person nor the workspace and says to ask someone with admin rights", async () => {
     await fixDefault(await thomas(), "immediate");
     const reason = String(await reasonOfNextMail(await member({})));
-    expect(reason).toContain("Thomas Berger set for everyone at");
-    expect(reason).toContain('that "Deadlines" arrives by email.');
-    expect(reason).toContain("Ask Thomas Berger if you do not want this.");
-    expect(reason).not.toContain("Only they");
+    expect(reason).toBe(
+      'You get this email because your workspace set that "Deadlines" arrives by email. Ask someone with admin rights if you do not want this.',
+    );
+    expect(reason).not.toContain("Thomas");
   });
 
-  test("fixed to only if unread: says the notice stayed unopened, then who set it", async () => {
+  test("fixed to only if unread: says the notice stayed unopened, without a name", async () => {
     await fixDefault(await thomas(), "when-unread");
     const reason = String(await reasonOfNextMail(await member({})));
-    expect(reason).toContain("you did not open the notice in the app for 15 minutes.");
-    expect(reason).toContain("Thomas Berger set for everyone at");
-    expect(reason).toContain('that "Deadlines" then arrives by email.');
+    expect(reason).toBe(
+      'You get this email because you did not open the notice in the app for 15 minutes. Your workspace set that "Deadlines" then arrives by email. Ask someone with admin rights if you do not want this.',
+    );
+    expect(reason).not.toContain("Thomas");
   });
 
-  test("setter gone: no name, the same words as the settings screen", async () => {
+  test("setter gone: the same words as for a setter still there", async () => {
     await fixDefault(GHOST_ADMIN, "when-unread");
     const reason = String(await reasonOfNextMail(await member({})));
     expect(reason).toContain("Ask someone with admin rights if you do not want this.");
@@ -363,7 +364,7 @@ describe("the footer of a fixed default names who to ask", () => {
 });
 
 describe("the footer of a fixed default in the system tenant", () => {
-  test("a SystemAdmin without a membership there is told the name of the workspace", async () => {
+  test("a SystemAdmin without a membership there gets the same sentence, without the workspace name", async () => {
     await seedTenant(stack.db, { id: SYSTEM_TENANT_ID, key: "platform", name: "Platform Ops" });
     counter += 1;
     const { id: setterId } = await seedUser(stack.db, {
@@ -392,6 +393,8 @@ describe("the footer of a fixed default in the system tenant", () => {
 
     const note = footerNotesSent[0];
     const reason = typeof note === "object" && note !== null && "reason" in note ? note.reason : "";
-    expect(String(reason)).toContain("Platform Ops");
+    expect(String(reason)).toContain("your workspace set that");
+    expect(String(reason)).not.toContain("Platform Ops");
+    expect(String(reason)).not.toContain("Petra");
   });
 });
