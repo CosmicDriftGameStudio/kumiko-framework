@@ -240,9 +240,27 @@ describe("NativeParagraphCell and NativeSectionHeader", () => {
     expect(sizeOf("Fußnote")).toBe("13px");
   });
 
-  test("a clamp hides text only when more lines were laid out than allowed", () => {
+  test("a clamp hides text only when the unclamped text needs more lines than allowed", () => {
     expect(isTruncatedAt(4, 3)).toBe(true);
     expect(isTruncatedAt(3, 3)).toBe(false);
+  });
+
+  test("the full line count comes from an invisible copy without a limit, only when truncation is watched", () => {
+    const { rerender } = render(
+      <NativeThemeProvider theme={COLORS}>
+        <NativeParagraphCell text="Lang" numberOfLines={3} onTruncatedChange={noop} />
+      </NativeThemeProvider>,
+    );
+    const probe = screen.getByTestId("paragraph-cell-measure");
+    expect(probe.textContent).toBe("Lang");
+    expect(probe.getAttribute("aria-hidden")).toBe("true");
+    expect(getComputedStyle(probe).opacity).toBe("0");
+    rerender(
+      <NativeThemeProvider theme={COLORS}>
+        <NativeParagraphCell text="Lang" numberOfLines={3} />
+      </NativeThemeProvider>,
+    );
+    expect(screen.queryByTestId("paragraph-cell-measure")).toBeNull();
   });
 });
 

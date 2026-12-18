@@ -594,8 +594,9 @@ describe("the start page in the iPhone system look", () => {
     const failed = screen.getByTestId("dashboard-stat-failed");
     expect(failed.textContent).toContain("Failed jobs");
     expect(failed.textContent).toMatch(/Failed jobs.*2/);
-    expect(screen.getByTestId("dashboard-stat-failed-urgent").getAttribute("data-testid")).toBe(
-      "dashboard-stat-failed-urgent",
+    expect(failed.getAttribute("aria-label")).toMatch(/^Failed jobs, .*statUrgent, 2$/);
+    expect(screen.getByTestId("dashboard-stat-failed-urgent").getAttribute("aria-hidden")).toBe(
+      "true",
     );
     expect(screen.getByTestId("dashboard-stat-open").textContent).toMatch(/Open jobs.*5/);
     expect(screen.queryByTestId("dashboard-stat-open-urgent")).toBeNull();

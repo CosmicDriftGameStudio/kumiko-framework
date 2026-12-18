@@ -502,7 +502,6 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.title": "Sign in",
   "kumiko.native.appLock.title": "Locked",
   "kumiko.native.appLock.unlock": "Unlock",
-  "kumiko.native.appLock.unlockFaceId": "Unlock with Face ID",
   "kumiko.native.appLock.signOut": "Sign out",
   "kumiko.native.dashboard.statUrgent": "urgent",
   "kumiko.native.appLock.reason": "Unlock the app",

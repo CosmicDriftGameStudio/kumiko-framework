@@ -97,15 +97,17 @@ function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
 }
 
 // A section's own actions (privacy-center: restrict, delete) sit under its fields, drawn like the screen's actions.
-// A section whose fields are all hidden still shows its actions, e.g. delete before a deletion is pending.
+// A section whose fields are all hidden or empty still shows its actions under its own title, e.g. delete before a deletion is pending.
 function FieldSectionActions({
   section,
   model,
   record,
+  hasRows,
 }: {
   readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" | "chart" }>;
   readonly model: NativeDetailModel;
   readonly record: Readonly<Record<string, unknown>>;
+  readonly hasRows: boolean;
 }): ReactNode {
   const built =
     section.actions === undefined || section.actions.length === 0
@@ -114,7 +116,7 @@ function FieldSectionActions({
   if (built === undefined || built.length === 0) return null;
   return (
     <>
-      {section.kind === "chart" || section.visible ? null : <GroupTitle title={section.title} />}
+      {section.kind === "chart" || hasRows ? null : <GroupTitle title={section.title} />}
       <HeaderActions actions={built} record={record} destructive={false} />
       <HeaderActions actions={built} record={record} destructive />
     </>
@@ -256,7 +258,7 @@ function sectionBlocksOf(
       return (
         <Fragment key={sectionKeyOf(section, index)}>
           <DetailChartSection section={section} />
-          <FieldSectionActions section={section} model={model} record={record} />
+          <FieldSectionActions section={section} model={model} record={record} hasRows />
         </Fragment>
       );
     }
@@ -269,9 +271,19 @@ function sectionBlocksOf(
         <ExplainedFieldsCard key={sectionKeyOf(section, index)} section={section} model={model} />
       );
     }
-    const actions = <FieldSectionActions section={section} model={model} record={record} />;
-    if (!section.visible) return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
-    const groups = shownGroupsOf(groupsOf(section, section.title), model, system);
+    const groups = section.visible
+      ? shownGroupsOf(groupsOf(section, section.title), model, system)
+      : [];
+    const actions = (
+      <FieldSectionActions
+        section={section}
+        model={model}
+        record={record}
+        hasRows={groups.length > 0}
+      />
+    );
+    if (groups.length === 0)
+      return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
     return (
       <Fragment key={sectionKeyOf(section, index)}>
         {groups.map((group) => (

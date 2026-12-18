@@ -159,6 +159,12 @@ const privacyScreen: ProjectionDetailScreenDefinition = {
   fieldLabels: { email: "Email" },
 };
 
+const privacyEmptyScreen: ProjectionDetailScreenDefinition = {
+  ...privacyScreen,
+  id: "privacy-empty-detail",
+  query: "contacts:query:privacy-empty:detail",
+};
+
 const describedScreen: ProjectionDetailScreenDefinition = {
   id: "described-detail",
   type: "projectionDetail",
@@ -260,7 +266,15 @@ const ownedScreen: ProjectionDetailScreenDefinition = {
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen, ownedScreen],
+  screens: [
+    detailScreen,
+    accountScreen,
+    phasedScreen,
+    privacyScreen,
+    privacyEmptyScreen,
+    describedScreen,
+    ownedScreen,
+  ],
 };
 
 let changedStatus: string | undefined;
@@ -299,6 +313,9 @@ const dispatcher: Dispatcher = createMockDispatcher({
         isSuccess: true,
         data: { rows: [{ id: "acc-7", name: "Harbour Lofts" }], nextCursor: null },
       };
+    }
+    if (qn === "contacts:query:privacy-empty:detail") {
+      return { isSuccess: true, data: { id: "c-1", email: "" } };
     }
     if (qn === "contacts:query:phased:detail") {
       return { isSuccess: true, data: { id: "c-1", phase: "done" } };
@@ -1001,6 +1018,19 @@ describe("NativeProjectionDetail in the iPhone system look", () => {
     screen.getByText("Assignment");
     screen.getByTestId("projection-detail-field-total");
     screen.getByText("What we hold");
+  });
+
+  test("a visible section whose fields are all empty keeps its title above its actions", async () => {
+    setPlatformOs("ios");
+    render(
+      inNativeDetail(
+        newCalls(),
+        <NativeProjectionDetail schema={schema} screen={privacyEmptyScreen} entityId="c-1" />,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("row-detail-action-delete-account"));
+    expect(screen.queryByTestId("projection-detail-field-email")).toBeNull();
+    screen.getByText("Your data");
   });
 
   test("the status is a grey line without a coloured badge or dot for a settled state", async () => {

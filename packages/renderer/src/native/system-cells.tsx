@@ -75,6 +75,7 @@ const cellStyles = createThemedStyles((colors) => {
       color: colors.foreground,
       ...font,
     },
+    paragraphMeasure: { position: "absolute", left: 0, right: 0, opacity: 0 },
     paragraphMuted: { color: colors.mutedForeground },
     paragraphFootnote: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
     statusCell: {
@@ -412,9 +413,9 @@ export function NativeSwitchCell({
   );
 }
 
-/** iOS reports every laid-out line, also those the clamp hides. */
-export function isTruncatedAt(laidOutLines: number, numberOfLines: number): boolean {
-  return laidOutLines > numberOfLines;
+/** `fullLines` is the line count of the same text laid out without a limit. */
+export function isTruncatedAt(fullLines: number, numberOfLines: number): boolean {
+  return fullLines > numberOfLines;
 }
 
 /** Running text in a group, e.g. a note or a message body; `numberOfLines` cuts it with an ellipsis. `onTruncatedChange` reports whether that cut hides text. */
@@ -434,6 +435,7 @@ export function NativeParagraphCell({
   const styles = useThemedStyles(cellStyles);
   const ruled = useContext(RuledContext);
   const reported = useRef<boolean | undefined>(undefined);
+  // iOS counts only the lines inside the clamp, so the full count comes from an invisible copy without a limit.
   const reportTruncation = (event: TextLayoutEvent): void => {
     if (onTruncatedChange === undefined || numberOfLines === undefined) return;
     const truncated = isTruncatedAt(event.nativeEvent.lines.length, numberOfLines);
@@ -441,20 +443,29 @@ export function NativeParagraphCell({
     reported.current = truncated;
     onTruncatedChange(truncated);
   };
+  const paragraphStyle = [
+    styles.paragraph,
+    variant === "muted" && styles.paragraphMuted,
+    variant === "footnote" && styles.paragraphFootnote,
+  ];
   return (
     <View testID={testID ?? "paragraph-cell"}>
       {ruled ? <RowRule /> : null}
-      <Text
-        numberOfLines={numberOfLines}
-        onTextLayout={onTruncatedChange === undefined ? undefined : reportTruncation}
-        style={[
-          styles.paragraph,
-          variant === "muted" && styles.paragraphMuted,
-          variant === "footnote" && styles.paragraphFootnote,
-        ]}
-      >
+      <Text numberOfLines={numberOfLines} style={paragraphStyle}>
         {text}
       </Text>
+      {onTruncatedChange === undefined || numberOfLines === undefined ? null : (
+        <Text
+          testID="paragraph-cell-measure"
+          aria-hidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+          onTextLayout={reportTruncation}
+          style={[paragraphStyle, styles.paragraphMeasure]}
+        >
+          {text}
+        </Text>
+      )}
     </View>
   );
 }

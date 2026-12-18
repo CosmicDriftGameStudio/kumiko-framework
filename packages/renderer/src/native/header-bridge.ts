@@ -372,10 +372,15 @@ export function useHeaderBridge(
           title: next,
           ...(largeTitleOn.current &&
             withHeadingFont(extras(next), headingFontOf(themeRef.current))),
-          // Without a large title the bar falls back to the card colour unless it names the page's.
+          // Without a large title the bar falls back to the card colour unless it names the page's; the iOS system look keeps it transparent.
           ...(look === "small" && {
             headerLargeTitleEnabled: false,
-            headerStyle: { backgroundColor: themeRef.current.background },
+            headerStyle: {
+              backgroundColor:
+                Platform.OS === "ios" && isSystemLook(themeRef.current)
+                  ? "transparent"
+                  : themeRef.current.background,
+            },
           }),
         }),
       collapsing,

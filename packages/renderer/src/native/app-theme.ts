@@ -5,6 +5,7 @@ import {
   DEFAULT_RADIUS,
   IOS_SYSTEM_DARK,
   IOS_SYSTEM_LIGHT,
+  IOS_TONE_SURFACE_SHARE,
   type NativeColorField,
   type NativeTheme,
 } from "./palette.ts";
@@ -185,8 +186,6 @@ function accentOverride(
     ? PLATFORM_ACCENTS[platform][scheme]
     : undefined;
 }
-
-const IOS_TONE_SURFACE_SHARE = 0.12;
 
 /** iOS "system" look: the system palette and font; the app contributes its tint (or brand primary) and radius. */
 function iosSystemTheme(appTheme: AppTheme | undefined, scheme: NativeColorScheme): NativeTheme {

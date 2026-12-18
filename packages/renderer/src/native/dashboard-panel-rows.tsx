@@ -287,10 +287,22 @@ function TodoCell({
       </View>
     </Pressable>
   );
-  const withActions = actionsInCell ? (
-    <View>
-      {body}
-      {actions.length === 0 ? null : (
+  const pressable =
+    Menu === undefined || actions.length === 0 ? (
+      body
+    ) : (
+      <Menu
+        onLongPress
+        actions={actions.map((action) => ({ id: action.column.field, title: action.text }))}
+        onPick={(id) => actions.find((action) => action.column.field === id)?.onPress()}
+      >
+        {body}
+      </Menu>
+    );
+  const menu =
+    actionsInCell && actions.length > 0 ? (
+      <View>
+        {pressable}
         <View style={[styles.actions, styles.todoActions]}>
           {actions.map((action) => (
             <Pressable
@@ -305,22 +317,9 @@ function TodoCell({
             </Pressable>
           ))}
         </View>
-      )}
-    </View>
-  ) : (
-    body
-  );
-  const menu =
-    Menu === undefined || actions.length === 0 ? (
-      withActions
+      </View>
     ) : (
-      <Menu
-        onLongPress
-        actions={actions.map((action) => ({ id: action.column.field, title: action.text }))}
-        onPick={(id) => actions.find((action) => action.column.field === id)?.onPress()}
-      >
-        {body}
-      </Menu>
+      pressable
     );
   return (
     <NativeSwipe actions={swipeActions} rest={theme.card}>

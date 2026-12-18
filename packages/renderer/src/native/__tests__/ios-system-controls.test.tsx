@@ -174,8 +174,8 @@ describe("rows and chips on the iPhone system look", () => {
         <NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(0, 2)} />
       </NativeThemeProvider>,
     );
-    const rule = screen.queryAllByTestId("row-rule")[0];
-    if (rule !== undefined) expect(style(rule).right).not.toBe("0px");
+    const rule = screen.getAllByTestId("row-rule")[0];
+    expect(style(rule as HTMLElement).right).not.toBe("0px");
   });
 
   test("the brand look keeps the status tile", () => {
@@ -232,7 +232,7 @@ describe("sign-in and lock page on the iPhone system look", () => {
       </NativeThemeProvider>,
     );
 
-  test("the lock page is the brand, one capsule to unlock with Face ID and a small way out, from the start", async () => {
+  test("the lock page is the brand, one capsule to unlock, named for no biometric kind, and a small way out, from the start", async () => {
     lockWith({ ...COLORS }, "pending", <span data-testid="lock-brand">Wortmarke</span>);
     expect(screen.getByTestId("lock-brand").textContent).toBe("Wortmarke");
     expect(style(screen.getByTestId("app-lock-unlock")).borderRadius).toBe("25px");
@@ -240,7 +240,7 @@ describe("sign-in and lock page on the iPhone system look", () => {
     cleanup();
     lockWith({ ...COLORS }, "cancelled");
     await screen.findByTestId("app-lock-cancelled");
-    expect(screen.getByTestId("app-lock-unlock").textContent).toBe("Unlock with Face ID");
+    expect(screen.getByTestId("app-lock-unlock").textContent).toBe("Unlock");
   });
 
   test("without a brand the lock page names the app", () => {

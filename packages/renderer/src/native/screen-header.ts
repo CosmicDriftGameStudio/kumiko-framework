@@ -26,10 +26,10 @@ export function pageLookOptions(
 ): NativeStackNavigationOptions {
   return {
     headerShadowVisible: false,
-    // iOS 26 draws its scroll-edge effect only on a bar without its own background; the brand look keeps its bar.
-    ...((Platform.OS !== "ios" || ownBarBackground) && {
-      headerStyle: { backgroundColor: background },
-    }),
+    // iOS 26 draws its scroll-edge effect only on a bar without its own background; native-stack would fill an unset one with the card colour.
+    headerStyle: {
+      backgroundColor: Platform.OS === "ios" && !ownBarBackground ? "transparent" : background,
+    },
     contentStyle: { backgroundColor: background },
     ...(headingFontFamily !== undefined && {
       headerTitleStyle: fontFamilyStyle(headingFontFamily),

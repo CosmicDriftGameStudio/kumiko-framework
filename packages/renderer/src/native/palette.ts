@@ -99,7 +99,7 @@ export const DARK_COLORS: NativeTheme = withColorRoles({
   radius: DEFAULT_RADIUS,
 });
 
-const IOS_TONE_SURFACE_SHARE = 0.12;
+export const IOS_TONE_SURFACE_SHARE = 0.12;
 // The system blue; an app that names no tint of its own gets this, never another app's brand colour.
 const IOS_DEFAULT_TINT = { light: "#007aff", dark: "#0a84ff" } as const;
 

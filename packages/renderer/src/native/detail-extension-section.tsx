@@ -6,7 +6,7 @@ import {
   useExtensionSectionName,
   useExtensionSectionOrFallback,
 } from "../app/extension-sections.tsx";
-import type { EditSectionViewModel } from "../headless/index.ts";
+import { type EditSectionViewModel, EMPTY_VALUE_PLACEHOLDER } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { BareSection, CardContent, DetailSectionCard } from "./detail-section-card.tsx";
 import { isSystemLook } from "./palette.ts";
@@ -35,7 +35,12 @@ function HintValueRow({
 }): ReactNode {
   const t = useTranslation();
   const raw = shown.field === undefined ? undefined : record[shown.field];
-  const value = typeof raw === "string" && raw !== "" ? raw : shown.masked ? MASKED_VALUE : "";
+  const value =
+    typeof raw === "string" && raw !== ""
+      ? raw
+      : shown.masked
+        ? MASKED_VALUE
+        : EMPTY_VALUE_PLACEHOLDER;
   return (
     <NativeGroup footer={t(hint)}>
       <NativeValueCell
@@ -83,6 +88,17 @@ function ExtensionSectionFrame({
   );
 }
 
+// A section with actions or a description needs its card; only a bare titled one can be a plain row.
+function hintValueOf(
+  section: ExtensionSection,
+  hint: string | undefined,
+): ReturnType<typeof nativeHintValueOf> {
+  const plain = (section.actions ?? []).length === 0 && (section.description ?? "") === "";
+  return hint !== undefined && section.title !== "" && plain
+    ? nativeHintValueOf(section.component)
+    : undefined;
+}
+
 /** An extension section of the detail page: the app's native component in a card, hidden whole (title included) when it reports itself empty. */
 export function DetailExtensionSection({
   section,
@@ -102,8 +118,8 @@ export function DetailExtensionSection({
   const { reload } = model;
   if (Component === undefined) return <ReportGap name="ProjectionDetail extension" />;
   // A note for the web is a value row in Settings' style: the title left, the value right, the note as the group's footnote.
-  const shown = hint === undefined ? undefined : nativeHintValueOf(section.component);
-  if (system && hint !== undefined && shown !== undefined && section.title !== "") {
+  const shown = system ? hintValueOf(section, hint) : undefined;
+  if (hint !== undefined && shown !== undefined) {
     return <HintValueRow title={section.title} hint={hint} shown={shown} record={record} />;
   }
   const mounted = (

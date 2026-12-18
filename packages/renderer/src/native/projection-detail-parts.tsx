@@ -230,12 +230,10 @@ function DetailBadges({
       {
         text: statusText,
         tone: headerStatusTone(header, record),
-        testId: "projection-detail-status",
       },
       {
         text: secondaryText,
         tone: headerSecondaryStatusTone(header, record),
-        testId: "projection-detail-secondary-status",
       },
     ].filter((entry) => entry.text !== "");
     const exceptionTone = entries.map((entry) => entry.tone).find(isExceptionTone);

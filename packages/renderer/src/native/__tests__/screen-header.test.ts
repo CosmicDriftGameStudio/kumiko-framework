@@ -19,7 +19,7 @@ describe("page look and large title", () => {
     Platform.OS = "ios";
     try {
       const options = pageLookOptions("#f2f2f7", undefined, false);
-      expect(options).not.toHaveProperty("headerStyle");
+      expect(options.headerStyle).toEqual({ backgroundColor: "transparent" });
       expect(options.contentStyle).toEqual({ backgroundColor: "#f2f2f7" });
     } finally {
       Platform.OS = previousOs;

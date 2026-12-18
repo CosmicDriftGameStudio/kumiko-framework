@@ -3,7 +3,7 @@ import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement, ReactNode } from "react";
 import { ExtensionSectionFallbackContext } from "../../app/extension-sections.tsx";
 import { OfflineLineContext, StaleNoticeContext } from "../../app/stale-notice-context.ts";
-import type { DispatcherError } from "../../headless/index.ts";
+import { type DispatcherError, EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations, PrimitivesProvider } from "../../index.ts";
 import type { DataTableProps } from "../../primitives.tsx";
@@ -169,15 +169,21 @@ const passwordSection: PlatformComponent = {
   native: { hint: "profile.password.nativeHint", masked: true },
 };
 
-function profileSection(theme: NativeTheme, component: PlatformComponent, title: string) {
+function profileSection(
+  theme: NativeTheme,
+  component: PlatformComponent,
+  title: string,
+  extra: Record<string, unknown> = {},
+  record: Record<string, unknown> = { id: "u-1", email: "ada@example.test" },
+) {
   return inApp(
     theme,
     <GapCollectorProvider collector={createGapCollector()}>
       <ExtensionSectionFallbackContext value={WebOnlySection}>
         <DetailExtensionSection
-          section={{ kind: "extension", title, component, entityName: "user" } as never}
+          section={{ kind: "extension", title, component, entityName: "user", ...extra } as never}
           model={{ entityName: "user", entityId: "u-1", reload: async () => {} } as never}
-          record={{ id: "u-1", email: "ada@example.test" }}
+          record={record}
         />
       </ExtensionSectionFallbackContext>
     </GapCollectorProvider>,
@@ -196,6 +202,22 @@ describe("the profile screen's web-only sections", () => {
     expect(screen.getByTestId("projection-detail-extension-Passwort").textContent).toContain(
       "••••••••",
     );
+  });
+
+  test("an empty value shows the placeholder, not a blank row", () => {
+    render(profileSection(SYSTEM_LOOK(), emailSection, "E-Mail-Adresse", {}, { id: "u-1" }));
+    expect(screen.getByTestId("projection-detail-extension-E-Mail-Adresse").textContent).toContain(
+      EMPTY_VALUE_PLACEHOLDER,
+    );
+  });
+
+  test("a section with a description keeps its card and shows the description", () => {
+    render(
+      profileSection(SYSTEM_LOOK(), emailSection, "E-Mail-Adresse", {
+        description: "Wohin wir schreiben",
+      }),
+    );
+    screen.getByText("Wohin wir schreiben");
   });
 
   test("stay a titled card with the note in the brand look and on Android", () => {

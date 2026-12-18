@@ -513,6 +513,7 @@ describe("the iPhone system look", () => {
       { field: "urgency", display: "badge", badgeToneField: "urgencyTone" },
       { field: "matter", cardTitle: true },
       { field: "note" },
+      { field: "due" },
       { field: "show", display: "button", linkScreenField: "showScreen" },
       { field: "done", display: "button", variant: "primary", linkScreenField: "doneScreen" },
     ],
@@ -524,6 +525,7 @@ describe("the iPhone system look", () => {
         urgencyTone: "bad",
         matter: "Leaking roof",
         note: "Unit 4",
+        due: "2020-03-04T10:00:00.000Z",
         show: "Show",
         showScreen: "demo:screen:case",
         done: "Done",
@@ -581,6 +583,7 @@ describe("the iPhone system look", () => {
     render(dashboardOf(todoPanel, todoRows, navigations));
     const row = await waitFor(() => screen.getByTestId("dashboard-panel-todo-row-0"));
     expect(row.getAttribute("role")).not.toBe("button");
+    expect(row.getAttribute("aria-label")).toMatch(/^Leaking roof, \d+\/\d+\/\d+, Unit 4, Urgent$/);
     fireEvent.click(row);
     expect(navigations).toEqual([]);
   });
@@ -593,6 +596,21 @@ describe("the iPhone system look", () => {
     fireEvent.click(show);
     fireEvent.click(screen.getByTestId("dashboard-panel-todo-row-0-action-done"));
     expect(navigations).toEqual([{ screenId: "case" }, { screenId: "done" }]);
+  });
+
+  test("with a menu but no swipe rows the actions stand as buttons next to the menu-wrapped body", async () => {
+    setPlatformOs("ios");
+    const navigations: unknown[] = [];
+    render(
+      <SystemControlsContext value={{ Menu: MenuStub }}>
+        {dashboardOf(withRowLink, rowsWithOpen, navigations, <span />)}
+      </SystemControlsContext>,
+    );
+    const show = await waitFor(() => screen.getByTestId("dashboard-panel-todo-row-0-action-show"));
+    expect(screen.getByTestId("menu-row").contains(show)).toBe(false);
+    expect(screen.getByTestId("menu-row").textContent).toContain("Leaking roof");
+    fireEvent.click(show);
+    expect(navigations).toEqual([{ screenId: "case" }]);
   });
 
   test("the brand look keeps the card rows with their buttons", async () => {

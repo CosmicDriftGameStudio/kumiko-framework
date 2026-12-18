@@ -133,7 +133,7 @@ function LockPage({
           ) : null}
           <SubmitButton
             testId="app-lock-unlock"
-            label={t("kumiko.native.appLock.unlockFaceId")}
+            label={t("kumiko.native.appLock.unlock")}
             disabled={false}
             busy={busy}
             onPress={onUnlock}
