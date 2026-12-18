@@ -89,7 +89,7 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.nextStepText": "La suite",
   "broadcasts.action.copyStopped": "Copier et corriger",
   "broadcasts.stopped.next":
-    "« Reprendre l’envoi » envoie le même texte à ceux qui n’ont encore rien reçu. Si le texte est faux : copiez-le et corrigez-le, faites approuver la copie, puis annulez définitivement ce message.",
+    "« Reprendre l’envoi » envoie le même texte à ceux qui n’ont encore rien reçu. Si le texte est faux : copiez-le et corrigez-le, faites approuver la copie, puis terminez définitivement ce message.",
   "broadcasts.who.withdrawn": "{name}, {when}",
   "broadcasts.detail.field.notifiedText": "Approbation demandée à",
   "broadcasts.detail.field.subject": "Objet",
@@ -105,7 +105,7 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.action.recall": "Reprendre",
   "broadcasts.action.stop": "Arrêter",
   "broadcasts.action.resume": "Reprendre l'envoi",
-  "broadcasts.action.cancel": "Annuler définitivement",
+  "broadcasts.action.cancel": "Terminer définitivement",
   "broadcasts.action.copy": "Copier",
   "broadcasts.action.copy.done": "Copié comme nouveau brouillon.",
   "broadcasts.action.remove": "Supprimer le brouillon",
@@ -121,7 +121,8 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.stop.confirm": "Arrêter l'envoi maintenant ?",
   "broadcasts.resume.confirm":
     "Reprendre l'envoi ? Tous ceux dont l'e-mail n'est pas encore parti le recevront.",
-  "broadcasts.cancel.confirm": "Annuler définitivement ? Impossible de revenir en arrière.",
+  "broadcasts.cancel.confirm":
+    "Terminer définitivement ? Ceux qui n’ont pas encore le message ne le recevront plus. Impossible de revenir en arrière.",
   "broadcasts.remove.confirm": "Supprimer ce brouillon ?",
   "broadcasts.submit.needsSecondAdmin":
     "Il n'y a qu'un seul opérateur. Une deuxième personne est nécessaire pour valider, l'envoi est donc impossible pour l'instant.",

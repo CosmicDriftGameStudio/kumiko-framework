@@ -110,7 +110,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.detail.field.nextStepText": { en: "What happens next" },
   "broadcasts.action.copyStopped": { en: "Copy and correct" },
   "broadcasts.stopped.next": {
-    en: "“Continue” sends the same text to everyone who has nothing yet. If the text is wrong: copy and correct it, have the copy approved, then cancel this message for good.",
+    en: "“Continue” sends the same text to everyone who has nothing yet. If the text is wrong: copy and correct it, have the copy approved, then end this message for good.",
   },
   "broadcasts.who.withdrawn": { en: "{name}, {when}" },
   "broadcasts.detail.field.notifiedText": { en: "Asked for approval" },
@@ -129,7 +129,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.action.recall": { en: "Take back" },
   "broadcasts.action.stop": { en: "Stop" },
   "broadcasts.action.resume": { en: "Continue" },
-  "broadcasts.action.cancel": { en: "Cancel for good" },
+  "broadcasts.action.cancel": { en: "End for good" },
   "broadcasts.action.copy": { en: "Copy" },
   "broadcasts.action.copy.done": { en: "Copied as a new draft." },
   "broadcasts.action.remove": { en: "Delete draft" },
@@ -148,7 +148,9 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.resume.confirm": {
     en: "Continue sending? Everyone whose email has not gone out yet gets it.",
   },
-  "broadcasts.cancel.confirm": { en: "Cancel for good? This cannot be undone." },
+  "broadcasts.cancel.confirm": {
+    en: "End for good? Everyone without this message will not get it any more. This cannot be undone.",
+  },
   "broadcasts.remove.confirm": { en: "Delete this draft?" },
   "broadcasts.submit.needsSecondAdmin": {
     en: "Only one operator exists. A second person is needed to approve, so this cannot be sent yet.",

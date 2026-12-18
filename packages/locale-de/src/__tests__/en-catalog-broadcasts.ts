@@ -100,7 +100,7 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.nextStepText": "What happens next",
   "broadcasts.action.copyStopped": "Copy and correct",
   "broadcasts.stopped.next":
-    "“Continue” sends the same text to everyone who has nothing yet. If the text is wrong: copy and correct it, have the copy approved, then cancel this message for good.",
+    "“Continue” sends the same text to everyone who has nothing yet. If the text is wrong: copy and correct it, have the copy approved, then end this message for good.",
   "broadcasts.who.withdrawn": "{name}, {when}",
   "broadcasts.detail.field.notifiedText": "Asked for approval",
   "broadcasts.detail.field.subject": "Subject",
@@ -118,7 +118,7 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.action.recall": "Take back",
   "broadcasts.action.stop": "Stop",
   "broadcasts.action.resume": "Continue",
-  "broadcasts.action.cancel": "Cancel for good",
+  "broadcasts.action.cancel": "End for good",
   "broadcasts.action.copy": "Copy",
   "broadcasts.action.copy.done": "Copied as a new draft.",
   "broadcasts.action.remove": "Delete draft",
@@ -133,7 +133,8 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.stop.confirm": "Stop sending now?",
   "broadcasts.resume.confirm":
     "Continue sending? Everyone whose email has not gone out yet gets it.",
-  "broadcasts.cancel.confirm": "Cancel for good? This cannot be undone.",
+  "broadcasts.cancel.confirm":
+    "End for good? Everyone without this message will not get it any more. This cannot be undone.",
   "broadcasts.remove.confirm": "Delete this draft?",
   "broadcasts.submit.needsSecondAdmin":
     "Only one operator exists. A second person is needed to approve, so this cannot be sent yet.",

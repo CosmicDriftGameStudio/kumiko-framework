@@ -89,7 +89,7 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.nextStepText": "Come si prosegue",
   "broadcasts.action.copyStopped": "Copia e correggi",
   "broadcasts.stopped.next":
-    "«Riprendi» invia lo stesso testo a chi non ha ancora ricevuto nulla. Se il testo è sbagliato: copialo e correggilo, fai approvare la copia e annulla definitivamente questo messaggio.",
+    "«Riprendi» invia lo stesso testo a chi non ha ancora ricevuto nulla. Se il testo è sbagliato: copialo e correggilo, fai approvare la copia e termina definitivamente questo messaggio.",
   "broadcasts.who.withdrawn": "{name}, {when}",
   "broadcasts.detail.field.notifiedText": "Approvazione richiesta a",
   "broadcasts.detail.field.subject": "Oggetto",
@@ -105,7 +105,7 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.action.recall": "Ritira",
   "broadcasts.action.stop": "Ferma",
   "broadcasts.action.resume": "Riprendi",
-  "broadcasts.action.cancel": "Annulla definitivamente",
+  "broadcasts.action.cancel": "Termina definitivamente",
   "broadcasts.action.copy": "Copia",
   "broadcasts.action.copy.done": "Copiato come nuova bozza.",
   "broadcasts.action.remove": "Elimina bozza",
@@ -121,7 +121,8 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.stop.confirm": "Fermare l'invio ora?",
   "broadcasts.resume.confirm":
     "Riprendere l'invio? Chi non ha ancora ricevuto l'e-mail la riceverà.",
-  "broadcasts.cancel.confirm": "Annullare definitivamente? Non si può annullare.",
+  "broadcasts.cancel.confirm":
+    "Terminare definitivamente? Chi non ha ancora il messaggio non lo riceverà più. Non si può tornare indietro.",
   "broadcasts.remove.confirm": "Eliminare questa bozza?",
   "broadcasts.submit.needsSecondAdmin":
     "C'è un solo operatore. Serve una seconda persona per approvare, quindi per ora non si può inviare.",

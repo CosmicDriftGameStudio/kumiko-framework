@@ -121,6 +121,7 @@ test("a stopped message can go on or end", async ({ page }) => {
   await signIn(page, SECOND);
   await openMessage(page, "Rechnungen im Januar");
   await expect(page.getByRole("button", { name: "Fortsetzen" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Kopieren und korrigieren" })).toBeVisible();
   await shot(page, "rund-angehalten");
 });
 
@@ -177,7 +178,9 @@ test("stopping a running message asks for a reason", async ({ page }) => {
   await signIn(page, SECOND);
   await openMessage(page, "Jahreswechsel: Ihre Abrechnung");
   await page.getByRole("button", { name: "Anhalten" }).click();
-  await expect(page.getByText("auch E-Mails in der Warteschlange").first()).toBeVisible();
+  await expect(
+    page.getByText("auch E-Mails, die schon zum Versand bereitstehen").first(),
+  ).toBeVisible();
   await shot(page, "rund-anhalten");
 });
 
@@ -196,4 +199,22 @@ test("who got it, after sending", async ({ page }) => {
   await page.getByRole("button", { name: "Wer sie bekommt" }).click();
   await expect(page.getByText("Per E-Mail abgeschickt").first()).toBeVisible();
   await shot(page, "rund-empfaenger-ergebnis");
+});
+
+test("cancelling for good says what it means", async ({ page }) => {
+  await signIn(page, SECOND);
+  await openMessage(page, "Rechnungen im Januar");
+  await page.getByRole("button", { name: "Endgültig beenden" }).click();
+  await expect(page.getByText("bekommt sie dann nicht mehr").first()).toBeVisible();
+  await shot(page, "rund-abbrechen");
+});
+
+// Last on purpose: it takes the approved message back to a draft.
+test("a withdrawn approval stays in the history", async ({ page }) => {
+  await signIn(page, AUTHOR);
+  await openMessage(page, "Jahreswechsel: Ihre Abrechnung");
+  await page.getByRole("button", { name: "Weitere Aktionen" }).first().click();
+  await page.getByRole("menuitem", { name: "Zurücknehmen" }).click();
+  await expect(page.getByText("Freigabe zurückgenommen").first()).toBeVisible();
+  await shot(page, "rund-zurueckgenommen");
 });

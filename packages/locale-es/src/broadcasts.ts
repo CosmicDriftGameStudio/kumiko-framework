@@ -89,7 +89,7 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.nextStepText": "Cómo sigue",
   "broadcasts.action.copyStopped": "Copiar y corregir",
   "broadcasts.stopped.next":
-    "«Continuar» envía el mismo texto a quienes aún no han recibido nada. Si el texto es incorrecto: cópialo y corrígelo, pide la aprobación de la copia y cancela este mensaje definitivamente.",
+    "«Continuar» envía el mismo texto a quienes aún no han recibido nada. Si el texto es incorrecto: cópialo y corrígelo, pide la aprobación de la copia y termina este mensaje definitivamente.",
   "broadcasts.who.withdrawn": "{name}, {when}",
   "broadcasts.detail.field.notifiedText": "Se ha pedido aprobación a",
   "broadcasts.detail.field.subject": "Asunto",
@@ -105,7 +105,7 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.action.recall": "Retirar",
   "broadcasts.action.stop": "Detener",
   "broadcasts.action.resume": "Continuar",
-  "broadcasts.action.cancel": "Cancelar definitivamente",
+  "broadcasts.action.cancel": "Terminar definitivamente",
   "broadcasts.action.copy": "Copiar",
   "broadcasts.action.copy.done": "Copiado como nuevo borrador.",
   "broadcasts.action.remove": "Eliminar borrador",
@@ -121,7 +121,8 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.stop.confirm": "¿Detener el envío ahora?",
   "broadcasts.resume.confirm":
     "¿Continuar el envío? Todos a quienes aún no se envió el correo lo recibirán.",
-  "broadcasts.cancel.confirm": "¿Cancelar definitivamente? No se puede deshacer.",
+  "broadcasts.cancel.confirm":
+    "¿Terminar definitivamente? Quien aún no tiene el mensaje ya no lo recibirá. No se puede deshacer.",
   "broadcasts.remove.confirm": "¿Eliminar este borrador?",
   "broadcasts.submit.needsSecondAdmin":
     "Solo hay un operador. Hace falta una segunda persona para aprobar, así que aún no se puede enviar.",

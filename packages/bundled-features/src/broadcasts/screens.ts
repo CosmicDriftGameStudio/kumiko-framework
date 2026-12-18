@@ -341,8 +341,8 @@ function detailScreen(): ProjectionDetailScreenDefinition {
       ].map((name) => [name, field(name)]),
     ),
     primaryAction: "submit",
-    inlineActions: ["edit", "probe", "recipients", "print"],
-    footerActions: ["approve", "reject", "stop", "copyStopped", "resume", "cancel"],
+    inlineActions: ["edit", "probe", "copyStopped", "recipients", "print"],
+    footerActions: ["approve", "reject", "stop", "resume", "cancel"],
     actions: [
       {
         kind: "drawer",
@@ -359,6 +359,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         icon: "mail",
         handler: BroadcastHandlers.probe,
         payload: { pick: ["id"] },
+        visible: { field: "isEditable", eq: true },
         successMessage: i18nKey("broadcasts.action.probe.done"),
       },
       {
@@ -451,6 +452,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         kind: "writeHandler",
         id: "copyStopped",
         label: i18nKey("broadcasts.action.copyStopped"),
+        icon: "copy",
         handler: BroadcastHandlers.copy,
         payload: { pick: ["id"] },
         style: "secondary",

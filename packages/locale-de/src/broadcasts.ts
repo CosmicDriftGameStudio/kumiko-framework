@@ -66,7 +66,7 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
   "broadcasts.noteForm.done": "Abgelehnt. Die verfassende Person erfährt den Grund.",
   "broadcasts.reasonForm.field": "Grund",
   "broadcasts.reasonForm.help":
-    "Alles, was noch nicht raus ist, wird gestoppt, auch E-Mails in der Warteschlange. Was schon raus ist, bleibt raus. Der Grund bleibt im Protokoll.",
+    "Alles, was noch nicht raus ist, wird gestoppt, auch E-Mails, die schon zum Versand bereitstehen. Was schon raus ist, bleibt raus. Der Grund bleibt im Protokoll.",
   "broadcasts.reasonForm.submit": "Versand anhalten",
   "broadcasts.reasonForm.done": "Angehalten. Per E-Mail bekommt niemand mehr etwas.",
   "broadcasts.detail.field.rejectionNote": "Warum",
@@ -102,7 +102,7 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.nextStepText": "Wie es weitergeht",
   "broadcasts.action.copyStopped": "Kopieren und korrigieren",
   "broadcasts.stopped.next":
-    "„Fortsetzen“ schickt denselben Text an alle, die noch nichts haben. Ist der Text falsch: kopieren und korrigieren, die Kopie freigeben lassen und diese Nachricht endgültig abbrechen.",
+    "„Fortsetzen“ schickt denselben Text an alle, die noch nichts haben. Ist der Text falsch: kopieren und korrigieren, die Kopie freigeben lassen und diese Nachricht endgültig beenden.",
   "broadcasts.who.withdrawn": "{name}, {when}",
   "broadcasts.detail.field.notifiedText": "Um Freigabe gebeten",
   "broadcasts.detail.field.subject": "Betreff",
@@ -118,7 +118,7 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
   "broadcasts.action.recall": "Zurücknehmen",
   "broadcasts.action.stop": "Anhalten",
   "broadcasts.action.resume": "Fortsetzen",
-  "broadcasts.action.cancel": "Endgültig abbrechen",
+  "broadcasts.action.cancel": "Endgültig beenden",
   "broadcasts.action.copy": "Kopieren",
   "broadcasts.action.copy.done": "Als neuer Entwurf kopiert.",
   "broadcasts.action.remove": "Entwurf löschen",
@@ -133,7 +133,8 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
   "broadcasts.stop.confirm": "Versand jetzt anhalten?",
   "broadcasts.resume.confirm":
     "Versand fortsetzen? Alle, deren E-Mail noch nicht rausging, bekommen sie.",
-  "broadcasts.cancel.confirm": "Endgültig abbrechen? Das lässt sich nicht rückgängig machen.",
+  "broadcasts.cancel.confirm":
+    "Endgültig beenden? Wer die Nachricht noch nicht hat, bekommt sie dann nicht mehr. Das lässt sich nicht rückgängig machen.",
   "broadcasts.remove.confirm": "Diesen Entwurf löschen?",
   "broadcasts.submit.needsSecondAdmin":
     "Es gibt nur eine Betreiberperson. Zum Freigeben braucht es eine zweite, darum lässt sich das noch nicht verschicken.",
