@@ -1,6 +1,7 @@
 import {
   type CellEntry,
   type CellView,
+  collectedWhenText,
   type DeliveryMode,
   type DevicesData,
   earliestCollectedAt,
@@ -8,11 +9,9 @@ import {
   hasChannel,
   isInstantCategory,
   isOn,
-  lastCollectedText,
   latestCollectedAt,
   MODE_LABEL_KEYS,
   type NotificationSettingsResult,
-  nextCollectedText,
   type SettingsCategory,
   type TestAnswer,
   tenantsWithBlockedMail,
@@ -442,13 +441,13 @@ function CollectedNotes({ data }: { readonly data: NotificationSettingsResult })
   const now = Temporal.Now.instant();
   const next = earliestCollectedAt(data, data.tenants);
   const latest = latestCollectedAt(data, data.tenants);
-  const last = lastCollectedText(latest?.lastAt ?? null, now, locale, t, latest?.timeZone);
+  const last = collectedWhenText(latest?.lastAt ?? null, now, locale, t, latest?.timeZone);
   return (
     <>
       {next !== null && (
         <Note testID="notification-collected-next">
           {t("delivery.settings.collectedNext", {
-            when: nextCollectedText(next.nextAt, now, locale, t, next.timeZone),
+            when: collectedWhenText(next.nextAt, now, locale, t, next.timeZone),
           })}
         </Note>
       )}

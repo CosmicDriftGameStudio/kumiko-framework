@@ -20,6 +20,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import {
+  createDeclaredI18n,
   hasMailTranslationKey,
   listMailLocales,
   mailT,
@@ -329,7 +330,8 @@ type Collection = {
   readonly registry: Registry;
   readonly tenantId: TenantId;
   readonly boundary: Temporal.Instant;
-  readonly tenantName: string;
+  // Undefined for the system tenant, which has no row; the mail then names the platform.
+  readonly tenantName: string | undefined;
 };
 
 async function removeItem(db: DbConnection, row: CollectedItemRow): Promise<void> {
@@ -574,7 +576,10 @@ async function sendMail(
     }),
     ...(item.link !== undefined && { link: item.link }),
   }));
-  const subjectParams = { workspace: collection.tenantName, count: String(kept.length) };
+  const workspace =
+    collection.tenantName ??
+    createDeclaredI18n(registry).t("delivery.settings.systemTenant", locale);
+  const subjectParams = { workspace, count: String(kept.length) };
 
   const queued = await queueMail(collection, recipientId, idempotencyKey, locale, {
     subject: mailT(
@@ -582,7 +587,11 @@ async function sendMail(
       kept.length === 1 ? SUBJECT_ONE_KEY : "mail.collected.subjectMany",
       subjectParams,
     ),
-    intro: mailT(locale, "mail.collected.intro", subjectParams),
+    intro: mailT(
+      locale,
+      kept.length === 1 ? "mail.collected.introOne" : "mail.collected.introMany",
+      subjectParams,
+    ),
     items: lines,
   });
   if (queued.kind === "refused") {
@@ -689,7 +698,7 @@ export async function collectedMailJob(
     registry,
     tenantId,
     boundary,
-    tenantName: names.get(tenantId) ?? "",
+    tenantName: names.get(tenantId),
   };
   const byRecipient = Map.groupBy(rows, (row) => row.recipientId);
   for (const [recipientId, recipientRows] of byRecipient) {
@@ -741,7 +750,10 @@ export function registerCollectedMail(
     name: "collected-mail",
     trigger: { cron: "*/15 * * * *" },
     perTenant: true,
-    concurrency: "skip",
+    // The platform tenant has people too (system admins), who may choose "collected" there.
+    includeSystemTenant: true,
+    // A run that outlasts the quarter hour must not overlap the next one for the same tenant.
+    maxPerTenant: { limit: 1, onLimit: "defer" },
     handler: (_payload, ctx) => collectedMailJob(ctx, hours, linkFor),
   });
   r.notification({

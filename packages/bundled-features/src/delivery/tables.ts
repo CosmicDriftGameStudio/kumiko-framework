@@ -34,6 +34,8 @@ const DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX = "store_delivery_attempts_tenant_i
 const DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX = "store_delivery_attempts_address_hash_tenant_id_idx";
 const DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX =
   "store_delivery_attempts_tenant_id_idempotency_key_idx";
+const DELIVERY_ATTEMPTS_TENANT_COLLECTED_INTO_INDEX =
+  "store_delivery_attempts_tenant_id_collected_into_idx";
 
 export const deliveryAttemptsTable = pgTable(
   "store_delivery_attempts",
@@ -65,6 +67,7 @@ export const deliveryAttemptsTable = pgTable(
     // Leads with the hash: the SystemAdmin address search filters by hash without a tenant.
     index(DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX).on(t.addressHash, t.tenantId, t.createdAt),
     index(DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX).on(t.tenantId, t.idempotencyKey),
+    index(DELIVERY_ATTEMPTS_TENANT_COLLECTED_INTO_INDEX).on(t.tenantId, t.collectedIntoAttemptId),
   ],
 );
 

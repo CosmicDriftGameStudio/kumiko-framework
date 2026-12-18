@@ -2,12 +2,11 @@ import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
 import {
   collectedTimesText,
+  collectedWhenText,
   earliestCollectedAt,
   isInstantCategory,
-  lastCollectedText,
   latestCollectedAt,
   type NotificationSettingsResult,
-  nextCollectedText,
   type TenantRef,
   tenantsWithBlockedMail,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -84,7 +83,7 @@ function NextCollectedLine({
   const locale = useLocale().locale();
   const { Text } = usePrimitives();
   const earliest = earliestCollectedAt(data, tenants);
-  const when = nextCollectedText(
+  const when = collectedWhenText(
     earliest?.nextAt ?? null,
     Temporal.Now.instant(),
     locale,
@@ -92,7 +91,7 @@ function NextCollectedLine({
     earliest?.timeZone,
   );
   const latest = latestCollectedAt(data, tenants);
-  const last = lastCollectedText(
+  const last = collectedWhenText(
     latest?.lastAt ?? null,
     Temporal.Now.instant(),
     locale,

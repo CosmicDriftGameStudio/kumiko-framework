@@ -9,11 +9,13 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.footerNote.reasonUrgentDespiteCollected":
     'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
   "mail.footerNote.reasonCollected":
-    "You get this email because notifications for you arrive together at fixed times of the day.",
+    "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
-  "mail.collected.intro":
-    "This is what is new in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.introOne":
+    "1 new notification in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.introMany":
+    "{count} new notifications in {workspace}. What you have already read or what is done is left out.",
   "mail.collected.arrived": "Arrived {time}",
   "mail.collected.open": "Open",
   "mail.footerNote.reasonWhenUnread":

@@ -696,6 +696,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Retiré",
   "delivery.error.collected": "En attente de l'e-mail groupé",
   "delivery.error.collected_into": "Dans l'e-mail groupé de {time}",
+  "delivery.error.collectedAt": "En attente de l'e-mail groupé : {when}",
+  "delivery.log.collectedCountOne": "1 notification",
+  "delivery.log.collectedCountMany": "{count} notifications",
   "delivery.error.no_address": "Aucune adresse",
   "delivery.error.unsubscribed": "Désabonné",
   "delivery.error.duplicate_idempotency_key": "Requête en double",
@@ -2017,11 +2020,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",
   "mail.footerNote.reasonCollected":
-    "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes.",
+    "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes. Dans l'application, chaque notification reste affichée tout de suite.",
   "mail.collected.subjectOne": "1 nouvelle notification dans {workspace}",
   "mail.collected.subjectMany": "{count} nouvelles notifications dans {workspace}",
-  "mail.collected.intro":
-    "Voici les nouveautés dans {workspace}. Ce que vous avez déjà lu ou ce qui est terminé n'apparaît plus ici.",
+  "mail.collected.introOne":
+    "1 nouvelle notification dans {workspace}. Ce que vous avez déjà lu ou ce qui est terminé n'apparaît plus ici.",
+  "mail.collected.introMany":
+    "{count} nouvelles notifications dans {workspace}. Ce que vous avez déjà lu ou ce qui est terminé n'apparaît plus ici.",
   "mail.collected.arrived": "Reçu {time}",
   "mail.collected.open": "Ouvrir",
   "mail.footerNote.settingsLinkLocked": "Voir les notifications",

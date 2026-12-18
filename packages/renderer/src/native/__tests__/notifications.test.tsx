@@ -100,7 +100,7 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
     always: [],
     collectedMail: {
       hours: [9, 15],
-      lastAt: null as string | null,
+      lastAtByTenant: {} as Record<string, string>,
       nextAtByTenant: {} as Record<string, string>,
       timeZoneByTenant: {} as Record<string, string>,
     },
@@ -314,7 +314,9 @@ function collectedSettings(
     })),
     collectedMail: {
       hours: [9, 15],
-      lastAt: "2026-12-18T08:00:00Z",
+      lastAtByTenant: Object.fromEntries(
+        tenants.map((tenant) => [tenant.tenantId, "2026-12-18T08:00:00Z"]),
+      ),
       nextAtByTenant,
       timeZoneByTenant: Object.fromEntries(
         tenants.map((tenant) => [tenant.tenantId, "Europe/Berlin"]),

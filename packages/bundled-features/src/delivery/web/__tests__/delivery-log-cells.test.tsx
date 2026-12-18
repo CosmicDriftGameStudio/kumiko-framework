@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   type ColumnRendererProps,
   createStaticLocaleResolver,
@@ -151,6 +151,51 @@ describe("delivery log cells", () => {
         </Wrapper>,
       );
       screen.getByText("Waiting for the combined email");
+    });
+
+    test("a waiting notification names the time the combined email goes out, in its own zone", () => {
+      // 2026-12-18 04:00 UTC is 05:00 in Berlin, so 9:00 is later today.
+      setSystemTime(new Date("2026-12-18T04:00:00Z"));
+      try {
+        const row = {
+          status: "queued",
+          error: "collected",
+          collectedNextAt: "2026-12-18T08:00:00Z",
+          collectedTimeZone: "Europe/Berlin",
+        };
+        render(
+          <Wrapper>
+            <DeliveryErrorCell value="collected" row={row} column={{ field: "error" }} />
+          </Wrapper>,
+        );
+        screen.getByText("Waiting for the combined email: today, 9:00");
+      } finally {
+        setSystemTime();
+      }
+    });
+
+    test("a combined email names how many notifications it holds", () => {
+      const view = render(
+        <Wrapper>
+          <DeliveryErrorCell
+            value={null}
+            row={{ error: null, collectedCount: 1 }}
+            column={{ field: "error" }}
+          />
+        </Wrapper>,
+      );
+      screen.getByText("1 notification");
+      view.unmount();
+      render(
+        <Wrapper>
+          <DeliveryErrorCell
+            value={null}
+            row={{ error: null, collectedCount: 3 }}
+            column={{ field: "error" }}
+          />
+        </Wrapper>,
+      );
+      screen.getByText("3 notifications");
     });
 
     test("a notification inside a combined email names its time and shows what became of that email", () => {

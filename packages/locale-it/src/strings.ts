@@ -682,6 +682,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Ritirato",
   "delivery.error.collected": "In attesa dell'e-mail riepilogativa",
   "delivery.error.collected_into": "Nell'e-mail riepilogativa delle {time}",
+  "delivery.error.collectedAt": "In attesa dell'e-mail riepilogativa: {when}",
+  "delivery.log.collectedCountOne": "1 notifica",
+  "delivery.log.collectedCountMany": "{count} notifiche",
   "delivery.error.no_address": "Nessun indirizzo",
   "delivery.error.unsubscribed": "Disiscritto",
   "delivery.error.duplicate_idempotency_key": "Richiesta duplicata",
@@ -1994,11 +1997,13 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Ricevi questa e-mail subito perché è urgente. Tutto il resto su «{topic}» arriva riepilogato.",
   "mail.footerNote.reasonCollected":
-    "Ricevi questa e-mail perché le tue notifiche arrivano riunite in una sola e-mail a orari fissi.",
+    "Ricevi questa e-mail perché le tue notifiche arrivano riunite in una sola e-mail a orari fissi. Nell'app, ogni notifica resta visibile subito.",
   "mail.collected.subjectOne": "1 nuova notifica in {workspace}",
   "mail.collected.subjectMany": "{count} nuove notifiche in {workspace}",
-  "mail.collected.intro":
-    "Ecco le novità in {workspace}. Ciò che hai già letto o che è fatto non compare più qui.",
+  "mail.collected.introOne":
+    "1 nuova notifica in {workspace}. Ciò che hai già letto o che è fatto non compare più qui.",
+  "mail.collected.introMany":
+    "{count} nuove notifiche in {workspace}. Ciò che hai già letto o che è fatto non compare più qui.",
   "mail.collected.arrived": "Ricevuto {time}",
   "mail.collected.open": "Apri",
   "mail.footerNote.settingsLinkLocked": "Vedi le notifiche",

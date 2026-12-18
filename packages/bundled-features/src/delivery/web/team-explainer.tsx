@@ -1,7 +1,7 @@
 import { useLocale, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import {
   collectedTimesText,
-  nextCollectedText,
+  collectedWhenText,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -68,7 +68,7 @@ export function TeamCollectedExplainer({
   const t = useTranslation();
   const locale = useLocale().locale();
   const { Text } = usePrimitives();
-  const next = nextCollectedText(
+  const next = collectedWhenText(
     collectedMail.nextAt,
     Temporal.Now.instant(),
     locale,

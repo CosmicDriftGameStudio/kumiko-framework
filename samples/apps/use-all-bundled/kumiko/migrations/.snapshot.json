@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T12:52:31.761Z",
+  "generatedAt": "2026-12-18T14:19:26.415Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -6521,6 +6521,10 @@
         {
           "name": "store_delivery_attempts_tenant_id_idempotency_key_idx",
           "columns": ["tenant_id", "idempotency_key"]
+        },
+        {
+          "name": "store_delivery_attempts_tenant_id_collected_into_idx",
+          "columns": ["tenant_id", "collected_into_attempt_id"]
         }
       ],
       "source": "unmanaged"

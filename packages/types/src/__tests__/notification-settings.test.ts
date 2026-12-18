@@ -3,14 +3,13 @@ import {
   agoText,
   type CellEntry,
   collectedTimesText,
+  collectedWhenText,
   earliestCollectedAt,
   groupByPreviousMode,
   isInstantCategory,
   isWeaker,
-  lastCollectedText,
   latestCollectedAt,
   type NotificationSettingsResult,
-  nextCollectedText,
   offersCollectedMail,
   type SettingsChannelState,
   strongerMode,
@@ -208,38 +207,38 @@ describe("collectedTimesText", () => {
   });
 });
 
-describe("nextCollectedText", () => {
+describe("collectedWhenText", () => {
   const zone = "Europe/Berlin";
   const now = Temporal.Instant.from("2026-12-18T10:00:00Z");
 
   test("today and tomorrow name the day word and the clock time of the zone", () => {
-    expect(nextCollectedText("2026-12-18T14:00:00Z", now, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-18T14:00:00Z", now, "de", translate, zone)).toBe(
       "today, 15:00",
     );
-    expect(nextCollectedText("2026-12-19T08:00:00Z", now, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-19T08:00:00Z", now, "de", translate, zone)).toBe(
       "tomorrow, 9:00",
     );
   });
 
   test("the day counts in the zone, not in UTC", () => {
     const lateEvening = Temporal.Instant.from("2026-12-18T23:30:00Z");
-    expect(nextCollectedText("2026-12-19T08:00:00Z", lateEvening, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-19T08:00:00Z", lateEvening, "de", translate, zone)).toBe(
       "today, 9:00",
     );
   });
 
   test("later days show the date, an invalid moment shows nothing", () => {
-    expect(nextCollectedText("2026-12-22T08:00:00Z", now, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-22T08:00:00Z", now, "de", translate, zone)).toBe(
       "22. Dezember, 9:00",
     );
-    expect(nextCollectedText(null, now, "de", translate, zone)).toBe("");
+    expect(collectedWhenText(null, now, "de", translate, zone)).toBe("");
   });
 });
 
 function collectedSettings(
   effective: Record<string, "collected" | "immediate">,
   nextAtByTenant: Record<string, string> = {},
-  lastAt: string | null = null,
+  lastAtByTenant: Record<string, string> = {},
 ): NotificationSettingsResult {
   return {
     currentTenantId: "a",
@@ -247,7 +246,7 @@ function collectedSettings(
     always: [],
     collectedMail: {
       hours: [9, 15],
-      lastAt,
+      lastAtByTenant,
       nextAtByTenant,
       timeZoneByTenant: { a: "Europe/Berlin", b: "America/New_York" },
     },
@@ -294,8 +293,8 @@ describe("earliestCollectedAt", () => {
   test("the same instant reads differently in another zone, which is the zone of the workspace", () => {
     const now = Temporal.Instant.from("2026-12-18T10:00:00Z");
     const next = "2026-12-18T20:00:00Z";
-    expect(nextCollectedText(next, now, "de", translate, "Europe/Berlin")).toBe("today, 21:00");
-    expect(nextCollectedText(next, now, "de", translate, "Pacific/Auckland")).toBe(
+    expect(collectedWhenText(next, now, "de", translate, "Europe/Berlin")).toBe("today, 21:00");
+    expect(collectedWhenText(next, now, "de", translate, "Pacific/Auckland")).toBe(
       "tomorrow, 9:00",
     );
   });
@@ -310,28 +309,28 @@ describe("earliestCollectedAt", () => {
   });
 });
 
-describe("lastCollectedText", () => {
+describe("collectedWhenText past", () => {
   const zone = "Europe/Berlin";
   const now = Temporal.Instant.from("2026-12-18T10:00:00Z");
 
   test("today, yesterday and older days name the clock time of the zone", () => {
-    expect(lastCollectedText("2026-12-18T08:00:00Z", now, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-18T08:00:00Z", now, "de", translate, zone)).toBe(
       "today, 9:00",
     );
-    expect(lastCollectedText("2026-12-17T14:00:00Z", now, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-17T14:00:00Z", now, "de", translate, zone)).toBe(
       "yesterday, 15:00",
     );
-    expect(lastCollectedText("2026-12-10T08:00:00Z", now, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-10T08:00:00Z", now, "de", translate, zone)).toBe(
       "10. Dezember, 9:00",
     );
   });
 
   test("the day counts in the zone, not in UTC; no moment shows nothing", () => {
     const lateEvening = Temporal.Instant.from("2026-12-18T23:30:00Z");
-    expect(lastCollectedText("2026-12-18T08:00:00Z", lateEvening, "de", translate, zone)).toBe(
+    expect(collectedWhenText("2026-12-18T08:00:00Z", lateEvening, "de", translate, zone)).toBe(
       "yesterday, 9:00",
     );
-    expect(lastCollectedText(null, now, "de", translate, zone)).toBe("");
+    expect(collectedWhenText(null, now, "de", translate, zone)).toBe("");
   });
 });
 
@@ -342,18 +341,39 @@ describe("latestCollectedAt", () => {
   ];
   const sent = "2026-12-18T08:00:00Z";
 
-  test("returns the last send with the zone of the first workspace that gets collected mail", () => {
-    const base = collectedSettings({ a: "immediate", b: "collected" }, {}, sent);
+  test("returns the newest send among the chosen workspaces, in the zone of the one that sent it", () => {
+    const base = collectedSettings(
+      { a: "collected", b: "collected" },
+      {},
+      { a: "2026-12-18T08:00:00Z", b: "2026-12-18T20:00:00Z" },
+    );
     expect(latestCollectedAt(base, tenants)).toEqual({
-      lastAt: sent,
+      lastAt: "2026-12-18T20:00:00Z",
       timeZone: "America/New_York",
     });
   });
 
+  test("a workspace that is not chosen or not given does not count", () => {
+    const base = collectedSettings(
+      { a: "collected", b: "immediate" },
+      {},
+      { a: "2026-12-18T08:00:00Z", b: "2026-12-18T20:00:00Z" },
+    );
+    expect(latestCollectedAt(base, tenants)).toEqual({
+      lastAt: "2026-12-18T08:00:00Z",
+      timeZone: "Europe/Berlin",
+    });
+    const both = collectedSettings({ a: "collected", b: "collected" }, {}, { b: sent });
+    expect(latestCollectedAt(both, tenants.slice(0, 1))).toBeNull();
+  });
+
   test("is null without a send or without the choice", () => {
-    expect(latestCollectedAt(collectedSettings({ a: "collected" }, {}, null), tenants)).toBeNull();
+    expect(latestCollectedAt(collectedSettings({ a: "collected" }, {}), tenants)).toBeNull();
     expect(
-      latestCollectedAt(collectedSettings({ a: "immediate", b: "immediate" }, {}, sent), tenants),
+      latestCollectedAt(
+        collectedSettings({ a: "immediate", b: "immediate" }, {}, { a: sent, b: sent }),
+        tenants,
+      ),
     ).toBeNull();
   });
 });

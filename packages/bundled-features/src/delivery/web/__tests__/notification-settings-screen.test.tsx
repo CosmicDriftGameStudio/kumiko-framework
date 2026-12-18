@@ -130,7 +130,7 @@ function fakeServer(options: {
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
     collectedMail: {
       hours: [9, 15],
-      lastAt: "2026-12-18T08:00:00Z",
+      lastAtByTenant: { t1: "2026-12-18T08:00:00Z" },
       nextAtByTenant: { t1: "2026-12-18T14:00:00Z", t2: "2026-12-19T08:00:00Z" },
       timeZoneByTenant: { t1: "Europe/Berlin", t2: "Europe/Berlin" },
     },

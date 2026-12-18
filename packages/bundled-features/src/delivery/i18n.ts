@@ -188,6 +188,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.modeHint.collectedList": {
     en: "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
   },
+  "delivery.error.collectedAt": { en: "Waiting for the combined email: {when}" },
+  "delivery.log.collectedCountOne": { en: "1 notification" },
+  "delivery.log.collectedCountMany": { en: "{count} notifications" },
   "delivery.settings.collectedNext": { en: "Next combined email: {when}" },
   "delivery.settings.collectedLast": { en: "Last combined email: {when}" },
   "delivery.settings.timesAnd": { en: "and" },

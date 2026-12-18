@@ -22,6 +22,11 @@ import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
 import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, type DeliveryStatusValue } from "../constants.ts";
+import {
+  type CollectedWaiting,
+  loadCollectedCounts,
+  loadCollectedWaiting,
+} from "../log-collected.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
@@ -39,6 +44,13 @@ export type DeliveryLogRow = {
   confirmed: boolean | null;
   createdAt: Temporal.Instant;
   collectedIntoAttemptId: string | null;
+};
+
+// What the log says beyond the row: how many notifications a collected mail holds, and when a
+// waiting notification goes out.
+export type CollectedExtras = {
+  readonly counts?: ReadonlyMap<string, number>;
+  readonly waiting?: ReadonlyMap<string, CollectedWaiting>;
 };
 
 // The collected mail a notification went out in, as it stands now.
@@ -152,12 +164,18 @@ export async function toClientRow(
   displayNames: ReadonlyMap<string, string>,
   typeLabel: (type: string) => string = (type) => type,
   collectedInto: ReadonlyMap<string, CollectedIntoInfo> = new Map(),
+  collectedExtras: CollectedExtras = {},
 ) {
   const address =
     row.recipientAddress !== null
       ? await decryptStoredPii(row.recipientAddress, "recipientAddress", "delivery-log")
       : null;
   const name = row.recipientId !== null ? displayNames.get(row.recipientId) : undefined;
+  // Only a row that still waits for the combined email has a time to show.
+  const waitingFor =
+    row.status === "queued" && row.error === "collected"
+      ? collectedExtras.waiting?.get(row.tenantId)
+      : undefined;
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -173,6 +191,9 @@ export async function toClientRow(
     confirmed: row.confirmed,
     createdAt: row.createdAt,
     collectedIntoAttemptId: row.collectedIntoAttemptId,
+    collectedCount: collectedExtras.counts?.get(row.id) ?? null,
+    collectedNextAt: waitingFor?.nextAt ?? null,
+    collectedTimeZone: waitingFor?.timeZone ?? null,
     collectedInto:
       row.collectedIntoAttemptId === null
         ? null
@@ -314,9 +335,22 @@ export const logQuery = definePagedQueryHandler({
     const displayNames = await loadDisplayNames(db, ctx.registry, rows);
     const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
     const collectedInto = await loadCollectedInto(db, rows);
+    const extras: CollectedExtras = {
+      counts: await loadCollectedCounts(db, rows),
+      waiting: await loadCollectedWaiting(
+        {
+          db,
+          registry: ctx.registry,
+          configResolver: ctx.services.configResolver,
+          userId: query.user.id,
+          now: ctx.tz.now(),
+        },
+        rows,
+      ),
+    };
     return {
       rows: await Promise.all(
-        rows.map((row) => toClientRow(row, displayNames, typeLabel, collectedInto)),
+        rows.map((row) => toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
       ),
       nextCursor,
     };

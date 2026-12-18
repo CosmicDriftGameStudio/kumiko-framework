@@ -684,6 +684,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Zurückgezogen",
   "delivery.error.collected": "Wartet auf die gesammelte E-Mail",
   "delivery.error.collected_into": "In der gesammelten E-Mail von {time}",
+  "delivery.error.collectedAt": "Wartet auf die gesammelte E-Mail: {when}",
+  "delivery.log.collectedCountOne": "1 Mitteilung",
+  "delivery.log.collectedCountMany": "{count} Mitteilungen",
   "delivery.error.no_address": "Keine Adresse",
   "delivery.error.unsubscribed": "Abgemeldet",
   "delivery.error.duplicate_idempotency_key": "Doppelte Anfrage",
@@ -2000,11 +2003,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Du bekommst diese E-Mail sofort, weil sie dringend ist. Alles andere zu „{topic}“ kommt gesammelt.",
   "mail.footerNote.reasonCollected":
-    "Du bekommst diese E-Mail, weil Mitteilungen für dich gesammelt zu festen Uhrzeiten kommen.",
+    "Du bekommst diese E-Mail, weil Mitteilungen für dich gesammelt zu festen Uhrzeiten kommen. In der App steht jede Mitteilung weiter sofort.",
   "mail.collected.subjectOne": "1 neue Mitteilung in {workspace}",
   "mail.collected.subjectMany": "{count} neue Mitteilungen in {workspace}",
-  "mail.collected.intro":
-    "Das ist neu in {workspace}. Was du schon gelesen hast oder was erledigt ist, steht hier nicht mehr.",
+  "mail.collected.introOne":
+    "1 neue Mitteilung in {workspace}. Was du schon gelesen hast oder was erledigt ist, steht hier nicht mehr.",
+  "mail.collected.introMany":
+    "{count} neue Mitteilungen in {workspace}. Was du schon gelesen hast oder was erledigt ist, steht hier nicht mehr.",
   "mail.collected.arrived": "Eingegangen {time}",
   "mail.collected.open": "Öffnen",
   "mail.footerNote.settingsLinkLocked": "Mitteilungen ansehen",

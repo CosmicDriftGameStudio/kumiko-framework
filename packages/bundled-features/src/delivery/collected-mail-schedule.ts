@@ -13,7 +13,7 @@ import { deliveryAttemptsTable } from "./tables.ts";
 const TENANT_TIMEZONE_KEY = "tenant:config:timezone";
 
 // A tenant's zone as its own jobs see it: the config cascade of that tenant, else UTC.
-async function zoneOfTenant(
+export async function zoneOfTenant(
   db: DbConnection | TenantDb,
   registry: Registry,
   configResolver: ConfigResolver | undefined,
@@ -26,13 +26,13 @@ async function zoneOfTenant(
   return typeof zone === "string" && isValidIanaTimeZone(zone) ? zone : "UTC";
 }
 
-// The newest collected mail that went out to the person in any of their tenants, as an ISO instant.
-async function lastCollectedMailAt(
+// The newest collected mail that went out to the person from each tenant, as ISO instants.
+async function lastCollectedMailAtByTenant(
   db: DbConnection | TenantDb,
   userId: string,
   tenantIds: readonly TenantId[],
-): Promise<string | null> {
-  const [newest] = await selectMany<{ createdAt: Temporal.Instant }>(
+): Promise<Record<string, string>> {
+  const sent = await selectMany<{ tenantId: string; createdAt: Temporal.Instant }>(
     db,
     deliveryAttemptsTable,
     {
@@ -41,9 +41,11 @@ async function lastCollectedMailAt(
       notificationType: COLLECTED_MAIL_NOTIFICATION,
       status: "sent",
     },
-    { fields: ["createdAt"], orderBy: { col: "createdAt", direction: "desc" }, limit: 1 },
+    { fields: ["tenantId", "createdAt"], orderBy: { col: "createdAt", direction: "desc" } },
   );
-  return newest === undefined ? null : newest.createdAt.toString();
+  const newest: Record<string, string> = {};
+  for (const row of sent) newest[row.tenantId] ??= row.createdAt.toString();
+  return newest;
 }
 
 // The next collection time and the zone it is counted in, for each tenant of the person.
@@ -72,7 +74,7 @@ export async function collectedMailByTenant(args: {
   );
   return {
     hours,
-    lastAt: await lastCollectedMailAt(db, userId, tenantIds),
+    lastAtByTenant: await lastCollectedMailAtByTenant(db, userId, tenantIds),
     nextAtByTenant: Object.fromEntries(
       zones.map(([tenantId, zone]) => [
         tenantId,

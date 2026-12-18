@@ -680,6 +680,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Retirado",
   "delivery.error.collected": "Espera al correo reunido",
   "delivery.error.collected_into": "En el correo reunido de las {time}",
+  "delivery.error.collectedAt": "Espera al correo reunido: {when}",
+  "delivery.log.collectedCountOne": "1 notificación",
+  "delivery.log.collectedCountMany": "{count} notificaciones",
   "delivery.error.no_address": "Sin dirección",
   "delivery.error.unsubscribed": "Dado de baja",
   "delivery.error.duplicate_idempotency_key": "Solicitud duplicada",
@@ -1993,11 +1996,13 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Recibes este correo al instante porque es urgente. Todo lo demás sobre «{topic}» llega reunido.",
   "mail.footerNote.reasonCollected":
-    "Recibes este correo porque tus notificaciones llegan reunidas en un solo correo a horas fijas.",
+    "Recibes este correo porque tus notificaciones llegan reunidas en un solo correo a horas fijas. En la aplicación, cada notificación sigue apareciendo al instante.",
   "mail.collected.subjectOne": "1 notificación nueva en {workspace}",
   "mail.collected.subjectMany": "{count} notificaciones nuevas en {workspace}",
-  "mail.collected.intro":
-    "Esto es lo nuevo en {workspace}. Lo que ya has leído o lo que está hecho ya no aparece aquí.",
+  "mail.collected.introOne":
+    "1 notificación nueva en {workspace}. Lo que ya has leído o lo que está hecho ya no aparece aquí.",
+  "mail.collected.introMany":
+    "{count} notificaciones nuevas en {workspace}. Lo que ya has leído o lo que está hecho ya no aparece aquí.",
   "mail.collected.arrived": "Recibido {time}",
   "mail.collected.open": "Abrir",
   "mail.footerNote.settingsLinkLocked": "Ver notificaciones",

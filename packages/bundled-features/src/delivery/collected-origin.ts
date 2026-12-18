@@ -19,7 +19,71 @@ export type CollectedOrigin = z.infer<typeof collectedOriginSchema>;
 const nonEmptyString = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 
+type Template = (
+  data: Record<string, unknown>,
+  context: NotificationTemplateContext,
+) => Record<string, unknown>;
+
+function renderOrElse(
+  template: Template | undefined,
+  data: Readonly<Record<string, unknown>>,
+  context: NotificationTemplateContext | undefined,
+  fallback: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  if (template === undefined || context === undefined) return fallback;
+  try {
+    return template({ ...data }, context);
+  } catch {
+    // skip: a template that cannot render here leaves the line to its fallback
+    return fallback;
+  }
+}
+
+const wordsOf = (title: string | undefined, text: string | undefined) => ({
+  ...(title !== undefined && { title }),
+  ...(text !== undefined && { text }),
+});
+
+// The app's own mail template decides what the mail may say: wording of the list stays out.
+function ownMailWords(
+  template: Template,
+  data: Readonly<Record<string, unknown>>,
+  context: NotificationTemplateContext | undefined,
+) {
+  const own = renderOrElse(template, data, context, {});
+  return {
+    mailTemplate: true,
+    ...wordsOf(nonEmptyString(own["title"]), nonEmptyString(own["body"])),
+  };
+}
+
+// A mail defined by `template`/`localizedTemplate` says only what its declared variables carry.
+function declaredVariableWords(
+  declared: Readonly<Record<string, unknown>> | undefined,
+  data: Readonly<Record<string, unknown>>,
+) {
+  return {
+    mailTemplate: true,
+    ...wordsOf(
+      declared?.["title"] !== undefined ? nonEmptyString(data["title"]) : undefined,
+      declared?.["body"] !== undefined ? nonEmptyString(data["body"]) : undefined,
+    ),
+  };
+}
+
 // Title and text as the in-app list shows them (its template, else the call's own title and body).
+function inAppWords(
+  template: Template | undefined,
+  data: Readonly<Record<string, unknown>>,
+  context: NotificationTemplateContext | undefined,
+) {
+  const shown = renderOrElse(template, data, context, data);
+  return wordsOf(
+    nonEmptyString(shown["title"]) ?? nonEmptyString(data["title"]),
+    nonEmptyString(shown["body"]) ?? nonEmptyString(data["body"]),
+  );
+}
+
 export function collectedOriginOf(
   registry: Registry,
   notificationType: string,
@@ -27,46 +91,19 @@ export function collectedOriginOf(
   context: NotificationTemplateContext | undefined,
 ): CollectedOrigin | undefined {
   if (data === undefined) return undefined;
-  const templates = registry.getAllNotifications().get(notificationType)?.templates;
+  const definition = registry.getAllNotifications().get(notificationType);
+  const templates = definition?.templates;
   const url = nonEmptyString(data["url"]);
   const link = {
     ...(url !== undefined && { url }),
     ...(data["target"] !== undefined && { target: data["target"] }),
   };
-  // The app's own mail template decides what the mail may say: wording of the list stays out.
   const mailTemplate = templates?.[EMAIL_CHANNEL_NAME];
-  if (mailTemplate !== undefined) {
-    let own: Readonly<Record<string, unknown>> = {};
-    if (context !== undefined) {
-      try {
-        own = mailTemplate({ ...data }, context);
-      } catch {
-        // skip: a template that cannot render here leaves the line with the name of its kind only
-      }
-    }
-    const title = nonEmptyString(own["title"]);
-    const text = nonEmptyString(own["body"]);
-    return {
-      ...link,
-      mailTemplate: true,
-      ...(title !== undefined && { title }),
-      ...(text !== undefined && { text }),
-    };
-  }
-  const inApp = templates?.[IN_APP_CHANNEL_NAME];
-  let shown: Readonly<Record<string, unknown>> = data;
-  if (inApp !== undefined && context !== undefined) {
-    try {
-      shown = inApp({ ...data }, context);
-    } catch {
-      // skip: a template that cannot render here leaves the line to the call's own title and body
-    }
-  }
-  const title = nonEmptyString(shown["title"]) ?? nonEmptyString(data["title"]);
-  const text = nonEmptyString(shown["body"]) ?? nonEmptyString(data["body"]);
-  return {
-    ...link,
-    ...(title !== undefined && { title }),
-    ...(text !== undefined && { text }),
-  };
+  const words =
+    mailTemplate !== undefined
+      ? ownMailWords(mailTemplate, data, context)
+      : definition?.template !== undefined
+        ? declaredVariableWords(definition.variables, data)
+        : inAppWords(templates?.[IN_APP_CHANNEL_NAME], data, context);
+  return { ...link, ...words };
 }

@@ -75,6 +75,9 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Withdrawn",
   "delivery.error.collected": "Waiting for the combined email",
   "delivery.error.collected_into": "In the combined email from {time}",
+  "delivery.error.collectedAt": "Waiting for the combined email: {when}",
+  "delivery.log.collectedCountOne": "1 notification",
+  "delivery.log.collectedCountMany": "{count} notifications",
   "delivery.error.not_a_member": "Person is no longer a member",
   "delivery.error.recipient_deleted": "Person was deleted",
   "delivery.error.undeliverable": "The mailbox does not exist or accepts nothing",
@@ -205,11 +208,13 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonUrgentDespiteCollected":
     'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
   "mail.footerNote.reasonCollected":
-    "You get this email because notifications for you arrive together at fixed times of the day.",
+    "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
-  "mail.collected.intro":
-    "This is what is new in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.introOne":
+    "1 new notification in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.introMany":
+    "{count} new notifications in {workspace}. What you have already read or what is done is left out.",
   "mail.collected.arrived": "Arrived {time}",
   "mail.collected.open": "Open",
   "mail.footerNote.reasonWhenUnread":
