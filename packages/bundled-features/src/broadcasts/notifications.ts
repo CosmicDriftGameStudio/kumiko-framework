@@ -6,6 +6,7 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { listMailLocales } from "@cosmicdrift/kumiko-framework/i18n";
+import { mailParagraph } from "../shared/index.ts";
 import {
   BROADCAST_OPERATOR_NEWS_CATEGORY,
   BROADCAST_TTL_MINUTES,
@@ -31,7 +32,7 @@ const MESSAGE_VARIABLES: TemplateVariables = {
 // The operator writes one text in one language, so every mail locale gets the same body: the
 // renderer has no locale fallback and would otherwise skip a recipient with another language.
 function messageTemplate(): NotificationLocalizedTemplate {
-  const body = '<p style="white-space:pre-line">{{text}}</p>';
+  const body = mailParagraph("{text}");
   return Object.fromEntries(
     ["en", ...listMailLocales().filter((locale) => locale !== "en")].map((locale) => [
       locale,

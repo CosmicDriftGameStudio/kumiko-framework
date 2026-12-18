@@ -165,7 +165,7 @@ export const broadcastDetailQuery = defineQueryHandler({
       countText: text(frozen ? "broadcasts.count.frozen" : "broadcasts.count.now", {
         n: n(countNow),
       }),
-      tenantsText: [...new Set(reachedTenantIds)].map((id) => tenantNames.get(id) ?? id).join("\n"),
+      tenantsText: [...new Set(reachedTenantIds)].map((id) => tenantNames.get(id) ?? id).join(", "),
       excludedText: excludedSentence(excluded, tenantNames, text),
       ...actorTexts(row, names, text, ctx),
       stopReason: row.stopReason ?? "",
