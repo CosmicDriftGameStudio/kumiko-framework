@@ -92,7 +92,7 @@ const probe = defineFeature("hours-probe", (r) => {
 
 async function startStack(
   collectedMailHours: readonly number[] | undefined,
-  defaultLocale?: string,
+  { defaultLocale, withUsers = true }: { defaultLocale?: string; withUsers?: boolean } = {},
 ): Promise<{
   stack: TestStack;
   service: DeliveryService;
@@ -101,7 +101,7 @@ async function startStack(
   const stack = await setupTestStack({
     features: [
       createConfigFeature(),
-      createUserFeature(),
+      ...(withUsers ? [createUserFeature()] : []),
       createTenantFeature(),
       createDeliveryFeature(collectedMailHours === undefined ? {} : { collectedMailHours }),
       createChannelInAppFeature(),
@@ -129,7 +129,7 @@ async function startStack(
       };
     },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
+  if (withUsers) await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
@@ -324,13 +324,61 @@ describe("an app with the default collection times", () => {
   });
 });
 
+async function collectedMailOf(
+  stack: TestStack,
+  service: DeliveryService,
+  userId: string,
+  title: string,
+  defaultLocale?: string,
+) {
+  const systemUser = createSystemUser(tenantId);
+  const jobContext = (): JobContext =>
+    ({
+      ...createDeliveryJobContext({
+        stack,
+        tenantId,
+        cipher,
+        ...(defaultLocale !== undefined && { defaultLocale }),
+      }),
+      systemUser,
+      tz: createTzContext({
+        tenant: "UTC",
+        clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
+      }),
+      notify: (type: string, options: Record<string, unknown>) =>
+        service.notify(type, options, systemUser, tenantId),
+    }) as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
+  const runQueued = async (name: string) => {
+    for (const job of queued.filter((entry) => entry.name === name)) {
+      await deliverySendJob(job.payload, jobContext());
+    }
+  };
+
+  setSystemTime(new Date("2026-06-10T04:00:00Z"));
+  queued.length = 0;
+  await service.notify(
+    NINETEEN_HOURS,
+    { to: userId, data: { title, body: "Text" } },
+    systemUser,
+    tenantId,
+  );
+  await runQueued(DeliveryJobs.send);
+
+  transport.sent.length = 0;
+  setSystemTime(new Date("2026-06-10T08:30:00Z"));
+  queued.length = 0;
+  await collectedMailJob(jobContext(), [8, 12, 16]);
+  await runQueued(DeliveryJobs.send);
+  return transport.sent.filter((entry) => entry.to === `${userId}@mail.test`);
+}
+
 describe("an app whose default language is German", () => {
   let stack: TestStack;
   let service: DeliveryService;
 
   beforeAll(async () => {
     localeDe();
-    ({ stack, service } = await startStack([8, 12, 16], "de"));
+    ({ stack, service } = await startStack([8, 12, 16], { defaultLocale: "de" }));
   });
   afterAll(async () => {
     await stack.cleanup();
@@ -339,43 +387,33 @@ describe("an app whose default language is German", () => {
   test("a person and an administration without a language get the collected mail in German", async () => {
     const userId = await newMember(stack);
     expect((await choose(stack, userId)).ok).toBe(true);
-    const systemUser = createSystemUser(tenantId);
-    const jobContext = (): JobContext =>
-      ({
-        ...createDeliveryJobContext({ stack, tenantId, cipher, defaultLocale: "de" }),
-        systemUser,
-        tz: createTzContext({
-          tenant: "UTC",
-          clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
-        }),
-        notify: (type: string, options: Record<string, unknown>) =>
-          service.notify(type, options, systemUser, tenantId),
-      }) as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
-    const runQueued = async (name: string) => {
-      for (const job of queued.filter((entry) => entry.name === name)) {
-        await deliverySendJob(job.payload, jobContext());
-      }
-    };
-
-    setSystemTime(new Date("2026-06-10T04:00:00Z"));
-    queued.length = 0;
-    await service.notify(
-      NINETEEN_HOURS,
-      { to: userId, data: { title: "Neunzehn", body: "Text" } },
-      systemUser,
-      tenantId,
-    );
-    await runQueued(DeliveryJobs.send);
-
-    transport.sent.length = 0;
-    setSystemTime(new Date("2026-06-10T08:30:00Z"));
-    queued.length = 0;
-    await collectedMailJob(jobContext(), [8, 12, 16]);
-    await runQueued(DeliveryJobs.send);
-
-    const [mail] = transport.sent.filter((entry) => entry.to === `${userId}@mail.test`);
+    const [mail] = await collectedMailOf(stack, service, userId, "Neunzehn", "de");
     expect(mail?.subject).toBe("1 neue Mitteilung in Acme");
     expect(mail?.html).toContain("Eingegangen");
+  });
+});
+
+describe("an app without the user feature", () => {
+  let stack: TestStack;
+  let service: DeliveryService;
+
+  beforeAll(async () => {
+    ({ stack, service } = await startStack([8, 12, 16], { withUsers: false }));
+  });
+  afterAll(async () => {
+    await stack.cleanup();
+  });
+
+  test("the collected mail goes out all the same", async () => {
+    const userId = crypto.randomUUID();
+    await seedTenantMembership(stack.db, { userId, tenantId, roles: ["Member"] });
+    expect((await choose(stack, userId)).ok).toBe(true);
+    const mails = await collectedMailOf(stack, service, userId, "Nineteen");
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.html).toContain("Nineteen");
+    expect(
+      await selectMany(stack.db, deliveryCollectedItemsTable, { recipientId: userId }),
+    ).toHaveLength(0);
   });
 });
 

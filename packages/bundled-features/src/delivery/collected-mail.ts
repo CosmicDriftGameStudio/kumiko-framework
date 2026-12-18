@@ -49,6 +49,7 @@ import {
   wasReadInApp,
 } from "./jobs.ts";
 import { isDeliveryChannelStopped } from "./kill-switch.ts";
+import { hasUserFeature } from "./member-settings-data.ts";
 import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
 import { readOwnEmail } from "./own-address.ts";
@@ -495,7 +496,10 @@ async function collectForRecipient(
   const language = resolveMailLocale(context.locale);
   const basics: MailBasics = {
     // Once per person and run: the address may have changed since the items were queued.
-    currentAddress: await readOwnEmail(db, recipientId, "delivery:collected-mail-recheck"),
+    // Without the user feature there is no user table to ask; the sealed address is checked anyway.
+    currentAddress: hasUserFeature(registry)
+      ? await readOwnEmail(db, recipientId, "delivery:collected-mail-recheck")
+      : undefined,
     context,
     locale: hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en",
     labelOf: createNotificationLabeller(registry, context.locale),
