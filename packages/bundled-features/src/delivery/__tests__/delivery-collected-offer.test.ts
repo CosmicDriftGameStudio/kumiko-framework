@@ -41,9 +41,11 @@ const modeWith = (collectedHours: readonly number[]) =>
     entry,
     rows: [
       {
+        userId: "u1",
         notificationType: TYPE,
         channel: EMAIL_CHANNEL_NAME,
         enabled: true,
+        onlyUnread: false,
         collected: true,
       },
     ],

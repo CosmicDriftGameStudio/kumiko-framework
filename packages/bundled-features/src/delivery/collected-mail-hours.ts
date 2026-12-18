@@ -1,5 +1,5 @@
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
-import { collectRendererPlugins } from "../renderer-foundation/index.ts";
+import { hasMailRenderer } from "../renderer-foundation/contract.ts";
 import { findExtensionOptions } from "../shared/index.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS } from "./constants.ts";
 
@@ -28,10 +28,7 @@ function isCollectedHoursOptions(candidate: unknown): candidate is CollectedHour
 // The collected mail is a stored template: without a mail renderer nobody could build it, so the
 // choice is not offered and an older stored choice sends at once.
 export function collectedMailHoursOf(registry: Registry): readonly number[] {
-  const canRenderMail = collectRendererPlugins(registry).some((plugin) =>
-    plugin.kinds.includes("mail"),
-  );
-  return canRenderMail ? collectionScheduleOf(registry) : [];
+  return hasMailRenderer(registry) ? collectionScheduleOf(registry) : [];
 }
 
 // The configured hours for showing the next collection time, whether or not the app offers it.
