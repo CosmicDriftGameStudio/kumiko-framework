@@ -2,6 +2,11 @@ import type { FetchLike } from "../live/index.ts";
 import { scheduleWithTimeout } from "./schedule-with-timeout.ts";
 import { NetworkUnreachableError } from "./server-access.ts";
 
+/** The query timeout ended a request that may have reached the server; the outbox counts it as an attempt and does not stop the queue for it. */
+export class RequestTimedOutError extends NetworkUnreachableError {
+  readonly timedOut = true;
+}
+
 export const QUERY_TIMEOUT_MS = 20_000;
 
 // Only pure reads may be cut off: a write, an upload or `/api/batch` that ran on the server must not look
@@ -64,7 +69,7 @@ export function withQueryTimeout(
       });
     } catch (error) {
       // What fetch throws when the network fails; an AbortError would read as the user's cancel, and the outbox retries this one.
-      if (timedOut) throw new NetworkUnreachableError(`Query timed out after ${ms} ms`);
+      if (timedOut) throw new RequestTimedOutError(`Query timed out after ${ms} ms`);
       throw error;
     } finally {
       cancel();

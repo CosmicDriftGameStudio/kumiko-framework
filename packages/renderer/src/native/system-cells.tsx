@@ -200,7 +200,8 @@ export type NativeCellProps = {
   readonly destructive?: boolean;
   /** The title in the accent colour: a cell that starts something. */
   readonly accent?: boolean;
-  readonly onPress: () => void;
+  /** Without it the row only shows: no button role for screen readers. */
+  readonly onPress?: () => void;
   readonly testID?: string;
 };
 

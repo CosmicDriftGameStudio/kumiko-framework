@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
-mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 34 });
 await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
 const { useSearchCapsuleInset } = await import("../search-capsule-inset.ts");
@@ -31,7 +31,7 @@ function inset(os: "ios" | "android", brandLook: boolean, hasSearch: boolean): s
 }
 
 describe("the room below a page for the floating search capsule", () => {
-  test("the iPhone system look with a search leaves the capsule height (plus the bottom safe area)", () => {
+  test("the iPhone system look with a search leaves the capsule height, without the safe area the scroll view adds itself", () => {
     expect(inset("ios", false, true)).toBe("64");
   });
 

@@ -159,11 +159,16 @@ export function isEmptyField(
 }
 
 /** The fields the header already shows (title, status badges, subtitle parts, metric tiles); the body need not repeat them. */
-export function headerFieldKeysOf(screen: ProjectionDetailScreenWithTarget): ReadonlySet<string> {
+export function headerFieldKeysOf(
+  screen: ProjectionDetailScreenWithTarget,
+  shownMetrics: ProjectionDetailScreenWithTarget["metrics"],
+): ReadonlySet<string> {
   const keys = new Set<string>();
   const { header } = screen;
-  // A figure tile above the sections already names its field; the section row would only say it twice.
-  for (const metric of screen.metrics ?? []) keys.add(metric.field);
+  // Only a tile that is drawn names its field; one hidden on the phone or by its tab or condition would leave the field nowhere.
+  for (const metric of shownMetrics ?? []) {
+    if (metric.hideOnNarrow !== true) keys.add(metric.field);
+  }
   if (screen.recordTitleField !== undefined) keys.add(screen.recordTitleField);
   if (header === undefined) return keys;
   keys.add(header.title);

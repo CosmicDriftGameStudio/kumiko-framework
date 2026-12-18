@@ -1113,6 +1113,22 @@ describe("NativeProjectionDetail in the iPhone system look", () => {
     screen.getByTestId("projection-detail-metric-total");
   });
 
+  test("a field whose metric tile is hidden on the phone stays in its section", async () => {
+    setPlatformOs("ios");
+    const hiddenTile: ProjectionDetailScreenDefinition = {
+      ...recordScreen,
+      metrics: [{ field: "total", label: "Total", hideOnNarrow: true }],
+    };
+    render(
+      inNativeDetail(
+        newCalls(),
+        <NativeProjectionDetail schema={schema} screen={hiddenTile} entityId="c-1" />,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-field-total"));
+    expect(screen.queryByTestId("projection-detail-metric-total")).toBeNull();
+  });
+
   test("a visible section whose fields are all empty keeps its title above its actions", async () => {
     setPlatformOs("ios");
     render(

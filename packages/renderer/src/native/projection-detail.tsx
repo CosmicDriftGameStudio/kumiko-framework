@@ -135,7 +135,7 @@ function shownGroupsOf(
   model: NativeDetailModel,
   system: boolean,
 ): FieldGroups {
-  const duplicates = system ? headerFieldKeysOf(model.screen) : undefined;
+  const duplicates = system ? headerFieldKeysOf(model.screen, model.metrics) : undefined;
   return groups
     .map((group) =>
       duplicates === undefined

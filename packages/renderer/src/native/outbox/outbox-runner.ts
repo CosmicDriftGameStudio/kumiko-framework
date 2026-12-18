@@ -1,6 +1,7 @@
 import { FileUploadFailedError } from "../../file-upload.ts";
 import type { Dispatcher, DispatcherError } from "../../headless/index.ts";
 import type { NativeFileServer } from "../file-server.ts";
+import { RequestTimedOutError } from "../query-timeout.ts";
 import { NetworkUnreachableError } from "../server-access.ts";
 import type { DeviceFile } from "../system-controls.ts";
 import {
@@ -12,8 +13,17 @@ import {
 
 export type OutboxSendOutcome =
   | "sent"
-  /** `noNetwork` ends the pass: the next items would only hit the same missing connection. */
-  | { readonly retry: true; readonly noNetwork?: true }
+  /**
+   * `noNetwork` ends the pass: the next items would only hit the same missing connection.
+   * `cutOff` (a timeout or abort with the network up) counts as an attempt and lets the younger items go on; after `OUTBOX_CUT_OFF_ATTEMPTS` the item fails.
+   * `serverDown` (5xx, 408) names the server as the reason in the list.
+   */
+  | {
+      readonly retry: true;
+      readonly noNetwork?: true;
+      readonly cutOff?: true;
+      readonly serverDown?: true;
+    }
   | { readonly failed: string };
 
 export type OutboxSendContext = {
@@ -28,6 +38,8 @@ export type OutboxSendContext = {
 export type OutboxSender = (item: OutboxItem, ctx: OutboxSendContext) => Promise<OutboxSendOutcome>;
 
 export const OUTBOX_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
+/** Cut-off requests one item may collect before it is listed as not sent, so a request that always hangs cannot hold the queue forever. */
+export const OUTBOX_CUT_OFF_ATTEMPTS = 5;
 export const OUTBOX_UNEXPECTED_ERROR_KEY = "kumiko.native.outbox.error.unexpected";
 export const OUTBOX_NO_CONNECTION_KEY = "kumiko.native.outbox.error.noConnection";
 export const OUTBOX_SERVER_UNAVAILABLE_KEY = "kumiko.native.outbox.error.serverUnavailable";
@@ -37,6 +49,10 @@ export type OutboxSchedule = (run: () => void, ms: number) => () => void;
 
 function isNoNetworkStatus(status: number | undefined): status is undefined | 0 {
   return status === undefined || status === 0;
+}
+
+function isServerDownStatus(status: number | undefined): boolean {
+  return status === 408 || (status !== undefined && status >= 500);
 }
 
 // 401 counts too: the session ended, the items wait for the same user to sign in again.
@@ -65,11 +81,13 @@ export function outboxOutcomeOfError(
 ): OutboxSendOutcome {
   if (createdId !== undefined && isAlreadyCreated(error, createdId)) return "sent";
   if (isNoNetworkStatus(error.httpStatus)) return { retry: true, noNetwork: true };
-  return isRetryableStatus(error.httpStatus) ? { retry: true } : { failed: error.i18nKey };
+  if (!isRetryableStatus(error.httpStatus)) return { failed: error.i18nKey };
+  return isServerDownStatus(error.httpStatus) ? { retry: true, serverDown: true } : { retry: true };
 }
 
 // A request cut off by a timeout or an abort ended without an answer: the server may just be slow or stopped, so it is tried again.
 function isCutOffRequest(error: unknown): boolean {
+  if (error instanceof RequestTimedOutError) return true;
   return (
     typeof error === "object" &&
     error !== null &&
@@ -80,14 +98,44 @@ function isCutOffRequest(error: unknown): boolean {
 
 // Only a request that never reached the server (or was cut off without an answer) is a network failure; any other TypeError is a bug in the sender or its data and fails the item.
 function outcomeOfThrown(error: unknown): OutboxSendOutcome {
-  if (isCutOffRequest(error)) return { retry: true, noNetwork: true };
+  if (isCutOffRequest(error)) return { retry: true, cutOff: true };
   if (error instanceof FileUploadFailedError) {
     if (!error.fromServer) return { retry: true, noNetwork: true };
-    if (isRetryableStatus(error.httpStatus)) return { retry: true };
-    return { failed: error.i18nKey ?? OUTBOX_UNEXPECTED_ERROR_KEY };
+    if (!isRetryableStatus(error.httpStatus)) {
+      return { failed: error.i18nKey ?? OUTBOX_UNEXPECTED_ERROR_KEY };
+    }
+    return isServerDownStatus(error.httpStatus)
+      ? { retry: true, serverDown: true }
+      : { retry: true };
   }
   if (error instanceof NetworkUnreachableError) return { retry: true, noNetwork: true };
   return { failed: OUTBOX_UNEXPECTED_ERROR_KEY };
+}
+
+// The reason stays on the waiting item, so the list can say why it has not gone out yet; 401 and 429 carry none, the server did answer.
+function retriedItem(
+  current: OutboxItem,
+  outcome: { readonly noNetwork?: true; readonly cutOff?: true; readonly serverDown?: true },
+  exhausted: boolean,
+): OutboxItem {
+  const { errorKey: _previous, ...rest } = current;
+  const errorKey = reasonKeyOf(outcome);
+  return {
+    ...rest,
+    state: exhausted ? "failed" : "waiting",
+    attempts: current.attempts + 1,
+    ...(errorKey !== undefined && { errorKey }),
+    ...(exhausted && { errorKey: OUTBOX_SERVER_UNAVAILABLE_KEY }),
+  };
+}
+
+function reasonKeyOf(outcome: {
+  readonly noNetwork?: true;
+  readonly cutOff?: true;
+  readonly serverDown?: true;
+}): string | undefined {
+  if (outcome.noNetwork === true || outcome.cutOff === true) return OUTBOX_NO_CONNECTION_KEY;
+  return outcome.serverDown === true ? OUTBOX_SERVER_UNAVAILABLE_KEY : undefined;
 }
 
 type PassResult = "done" | "retry-later";
@@ -203,16 +251,10 @@ export function createOutboxRunner(options: {
           await store.removeSent(item.id);
           retryStep = 0;
         } else if ("retry" in outcome) {
-          // The reason stays on the waiting item, so the list can say why it has not gone out yet.
-          await store.update(item.id, (current) => ({
-            ...current,
-            state: "waiting",
-            attempts: current.attempts + 1,
-            errorKey:
-              outcome.noNetwork === true ? OUTBOX_NO_CONNECTION_KEY : OUTBOX_SERVER_UNAVAILABLE_KEY,
-          }));
+          const exhausted = outcome.cutOff === true && item.attempts + 1 >= OUTBOX_CUT_OFF_ATTEMPTS;
+          await store.update(item.id, (current) => retriedItem(current, outcome, exhausted));
           if (outcome.noNetwork === true) return "retry-later";
-          result = "retry-later";
+          if (!exhausted) result = "retry-later";
         } else {
           await store.update(item.id, (current) => ({
             ...current,

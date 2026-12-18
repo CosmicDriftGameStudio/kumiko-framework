@@ -323,7 +323,7 @@ function useScreenListHeader(
     hasToolbarBesidesChips: hasOwnChrome || (!ownsHeader && hasListControls(props, menuActions)),
     startInList: search === undefined ? toolbarStart : undefined,
     searchText: searchTextOf(toolbarStart),
-    hasSearch: search !== undefined,
+    hasSearch: search !== undefined && selecting === undefined,
     create,
     menuActions,
     ownsHeader,

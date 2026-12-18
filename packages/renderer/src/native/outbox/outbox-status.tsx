@@ -10,6 +10,7 @@ import { fontFamilyStyle } from "../palette.ts";
 import { NativeSwipe } from "../row-swipe.tsx";
 import { NativeSheet } from "../sheet.tsx";
 import { NativeCell, NativeGroup } from "../system-cells.tsx";
+import { useSystemControls } from "../system-controls.ts";
 import { isSystemLook } from "../system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "../theme.tsx";
 import { useOutboxState } from "./outbox-context.tsx";
@@ -124,7 +125,6 @@ function SystemOutboxCell({ item }: { readonly item: OutboxItem }): ReactNode {
       title={title}
       subtitle={reason === undefined ? detail : `${detail}\n${reason}`}
       chevron={false}
-      onPress={failed ? retry : noop}
     />
   );
   if (!failed) return cell;
@@ -141,7 +141,7 @@ function SystemOutboxCell({ item }: { readonly item: OutboxItem }): ReactNode {
         {
           id: "retry",
           label: t("kumiko.native.outbox.sendAgain"),
-          symbol: "arrow.clockwise",
+          symbol: "refresh",
           tone: "ok",
           onPress: retry,
         },
@@ -151,8 +151,6 @@ function SystemOutboxCell({ item }: { readonly item: OutboxItem }): ReactNode {
     </NativeSwipe>
   );
 }
-
-function noop(): void {}
 
 function OutboxRow({ item }: { readonly item: OutboxItem }): ReactNode {
   const styles = useThemedStyles(outboxStyles);
@@ -198,7 +196,9 @@ function OutboxSheet({
 }): ReactNode {
   const t = useTranslation();
   const { items } = useOutboxState();
-  const systemLook = isSystemLook(useNativeTheme());
+  // Without a swipe row the delete and send-again actions would be out of reach, so the rows keep their buttons.
+  const { SwipeRow } = useSystemControls();
+  const swipeable = isSystemLook(useNativeTheme()) && SwipeRow !== undefined;
   return (
     <NativeSheet
       visible={visible}
@@ -206,7 +206,7 @@ function OutboxSheet({
       onClose={onClose}
       testID="outbox-sheet"
     >
-      {systemLook ? (
+      {swipeable ? (
         <NativeGroup>
           {items.map((item) => (
             <SystemOutboxCell key={item.id} item={item} />

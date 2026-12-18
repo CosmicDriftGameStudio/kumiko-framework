@@ -245,6 +245,7 @@ export function OutboxProvider({
         await store.update(id, ({ errorKey: _errorKey, ...current }) => ({
           ...current,
           state: "waiting",
+          attempts: 0,
         }));
       }
       runnerRef.current?.kick({ resetBackoff: true });

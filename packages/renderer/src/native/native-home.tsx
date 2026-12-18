@@ -218,6 +218,11 @@ function useHomeSearch(args: {
   return { searchInList, setListQuery, searching, groups, hits, nothingFound };
 }
 
+// In the sidebar the search sits on top (stacked), so no capsule floats over the list.
+function searchFloatsOverList(searchInList: boolean, inSidebar: boolean): boolean {
+  return !searchInList && !inSidebar;
+}
+
 function belowFabStyleOf(createButton: unknown): typeof belowFabStyle | undefined {
   return Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined;
 }
@@ -303,7 +308,7 @@ export function HomeList({
     hiddenQualifiedName,
     sidebar,
   });
-  const searchInset = useSearchCapsuleContentInset(!searchInList);
+  const searchInset = useSearchCapsuleContentInset(searchFloatsOverList(searchInList, inSidebar));
   const { scrollRef, viewport, revealRow } = useScrollReveal();
   const refresh = useScreenRefresh(true);
   // An app with its own look leads with its state; the account moves to the end like a settings entry.

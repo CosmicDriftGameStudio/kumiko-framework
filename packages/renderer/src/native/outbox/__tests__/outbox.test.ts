@@ -305,6 +305,50 @@ describe("outbox runner", () => {
     }
   });
 
+  test("an oldest item that always hangs does not hold the younger ones back, and is listed as not sent after five cut-offs", async () => {
+    const store = startedStore(fakeDisk());
+    const hanging = await addItem(store);
+    const younger = await addItem(store);
+    const sent: string[] = [];
+    const { runner, timers } = runnerFor(store, {
+      inspection: async (item) => {
+        if (item.id === hanging.id) throw new DOMException("timed out", "TimeoutError");
+        sent.push(item.id);
+        return "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(sent).toEqual([younger.id]);
+    expect(store.snapshot()).toMatchObject([{ id: hanging.id, state: "waiting", attempts: 1 }]);
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      timers.fire();
+      await settle();
+    }
+    expect(store.snapshot()).toMatchObject([
+      {
+        id: hanging.id,
+        state: "failed",
+        attempts: 5,
+        errorKey: "kumiko.native.outbox.error.serverUnavailable",
+      },
+    ]);
+  });
+
+  test("a 401 waits without a reason, the server did answer", async () => {
+    const store = startedStore(fakeDisk());
+    await addItem(store);
+    const { runner } = runnerFor(store, {
+      inspection: async () =>
+        outboxOutcomeOfError({ code: "auth", httpStatus: 401, i18nKey: "x", message: "" }),
+    });
+    runner.kick();
+    await settle();
+    const [item] = store.snapshot();
+    expect(item?.state).toBe("waiting");
+    expect(item?.errorKey).toBeUndefined();
+  });
+
   test("a server that answers 503 keeps the item waiting with its own reason", async () => {
     const store = startedStore(fakeDisk());
     await addItem(store);
