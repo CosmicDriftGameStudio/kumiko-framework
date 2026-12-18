@@ -97,15 +97,14 @@ export async function mailFooterNoteFor(args: {
   const locked = teamDefault?.locked === true && teamDefault.mode === mode;
   const params = { topic, minutes: String(WHEN_UNREAD_WAIT_MINUTES) };
 
-  const reason = locked
-    ? mailT(
-        lang,
-        mode === "when-unread"
-          ? "mail.footerNote.reasonLockedWhenUnread"
-          : "mail.footerNote.reasonLocked",
-        params,
-      )
-    : mailT(lang, choiceReasonKey({ rows, names, mode, entry, channelName }), params);
+  // A locked "collected" default reaches a mail only when it is urgent: say why it came at once.
+  const reasonKey: NoteReason =
+    locked && mode !== "collected"
+      ? mode === "when-unread"
+        ? "mail.footerNote.reasonLockedWhenUnread"
+        : "mail.footerNote.reasonLocked"
+      : choiceReasonKey({ rows, names, mode, entry, channelName });
+  const reason = mailT(lang, reasonKey, params);
   const settingsLabel = locked
     ? "mail.footerNote.settingsLinkLocked"
     : "mail.footerNote.settingsLink";

@@ -3,7 +3,7 @@
 
 import { type ColumnRendererProps, useLocale, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { HTTP_ERROR_CODE_PATTERN } from "@cosmicdrift/kumiko-types/handlers";
-import { collectedWhenText, formatTime } from "@cosmicdrift/kumiko-types/notification-settings";
+import { collectedWhenText } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { ReactNode } from "react";
 import { translateOrRaw } from "../../shared/web/index.ts";
@@ -28,9 +28,15 @@ export function DeliveryErrorCell({ row }: ColumnRendererProps): ReactNode {
     if (when !== "") return t("delivery.error.collectedAt", { when });
   }
   if (error === "collected_into") {
-    return t("delivery.error.collected_into", {
-      time: formatTime(collectedIntoOf(row)?.createdAt ?? null, locale),
-    });
+    const timeZone = row["collectedTimeZone"];
+    const when = collectedWhenText(
+      collectedIntoOf(row)?.createdAt ?? null,
+      Temporal.Now.instant(),
+      locale,
+      t,
+      typeof timeZone === "string" ? timeZone : undefined,
+    );
+    return t("delivery.error.collected_into", { when });
   }
   return translateOrRaw(t, `delivery.error.${error}`, error);
 }

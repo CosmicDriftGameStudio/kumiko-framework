@@ -60,6 +60,8 @@ export async function collectedMailByTenant(args: {
   readonly currentTenantId: TenantId;
   readonly userId: string;
   readonly tenantIds: readonly TenantId[];
+  // The last mail is only shown where the person gets "collected" by email; other tenants are not asked.
+  readonly collectingTenantIds: ReadonlySet<string>;
   readonly hours: readonly number[];
 }) {
   const { db, registry, configResolver, tz, currentTenantId, userId, tenantIds, hours } = args;
@@ -77,7 +79,11 @@ export async function collectedMailByTenant(args: {
   );
   return {
     hours,
-    lastAtByTenant: await lastCollectedMailAtByTenant(db, userId, tenantIds),
+    lastAtByTenant: await lastCollectedMailAtByTenant(
+      db,
+      userId,
+      tenantIds.filter((tenantId) => args.collectingTenantIds.has(tenantId)),
+    ),
     nextAtByTenant: Object.fromEntries(
       zones.map(([tenantId, zone]) => [
         tenantId,

@@ -78,6 +78,7 @@ async function zoneOnScreen(): Promise<string | undefined> {
     currentTenantId: testTenantId(952),
     userId: personId,
     tenantIds: [tenantId],
+    collectingTenantIds: new Set(),
     hours: [9, 15],
   });
   return view.timeZoneByTenant[tenantId];

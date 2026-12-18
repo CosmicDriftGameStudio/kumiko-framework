@@ -171,11 +171,12 @@ export async function toClientRow(
       ? await decryptStoredPii(row.recipientAddress, "recipientAddress", "delivery-log")
       : null;
   const name = row.recipientId !== null ? displayNames.get(row.recipientId) : undefined;
+  const tenantSchedule = collectedExtras.waiting?.get(row.tenantId);
   // Only a row that still waits for the combined email has a time to show.
   const waitingFor =
-    row.status === "queued" && row.error === "collected"
-      ? collectedExtras.waiting?.get(row.tenantId)
-      : undefined;
+    row.status === "queued" && row.error === "collected" ? tenantSchedule : undefined;
+  // A row already sent in a combined email names that email's time in the same zone.
+  const zoneFor = waitingFor ?? (row.collectedIntoAttemptId === null ? undefined : tenantSchedule);
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -193,7 +194,7 @@ export async function toClientRow(
     collectedIntoAttemptId: row.collectedIntoAttemptId,
     collectedCount: collectedExtras.counts?.get(row.id) ?? null,
     collectedNextAt: waitingFor?.nextAt ?? null,
-    collectedTimeZone: waitingFor?.timeZone ?? null,
+    collectedTimeZone: zoneFor?.timeZone ?? null,
     collectedInto:
       row.collectedIntoAttemptId === null
         ? null

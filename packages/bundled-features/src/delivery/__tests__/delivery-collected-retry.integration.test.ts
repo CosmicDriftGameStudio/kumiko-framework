@@ -16,6 +16,7 @@ import {
   createTestEnvelopeCipher,
   deleteRows,
   resetBlindIndexKeyForTests,
+  updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
@@ -162,7 +163,7 @@ function jobContext(): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
 }
 
-async function member(): Promise<string> {
+async function member(mode: "collected" | "immediate" = "collected"): Promise<string> {
   counter += 1;
   const { id } = await seedUser(stack.db, {
     email: `retry-${counter}@example.com`,
@@ -171,15 +172,16 @@ async function member(): Promise<string> {
     emailVerified: true,
   });
   await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
-  for (const notificationType of [PLAIN]) {
-    await stack.http.writeOk(
-      "delivery:write:set-preference",
-      { notificationType, channel: "email", mode: "collected" },
-      createTestUser({ id, tenantId }),
-    );
-  }
+  if (mode === "collected") await chooseCollected(id);
   return id;
 }
+
+const chooseCollected = (userId: string) =>
+  stack.http.writeOk(
+    "delivery:write:set-preference",
+    { notificationType: PLAIN, channel: "email", mode: "collected" },
+    createTestUser({ id: userId, tenantId }),
+  );
 
 async function queueItem(userId: string, data: Record<string, unknown>) {
   setSystemTime(QUEUED_AT);
@@ -251,6 +253,59 @@ describe("a send job that runs twice", () => {
     expect(mailsTo(userId)).toHaveLength(1);
     expect(await waiting(userId)).toHaveLength(0);
   });
+
+  test("whose first send threw and who then switched to collected: one waiting item and one collected mail", async () => {
+    const userId = await member("immediate");
+    setSystemTime(QUEUED_AT);
+    queued.length = 0;
+    await service.notify(
+      PLAIN,
+      { to: userId, data: { title: "Switched" } },
+      createSystemUser(tenantId),
+      tenantId,
+    );
+    const jobs = queued.filter(
+      (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
+    );
+    transport.failNext = { message: "smtp down" };
+    for (const job of jobs)
+      await expect(deliverySendJob(job.payload, jobContext())).rejects.toThrow();
+    expect(await attemptOf(userId)).toMatchObject({ status: "failed", error: "send_failed" });
+
+    await chooseCollected(userId);
+    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
+    expect(await waiting(userId)).toHaveLength(1);
+    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "collected" });
+
+    transport.sent.length = 0;
+    await collect();
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await waiting(userId)).toHaveLength(0);
+  });
+
+  test.each(["undeliverable", "mailbox_full", "marked_as_spam"])(
+    "after the provider's verdict %s: no waiting item, the row stays failed",
+    async (verdict) => {
+      const userId = await member();
+      const jobs = await queueItem(userId, { title: "Bounced" });
+      await deleteRows(
+        stack.db,
+        deliveryCollectedItemsTable,
+        { recipientId: userId },
+        { projectionOnly: "test takes the item away as the collection would" },
+      );
+      await updateRows(
+        stack.db,
+        deliveryAttemptsTable,
+        { status: "failed", error: verdict },
+        { recipientId: userId, notificationType: PLAIN, channel: "email" },
+        { projectionOnly: "test records the provider's verdict like the feedback does" },
+      );
+      for (const job of jobs) await deliverySendJob(job.payload, jobContext());
+      expect(await waiting(userId)).toHaveLength(0);
+      expect(await attemptOf(userId)).toMatchObject({ status: "failed", error: verdict });
+    },
+  );
 
   test("twice before the collection: still one waiting item", async () => {
     const userId = await member();

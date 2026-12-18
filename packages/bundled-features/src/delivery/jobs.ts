@@ -36,6 +36,7 @@ import {
   toAttachmentRef,
 } from "./attachment-ref.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
+import { isProviderFeedbackFailure } from "./attempt-log-projection.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { queueCollectedItem } from "./collected-items.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
@@ -703,12 +704,14 @@ async function queueForCollectedMail(
   registry: Registry,
 ): Promise<boolean> {
   if ("message" in p || p.sealedContent === undefined || p.recipientId === null) return false;
-  // A retry may come after the collection job took the item (the attempt is then skipped): it must
-  // neither queue the item again nor reopen the log row.
+  // A retry may come after the collection job took the item (the attempt is then skipped) or after
+  // the provider's verdict: it must neither queue the item again nor reopen the log row. A plain
+  // "failed" is a send attempt that threw for the retry, so that one still gets collected.
   const row = await fetchOne<{ status: string; error: string | null }>(db, deliveryAttemptsTable, {
     id: p.deliveryAttemptId,
   });
-  if (row !== undefined && row.status !== "queued") return true;
+  if (row?.status === "skipped" || row?.status === "sent") return true;
+  if (row?.status === "failed" && isProviderFeedbackFailure(row.error)) return true;
   // Event first: if it fails the retry starts over, and a failure after it leaves a retry that
   // still creates the item. The other order lets the collection job finish before the event lands.
   if (row?.error !== "collected") {
