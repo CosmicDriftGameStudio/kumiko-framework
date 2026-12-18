@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 60,
+  "featureCount": 61,
   "features": {
     "account-security": {
       "samples": [
@@ -88,6 +88,13 @@
       "samples": [
         "apps-ui-walkthrough",
         "recipes-managed-pages"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+    },
+    "broadcasts": {
+      "samples": [
+        "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
       "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."

@@ -5,6 +5,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { apiTokenDeleteHook, apiTokenExportHook } from "./hooks/api-token.userdata-hook.ts";
 import {
+  broadcastRecipientDeleteHook,
+  broadcastRecipientExportHook,
+} from "./hooks/broadcast-recipient.userdata-hook.ts";
+import {
   configValueDeleteHook,
   configValueExportHook,
 } from "./hooks/config-value.userdata-hook.ts";
@@ -98,6 +102,7 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
         "channel-in-app",
         "tenant",
         "delivery",
+        "broadcasts",
         "config",
         "jobs",
       ],
@@ -150,6 +155,13 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "delivery-proof",
       export: deliveryProofExportHook,
       delete: deliveryProofDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "broadcast-recipient",
+      export: broadcastRecipientExportHook,
+      delete: broadcastRecipientDeleteHook,
     });
 
     r.applyExtension({

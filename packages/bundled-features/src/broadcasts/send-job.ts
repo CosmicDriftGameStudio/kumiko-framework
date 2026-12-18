@@ -1,0 +1,143 @@
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemUser,
+  type JobContext,
+  SYSTEM_TENANT_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { DeliveryStatus, EMAIL_CHANNEL_NAME } from "../delivery/constants.ts";
+import { deliveryAttemptsTable } from "../delivery/tables.ts";
+import { inactiveTenantIds } from "./audience.ts";
+import {
+  BROADCAST_TTL_MINUTES,
+  BroadcastNotifications,
+  BroadcastState,
+  broadcastIdempotencyKey,
+  broadcastKeyPrefix,
+  broadcastSubjectKey,
+  RecipientState,
+  SEND_BATCH_SIZE,
+} from "./constants.ts";
+import { mailTextOf } from "./notifications.ts";
+import { isRunning } from "./rules.ts";
+import { broadcastDb, broadcastExecutor, loadBroadcast } from "./store.ts";
+import {
+  type BroadcastRecipientRow,
+  type BroadcastRow,
+  broadcastRecipientsTable,
+  broadcastsTable,
+} from "./tables.ts";
+
+const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+
+function isDue(row: BroadcastRow, now: Temporal.Instant): boolean {
+  return row.sendAt === null || Temporal.Instant.compare(row.sendAt, now) <= 0;
+}
+
+// One run per tenant and minute: hands that tenant's waiting people to the delivery, so each
+// mail is queued, checked and withdrawn inside the tenant the person belongs to.
+export async function sendBroadcasts(ctx: JobContext): Promise<void> {
+  // skip: no delivery mounted, nobody to hand a message to
+  if (!ctx.notify || !ctx.systemDb) return;
+  const db = broadcastDb({ systemDb: ctx.systemDb });
+  const tenantId = ctx.systemUser.tenantId;
+  const now = ctx.tz.now();
+  const active = await selectMany<BroadcastRow>(db, broadcastsTable, {
+    state: { in: [BroadcastState.approved, BroadcastState.sending] },
+  });
+  for (const broadcast of active.filter((row) => isDue(row, now))) {
+    const waiting = await selectMany<BroadcastRecipientRow>(
+      db,
+      broadcastRecipientsTable,
+      { broadcastId: broadcast.id, tenantId, state: RecipientState.waiting },
+      { limit: SEND_BATCH_SIZE, orderBy: { col: "id" } },
+    );
+    if (waiting.length > 0 && broadcast.state === BroadcastState.approved) {
+      const started = await broadcastExecutor.update(
+        {
+          id: broadcast.id,
+          version: broadcast.version,
+          changes: { state: BroadcastState.sending },
+        },
+        systemUser,
+        db,
+      );
+      // skip: a concurrent change (stop, another tenant's run) won; the next minute re-reads
+      if (!started.isSuccess) continue;
+    }
+    for (const recipient of waiting) {
+      // Stop must catch the very next person: the state is read again before every hand-over.
+      const fresh = await loadBroadcast(db, broadcast.id);
+      if (fresh === undefined || !isRunning(fresh)) break;
+      try {
+        await ctx.notify(BroadcastNotifications.message, {
+          to: recipient.userId,
+          subjectKey: broadcastSubjectKey(broadcast.id, fresh.round),
+          idempotencyKey: broadcastIdempotencyKey(broadcast.id, recipient.userId, fresh.round),
+          data: { subject: fresh.subject, text: mailTextOf(fresh) },
+          ...(recipient.mailOnly && { channels: [EMAIL_CHANNEL_NAME] }),
+        });
+      } catch (error) {
+        // One failing person must not block the rest; the row stays waiting and the next run tries again.
+        // Neither the address nor the text goes into the log.
+        ctx.obs.log.warn("broadcast hand-over failed", {
+          broadcastId: broadcast.id,
+          recipientId: recipient.id,
+          errorName: error instanceof Error ? error.name : "unknown",
+        });
+        continue;
+      }
+      await db.updateMany(
+        broadcastRecipientsTable,
+        { state: RecipientState.handedOver },
+        { id: recipient.id },
+      );
+    }
+    await finishWhenNothingIsOpen(db, broadcast.id);
+  }
+}
+
+// "Done" means nobody is waiting and no mail is still in the delivery queue; before that a stop
+// still has something to catch. The lifetime of the message ends it in any case.
+async function finishWhenNothingIsOpen(
+  db: ReturnType<typeof broadcastDb>,
+  broadcastId: string,
+): Promise<void> {
+  const row = await loadBroadcast(db, broadcastId);
+  if (row === undefined || row.state !== BroadcastState.sending) return;
+  const startedAt = row.sendAt ?? row.approvedAt;
+  const expired =
+    startedAt !== null &&
+    Temporal.Instant.compare(
+      Temporal.Now.instant(),
+      startedAt.add({ minutes: BROADCAST_TTL_MINUTES }),
+    ) >= 0;
+  if (!expired) {
+    const waiting = await db.count(broadcastRecipientsTable, {
+      broadcastId,
+      state: RecipientState.waiting,
+    });
+    const closed = await inactiveTenantIds(db);
+    const waitingInClosed =
+      closed.length === 0
+        ? 0
+        : await db.count(broadcastRecipientsTable, {
+            broadcastId,
+            state: RecipientState.waiting,
+            tenantId: { in: closed },
+          });
+    if (waiting - waitingInClosed > 0) return;
+    const onTheWay = await db.count(deliveryAttemptsTable, {
+      idempotencyKey: { startsWith: broadcastKeyPrefix(broadcastId) },
+      channel: EMAIL_CHANNEL_NAME,
+      status: DeliveryStatus.queued,
+    });
+    if (onTheWay > 0) return;
+  }
+  // A failed update means a stop got in between; the stop wins and the next run does not touch it.
+  await broadcastExecutor.update(
+    { id: row.id, version: row.version, changes: { state: BroadcastState.done } },
+    systemUser,
+    db,
+  );
+}

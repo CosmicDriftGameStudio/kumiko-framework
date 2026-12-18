@@ -27,6 +27,8 @@ export const TENANT_ADMIN_EMAIL = "a.berger@nordlicht-immobilien.de";
 export const TENANT_ADMIN_PASSWORD = "nordlicht-berger";
 export const PLATFORM_ADMIN_EMAIL = "plattform@kumiko.dev";
 export const PLATFORM_ADMIN_PASSWORD = "kumiko-plattform";
+export const SECOND_OPERATOR_EMAIL = "betrieb2@kumiko.dev";
+export const SECOND_OPERATOR_PASSWORD = "kumiko-betrieb-zwei";
 
 // Tenants of the print-editor e2e specs. Specs may share a tenant they only read; whatever a test
 // writes lives in a tenant no parallel test reads, so no test sees a layout, template or setting

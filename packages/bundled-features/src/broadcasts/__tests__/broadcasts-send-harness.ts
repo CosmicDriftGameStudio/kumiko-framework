@@ -1,0 +1,280 @@
+// A stack that really hands people to the delivery: the send job runs per tenant, the queued mails run
+// through the delivery's own send job, and the mail channel only records where it was asked to send.
+
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemUser,
+  defineFeature,
+  type JobContext,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
+import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
+import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { createConfigFeature } from "../../config/feature.ts";
+import { configValuesTable } from "../../config/table.ts";
+import {
+  createDeliveryJobContext,
+  createRecordingJobRunner,
+  type DispatchedJob,
+} from "../../delivery/__tests__/delivery-job-context.ts";
+import { scopedForTest } from "../../delivery/__tests__/scoped-delivery-service.ts";
+import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../../delivery/constants.ts";
+import { createDeliveryFeature } from "../../delivery/feature.ts";
+import { deliverySendJob } from "../../delivery/jobs.ts";
+import {
+  deliveryAttemptsTable,
+  deliveryHoldsTable,
+  deliveryWithdrawalsTable,
+  notificationAddressBlocksTable,
+  notificationAddressOptOutsTable,
+  notificationPoliciesTable,
+  notificationPreferencesTable,
+} from "../../delivery/tables.ts";
+import { createDeliveryTestContext } from "../../delivery/testing.ts";
+import type { ChannelResult, DeliveryService } from "../../delivery/types.ts";
+import { createTenantFeature } from "../../tenant/feature.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { seedTenant } from "../../tenant/seeding.ts";
+import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
+import { createUserFeature } from "../../user/feature.ts";
+import { userEntity } from "../../user/schema/user.ts";
+import { BroadcastHandlers, BroadcastQueries } from "../constants.ts";
+import { createBroadcastsFeature } from "../feature.ts";
+import { sendBroadcasts } from "../send-job.ts";
+import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
+import {
+  firstTenantId,
+  type Operator,
+  sampleContent,
+  secondTenantId,
+  seedPerson,
+} from "./broadcasts-harness.ts";
+
+export const cipher = createTestEnvelopeCipher();
+
+const mailProbe = defineFeature("broadcast-mail-probe", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.applyExtension({
+    name: DELIVERY_CHANNEL_EXTENSION,
+    entity: "email",
+    mode: "queued",
+    resolve: async (userId: string) => `${userId}@mail.test`,
+    render: async () => ({ html: "<p>x</p>", subject: "x" }),
+    send: async (address: string): Promise<ChannelResult> => {
+      sentMails.push(address);
+      return { status: "sent" };
+    },
+  });
+});
+
+export const sentMails: string[] = [];
+export const queuedJobs: DispatchedJob[] = [];
+// People whose hand-over throws, to prove one failing person does not block the rest.
+export const failingPeople = new Set<string>();
+// Runs between the job reading the state and calling notify, to place a stop exactly there.
+export const beforeNotify: { hook: (() => Promise<void>) | undefined } = { hook: undefined };
+
+export function resetSendState(): void {
+  sentMails.length = 0;
+  queuedJobs.length = 0;
+  failingPeople.clear();
+  beforeNotify.hook = undefined;
+}
+
+export type SendStack = { readonly stack: TestStack; readonly service: () => DeliveryService };
+
+let deliveryService: DeliveryService | undefined;
+
+export async function setupSendStack(): Promise<SendStack> {
+  const stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createComplianceProfilesFeature(),
+      createTenantLifecycleFeature(),
+      createDeliveryFeature(),
+      createChannelInAppFeature(),
+      mailProbe,
+      createBroadcastsFeature(),
+    ],
+    extraContext: (deps) => {
+      const ctx = createDeliveryTestContext(deps, {
+        jobRunner: createRecordingJobRunner(queuedJobs) as never, // @cast-boundary test-seam — the service only calls dispatch()
+        idempotencyRedis: deps.redis,
+        addressCipher: cipher,
+      });
+      deliveryService = scopedForTest(ctx.deliveryService);
+      return ctx;
+    },
+  });
+  await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, tenantEntity);
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    tenantMembershipsTable,
+    notificationPreferencesTable,
+    notificationPoliciesTable,
+    notificationAddressOptOutsTable,
+    notificationAddressBlocksTable,
+    deliveryHoldsTable,
+    deliveryWithdrawalsTable,
+    inAppMessagesTable,
+    broadcastsTable,
+    broadcastRecipientsTable,
+  });
+  await seedTenant(stack.db, {
+    id: firstTenantId,
+    key: `t-${firstTenantId}`,
+    name: "Hausverwaltung Berger",
+  });
+  await seedTenant(stack.db, {
+    id: secondTenantId,
+    key: `t-${secondTenantId}`,
+    name: "Verwaltung Nord",
+  });
+  return {
+    stack,
+    service: () => {
+      if (deliveryService === undefined) throw new Error("delivery service was not built");
+      return deliveryService;
+    },
+  };
+}
+
+function jobContext(send: SendStack, tenant: TenantId): JobContext {
+  const base = createDeliveryJobContext({ stack: send.stack, tenantId: tenant, cipher });
+  const systemUser = createSystemUser(tenant);
+  return {
+    ...base,
+    systemUser,
+    tz: createTzContext({
+      tenant: "Europe/Berlin",
+      clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
+    }),
+    notify: async (type: string, options: Record<string, unknown> & { to?: string }) => {
+      if (typeof options.to === "string" && failingPeople.has(options.to)) {
+        throw new Error("provider down");
+      }
+      await beforeNotify.hook?.();
+      return send.service().notify(type, options, systemUser, tenant);
+    },
+  } as unknown as JobContext; // @cast-boundary test-seam — the job fields the send job reads
+}
+
+// One minute of the per-tenant send job.
+export async function runSendJob(send: SendStack, tenant: TenantId): Promise<void> {
+  await sendBroadcasts(jobContext(send, tenant));
+}
+
+// The delivery's own send job for every mail that waits in the queue, like the worker would run it.
+export async function deliverQueuedMails(send: SendStack): Promise<void> {
+  const jobs = queuedJobs
+    .splice(0)
+    .filter(
+      (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
+    );
+  for (const job of jobs) {
+    await deliverySendJob(
+      job.payload,
+      jobContext(send, String(job.payload["tenantId"]) as TenantId),
+    );
+  }
+}
+
+export async function mailAttemptsOf(
+  send: SendStack,
+  userId: string,
+): Promise<readonly { status: string; error: string | null }[]> {
+  return selectMany<{ status: string; error: string | null }>(
+    send.stack.db,
+    deliveryAttemptsTable,
+    { recipientId: userId, channel: "email" },
+  );
+}
+
+export async function appEntriesOf(send: SendStack, userId: string): Promise<readonly unknown[]> {
+  return selectMany(send.stack.db, inAppMessagesTable, { userId });
+}
+
+// A broadcast approved and ready for the job: written by `author`, approved by `reviewer`.
+export async function approvedBroadcast(
+  send: SendStack,
+  author: Operator,
+  reviewer: Operator,
+  content: Record<string, unknown> = sampleContent,
+): Promise<string> {
+  const { stack } = send;
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    BroadcastHandlers.create,
+    content,
+    author,
+  );
+  const draft = await stack.http.queryOk<{ version: number }>(
+    BroadcastQueries.detail,
+    { id },
+    author,
+  );
+  await stack.http.writeOk(BroadcastHandlers.submit, { id, version: draft.version }, author);
+  const review = await stack.http.queryOk<{ version: number; countNow: number }>(
+    BroadcastQueries.detail,
+    { id },
+    reviewer,
+  );
+  await stack.http.writeOk(
+    BroadcastHandlers.approve,
+    { id, version: review.version, expectedCount: review.countNow },
+    reviewer,
+  );
+  return id;
+}
+
+export type BroadcastDetail = {
+  id: string;
+  version: number;
+  state: string;
+  resultText: string;
+  sums: Record<string, number> | null;
+};
+
+export const detailOf = (send: SendStack, id: string, as: Operator) =>
+  send.stack.http.queryOk<BroadcastDetail>(BroadcastQueries.detail, { id }, as);
+
+export async function stopBroadcast(send: SendStack, id: string, as: Operator): Promise<void> {
+  await send.stack.http.writeOk(BroadcastHandlers.stop, { id, reason: "Falscher Termin" }, as);
+}
+
+export const platformOperator = createTestUser({
+  roles: ["SystemAdmin"],
+  tenantId: SYSTEM_TENANT_ID,
+});
+
+let personCounter = 0;
+
+export async function newMember(send: SendStack, tenant: string): Promise<string> {
+  personCounter += 1;
+  return seedPerson(send.stack, `Person ${personCounter}`, { tenantId: tenant });
+}
+
+// One minute of the whole platform: the send job of both tenants, then the queued mails.
+export async function oneMinute(send: SendStack): Promise<void> {
+  await runSendJob(send, firstTenantId);
+  await runSendJob(send, secondTenantId);
+  await deliverQueuedMails(send);
+}
+
+export const mailsTo = (userId: string): number =>
+  sentMails.filter((address) => address === `${userId}@mail.test`).length;

@@ -24,12 +24,16 @@ import type { Redis } from "ioredis";
 import { fileContextFromResolver } from "../file-foundation/index.ts";
 import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
 import {
+  resolveSubstituteCopies,
+  type SubstituteCopy,
+  tenantToday,
+} from "./absence-substitutes.ts";
+import {
   blockedAddressEntry,
   isSecurityMail,
   loadBlockedAddresses,
   mailAddressHash,
 } from "./address-block.ts";
-import { resolveSubstituteCopies, type SubstituteCopy, tenantToday } from "./absence-substitutes.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
@@ -55,7 +59,11 @@ import {
   type RateLimitConfig,
   registerDeliveryRateLimitScript,
 } from "./delivery-rate-limit.ts";
-import { assertSubjectKey } from "./delivery-withdrawal.ts";
+import {
+  assertNotBroadcastSubjectKey,
+  assertSubjectKey,
+  BROADCAST_NOTIFICATION_PREFIX,
+} from "./delivery-withdrawal.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import { type KillSwitchResolver, killSwitchVerdictOf } from "./kill-switch.ts";
 import { createMailLinks } from "./mail-links.ts";
@@ -1208,6 +1216,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       assertNotificationVariables(registry, notificationType, options.data);
       const { route, idempotencyKey, subjectKey } = options;
       assertSubjectKey(subjectKey);
+      if (!notificationType.startsWith(BROADCAST_NOTIFICATION_PREFIX)) {
+        assertNotBroadcastSubjectKey(subjectKey);
+      }
       const priority: NotifyPriority = options.priority ?? "normal";
       const run: NotifyRun = {
         db: deliveryDb ?? db,

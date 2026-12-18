@@ -2,8 +2,9 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
-import { deliveryAdminFr } from "./delivery-admin";
+import { broadcastsFr } from "./broadcasts";
 import { deliveryAbsenceFr } from "./delivery-absence";
+import { deliveryAdminFr } from "./delivery-admin";
 import { deliveryProofFr } from "./delivery-proof";
 import { deliverySenderFr } from "./delivery-sender";
 import { deviceListFr } from "./device-list";
@@ -15,6 +16,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   ...deviceListFr,
   ...deliverySenderFr,
   ...deliveryAdminFr,
+  ...broadcastsFr,
   ...deliveryAbsenceFr,
   ...deliveryProofFr,
   ...notificationSettingsFr,

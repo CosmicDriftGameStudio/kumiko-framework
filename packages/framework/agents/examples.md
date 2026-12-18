@@ -18,6 +18,7 @@
 | `auth-mfa` | createAuthMfaFeature — TOTP/2FA enrollment, login challenge, and recovery codes wired into auth-email-password. | `examples/auth-mfa.md` |
 | `basic-entity` | The simplest possible CRUD demo. About six lines of actual code. | `examples/basic-entity.md` |
 | `boot-check` | A feature declares its own mount-invariant via r.bootCheck. | `examples/boot-check.md` |
+| `broadcasts` | Broadcast messages from the operator: second approval, frozen recipient list, stop. | `examples/broadcasts.md` |
 | `chat-channels` | Chat channels. Delivery notifications to Slack, minus the browser tab. | `examples/chat-channels.md` |
 | `compliance-profiles-demo` | Two-tenant demo: EU + Swiss compliance profiles deliver different authority contacts, languages, and grace periods through the same App-code. | `examples/compliance-profiles-demo.md` |
 | `compose-stacks` | compose*Stack helpers for auth, security, GDPR and SaaS billing, and the runProdApp check that names a stack whose boot option is missing. | `examples/compose-stacks.md` |

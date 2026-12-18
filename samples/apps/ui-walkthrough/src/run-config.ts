@@ -7,6 +7,7 @@ import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { AuthMailNotificationTypes } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
+import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
@@ -134,6 +135,7 @@ export const APP_FEATURES = [
   }),
   // One list for every administration a person works in; the bell shows its unread count.
   createChannelInAppFeature({ acrossMemberships: true }),
+  createBroadcastsFeature(),
   noticesFeature,
   noticesResolveFeature,
   ...(process.env["WALKTHROUGH_ALARMS"] === "1" ? [alarmsFeature] : []),

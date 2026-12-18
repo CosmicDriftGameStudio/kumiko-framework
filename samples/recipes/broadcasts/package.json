@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-broadcasts",
+  "description": "Broadcast messages from the operator: second approval, frozen recipient list, stop.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}
