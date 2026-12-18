@@ -317,8 +317,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ...(run.subjectKey !== undefined && { subjectKey: run.subjectKey }),
           // Every type: a hold released with "discard" drops by queue time, catalog entry or not.
           queuedAt: Date.now(),
+          // The collected mail has no catalog entry, yet its send job re-checks the person too.
           ...(recipientIsUser === true &&
-            catalogEntryOf(registry, notificationType) !== undefined && { recipientIsUser: true }),
+            (catalogEntryOf(registry, notificationType) !== undefined ||
+              notificationType === COLLECTED_MAIL_NOTIFICATION) && { recipientIsUser: true }),
         },
         { priority: deliveryPriorityRank[priority] },
       );

@@ -405,12 +405,12 @@ export async function recipientBlockReason(
   registry: Registry,
   tenantId: TenantId,
   recipientId: string,
-  entry: NotificationCatalogEntry,
+  entry: NotificationCatalogEntry | undefined,
 ): Promise<SendSkipReason | undefined> {
   // Content is sealed under the app key, not the person's, so erasure alone does not stop this job.
   // The grace period before deletion (deletionRequested) still counts as present.
   if (await isRecipientDeleted(db, registry, recipientId)) return "recipient_deleted";
-  if (overridesOptOut(entry)) return undefined;
+  if (entry !== undefined && overridesOptOut(entry)) return undefined;
   // delivery requires tenant, so the membership table is always there.
   const memberOf = await activeMemberTenantIds(db, recipientId);
   if (memberOf.has(tenantId)) return undefined;
@@ -491,7 +491,8 @@ async function holdGate(
     return "held";
   }
   if (!(await isHeldNow(db, registry, message))) return undefined;
-  if (!canWait) return "held";
+  // The collected mail summarises items that may be days old by the time a hold ends: it ends here.
+  if (!canWait || p.notificationType === COLLECTED_MAIL_NOTIFICATION) return "held";
   const remainingMs =
     entry !== undefined && p.queuedAt !== undefined
       ? p.queuedAt + entry.timeToLiveMinutes * 60_000 - Date.now()
@@ -536,8 +537,12 @@ async function reasonToSkipBeforeSend(
   if (await isWithdrawn(p, db, tenantId)) return "withdrawn";
   const held = await holdGate(p, db, registry, tenantId, entry, canWait);
   if (held !== undefined) return held;
-  // skip: no catalog entry, nothing more to re-check
-  if (entry === undefined) return undefined;
+  if (entry === undefined) {
+    // The collected mail has no catalog entry but still goes to a person who must exist and belong.
+    if (p.notificationType !== COLLECTED_MAIL_NOTIFICATION) return undefined;
+    if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
+    return recipientBlockReason(db, registry, tenantId, p.recipientId, undefined);
+  }
   // skip: no user recipient (route address) or payload from before the re-check
   if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
 

@@ -990,6 +990,7 @@ describe("an operator hold stops the collected items too", () => {
       await runCollection();
       expect(mailsTo(userId)).toHaveLength(0);
       expect(await waiting(userId)).toHaveLength(1);
+      expect(await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION)).toHaveLength(0);
 
       await release(id, "send");
       await runCollection(new Date("2026-06-10T07:45:00Z"));
@@ -1042,25 +1043,21 @@ describe("one broken item does not block the person", () => {
 });
 
 describe("a run that stopped halfway", () => {
-  test("the second run closes the leftover without a second mail", async () => {
+  test("the second run closes the leftover against the mail that exists, without a second mail", async () => {
     const userId = await member();
     await queueItem(userId, { title: "First" });
     await queueItem(userId, { title: "Second" });
     const rows = await waiting(userId);
-    const forced = "collected-mail:forced-key";
-    await updateRows(
-      stack.db,
-      deliveryCollectedItemsTable,
-      { mailKey: forced },
-      { recipientId: userId },
-      { projectionOnly: "test marks the rows as already tied to one mail" },
-    );
     transport.sent.length = 0;
     await runCollection();
     expect(mailsTo(userId)).toHaveLength(1);
 
-    // the second item survives the abort that came after the first one was removed
+    // the second item survives an abort that came after the mail was queued
     const second = rows.find((row) => String(row["content"]) !== "");
+    const [mail] = await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION);
+    const [keyed] = await selectMany<{ idempotencyKey: string }>(stack.db, deliveryAttemptsTable, {
+      id: mail?.id,
+    });
     if (second === undefined) throw new Error("no waiting item");
     await queueCollectedItem(stack.db, {
       tenantId,
@@ -1076,22 +1073,150 @@ describe("a run that stopped halfway", () => {
     await updateRows(
       stack.db,
       deliveryCollectedItemsTable,
-      { mailKey: forced },
+      { mailKey: keyed?.idempotencyKey },
       { recipientId: userId },
-      { projectionOnly: "test restores the leftover row with its mail key" },
+      { projectionOnly: "test restores the leftover row with the key of the mail that exists" },
     );
     await runCollection(new Date("2026-06-10T07:45:00Z"));
     expect(mailsTo(userId)).toHaveLength(1);
     expect(await waiting(userId)).toHaveLength(0);
   });
 
-  test("an item the mail could not take yet keeps the key it was tied to", async () => {
+  describe("a key without a mail behind it", () => {
+    const tieToOrphanKey = (userId: string) =>
+      updateRows(
+        stack.db,
+        deliveryCollectedItemsTable,
+        { mailKey: "collected-mail:orphan-key" },
+        { recipientId: userId },
+        { projectionOnly: "test leaves a key that no mail was ever queued under" },
+      );
+
+    test("read in the app meanwhile: checked again, not in the mail", async () => {
+      const userId = await member();
+      await queueItem(userId, { title: "Read meanwhile" });
+      await tieToOrphanKey(userId);
+      const [message] = await selectMany<{ id: number }>(stack.db, inAppMessagesTable, { userId });
+      await stack.http.writeOk(
+        InAppHandlers.markRead,
+        { id: message?.id },
+        createTestUser({ id: userId, tenantId }),
+      );
+      transport.sent.length = 0;
+      await runCollection();
+      expect(mailsTo(userId)).toHaveLength(0);
+      expect(await waiting(userId)).toHaveLength(0);
+      const [row] = await attemptsOf(userId, DEADLINE);
+      expect(`${row?.status}:${row?.error}`).toBe("skipped:already_read");
+    });
+
+    test("no longer a member meanwhile: checked again, not in the mail", async () => {
+      const userId = await member();
+      await queueItem(userId, { title: "Left meanwhile" });
+      await tieToOrphanKey(userId);
+      await deleteRows(
+        stack.db,
+        tenantMembershipsTable,
+        { userId, tenantId },
+        { projectionOnly: "test removes the membership while the key had no mail" },
+      );
+      transport.sent.length = 0;
+      await runCollection();
+      expect(mailsTo(userId)).toHaveLength(0);
+      const [row] = await attemptsOf(userId, DEADLINE);
+      expect(`${row?.status}:${row?.error}`).toBe("skipped:not_a_member");
+    });
+
+    test("still wanted: goes out under a new key in the same run", async () => {
+      const userId = await member();
+      await queueItem(userId, { title: "Still wanted one" });
+      await tieToOrphanKey(userId);
+      transport.sent.length = 0;
+      await runCollection();
+      expect(mailsTo(userId)).toHaveLength(1);
+      expect(await waiting(userId)).toHaveLength(0);
+    });
+  });
+
+  test("an item the mail could not take yet loses its key and is judged again by the next run", async () => {
     const userId = await member();
     await queueItem(userId, { title: "Paused again" });
     emailChannelStopped = true;
     await runCollection();
     const [row] = await waiting(userId);
-    expect(String(row?.["mailKey"] ?? "")).toContain(`collected-mail:${userId}:`);
+    expect(row?.["mailKey"] ?? null).toBeNull();
+
+    emailChannelStopped = false;
+    setSystemTime(new Date("2026-06-10T07:40:00Z"));
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      DeliveryHandlers.holdDelivery,
+      { reason: "Provider incident", heldTenantId: tenantId, notificationType: DEADLINE },
+      operator,
+    );
+    try {
+      transport.sent.length = 0;
+      await runCollection(new Date("2026-06-10T07:45:00Z"));
+      expect(mailsTo(userId)).toHaveLength(0);
+      expect(await waiting(userId)).toHaveLength(1);
+    } finally {
+      await stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode: "send" }, operator);
+    }
+  });
+});
+
+describe("between queueing and sending the collected mail", () => {
+  async function collectOnly(): Promise<void> {
+    setSystemTime(AFTER_NINE);
+    queued.length = 0;
+    await collectedMailJob(jobContext(), COLLECTED_MAIL_HOURS);
+  }
+  async function sendQueued(): Promise<void> {
+    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
+      await deliverySendJob(job.payload, jobContext());
+    }
+  }
+  const mailAttemptOf = async (userId: string) => {
+    const [mail] = await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION);
+    return `${mail?.status}:${mail?.error}`;
+  };
+
+  test("a hold meeting the queued mail ends it as held, and a release does not bring it back", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Caught by hold" });
+    transport.sent.length = 0;
+    await collectOnly();
+    expect(await waiting(userId)).toHaveLength(0);
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      DeliveryHandlers.holdDelivery,
+      { reason: "Provider incident", heldTenantId: tenantId, channel: "email" },
+      operator,
+    );
+    await sendQueued();
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await mailAttemptOf(userId)).toBe("skipped:held");
+
+    await stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode: "send" }, operator);
+    await runCollection(new Date("2026-06-10T07:45:00Z"));
+    expect(mailsTo(userId)).toHaveLength(0);
+    const [row] = await attemptsOf(userId, DEADLINE);
+    expect(row?.status).toBe("skipped");
+    expect(row?.collectedIntoAttemptId).not.toBeNull();
+  });
+
+  test("a person who left meanwhile gets nothing", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Left before sending" });
+    transport.sent.length = 0;
+    await collectOnly();
+    await deleteRows(
+      stack.db,
+      tenantMembershipsTable,
+      { userId, tenantId },
+      { projectionOnly: "test removes the membership between queueing and sending the mail" },
+    );
+    await sendQueued();
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await mailAttemptOf(userId)).toBe("skipped:not_a_member");
   });
 });
 

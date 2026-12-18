@@ -483,23 +483,41 @@ async function collectForRecipient(
     labelOf: createNotificationLabeller(registry, context.locale),
   };
 
-  // A run that stopped halfway left rows tied to a mail: finish exactly that mail first.
+  // A run that stopped halfway left rows tied to a mail. Only a mail that really exists is finished
+  // here; a key without a mail means notify never accepted it, so those rows go through the full
+  // check again like fresh ones (hold, withdrawal, read state, membership, opt-out).
   const assigned = Map.groupBy(
     rows.filter((row) => row.mailKey !== null),
     (row) => row.mailKey,
   );
+  const reopened: CollectedItemRow[] = [];
   for (const [mailKey, group] of assigned) {
     if (mailKey === null) continue;
-    const items = await openAll(collection, basics, group, false);
-    if (items.length > 0 && !(await sendMail(collection, basics, recipientId, items, mailKey))) {
-      return;
+    if ((await existingMailAttempt(db, collection.tenantId, mailKey)) === undefined) {
+      await clearMailKey(
+        db,
+        group.map((row) => row.id),
+      );
+      reopened.push(...group.map((row) => ({ ...row, mailKey: null })));
+      continue;
     }
+    const items = await openAll(collection, basics, group, false);
+    if (items.length > 0) await sendMail(collection, basics, recipientId, items, mailKey);
   }
+
+  // The collected mail never goes out under an operator hold: the items stay and the next run
+  // after the release checks them again.
+  const heldMail = {
+    tenantId: collection.tenantId,
+    channel: EMAIL_CHANNEL_NAME,
+    notificationType: COLLECTED_MAIL_NOTIFICATION,
+  };
+  if (await isHeldNow(db, registry, heldMail)) return;
 
   const kept = await openAll(
     collection,
     basics,
-    rows.filter((row) => row.mailKey === null),
+    [...rows.filter((row) => row.mailKey === null), ...reopened],
     true,
   );
   if (kept.length === 0) return;
@@ -525,6 +543,10 @@ async function openAll(
     if (item !== undefined) items.push(item);
   }
   return items;
+}
+
+async function clearMailKey(db: DbConnection, ids: readonly string[]): Promise<void> {
+  await updateMany(db, deliveryCollectedItemsTable, { mailKey: null }, { id: { in: [...ids] } });
 }
 
 // True when the mail is out (or was before) and its items are closed; false when it must wait.
@@ -574,6 +596,11 @@ async function sendMail(
     const { reason } = queued;
     if (reason === undefined || !FINAL_MAIL_REFUSALS.has(reason)) {
       ctx.obs.log.warn("collected mail held back", { reason: reason ?? "not_sent" });
+      // Without a mail behind the key the next run must judge the items again, not resend blindly.
+      await clearMailKey(
+        db,
+        kept.map((item) => item.row.id),
+      );
       return false;
     }
     for (const item of kept) {
