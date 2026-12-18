@@ -21,7 +21,9 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
+import { mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
@@ -34,8 +36,12 @@ import {
   toAttachmentRef,
 } from "./attachment-ref.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
+import { isProviderFeedbackFailure } from "./attempt-log-projection.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
+import { queueCollectedItem } from "./collected-items.ts";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import {
+  COLLECTED_MAIL_NOTIFICATION,
   DeliveryJobs,
   deliveryIdempotencyRedisKey,
   deliveryPriorityRank,
@@ -132,7 +138,7 @@ type LegacyRenderJobPayload = z.infer<typeof legacyRenderJobPayloadSchema>;
 type LegacySendJobPayload = z.infer<typeof legacySendJobPayloadSchema>;
 type LegacyRendered = LegacySendJobPayload["rendered"];
 
-function requireTenantScopedDeps(
+export function requireTenantScopedDeps(
   ctx: JobContext,
   tenantId: TenantId,
 ): { db: DbConnection; registry: Registry } {
@@ -171,6 +177,18 @@ function toMessage(message: DeliveryJobContent["message"]): ChannelMessage {
   };
 }
 
+// The collected mail has no catalog entry, so it carries its reason and the settings link itself.
+function withCollectedMailFooterNote(message: ChannelMessage): ChannelMessage {
+  const lang = resolveMailLocale(message.locale ?? "en");
+  const settingsUrl = message.data?.[MAIL_SETTINGS_URL_DATA_KEY];
+  return withMailFooterNote(message, {
+    reason: mailT(lang, "mail.footerNote.reasonCollected"),
+    ...(typeof settingsUrl === "string" && {
+      settings: { label: mailT(lang, "mail.footerNote.settingsLink"), url: settingsUrl },
+    }),
+  });
+}
+
 // Mails of the notification catalog say why they come and where to change it.
 async function withCatalogFooterNote(
   message: ChannelMessage,
@@ -178,6 +196,9 @@ async function withCatalogFooterNote(
   ctx: JobContext,
   tenantId: TenantId,
 ): Promise<ChannelMessage> {
+  if (p.notificationType === COLLECTED_MAIL_NOTIFICATION) {
+    return withCollectedMailFooterNote(message);
+  }
   const entry = catalogEntryOf(ctx.registry, p.notificationType);
   const { systemDb } = ctx;
   // skip: not a catalog mail to a user, nothing to explain
@@ -204,6 +225,7 @@ async function withCatalogFooterNote(
     locale: message.locale ?? "en",
     settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
     hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
+    collectedHours: collectedMailHoursOf(ctx.registry),
   });
   return note === undefined ? message : withMailFooterNote(message, note);
 }
@@ -226,8 +248,8 @@ async function withCatalogFooterNoteOrPlain(
   }
 }
 
-function entryFor(
-  p: JobBase,
+export function entryFor(
+  p: Pick<JobBase, "tenantId" | "notificationType" | "channelName" | "recipientId" | "priority">,
   status: DeliveryLogEntry["status"],
   error: DeliveryErrorCode | null,
   address: string | null,
@@ -358,6 +380,7 @@ type SendSkipReason = Extract<
   | "address_blocked"
   | "withdrawn"
   | "channel_disabled"
+  | "collected"
 >;
 
 // `held` marks a wait caused by an operator hold, which the log shows as "On hold".
@@ -367,10 +390,10 @@ const HOLD_RECHECK_MS = 10 * 60 * 1000;
 
 // A message with no in-app counterpart (channel not mounted, skipped or failed) counts as unread:
 // a notification must never be lost.
-async function wasReadInApp(
+export async function wasReadInApp(
   db: DbConnection,
   registry: Registry,
-  p: JobBase,
+  p: Pick<JobBase, "notifyCallId">,
   tenantId: TenantId,
   userId: string,
 ): Promise<boolean> {
@@ -380,17 +403,17 @@ async function wasReadInApp(
   return read === true;
 }
 
-async function recipientBlockReason(
+export async function recipientBlockReason(
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
   recipientId: string,
-  entry: NotificationCatalogEntry,
+  entry: NotificationCatalogEntry | undefined,
 ): Promise<SendSkipReason | undefined> {
   // Content is sealed under the app key, not the person's, so erasure alone does not stop this job.
   // The grace period before deletion (deletionRequested) still counts as present.
   if (await isRecipientDeleted(db, registry, recipientId)) return "recipient_deleted";
-  if (overridesOptOut(entry)) return undefined;
+  if (entry !== undefined && overridesOptOut(entry)) return undefined;
   // delivery requires tenant, so the membership table is always there.
   const memberOf = await activeMemberTenantIds(db, recipientId);
   if (memberOf.has(tenantId)) return undefined;
@@ -405,6 +428,32 @@ async function recipientBlockReason(
   return "not_a_member";
 }
 
+export async function deliveryModeNow(
+  p: Pick<JobBase, "notificationType" | "channelName" | "priority">,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  recipientId: string,
+  entry: NotificationCatalogEntry,
+): Promise<DeliveryMode> {
+  const names = notificationTypeNames(registry, p.notificationType);
+  const byUser = await loadPreferencesByUser(
+    db,
+    tenantId,
+    [recipientId],
+    preferenceTypeNamesFor(names, entry),
+  );
+  return catalogDeliveryMode({
+    entry,
+    rows: byUser.get(recipientId) ?? [],
+    policies: await selectNotificationPolicies(db, tenantId),
+    names,
+    channelName: p.channelName,
+    priority: p.priority,
+    collectedHours: collectedMailHoursOf(registry),
+  });
+}
+
 async function preferenceGate(
   p: JobBase,
   db: DbConnection,
@@ -414,22 +463,10 @@ async function preferenceGate(
   entry: NotificationCatalogEntry,
   canWait: boolean,
 ): Promise<SendGate> {
-  const names = notificationTypeNames(registry, p.notificationType);
-  const byUser = await loadPreferencesByUser(
-    db,
-    tenantId,
-    [recipientId],
-    preferenceTypeNamesFor(names, entry),
-  );
-  const mode = catalogDeliveryMode({
-    entry,
-    rows: byUser.get(recipientId) ?? [],
-    policies: await selectNotificationPolicies(db, tenantId),
-    names,
-    channelName: p.channelName,
-  });
+  const mode = await deliveryModeNow(p, db, registry, tenantId, recipientId, entry);
   if (mode === "never") return "preference_disabled";
   if (mode === "immediate") return undefined;
+  if (mode === "collected") return "collected";
 
   const waitedMs = p.queuedAt === undefined ? WHEN_UNREAD_WAIT_MS : Date.now() - p.queuedAt;
   if (waitedMs < WHEN_UNREAD_WAIT_MS && canWait) {
@@ -458,7 +495,8 @@ async function holdGate(
     return "held";
   }
   if (!(await isHeldNow(db, registry, message))) return undefined;
-  if (!canWait) return "held";
+  // The collected mail summarises items that may be days old by the time a hold ends: it ends here.
+  if (!canWait || p.notificationType === COLLECTED_MAIL_NOTIFICATION) return "held";
   const remainingMs =
     entry !== undefined && p.queuedAt !== undefined
       ? p.queuedAt + entry.timeToLiveMinutes * 60_000 - Date.now()
@@ -503,8 +541,12 @@ async function reasonToSkipBeforeSend(
   if (await isWithdrawn(p, db, tenantId)) return "withdrawn";
   const held = await holdGate(p, db, registry, tenantId, entry, canWait);
   if (held !== undefined) return held;
-  // skip: no catalog entry, nothing more to re-check
-  if (entry === undefined) return undefined;
+  if (entry === undefined) {
+    // The collected mail has no catalog entry but still goes to a person who must exist and belong.
+    if (p.notificationType !== COLLECTED_MAIL_NOTIFICATION) return undefined;
+    if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
+    return recipientBlockReason(db, registry, tenantId, p.recipientId, undefined);
+  }
   // skip: no user recipient (route address) or payload from before the re-check
   if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
 
@@ -550,6 +592,22 @@ async function stopAtGate(
   return undefined;
 }
 
+// A collected item ends the job as done; a gate that does not apply (or a mail that cannot be
+// collected) lets the send go on.
+async function stopAtGateOrCollect(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  gate: SendGate,
+): Promise<{ readonly deferral: JobDeferral | undefined } | undefined> {
+  if (gate === undefined) return undefined;
+  if (gate === "collected") {
+    return (await queueForCollectedMail(p, db, registry)) ? { deferral: undefined } : undefined;
+  }
+  return { deferral: await stopAtGate(p, ctx, db, registry, gate) };
+}
+
 async function sendStep(
   p: z.infer<typeof sendJobPayloadSchema>,
   ctx: JobContext,
@@ -564,7 +622,8 @@ async function sendStep(
     ctx.canDefer,
     ctx.services.extensions,
   );
-  if (gate !== undefined) return stopAtGate(p, ctx, db, registry, gate);
+  const stopped = await stopAtGateOrCollect(p, ctx, db, registry, gate);
+  if (stopped !== undefined) return stopped.deferral;
   const channel = resolveChannel(registry, p.channelName);
   const tenantCtx = buildChannelContext(
     db,
@@ -635,6 +694,46 @@ async function sendStep(
   // retry must not be skipped as a duplicate.
   if (result.status === "failed") await releaseIdempotencyKey(ctx, p);
   return undefined;
+}
+
+// A payload from before sealing carries plain content and keeps being sent at once: the waiting
+// table only holds sealed content.
+async function queueForCollectedMail(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  db: DbConnection,
+  registry: Registry,
+): Promise<boolean> {
+  if ("message" in p || p.sealedContent === undefined || p.recipientId === null) return false;
+  // A retry may come after the collection job took the item (the attempt is then skipped) or after
+  // the provider's verdict: it must neither queue the item again nor reopen the log row. A plain
+  // "failed" is a send attempt that threw for the retry, so that one still gets collected.
+  const row = await fetchOne<{ status: string; error: string | null }>(db, deliveryAttemptsTable, {
+    id: p.deliveryAttemptId,
+  });
+  if (row?.status === "skipped" || row?.status === "sent") return true;
+  if (row?.status === "failed" && isProviderFeedbackFailure(row.error)) return true;
+  // Event first: if it fails the retry starts over, and a failure after it leaves a retry that
+  // still creates the item. The other order lets the collection job finish before the event lands.
+  if (row?.error !== "collected") {
+    await appendAttemptEvent(
+      db,
+      registry,
+      p.deliveryAttemptId,
+      entryFor(p, "queued", "collected", null),
+    );
+  }
+  await queueCollectedItem(db, {
+    tenantId: p.tenantId,
+    recipientId: p.recipientId,
+    deliveryAttemptId: p.deliveryAttemptId,
+    notificationType: p.notificationType,
+    priority: p.priority,
+    notifyCallId: p.notifyCallId,
+    subjectKey: p.subjectKey,
+    queuedAtEpochMs: p.queuedAt ?? Date.now(),
+    sealedContent: p.sealedContent,
+  });
+  return true;
 }
 
 function toSendRendered(rendered: RenderedMessage): LegacyRendered {

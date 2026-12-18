@@ -31,7 +31,7 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
     "id status includePaid includeSystemProbes triggeredByUserId requestedAt startedAt finishedAt durationMs okCount failedCount skippedCount results",
   "delivery/notification-policy": "id category channel mode locked setByUserId",
   "delivery/notification-preference":
-    "id userId notificationType channel enabled onlyUnread followsDefault",
+    "id userId notificationType channel enabled onlyUnread followsDefault collected",
   "delivery/notification-address-opt-out": "id notificationType channel",
   "delivery/notification-address-block": "id reason active liftedBy",
   "delivery/delivery-hold":

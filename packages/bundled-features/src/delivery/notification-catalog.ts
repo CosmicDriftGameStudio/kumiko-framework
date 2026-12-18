@@ -1,10 +1,12 @@
 import type {
   NotificationCatalogEntry,
   NotificationKind,
+  NotifyPriority,
   Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type DeliveryMode,
+  offersCollectedMail,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
@@ -160,6 +162,33 @@ export function supportsWhenUnread(entry: NotificationCatalogEntry, channelName:
   );
 }
 
+// A notice must outlive the longest gap between two collection times plus a safety margin, or it
+// would expire inside the queue; urgent kinds are never collected.
+const COLLECTED_SAFETY_MARGIN_MINUTES = 2 * 60;
+
+export function collectedMinLifetimeMinutes(hours: readonly number[]): number {
+  const sorted = [...new Set(hours)].sort((a, b) => a - b);
+  const gaps = sorted.map((hour, index) => {
+    const next = sorted[index + 1] ?? (sorted[0] ?? hour) + 24;
+    return next - hour;
+  });
+  return Math.max(...gaps) * 60 + COLLECTED_SAFETY_MARGIN_MINUTES;
+}
+
+export function supportsCollected(
+  entry: NotificationCatalogEntry,
+  channelName: string,
+  hours: readonly number[],
+): boolean {
+  return (
+    hours.length > 0 &&
+    channelName === EMAIL_CHANNEL_NAME &&
+    entry.kind === "notice" &&
+    offersCollectedMail(entry.kind, Object.keys(entry.channels)) &&
+    entry.timeToLiveMinutes >= collectedMinLifetimeMinutes(hours)
+  );
+}
+
 // Team defaults exist for the mail channel of notices and alarms only.
 export function teamDefaultFor(
   entry: NotificationCatalogEntry,
@@ -183,6 +212,10 @@ export function catalogDeliveryMode(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
+  // The hours the app collects at: they decide whether the notification can wait for a mail at all.
+  readonly collectedHours: readonly number[];
+  // A critical mail goes out at once, whatever collected mode its category is in.
+  readonly priority?: NotifyPriority;
 }): DeliveryMode {
   const { entry, rows, policies, names, channelName } = args;
   const [notificationType = ""] = names;
@@ -200,7 +233,14 @@ export function catalogDeliveryMode(args: {
     teamDefault: teamDefaultFor(entry, channelName, policies),
     catalog: catalogDefaultMode(entry, channelName),
   });
-  return mode === "when-unread" && !supportsWhenUnread(entry, channelName) ? "immediate" : mode;
+  if (mode === "when-unread" && !supportsWhenUnread(entry, channelName)) return "immediate";
+  if (
+    mode === "collected" &&
+    (!supportsCollected(entry, channelName, args.collectedHours) || args.priority === "critical")
+  ) {
+    return "immediate";
+  }
+  return mode;
 }
 
 export function catalogPreferenceVerdict(args: {
@@ -209,6 +249,7 @@ export function catalogPreferenceVerdict(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
+  readonly collectedHours: readonly number[];
 }): CatalogPreferenceVerdict {
   return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
 }

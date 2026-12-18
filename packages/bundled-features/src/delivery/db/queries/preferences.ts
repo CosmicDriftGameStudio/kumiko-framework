@@ -8,6 +8,7 @@ export type NotificationPreferenceRow = {
   readonly channel: string;
   readonly enabled: boolean;
   readonly onlyUnread: boolean;
+  readonly collected: boolean;
 };
 
 // Part of every read of own choices: a choice the person took back does not count.
@@ -22,7 +23,7 @@ export async function selectNotificationPreferencesForUsers(
   if (userIds.length === 0) return [];
   return unsafeReadRetrying<NotificationPreferenceRow>(
     db,
-    `SELECT user_id AS "userId", notification_type AS "notificationType", channel, enabled, only_unread AS "onlyUnread"
+    `SELECT user_id AS "userId", notification_type AS "notificationType", channel, enabled, only_unread AS "onlyUnread", collected
      FROM read_notification_preferences
      WHERE tenant_id = $1
        AND user_id = ANY($2::text[])

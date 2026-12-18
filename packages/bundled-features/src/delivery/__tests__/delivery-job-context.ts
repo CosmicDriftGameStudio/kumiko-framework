@@ -33,6 +33,7 @@ export type DeliveryJobContextOptions = {
   readonly tenantId: TenantId;
   readonly cipher: EnvelopeCipher;
   readonly canDefer?: boolean;
+  readonly defaultLocale?: string;
   readonly extensions?: Record<string, unknown>;
   readonly onDefer?: (delayMs: number) => void;
 };
@@ -49,6 +50,7 @@ export function createDeliveryJobContext(options: DeliveryJobContextOptions): Jo
     registry: stack.registry,
     services: { extensions: options.extensions ?? {}, configEncryption: cipher },
     lifecycle: {},
+    ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
     obs: { log: silentLog },
     systemDb: createSystemDbView(
       createTenantDb({

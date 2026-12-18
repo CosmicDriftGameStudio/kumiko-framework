@@ -34,6 +34,8 @@ const DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX = "store_delivery_attempts_tenant_i
 const DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX = "store_delivery_attempts_address_hash_tenant_id_idx";
 const DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX =
   "store_delivery_attempts_tenant_id_idempotency_key_idx";
+const DELIVERY_ATTEMPTS_TENANT_COLLECTED_INTO_INDEX =
+  "store_delivery_attempts_tenant_id_collected_into_idx";
 
 export const deliveryAttemptsTable = pgTable(
   "store_delivery_attempts",
@@ -57,12 +59,15 @@ export const deliveryAttemptsTable = pgTable(
     idempotencyKey: text("idempotency_key"),
     // Blind-index hash of the full address; null without a blind-index key and for rows that predate the column.
     addressHash: text("address_hash"),
+    // The attempt of the collected mail this notification went out in; null for every other row.
+    collectedIntoAttemptId: uuid("collected_into_attempt_id"),
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),
     // Leads with the hash: the SystemAdmin address search filters by hash without a tenant.
     index(DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX).on(t.addressHash, t.tenantId, t.createdAt),
     index(DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX).on(t.tenantId, t.idempotencyKey),
+    index(DELIVERY_ATTEMPTS_TENANT_COLLECTED_INTO_INDEX).on(t.tenantId, t.collectedIntoAttemptId),
   ],
 );
 
@@ -72,6 +77,42 @@ export const deliveryAttemptsTable = pgTable(
 export const deliveryAttemptsTableMeta: EntityTableMeta = requireEntityTableMeta(
   deliveryAttemptsTable,
   "deliveryAttemptsTable",
+);
+
+const COLLECTED_ITEMS_TENANT_QUEUED_INDEX = "store_delivery_collected_items_tenant_queued_idx";
+const COLLECTED_ITEMS_ATTEMPT_UNIQUE = "store_delivery_collected_items_attempt_unique";
+
+// Notifications that wait for the next collected mail. No events: the attempt's own stream carries
+// the history, this table only holds the sealed content until the mail goes out.
+export const deliveryCollectedItemsTable = pgTable(
+  "store_delivery_collected_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id").notNull(),
+    recipientId: text("recipient_id").notNull(),
+    // Unique, so a retried send job never queues the same notification twice.
+    deliveryAttemptId: uuid("delivery_attempt_id").notNull(),
+    notificationType: text("notification_type").notNull(),
+    priority: text("priority").notNull().$type<"critical" | "normal" | "low">(),
+    notifyCallId: text("notify_call_id"),
+    subjectKey: text("subject_key"),
+    queuedAt: instant("queued_at").notNull(),
+    // Idempotency key of the collected mail this item was assigned to before it was queued; set so
+    // a run that stopped halfway finishes the same mail instead of building a second one.
+    mailKey: text("mail_key"),
+    // Sealed like the job payload content; opened with the tenant's cipher when the mail is built.
+    content: text("content").notNull(),
+    createdAt: instant("created_at").default(sql`now()`).notNull(),
+  },
+  (t) => [
+    index(COLLECTED_ITEMS_TENANT_QUEUED_INDEX).on(t.tenantId, t.queuedAt),
+    uniqueIndex(COLLECTED_ITEMS_ATTEMPT_UNIQUE).on(t.deliveryAttemptId),
+  ],
+);
+
+export const deliveryCollectedItemsTableMeta: EntityTableMeta = requireEntityTableMeta(
+  deliveryCollectedItemsTable,
+  "deliveryCollectedItemsTable",
 );
 
 // User-scoped opt-in/opt-out for (notificationType, channel) pairs. Post-ES
@@ -94,6 +135,8 @@ export const notificationPreferenceEntity = createEntity({
     onlyUnread: createBooleanField({ default: false }),
     // The person took their choice back: the row stays, but the team default and the catalog decide.
     followsDefault: createBooleanField({ default: false }),
+    // Mail only in the collected mail at fixed times; email only.
+    collected: createBooleanField({ default: false }),
   },
 });
 
@@ -139,6 +182,7 @@ export const notificationPreferencesTable = pgTable(
     enabled: boolean("enabled").default(true).notNull(),
     onlyUnread: boolean("only_unread").default(false).notNull(),
     followsDefault: boolean("follows_default").default(false).notNull(),
+    collected: boolean("collected").default(false).notNull(),
   },
   (table) => [
     uniqueIndex("read_notification_preferences_unique").on(

@@ -6,6 +6,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { systemTenantReadRunner } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { COLLECTED_MAIL_NOTIFICATION } from "./constants.ts";
 import { catalogEntryOf, overridesOptOut } from "./notification-catalog.ts";
 import { deliveryAttemptsTable, deliveryHoldsTable } from "./tables.ts";
 
@@ -43,6 +44,8 @@ export function holdAffects(
   notificationType: string,
   hold: DeliveryHoldRow,
 ): boolean {
+  // The collected mail carries other people's held content, so any hold that covers it applies.
+  if (notificationType === COLLECTED_MAIL_NOTIFICATION) return true;
   const entry = catalogEntryOf(registry, notificationType);
   if (entry === undefined) return hold.notificationType === notificationType;
   return !overridesOptOut(entry);

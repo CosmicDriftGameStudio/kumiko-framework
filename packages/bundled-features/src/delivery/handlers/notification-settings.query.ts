@@ -6,9 +6,10 @@ import type {
   SettingsChannelState,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
-import { decryptStoredPii, normalizeEmail } from "../../shared/index.ts";
-import { userTable } from "../../user/index.ts";
 import { mailAddressHash } from "../address-block.ts";
+import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
+import { collectedMailByTenant } from "../collected-mail-schedule.ts";
+import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import {
   readPoliciesByTenant,
@@ -24,6 +25,7 @@ import {
   hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
+import { readOwnEmail } from "../own-address.ts";
 import { notificationAddressBlocksTable, notificationPreferencesTable } from "../tables.ts";
 
 export const notificationSettingsQuery = defineQueryHandler({
@@ -46,6 +48,7 @@ export const notificationSettingsQuery = defineQueryHandler({
     "Returns the calling user's notification settings per category and channel for every tenant they belong to: own choice, effective value, team default, whether it is locked and by whom; use it to draw the settings screen.",
   systemScope: true,
   handler: async (query, ctx): Promise<NotificationSettingsResult> => {
+    const collectedMailHours = collectedMailHoursOf(ctx.registry);
     const { id: userId, tenantId: currentTenantId } = query.user;
     const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale);
     const tenantIds = memberships.map((membership) => membership.tenantId);
@@ -78,7 +81,7 @@ export const notificationSettingsQuery = defineQueryHandler({
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
-    for (const info of catalogCategories(ctx.registry)) {
+    for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
       const labelKey = `delivery.category.${info.category}.label`;
       const hintKey = `delivery.category.${info.category}.hint`;
       if (info.kind === "security") {
@@ -95,6 +98,7 @@ export const notificationSettingsQuery = defineQueryHandler({
           hintKey,
           channels: info.channels,
           whenUnreadChannels: info.whenUnreadChannels,
+          collectedChannels: info.collectedChannels,
           rings: info.rings,
           perTenant: memberships.map(({ tenantId }) => {
             const rows = allRows.filter((row) => row.tenantId === tenantId);
@@ -111,6 +115,7 @@ export const notificationSettingsQuery = defineQueryHandler({
                   rows,
                   policies,
                   channel,
+                  collectedHours: collectedMailHours,
                 }),
                 teamDefault: policy?.mode ?? null,
                 locked: policy?.locked === true,
@@ -127,6 +132,28 @@ export const notificationSettingsQuery = defineQueryHandler({
       tenants: memberships.map(({ tenantId, tenantName }) => ({ tenantId, tenantName })),
       categories,
       always,
+      collectedMail: await collectedMailByTenant({
+        db: prefDb,
+        registry: ctx.registry,
+        configResolver: ctx.services.configResolver,
+        tz: ctx.tz,
+        currentTenantId,
+        userId,
+        tenantIds,
+        collectingTenantIds: new Set(
+          categories.flatMap((category) =>
+            category.perTenant
+              .filter((state) =>
+                state.channels.some(
+                  (channel) =>
+                    channel.channel === EMAIL_CHANNEL_NAME && channel.effective === "collected",
+                ),
+              )
+              .map((state) => state.tenantId),
+          ),
+        ),
+        hours: collectionScheduleOf(ctx.registry),
+      }),
     };
   },
 });
@@ -136,8 +163,6 @@ async function readOwnAddressHash(
   db: Parameters<typeof selectMany>[0],
   userId: string,
 ): Promise<string | undefined> {
-  const [row] = await selectMany<{ email: string }>(db, userTable, { id: userId });
-  if (row === undefined) return undefined;
-  const email = await decryptStoredPii(row.email, "email", "delivery:own-address-block");
-  return mailAddressHash("email", normalizeEmail(email));
+  const email = await readOwnEmail(db, userId, "delivery:own-address-block");
+  return email === undefined ? undefined : mailAddressHash("email", email);
 }

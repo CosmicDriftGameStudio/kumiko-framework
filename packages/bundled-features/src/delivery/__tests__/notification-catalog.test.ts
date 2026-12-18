@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { NotificationCatalogEntry } from "@cosmicdrift/kumiko-types/config";
 import { DELIVERY_MODES, type DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { DEFAULT_COLLECTED_MAIL_HOURS } from "../constants.ts";
 import type { NotificationPolicyRow } from "../db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
 import { effectiveDeliveryMode } from "../effective-delivery-mode.ts";
@@ -28,7 +29,14 @@ const row = (
   channel: string,
   enabled: boolean,
   onlyUnread = false,
-): NotificationPreferenceRow => ({ userId: "u1", notificationType, channel, enabled, onlyUnread });
+): NotificationPreferenceRow => ({
+  userId: "u1",
+  notificationType,
+  channel,
+  enabled,
+  onlyUnread,
+  collected: false,
+});
 
 const policy = (mode: DeliveryMode, locked: boolean, channel = "email"): NotificationPolicyRow => ({
   category: "things",
@@ -44,7 +52,14 @@ function verdict(
   channelName: string,
   names: readonly string[] = [NAME],
 ) {
-  return catalogPreferenceVerdict({ entry: entry(kind), rows, policies: [], names, channelName });
+  return catalogPreferenceVerdict({
+    entry: entry(kind),
+    rows,
+    policies: [],
+    names,
+    channelName,
+    collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
+  });
 }
 
 function modeOf(
@@ -59,6 +74,7 @@ function modeOf(
     policies,
     names: [NAME],
     channelName,
+    collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
   });
 }
 
@@ -216,7 +232,7 @@ describe("marketing consent on the category", () => {
 describe("effectiveDeliveryMode", () => {
   const own = [undefined, ...DELIVERY_MODES] as const;
   const defaults = [undefined, ...DELIVERY_MODES] as const;
-  const strength = { never: 0, "when-unread": 1, immediate: 2 } as const;
+  const strength = { never: 0, collected: 1, "when-unread": 2, immediate: 3 } as const;
 
   test("every combination of own choice, team default, lock and catalog", () => {
     for (const ownMode of own) {
@@ -279,6 +295,7 @@ describe("catalogDeliveryMode with a team default and stored choices", () => {
         policies: [policy("when-unread", true)],
         names: [NAME],
         channelName: "email",
+        collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
       });
     expect(deliver(15)).toBe("immediate");
     expect(deliver(16)).toBe("when-unread");
@@ -297,6 +314,7 @@ describe("catalogDeliveryMode with a team default and stored choices", () => {
         policies: [],
         names: [NAME],
         channelName: "email",
+        collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
       }),
     ).toBe("immediate");
   });
@@ -320,5 +338,30 @@ describe("isExpired", () => {
   test("expires strictly after queuedAt plus the time to live", () => {
     expect(isExpired(entry("notice"), 1_000, 1_000 + ttlMs)).toBe(false);
     expect(isExpired(entry("notice"), 1_000, 1_000 + ttlMs + 1)).toBe(true);
+  });
+});
+
+describe("catalogDeliveryMode with the app's own collection hours", () => {
+  const storedCollected = { ...row(NAME, "email", true), collected: true };
+  const nineteenHours = { ...entry("notice"), timeToLiveMinutes: 19 * 60 };
+  const modeFor = (collectedHours: readonly number[], notice = nineteenHours) =>
+    catalogDeliveryMode({
+      entry: notice,
+      rows: [storedCollected],
+      policies: [],
+      names: [NAME],
+      channelName: "email",
+      collectedHours,
+    });
+
+  test("a notice that lives 19 h waits when the largest gap is 8 h, not when it is 9 h", () => {
+    expect(modeFor([8, 12, 16])).toBe("collected");
+    expect(modeFor([9, 15])).toBe("immediate");
+  });
+
+  test("a stored choice stops working when fewer hours make the wait too long", () => {
+    const twentyTwo = { ...entry("notice"), timeToLiveMinutes: 22 * 60 };
+    expect(modeFor([9, 15], twentyTwo)).toBe("collected");
+    expect(modeFor([9], twentyTwo)).toBe("immediate");
   });
 });

@@ -8,6 +8,7 @@ import {
   catalogDeliveryMode,
   categoryPreferenceType,
   IN_APP_CHANNEL_NAME,
+  supportsCollected,
   supportsWhenUnread,
   teamDefaultFor,
 } from "./notification-catalog.ts";
@@ -22,11 +23,15 @@ export type CatalogCategoryInfo = {
   }[];
   readonly channels: readonly string[];
   readonly whenUnreadChannels: readonly string[];
+  readonly collectedChannels: readonly string[];
   readonly rings: boolean;
 };
 
 // Categories in the order the catalog registered them; one category belongs to one kind.
-export function catalogCategories(registry: Registry): readonly CatalogCategoryInfo[] {
+export function catalogCategories(
+  registry: Registry,
+  collectedHours: readonly number[],
+): readonly CatalogCategoryInfo[] {
   const byCategory = new Map<string, { name: string; entry: NotificationCatalogEntry }[]>();
   for (const [name, definition] of registry.getAllNotifications()) {
     if (definition.catalog === undefined) continue;
@@ -48,6 +53,9 @@ export function catalogCategories(registry: Registry): readonly CatalogCategoryI
         channels,
         whenUnreadChannels: channels.filter((channel) =>
           notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
+        ),
+        collectedChannels: channels.filter((channel) =>
+          notifications.every(({ entry }) => supportsCollected(entry, channel, collectedHours)),
         ),
         rings: notifications.some(({ entry }) => entry.sound === true),
       },
@@ -99,8 +107,9 @@ export function effectiveCategoryMode(args: {
   readonly rows: readonly NotificationPreferenceRow[];
   readonly policies: readonly NotificationPolicyRow[];
   readonly channel: string;
+  readonly collectedHours: readonly number[];
 }): DeliveryMode {
-  const { registry, info, rows, policies, channel } = args;
+  const { registry, info, rows, policies, channel, collectedHours } = args;
   const modes = info.notifications
     .filter(({ entry }) => Object.hasOwn(entry.channels, channel))
     .map(({ name, entry }) =>
@@ -110,6 +119,7 @@ export function effectiveCategoryMode(args: {
         policies,
         names: notificationTypeNames(registry, name),
         channelName: channel,
+        collectedHours,
       }),
     );
   return weakestMode(modes) ?? "never";

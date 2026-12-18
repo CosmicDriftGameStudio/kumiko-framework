@@ -42,6 +42,8 @@ const ERROR_LABELS = {
   blocked_address_daily_limit: "Daily limit for a blocked address reached",
   held: "Sending is on hold",
   withdrawn: "Withdrawn",
+  collected: "Waiting for the combined email",
+  collected_into: "Sent combined: {when}",
   no_address: "No address",
   unsubscribed: "Unsubscribed",
   duplicate_idempotency_key: "Duplicate request",
@@ -91,6 +93,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.errors.whenUnreadNotPossible": {
     en: "Only if unread is possible for email on messages that also reach the app",
   },
+  "delivery.errors.collectedNotPossible": {
+    en: "“Together in one email” is not possible for this kind of notification.",
+  },
   "delivery.errors.lockedByPolicy": {
     en: "The owner has set a lower limit for this message; you can only choose the same or more",
   },
@@ -130,6 +135,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.errors.holdAlreadyReleased": { en: "This hold is already released" },
   "screen:delivery-log.title": { en: "Delivery log" },
   "delivery:nav.deliveryLog": { en: "Delivery" },
+  "delivery.notification.collected-mail": { en: "Combined email" },
   "delivery.log.col.createdAt": { en: "Time" },
   "delivery.log.col.tenantId": { en: "Workspace" },
   "delivery.log.col.type": { en: "Message" },
@@ -168,6 +174,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.cellLabel": { en: "{category}: {column}" },
   "delivery.settings.mode.immediate": { en: "Immediately" },
   "delivery.settings.mode.whenUnread": { en: "Only if unread" },
+  "delivery.settings.mode.collected": { en: "Together in one email" },
   "delivery.settings.mode.never": { en: "Never" },
   "delivery.settings.mode.on": { en: "On" },
   "delivery.settings.mode.off": { en: "Off" },
@@ -175,6 +182,23 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.modeHint.whenUnread": {
     en: "If you have not opened it for {minutes} minutes.",
   },
+  "delivery.settings.modeHint.collected": {
+    en: "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
+  },
+  "delivery.settings.modeHint.collectedList": {
+    en: "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
+  },
+  "delivery.error.collectedAt": { en: "In the next combined email: {when}" },
+  "delivery.error.collected_into_unknown": { en: "Sent in a combined email" },
+  "delivery.log.collectedCountOne": { en: "1 notification" },
+  "delivery.log.collectedCountMany": { en: "{count} notifications" },
+  "delivery.settings.collectedNext": { en: "Next combined email: {when}" },
+  "delivery.settings.collectedLast": { en: "Last combined email: {when}" },
+  "delivery.settings.timesAnd": { en: "and" },
+  "delivery.settings.when.today": { en: "today, {time}" },
+  "delivery.settings.when.tomorrow": { en: "tomorrow, {time}" },
+  "delivery.settings.when.yesterday": { en: "yesterday, {time}" },
+  "delivery.settings.when.other": { en: "{date}, {time}" },
   "delivery.settings.modeHint.neverPushOff": {
     en: "No email. Phone and tablet are off too: you only see this when you check the app.",
   },
@@ -245,6 +269,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "delivery.team.recommendAction": {
     en: "Recommendation: send “{category}” to everyone by email once it has been unread for {minutes} minutes. Nobody can switch this off then. Whoever chose “{mode}” keeps it.",
+  },
+  "delivery.team.collectedExplain": {
+    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
   },
   "delivery.team.recommendButton": { en: "Apply recommendation" },
   "delivery.team.resultTitle": { en: "“{category}” now arrives for everyone by email" },

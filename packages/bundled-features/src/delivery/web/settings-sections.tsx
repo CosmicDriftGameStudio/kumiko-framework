@@ -113,10 +113,12 @@ export function ScopeSection({
 export function InstantSection({
   categories,
   context,
+  collectedTimes,
   onSave,
 }: {
   readonly categories: readonly SettingsCategory[];
   readonly context: CellContext;
+  readonly collectedTimes: string;
   readonly onSave: SaveChoice;
 }): ReactNode {
   const t = useTranslation();
@@ -172,6 +174,8 @@ export function InstantSection({
                   entries={mail.entries}
                   view={mail.view}
                   whenUnreadPossible={category.whenUnreadChannels.includes(DeliveryChannels.email)}
+                  collectedPossible={category.collectedChannels.includes(DeliveryChannels.email)}
+                  collectedTimes={collectedTimes}
                   pushState={pushState}
                   busy={mail.busy}
                   onChange={(mode) => void onSave(category, DeliveryChannels.email, mode)}

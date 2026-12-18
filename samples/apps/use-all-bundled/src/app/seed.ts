@@ -49,6 +49,7 @@ import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { ADMIN_EMAIL, BETA_TENANT_ID, DEMO_NOTE_ID, DEV_TENANT_ID } from "./auth-constants";
+import { DEADLINE_NEAR_NOTIFICATION, DEADLINE_REMIND_HANDLER } from "./deadline-demo-feature";
 import { INVOICE_TOTALS_CONSUMER, OVERDUE_REMINDERS_CONSUMER } from "./invoice-reports-feature";
 import { noteEntity } from "./notes-feature";
 import { seedPdfDocuments } from "./seed-documents";
@@ -469,6 +470,20 @@ export const seedScreenshotData: SeedFn = async (stack) => {
     { email: "priya.nandan@example.com", role: "User" },
   ]) {
     await stack.http.writeOk("auth-email-password:write:invite-create", invitee, inviter);
+  }
+
+  // "Collected" demo: the admin has chosen one mail for deadline notices, three of them wait for it.
+  await stack.http.writeOk(
+    "delivery:write:set-preference",
+    { notificationType: DEADLINE_NEAR_NOTIFICATION, channel: "email", mode: "collected" },
+    inviter,
+  );
+  for (const deadline of [
+    { title: "Renew the lease for unit 4", body: "Ends on the 31st" },
+    { title: "Approve the heating invoice", body: "Waiting for your approval" },
+    { title: "Reply to the tenant of unit 7", body: "Due on Friday" },
+  ]) {
+    await stack.http.writeOk(DEADLINE_REMIND_HANDLER, { userId: devAdminId, ...deadline }, inviter);
   }
 
   // PDF template editor — system invoice + letterhead, one live and one draft tenant override.

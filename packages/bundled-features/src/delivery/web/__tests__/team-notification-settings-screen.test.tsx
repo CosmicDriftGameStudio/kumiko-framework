@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   createStaticLocaleResolver,
   DispatcherProvider,
@@ -51,6 +51,7 @@ function category(id: string, overrides: Partial<TeamSettingsCategory> = {}): Te
     labelKey: `cat.${id}.label`,
     hintKey: `cat.${id}.hint`,
     whenUnreadPossible: true,
+    collectedPossible: false,
     defaultMode: "never",
     policy: null,
     deviating: { total: 0, people: [] },
@@ -77,6 +78,7 @@ function mount(
     tenantId: "t1",
     tenantName: "Berger Property",
     memberCount,
+    collectedMail: { hours: [9, 15], nextAt: "2026-12-18T14:00:00Z", timeZone: "Europe/Berlin" },
     categories,
   };
   // A saved default shows up in the next read, like on the server.
@@ -334,5 +336,40 @@ describe("TeamNotificationSettingsScreen", () => {
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText(/Person 0 “Never”/).textContent).toContain("and 5 more");
+  });
+  describe("together in one email", () => {
+    // 11:00 in Berlin: the next send at 15:00 is today.
+    beforeEach(() => setSystemTime(new Date("2026-12-18T10:00:00Z")));
+    afterEach(() => setSystemTime());
+
+    test("the team lead can choose it where possible, and the page names the same times for everyone", async () => {
+      const { writes, user } = mount([category("digest", { collectedPossible: true })]);
+      await screen.findByText("Weekly summary");
+      expect(screen.getByText(/is the same for everyone in the team/).textContent).toMatch(
+        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. In the app every notification still shows up right away\. Notifications marked as urgent also arrive by email right away\.$/,
+      );
+      expect(screen.getByText(/^Next combined email: /).textContent).toMatch(
+        /^Next combined email: today, 3:00\sPM$/,
+      );
+      await user.click(screen.getByTestId("combobox-team-digest-email"));
+      await user.click(await screen.findByTestId("combobox-team-digest-email-option-collected"));
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]?.payload).toEqual({
+        category: "digest",
+        channel: "email",
+        mode: "collected",
+        locked: false,
+      });
+    });
+
+    test("without a category that can be collected there is no choice and no explanation", async () => {
+      const { user } = mount([category("digest")]);
+      await screen.findByText("Weekly summary");
+      expect(screen.queryByText(/Together in one email/)).toBeNull();
+      expect(screen.queryByText(/Next combined email/)).toBeNull();
+      await user.click(screen.getByTestId("combobox-team-digest-email"));
+      await screen.findByTestId("combobox-team-digest-email-option-immediate");
+      expect(screen.queryByTestId("combobox-team-digest-email-option-collected")).toBeNull();
+    });
   });
 });

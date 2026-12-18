@@ -9,13 +9,20 @@ const FEEDBACK_FAILURE = {
 
 const FEEDBACK_FAILURE_CODES: ReadonlySet<string> = new Set(Object.values(FEEDBACK_FAILURE));
 
+const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set(["held", "collected", "collected_into"]);
+
+// A failed row with one of these codes is the provider's verdict, not a send attempt that may be retried.
+export function isProviderFeedbackFailure(error: string | null | undefined): boolean {
+  return error != null && FEEDBACK_FAILURE_CODES.has(error);
+}
+
 // A provider report can land before the job logs "sent"; "sent" must not lift that verdict.
 // A plain "failed" (send_failed) followed by a retry that sends is not a report and still applies.
 function keepsStoredFeedback(
   p: DeliveryAttemptPayload,
   storedError: string | null | undefined,
 ): boolean {
-  return p.status === "sent" && storedError != null && FEEDBACK_FAILURE_CODES.has(storedError);
+  return p.status === "sent" && isProviderFeedbackFailure(storedError);
 }
 
 // An async attempt accrues several events on one stream (queued, then sent or failed): the first
@@ -44,15 +51,19 @@ export function attemptRowWrite(
       priority: p.priority,
       idempotencyKey: p.idempotencyKey ?? null,
       addressHash: p.addressHash ?? null,
+      collectedIntoAttemptId: p.collectedIntoAttemptId ?? null,
     },
     update: {
       ...(!keepsStoredFeedback(p, storedError) && outcome),
       // A provider report can land before the job logs "sent"; it must not be wiped.
       ...(p.confirmed !== undefined && { confirmed: p.confirmed }),
-      // The "held" marker carries no address; it must not wipe the one the queued event set.
-      ...(p.error !== "held" && { recipientAddress }),
+      // These markers carry no address; they must not wipe the one the queued event set.
+      ...(!KEEPS_STORED_ADDRESS.has(p.error ?? "") && { recipientAddress }),
       // A later event of the same attempt never overwrites the hash with null.
       ...(p.addressHash !== undefined && { addressHash: p.addressHash }),
+      ...(p.collectedIntoAttemptId !== undefined && {
+        collectedIntoAttemptId: p.collectedIntoAttemptId,
+      }),
     },
   };
 }

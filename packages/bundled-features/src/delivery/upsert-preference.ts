@@ -37,6 +37,7 @@ type PreferenceLookupRow = {
   readonly version: number;
   readonly enabled: boolean;
   readonly onlyUnread: boolean;
+  readonly collected: boolean;
   readonly followsDefault: boolean;
 };
 
@@ -66,6 +67,8 @@ export type UpsertPreferenceInput = PreferenceKey & {
   readonly enabled: boolean;
   // Only meaningful together with enabled; absent means false.
   readonly onlyUnread?: boolean;
+  // Mail only in the collected mail; absent means false.
+  readonly collected?: boolean;
 };
 
 // One row per (tenant, user, type, channel): folding the tuple into the
@@ -87,6 +90,7 @@ function changesOf(input: UpsertPreferenceInput) {
   return {
     enabled: input.enabled,
     onlyUnread: input.onlyUnread ?? false,
+    collected: input.collected ?? false,
     followsDefault: false,
   };
 }
@@ -95,7 +99,8 @@ function isUnchanged(existing: PreferenceLookupRow, input: UpsertPreferenceInput
   return (
     !existing.followsDefault &&
     existing.enabled === input.enabled &&
-    existing.onlyUnread === (input.onlyUnread ?? false)
+    existing.onlyUnread === (input.onlyUnread ?? false) &&
+    existing.collected === (input.collected ?? false)
   );
 }
 
@@ -146,6 +151,7 @@ export async function upsertPreference(
       channel: input.channel,
       enabled: input.enabled,
       onlyUnread: input.onlyUnread ?? false,
+      collected: input.collected ?? false,
     },
     actor,
     db,

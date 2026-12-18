@@ -1,4 +1,5 @@
 import type { AdminNavArea } from "@cosmicdrift/kumiko-framework/engine";
+import type { CollectedMailLinkFor } from "./collected-mail.ts";
 
 export type DeliveryFeatureOptions = {
   // Admin area of the delivery-log nav; unset leaves it to the app's workspace lists.
@@ -13,4 +14,9 @@ export type DeliveryFeatureOptions = {
   // `false` keeps the log forever. Messages of kind "security" stay 1095 days (3 years) or this
   // period if it is longer.
   readonly attemptLogRetentionDays?: number | false;
+  // Local hours (0 to 23, tenant time zone) at which the collected mail goes out. Default 9 and 15.
+  readonly collectedMailHours?: readonly number[];
+  // Page of the app for the in-app target of a notification, shown as the link of its line in the
+  // collected mail. A `data.url` of the notification wins; only an absolute https address counts.
+  readonly collectedMailLinkFor?: CollectedMailLinkFor;
 };

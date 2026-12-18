@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T08:42:26.634Z",
+  "generatedAt": "2026-12-18T14:19:26.415Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -3631,6 +3631,12 @@
           "pgType": "boolean",
           "notNull": true,
           "defaultSql": "false"
+        },
+        {
+          "name": "collected",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
         }
       ],
       "indexes": [
@@ -6496,6 +6502,11 @@
           "name": "address_hash",
           "pgType": "text",
           "notNull": false
+        },
+        {
+          "name": "collected_into_attempt_id",
+          "pgType": "uuid",
+          "notNull": false
         }
       ],
       "indexes": [
@@ -6510,6 +6521,90 @@
         {
           "name": "store_delivery_attempts_tenant_id_idempotency_key_idx",
           "columns": ["tenant_id", "idempotency_key"]
+        },
+        {
+          "name": "store_delivery_attempts_tenant_id_collected_into_idx",
+          "columns": ["tenant_id", "collected_into_attempt_id"]
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
+      "tableName": "store_delivery_collected_items",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "recipient_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "delivery_attempt_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "notification_type",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "priority",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "notify_call_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "subject_key",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "queued_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "mail_key",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "content",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_delivery_collected_items_tenant_queued_idx",
+          "columns": ["tenant_id", "queued_at"]
+        },
+        {
+          "name": "store_delivery_collected_items_attempt_unique",
+          "columns": ["delivery_attempt_id"],
+          "unique": true
         }
       ],
       "source": "unmanaged"
@@ -8550,6 +8645,18 @@
         }
       ]
     },
+    "store_delivery_collected_items": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "store_document_ingest_progress": {
       "policies": [
         {
@@ -8814,7 +8921,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "8e4ab4b771e06860d503e94b40e40d95f8921778c492814a6bdacf3d4ed81bde"
+      "fingerprint": "6a155f96b2f67159ff267b04626370097ddf2e97a30082a00c5b5c1792f5a713"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,

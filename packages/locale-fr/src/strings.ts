@@ -661,6 +661,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.saving": "Enregistrement…",
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Enregistré : {stored}. Le champ utilise désormais {currency} ; un nouveau montant est enregistré en {currency}.",
+  "delivery.notification.collected-mail": "E-mail groupé",
   "delivery.log.col.createdAt": "Heure",
   "delivery.log.col.error": "Motif",
   "delivery.status.queued": "En attente",
@@ -693,6 +694,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Limite quotidienne atteinte pour une adresse bloquée",
   "delivery.error.held": "L'envoi est suspendu",
   "delivery.error.withdrawn": "Retiré",
+  "delivery.error.collected": "En attente de l'e-mail groupé",
+  "delivery.error.collected_into": "Envoyé groupé : {when}",
+  "delivery.error.collected_into_unknown": "Envoyé groupé",
+  "delivery.error.collectedAt": "E-mail groupé : {when}",
+  "delivery.log.collectedCountOne": "1 notification",
+  "delivery.log.collectedCountMany": "{count} notifications",
   "delivery.error.no_address": "Aucune adresse",
   "delivery.error.unsubscribed": "Désabonné",
   "delivery.error.duplicate_idempotency_key": "Requête en double",
@@ -2011,6 +2018,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.settingsLink": "Régler les notifications",
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",
+  "mail.footerNote.reasonCollected":
+    "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes. Dans l'application, chaque notification reste affichée tout de suite.",
+  "mail.collected.subjectOne": "1 nouvelle notification dans {workspace}",
+  "mail.collected.subjectMany": "{count} nouvelles notifications dans {workspace}",
+  "mail.collected.introOne":
+    "1 nouvelle notification dans {workspace}. Ce que vous avez déjà lu ou ce qui est terminé n'apparaît plus ici.",
+  "mail.collected.introMany":
+    "{count} nouvelles notifications dans {workspace}. Ce que vous avez déjà lu ou ce qui est terminé n'apparaît plus ici.",
+  "mail.collected.arrived": "Reçu {time}",
+  "mail.collected.open": "Ouvrir",
   "mail.footerNote.settingsLinkLocked": "Voir les notifications",
   "mail.footerNote.topicLink": "Ne plus recevoir {topic} par e-mail",
   "mail.unsubscribe.confirmTitle": "Se désabonner",
@@ -4049,6 +4068,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.errors.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici",
   "delivery.errors.modeOrEnabled":
     "Indiquez soit « Activé », soit « Remise », pas les deux et pas aucun",
+  "delivery.errors.collectedNotPossible":
+    "« Tout ensemble dans un e-mail » n'est pas possible pour ce type de notification.",
   "delivery.errors.whenUnreadNotPossible":
     "« Seulement si non lu » n'est possible que pour les e-mails de messages qui arrivent aussi dans l'application",
   "delivery.errors.lockedByPolicy":

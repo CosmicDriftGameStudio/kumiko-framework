@@ -3,6 +3,8 @@ import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-f
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
+import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
+import { collectedMailOfCurrentTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "../db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
@@ -61,6 +63,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
     "Returns, for the admin's own tenant, the team default of every notice and alarm category on the mail channel, whether it is locked, how many members there are and who chose something else themselves (name and value, at most 100 names plus the total); use it to draw the team settings screen.",
   systemScope: true,
   handler: async (query, ctx): Promise<TeamNotificationSettingsResult> => {
+    const collectedMailHours = collectedMailHoursOf(ctx.registry);
     // scopedTo only accepts the handler's own tenant, so another tenant cannot be asked for.
     const { tenantId, id: userId } = query.user;
     const memberships = await readOwnMemberships(ctx.systemDb, userId);
@@ -68,7 +71,9 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       memberships.find((membership) => membership.tenantId === tenantId)?.tenantName ?? tenantId;
     const db = ctx.systemDb.scopedTo(tenantId);
     const policies = await selectNotificationPolicies(db, tenantId);
-    const members = await selectMany<{ userId: string }>(db, tenantMembershipsTable, { tenantId });
+    const members = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
+      tenantId,
+    });
     const memberIds = new Set(members.map((member) => member.userId));
     const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
       tenantId,
@@ -89,11 +94,17 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       policy: NotificationPolicyRow | undefined;
       deviating: Omit<TeamSettingsPerson, "displayName">[];
     }[] = [];
-    for (const info of catalogCategories(ctx.registry)) {
+    for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
       if (info.kind !== "notice" && info.kind !== "alarm") continue;
       if (!hasEmailChannel(info)) continue;
       const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policies);
-      const view = { registry: ctx.registry, info, policies, channel: EMAIL_CHANNEL_NAME };
+      const view = {
+        registry: ctx.registry,
+        info,
+        policies,
+        channel: EMAIL_CHANNEL_NAME,
+        collectedHours: collectedMailHours,
+      };
       // What applies to someone who never chose: the team default, else the catalog default.
       const teamMode = effectiveCategoryMode({ ...view, rows: [] });
       const deviating = deviatingPeopleOf({
@@ -132,6 +143,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         labelKey: `delivery.category.${item.category}.label`,
         hintKey: `delivery.category.${item.category}.hint`,
         whenUnreadPossible: item.info.whenUnreadChannels.includes(EMAIL_CHANNEL_NAME),
+        collectedPossible: item.info.collectedChannels.includes(EMAIL_CHANNEL_NAME),
         policy:
           item.policy === undefined
             ? null
@@ -143,6 +155,12 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         deviating: { total: item.deviating.length, people },
       };
     });
-    return { tenantId, tenantName, memberCount: members.length, categories };
+    return {
+      tenantId,
+      tenantName,
+      memberCount: members.length,
+      categories,
+      collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectionScheduleOf(ctx.registry)),
+    };
   },
 });

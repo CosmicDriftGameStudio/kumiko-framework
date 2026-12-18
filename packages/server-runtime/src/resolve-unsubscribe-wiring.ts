@@ -8,6 +8,7 @@ import { APP_BASE_URL_ENV } from "./resolve-auth-public-origin.ts";
 export type UnsubscribeOption = {
   readonly secret: string;
   readonly tenantOrigin?: UnsubscribeLinkConfig["tenantOrigin"];
+  readonly settingsUrl?: UnsubscribeLinkConfig["settingsUrl"];
 };
 
 export type UnsubscribeWiring = {
@@ -39,6 +40,7 @@ export function resolveUnsubscribeWiring(opts: {
         : {
             secret: unsubscribe.secret,
             baseUrl,
+            ...(unsubscribe.settingsUrl !== undefined && { settingsUrl: unsubscribe.settingsUrl }),
             ...(unsubscribe.tenantOrigin !== undefined && {
               tenantOrigin: unsubscribe.tenantOrigin,
             }),

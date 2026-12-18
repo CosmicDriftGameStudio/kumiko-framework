@@ -155,6 +155,7 @@ export type DeliveryLogEntry = {
   readonly idempotencyKey?: string;
   // For entries without a stored address (a blocked address): the hash the address search finds the row by.
   readonly addressHash?: string;
+  readonly collectedIntoAttemptId?: string;
 };
 
 // --- Delivery Service ---

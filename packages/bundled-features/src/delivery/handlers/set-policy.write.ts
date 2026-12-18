@@ -2,10 +2,12 @@ import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine
 import { DELIVERY_MODES } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
+import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import {
   entriesOfCategory,
   isChannelAllowedByCatalog,
+  supportsCollected,
   supportsWhenUnread,
 } from "../notification-catalog.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
@@ -25,6 +27,7 @@ export const setPolicyWrite = defineWriteHandler({
     "Sets or clears the team default delivery mode for one notification category on the email channel of the caller's tenant, optionally locked as a floor under each member's own choice; use it when the owner decides how a kind of message reaches the team.",
   systemScope: true,
   handler: async (event, ctx) => {
+    const collectedHours = collectedMailHoursOf(ctx.registry);
     const { category, channel, mode, locked } = event.payload;
     const { id: userId, tenantId } = event.user;
 
@@ -59,6 +62,15 @@ export const setPolicyWrite = defineWriteHandler({
       return unprocessable(
         DeliveryErrors.whenUnreadNotPossible,
         "delivery.errors.whenUnreadNotPossible",
+      );
+    }
+    if (
+      mode === "collected" &&
+      !entries.every((entry) => supportsCollected(entry, channel, collectedHours))
+    ) {
+      return unprocessable(
+        DeliveryErrors.collectedNotPossible,
+        "delivery.errors.collectedNotPossible",
       );
     }
 

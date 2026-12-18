@@ -670,6 +670,9 @@ export type NotificationDefinition = {
   // Resolved into template + meta when the registry is built, never present on
   // a stored definition.
   readonly localizedTemplate?: () => NotificationLocalizedTemplate;
+  // An extra the feature works without: an app that mounts no template-resolver and mail renderer
+  // still boots, the template is then not seeded.
+  readonly optionalTemplate?: boolean;
   // The stored mail template stays the system default: tenant admins neither see nor override it.
   readonly systemOnly?: boolean;
   // delivery adds a signed data.unsubscribeUrl per recipient, so the mail carries List-Unsubscribe

@@ -39,6 +39,8 @@ export const DELIVERY_SKIP_REASONS = [
   "blocked_address_daily_limit",
   "held",
   "withdrawn",
+  "collected",
+  "collected_into",
 ] as const;
 
 export type DeliveryFailureCode = (typeof DELIVERY_FAILURE_CODES)[number];

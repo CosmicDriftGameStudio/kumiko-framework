@@ -140,7 +140,7 @@ function neverHintKey(pushState: PushState): string {
     : "delivery.settings.modeHint.neverAppOnly";
 }
 
-/** The mail choice: Immediately, Only if unread (when the category can wait) or Never, each with its consequence. */
+/** The mail choice: Immediately, Only if unread or Together in one email (where the category can wait) or Never, each with its consequence. */
 export function EmailChoice({
   id,
   label,
@@ -148,6 +148,8 @@ export function EmailChoice({
   entries,
   view,
   whenUnreadPossible,
+  collectedPossible,
+  collectedTimes,
   pushState,
   busy,
   onChange,
@@ -158,6 +160,9 @@ export function EmailChoice({
   readonly entries: readonly CellEntry[];
   readonly view: CellView;
   readonly whenUnreadPossible: boolean;
+  readonly collectedPossible: boolean;
+  /** The fixed send times as text for one sentence ("9:00 und 15:00"). */
+  readonly collectedTimes: string;
   readonly pushState: PushState;
   readonly busy: boolean;
   readonly onChange: (mode: DeliveryMode) => void;
@@ -173,20 +178,24 @@ export function EmailChoice({
     if (mode === "when-unread") {
       return t("delivery.settings.modeHint.whenUnread", { minutes: WHEN_UNREAD_WAIT_MINUTES });
     }
+    if (mode === "collected")
+      return t("delivery.settings.modeHint.collectedList", { times: collectedTimes });
     return t(neverHintKey(pushState));
   };
   const options = [
     ...(view.mode === null
       ? [{ value: MIXED_VALUE, label: t("delivery.settings.differs"), disabled: true }]
       : []),
-    ...DELIVERY_MODES.filter((mode) => mode !== "when-unread" || whenUnreadPossible).map(
-      (mode) => ({
-        value: mode,
-        label: modeLabel(mode),
-        description: modeHint(mode),
-        disabled: isBelowFloor(mode),
-      }),
-    ),
+    ...DELIVERY_MODES.filter(
+      (mode) =>
+        (mode !== "when-unread" || whenUnreadPossible) &&
+        (mode !== "collected" || collectedPossible),
+    ).map((mode) => ({
+      value: mode,
+      label: modeLabel(mode),
+      description: modeHint(mode),
+      disabled: isBelowFloor(mode),
+    })),
   ];
   return (
     <div className="flex flex-col gap-1">
@@ -196,7 +205,15 @@ export function EmailChoice({
             {modeLabel("immediate")}
           </span>
         ) : (
-          <Field id={id} label={label} hideLabel>
+          // The full sentence of the chosen option stands under the field (the list with the short hints is closed while the page is read).
+          <Field
+            id={id}
+            label={label}
+            hideLabel
+            {...(view.mode === "collected" && {
+              description: t("delivery.settings.modeHint.collected", { times: collectedTimes }),
+            })}
+          >
             <Input
               kind="select"
               id={id}

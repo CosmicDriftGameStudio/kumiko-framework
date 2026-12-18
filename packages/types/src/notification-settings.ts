@@ -4,7 +4,7 @@
 
 import { Temporal } from "./temporal.ts";
 
-export const DELIVERY_MODES = ["immediate", "when-unread", "never"] as const;
+export const DELIVERY_MODES = ["immediate", "when-unread", "collected", "never"] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
 export function isDeliveryMode(value: unknown): value is DeliveryMode {
@@ -20,8 +20,9 @@ export const WHEN_UNREAD_WAIT_MINUTES = 15;
 
 const STRENGTH: Readonly<Record<DeliveryMode, number>> = {
   never: 0,
-  "when-unread": 1,
-  immediate: 2,
+  collected: 1,
+  "when-unread": 2,
+  immediate: 3,
 };
 
 export function strongerMode(a: DeliveryMode, b: DeliveryMode): DeliveryMode {
@@ -35,6 +36,7 @@ export function isWeaker(a: DeliveryMode, b: DeliveryMode): boolean {
 export const MODE_LABEL_KEYS: Readonly<Record<DeliveryMode, string>> = {
   immediate: "delivery.settings.mode.immediate",
   "when-unread": "delivery.settings.mode.whenUnread",
+  collected: "delivery.settings.mode.collected",
   never: "delivery.settings.mode.never",
 };
 
@@ -82,6 +84,8 @@ export type SettingsCategory = {
   readonly channels: readonly string[];
   /** Channels on which "only if unread" is possible. */
   readonly whenUnreadChannels: readonly string[];
+  /** Channels on which "collected" (one mail at fixed times) is possible. */
+  readonly collectedChannels: readonly string[];
   /** At least one notification of the category rings (sound) on the phone. */
   readonly rings: boolean;
   /** One entry per own tenant, in the order of `tenants`; the mask derives "Verschieden" by comparing. */
@@ -103,6 +107,16 @@ export type NotificationSettingsResult = {
   readonly categories: readonly SettingsCategory[];
   /** Security categories: always sent, shown as their own group "always". */
   readonly always: readonly SecurityCategory[];
+  /** The fixed times of the collected email; `nextAtByTenant` maps an own tenant to its next send as an ISO instant. */
+  readonly collectedMail: {
+    /** Hours 0 to 23 in the time zone of the administration. */
+    readonly hours: readonly number[];
+    /** ISO instant of the newest collected email sent to this person by each own tenant; a tenant that sent none has no entry. */
+    readonly lastAtByTenant: Readonly<Record<string, string>>;
+    readonly nextAtByTenant: Readonly<Record<string, string>>;
+    /** IANA zone of each own tenant; the send times and "today" are read in it. */
+    readonly timeZoneByTenant: Readonly<Record<string, string>>;
+  };
 };
 
 export type PreferenceTenantResult = TenantRef & {
@@ -165,6 +179,16 @@ export function isInstantCategory(category: SettingsCategory): boolean {
   );
 }
 
+// "Collected" is offered exactly where the mask shows the per-channel choice: a mail channel next
+// to another channel, never for marketing. Server and mask share this rule.
+export function offersCollectedMail(kind: string, channels: readonly string[]): boolean {
+  return (
+    kind !== "marketing" &&
+    channels.includes(EMAIL_CHANNEL) &&
+    channels.some((channel) => channel !== EMAIL_CHANNEL)
+  );
+}
+
 export type CellView = {
   /** One shared value, or null when the chosen workspaces differ. */
   readonly mode: DeliveryMode | null;
@@ -206,7 +230,10 @@ export function viewOfCell(entries: readonly CellEntry[]): CellView {
 
 /** A fixed default below "immediate" still leaves a stronger choice open, so the mask has to say which way is locked. */
 export function leavesStrongerChoice(entries: readonly CellEntry[]): boolean {
-  return entries.some(({ state }) => state.locked && state.teamDefault === "when-unread");
+  return entries.some(
+    ({ state }) =>
+      state.locked && (state.teamDefault === "when-unread" || state.teamDefault === "collected"),
+  );
 }
 
 export function isOn(mode: DeliveryMode | null): boolean {
@@ -352,6 +379,120 @@ export function agoText(
 }
 
 type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;
+
+// "9:00", not the locale's "09:00": a person reads a clock time out of a sentence, not a column.
+function clockText(at: Temporal.Instant, locale: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  })
+    .formatToParts(at.epochMilliseconds)
+    .map((part) => (part.type === "hour" ? part.value.replace(/^0(?=\d)/, "") : part.value))
+    .join("");
+}
+
+/** "9:00 and 3:00 PM"-style list of the fixed send times for one sentence; the joining word is the translation `delivery.settings.timesAnd`. */
+export function collectedTimesText(hours: readonly number[], locale: string, t: Translate): string {
+  // A fixed UTC day, formatted in UTC: the hour is a clock time, not a moment on this device.
+  const times = hours.map((hour) =>
+    clockText(
+      Temporal.Instant.from(`2000-01-01T${String(hour).padStart(2, "0")}:00:00Z`),
+      locale,
+      "UTC",
+    ),
+  );
+  const last = times.at(-1);
+  if (last === undefined) return "";
+  if (times.length === 1) return last;
+  return `${times.slice(0, -1).join(", ")} ${t("delivery.settings.timesAnd")} ${last}`;
+}
+
+/** "today, 3:00 PM", "tomorrow, 9:00 AM", "yesterday, 9:00 AM" or "{date}, {time}"; empty without a valid moment. `timeZone` defaults to the device's. */
+export function collectedWhenText(
+  value: string | null,
+  now: Temporal.Instant,
+  locale: string,
+  t: Translate,
+  timeZone: string = Temporal.Now.timeZoneId(),
+): string {
+  const at = instantOf(value);
+  if (at === null) return "";
+  const time = clockText(at, locale, timeZone);
+  const days = at
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate()
+    .since(now.toZonedDateTimeISO(timeZone).toPlainDate(), { largestUnit: "days" }).days;
+  if (days === 0) return t("delivery.settings.when.today", { time });
+  if (days === 1) return t("delivery.settings.when.tomorrow", { time });
+  if (days === -1) return t("delivery.settings.when.yesterday", { time });
+  const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone }).format(
+    at.epochMilliseconds,
+  );
+  return t("delivery.settings.when.other", { date, time });
+}
+
+function tenantIdsCollectingMail(data: NotificationSettingsResult): ReadonlySet<string> {
+  return new Set(
+    data.categories.flatMap((category) =>
+      category.perTenant
+        .filter((tenantState) =>
+          tenantState.channels.some(
+            (state) => state.channel === EMAIL_CHANNEL && state.effective === "collected",
+          ),
+        )
+        .map((tenantState) => tenantState.tenantId),
+    ),
+  );
+}
+
+function extremeCollected(
+  times: Readonly<Record<string, string>>,
+  data: NotificationSettingsResult,
+  tenants: readonly TenantRef[],
+  pick: (candidate: Temporal.Instant, best: Temporal.Instant) => boolean,
+): { readonly at: string; readonly timeZone: string } | null {
+  const chosenIn = tenantIdsCollectingMail(data);
+  let best: { at: Temporal.Instant; tenantId: string } | null = null;
+  for (const tenant of tenants) {
+    const at = chosenIn.has(tenant.tenantId) ? instantOf(times[tenant.tenantId] ?? null) : null;
+    if (at !== null && (best === null || pick(at, best.at)))
+      best = { at, tenantId: tenant.tenantId };
+  }
+  if (best === null) return null;
+  return {
+    at: best.at.toString(),
+    timeZone: data.collectedMail.timeZoneByTenant[best.tenantId] ?? Temporal.Now.timeZoneId(),
+  };
+}
+
+/** The newest collected email over the given workspaces in which the person gets "collected" by email, with the zone of the workspace that sent it; null if none went out or none is chosen. */
+export function latestCollectedAt(
+  data: NotificationSettingsResult,
+  tenants: readonly TenantRef[],
+): { readonly lastAt: string; readonly timeZone: string } | null {
+  const found = extremeCollected(
+    data.collectedMail.lastAtByTenant,
+    data,
+    tenants,
+    (candidate, best) => Temporal.Instant.compare(candidate, best) > 0,
+  );
+  return found === null ? null : { lastAt: found.at, timeZone: found.timeZone };
+}
+
+/** The soonest next collected email over the given workspaces in which the person gets "collected" by email, with the zone of that workspace. */
+export function earliestCollectedAt(
+  data: NotificationSettingsResult,
+  tenants: readonly TenantRef[],
+): { readonly nextAt: string; readonly timeZone: string } | null {
+  const found = extremeCollected(
+    data.collectedMail.nextAtByTenant,
+    data,
+    tenants,
+    (candidate, best) => Temporal.Instant.compare(candidate, best) < 0,
+  );
+  return found === null ? null : { nextAt: found.at, timeZone: found.timeZone };
+}
 
 export function preferencePayload({
   category,

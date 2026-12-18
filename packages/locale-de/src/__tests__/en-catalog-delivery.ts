@@ -6,6 +6,8 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.errors.inAppNoticeStays": "The entry in the app always stays for notices",
   "delivery.errors.resubscribeLimitReached": "This address cannot be subscribed again here",
   "delivery.errors.modeOrEnabled": "Send either enabled or mode, not both and not neither",
+  "delivery.errors.collectedNotPossible":
+    "“Together in one email” is not possible for this kind of notification.",
   "delivery.errors.whenUnreadNotPossible":
     "Only if unread is possible for email on messages that also reach the app",
   "delivery.errors.lockedByPolicy":
@@ -47,6 +49,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.category.token-alerts.label": "Access token alerts",
   "delivery.category.token-alerts.hint":
     "A warning when an access token is refused many times in an hour.",
+  "delivery.notification.collected-mail": "Combined email",
   "delivery.log.col.createdAt": "Time",
   "delivery.log.col.error": "Reason",
   "delivery.status.queued": "Waiting",
@@ -70,6 +73,12 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.error.expired": "Expired before it could be delivered",
   "delivery.error.already_read": "Already read in the app",
   "delivery.error.withdrawn": "Withdrawn",
+  "delivery.error.collected": "Waiting for the combined email",
+  "delivery.error.collected_into": "Sent combined: {when}",
+  "delivery.error.collected_into_unknown": "Sent in a combined email",
+  "delivery.error.collectedAt": "In the next combined email: {when}",
+  "delivery.log.collectedCountOne": "1 notification",
+  "delivery.log.collectedCountMany": "{count} notifications",
   "delivery.error.not_a_member": "Person is no longer a member",
   "delivery.error.recipient_deleted": "Person was deleted",
   "delivery.error.undeliverable": "The mailbox does not exist or accepts nothing",
@@ -114,10 +123,24 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.cellLabel": "{category}: {column}",
   "delivery.settings.mode.immediate": "Immediately",
   "delivery.settings.mode.whenUnread": "Only if unread",
+  "delivery.settings.mode.collected": "Together in one email",
   "delivery.settings.mode.never": "Never",
   "delivery.settings.mode.on": "On",
   "delivery.settings.mode.off": "Off",
   "delivery.settings.modeHint.immediate": "Every notice arrives as an email right away.",
+  "delivery.settings.modeHint.collected":
+    "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
+  "delivery.settings.modeHint.collectedList":
+    "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
+  "delivery.settings.collectedNext": "Next combined email: {when}",
+  "delivery.settings.collectedLast": "Last combined email: {when}",
+  "delivery.settings.timesAnd": "and",
+  "delivery.settings.when.today": "today, {time}",
+  "delivery.settings.when.tomorrow": "tomorrow, {time}",
+  "delivery.settings.when.yesterday": "yesterday, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
+  "delivery.team.collectedExplain":
+    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
   "delivery.settings.modeHint.whenUnread": "If you have not opened it for {minutes} minutes.",
   "delivery.settings.modeHint.neverPushOff":
     "No email. Phone and tablet are off too: you only see this when you check the app.",
@@ -183,6 +206,18 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "screen:team-notification-settings.title": "Notifications for the team",
   "mail.footerNote.reasonImmediate":
     'You get this email because you set "{topic}" to arrive right away.',
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
+  "mail.footerNote.reasonCollected":
+    "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
+  "mail.collected.subjectOne": "1 new notification in {workspace}",
+  "mail.collected.subjectMany": "{count} new notifications in {workspace}",
+  "mail.collected.introOne":
+    "1 new notification in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.introMany":
+    "{count} new notifications in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.arrived": "Arrived {time}",
+  "mail.collected.open": "Open",
   "mail.footerNote.reasonWhenUnread":
     'You get this email because you did not open the notice in the app for {minutes} minutes. It belongs to "{topic}".',
   "mail.footerNote.reasonDefault":

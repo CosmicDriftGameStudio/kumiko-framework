@@ -6,6 +6,18 @@ import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 export const UNSUBSCRIBE_PAGE_EN = {
   "mail.footerNote.reasonImmediate":
     'You get this email because you set "{topic}" to arrive right away.',
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
+  "mail.footerNote.reasonCollected":
+    "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
+  "mail.collected.subjectOne": "1 new notification in {workspace}",
+  "mail.collected.subjectMany": "{count} new notifications in {workspace}",
+  "mail.collected.introOne":
+    "1 new notification in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.introMany":
+    "{count} new notifications in {workspace}. What you have already read or what is done is left out.",
+  "mail.collected.arrived": "Arrived {time}",
+  "mail.collected.open": "Open",
   "mail.footerNote.reasonWhenUnread":
     'You get this email because you did not open the notice in the app for {minutes} minutes. It belongs to "{topic}".',
   "mail.footerNote.reasonDefault":

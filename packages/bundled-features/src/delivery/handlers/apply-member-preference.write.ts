@@ -6,6 +6,7 @@ import {
   type PolicySetter,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
+import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import {
   isPreparedPreference,
   prepareMemberPreference,
@@ -28,7 +29,8 @@ export const applyMemberPreferenceWrite = defineWriteHandler({
   description:
     "Writes one notification choice of a person into the tenant it runs in, after checking that tenant's own locked default; dispatched by setPreference for several memberships at once, not meant for UI callers.",
   handler: async (event, ctx) => {
-    const prepared = prepareMemberPreference(ctx.registry, event.payload);
+    const collectedHours = collectedMailHoursOf(ctx.registry);
+    const prepared = prepareMemberPreference(ctx.registry, event.payload, collectedHours);
     if (!isPreparedPreference(prepared)) return prepared;
     if (!ctx.systemDb) {
       throw new InternalError({

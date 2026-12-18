@@ -388,9 +388,10 @@ function importedIds(data: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(ids).map(([locale, id]) => [locale, String(id)]));
 }
 
+// Templates the app cannot run without; an optional one never forces the resolver or a renderer.
 export function hasNotificationTemplates(registry: Registry): boolean {
   return Array.from(registry.getAllNotifications().values()).some(
-    (notification) => notification.template !== undefined,
+    (notification) => notification.template !== undefined && notification.optionalTemplate !== true,
   );
 }
 
@@ -402,7 +403,8 @@ export async function seedNotificationTemplates(
   registry: Registry,
 ): Promise<void> {
   const hasTemplates = hasNotificationTemplates(registry);
-  if (hasTemplates && registry.getFeature(TEMPLATE_RESOLVER_FEATURE) === undefined) {
+  const hasResolver = registry.getFeature(TEMPLATE_RESOLVER_FEATURE) !== undefined;
+  if (hasTemplates && !hasResolver) {
     throw new Error(
       `Notifications declare a mail template but the "${TEMPLATE_RESOLVER_FEATURE}" feature is not mounted`,
     );
@@ -416,6 +418,8 @@ export async function seedNotificationTemplates(
       );
     }
   }
+  // skip: only optional templates and nowhere to store them
+  if (!hasResolver) return;
   for (const [slug, notification] of registry.getAllNotifications()) {
     for (const [locale, { body }] of Object.entries(notification.template ?? {})) {
       await seedSystemTemplate(db, {
@@ -430,9 +434,7 @@ export async function seedNotificationTemplates(
       });
     }
   }
-  if (registry.getFeature(TEMPLATE_RESOLVER_FEATURE) !== undefined) {
-    await removeOrphanedNotificationTemplates(db, registry);
-  }
+  await removeOrphanedNotificationTemplates(db, registry);
 }
 
 // WriteResult errors are plain objects, so the class instances only supply the codes.

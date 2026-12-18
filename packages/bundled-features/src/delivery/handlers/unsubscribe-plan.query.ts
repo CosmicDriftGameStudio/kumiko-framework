@@ -4,6 +4,7 @@ import { createDeclaredI18n, resolveMailLocale } from "@cosmicdrift/kumiko-frame
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
+import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { readPoliciesByTenant, readRecipientTenants } from "../member-settings-data.ts";
 import {
@@ -58,6 +59,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
       return { entries: [], maskedAddress: null, linkTenantId: query.user.tenantId, topic };
     }
 
+    const collectedHours = collectedMailHoursOf(ctx.registry);
     const memberships = await readRecipientTenants(
       ctx.systemDb,
       ctx.registry,
@@ -80,7 +82,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // The unsubscribe switches off the whole category, so "already off" needs every notification of
     // it that may use the channel to be off, not just the one in the token.
     const categoryNotifications =
-      catalogCategories(ctx.registry)
+      catalogCategories(ctx.registry, collectedHours)
         .find((info) => info.category === entry.category)
         ?.notifications.filter(({ entry: sibling }) => Object.hasOwn(sibling.channels, channel)) ??
       [];
@@ -94,6 +96,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
           policies,
           names: notificationTypeNames(ctx.registry, name),
           channelName: channel,
+          collectedHours,
         });
       const modes =
         categoryNotifications.length === 0

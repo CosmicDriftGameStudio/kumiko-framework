@@ -20,16 +20,23 @@ export type TeamDefault = { readonly mode: DeliveryMode; readonly locked: boolea
 export function modeOfPreference(row: {
   readonly enabled: boolean;
   readonly onlyUnread: boolean;
+  readonly collected: boolean;
 }): DeliveryMode {
   if (!row.enabled) return "never";
+  if (row.collected) return "collected";
   return row.onlyUnread ? "when-unread" : "immediate";
 }
 
 export function preferenceFieldsOfMode(mode: DeliveryMode): {
   readonly enabled: boolean;
   readonly onlyUnread: boolean;
+  readonly collected: boolean;
 } {
-  return { enabled: mode !== "never", onlyUnread: mode === "when-unread" };
+  return {
+    enabled: mode !== "never",
+    onlyUnread: mode === "when-unread",
+    collected: mode === "collected",
+  };
 }
 
 // Own choice, else the team default, else the catalog; a locked default is a floor under the own choice.

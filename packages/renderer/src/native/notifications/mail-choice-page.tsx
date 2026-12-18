@@ -1,6 +1,7 @@
 import {
   type CellEntry,
   type CellView,
+  collectedTimesText,
   DELIVERY_MODES,
   type DeliveryMode,
   isWeaker,
@@ -10,7 +11,7 @@ import {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
 import { ScrollView } from "react-native";
-import { useTranslation } from "../../index.ts";
+import { useLocale, useTranslation } from "../../index.ts";
 import { ChoiceList } from "../choice-list.tsx";
 import { Group } from "../home-parts.tsx";
 import { CHANNEL_EMAIL } from "./model.ts";
@@ -26,12 +27,13 @@ function neverHintKey(pushState: PushState): string {
     : "delivery.settings.modeHint.neverAppOnly";
 }
 
-/** The mail choice of one category: right away, only if unread, or never, each with its consequence. */
+/** The mail choice of one category: right away, only if unread, collected into fixed-time mails, or never, each with its consequence. */
 export function MailChoicePage({
   category,
   entries,
   view,
   pushState,
+  collectedHours,
   busy,
   onPick,
 }: {
@@ -39,11 +41,15 @@ export function MailChoicePage({
   readonly entries: readonly CellEntry[];
   readonly view: CellView;
   readonly pushState: PushState;
+  /** Hours of the day (0 to 23) at which the collected mail goes out. */
+  readonly collectedHours: readonly number[];
   readonly busy: boolean;
   readonly onPick: (mode: DeliveryMode) => void;
 }): ReactNode {
   const t = useTranslation();
   const whenUnreadPossible = category.whenUnreadChannels.includes(CHANNEL_EMAIL);
+  const collectedPossible = category.collectedChannels.includes(CHANNEL_EMAIL);
+  const locale = useLocale().locale();
   const modeLabel = (mode: DeliveryMode): string => t(MODE_LABEL_KEYS[mode]);
   const { floor } = view;
   const isBelowFloor = (mode: DeliveryMode): boolean => floor !== null && isWeaker(mode, floor);
@@ -53,17 +59,23 @@ export function MailChoicePage({
     if (mode === "when-unread") {
       return t("delivery.settings.modeHint.whenUnread", { minutes: WHEN_UNREAD_WAIT_MINUTES });
     }
+    if (mode === "collected") {
+      return t("delivery.settings.modeHint.collected", {
+        times: collectedTimesText(collectedHours, locale, t),
+      });
+    }
     return t(neverHintKey(pushState));
   };
   // Under a fixed default the weaker options stay in the list, locked, so the person sees why.
-  const options = DELIVERY_MODES.filter((mode) => mode !== "when-unread" || whenUnreadPossible).map(
-    (mode) => ({
-      value: mode,
-      label: modeLabel(mode),
-      description: hintOf(mode),
-      disabled: busy || isBelowFloor(mode),
-    }),
-  );
+  const options = DELIVERY_MODES.filter(
+    (mode) =>
+      (mode !== "when-unread" || whenUnreadPossible) && (mode !== "collected" || collectedPossible),
+  ).map((mode) => ({
+    value: mode,
+    label: modeLabel(mode),
+    description: hintOf(mode),
+    disabled: busy || isBelowFloor(mode),
+  }));
   const lock = view.mode === null ? null : lockNoteOf(entries, modeLabel, t);
   return (
     <ScrollView testID="notification-mail-choice" contentInsetAdjustmentBehavior="automatic">

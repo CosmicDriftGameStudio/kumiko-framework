@@ -21,10 +21,24 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.cellLabel": "{category}: {column}",
   "delivery.settings.mode.immediate": "Al instante",
   "delivery.settings.mode.whenUnread": "Solo si no se lee",
+  "delivery.settings.mode.collected": "Todo junto en un correo",
   "delivery.settings.mode.never": "Nunca",
   "delivery.settings.mode.on": "Activado",
   "delivery.settings.mode.off": "Desactivado",
   "delivery.settings.modeHint.immediate": "Cada aviso llega enseguida como correo.",
+  "delivery.settings.modeHint.collected":
+    "Todo lo nuevo sobre esto llega junto en un solo correo, a las {times}. Si no hay nada nuevo, no se envía ningún correo. Lo que ya hayas leído para entonces no aparece. Los avisos marcados como urgentes siguen llegando al instante.",
+  "delivery.settings.modeHint.collectedList":
+    "Todo lo nuevo llega junto en un solo correo, a las {times}. Lo urgente sigue llegando al instante.",
+  "delivery.settings.collectedNext": "Próximo correo reunido: {when}",
+  "delivery.settings.collectedLast": "Último correo reunido: {when}",
+  "delivery.settings.timesAnd": "y",
+  "delivery.settings.when.today": "hoy, {time}",
+  "delivery.settings.when.tomorrow": "mañana, {time}",
+  "delivery.settings.when.yesterday": "ayer, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
+  "delivery.team.collectedExplain":
+    "«Todo junto en un correo» es igual para todo el equipo: el correo llega a las {times}. En la aplicación, cada aviso sigue apareciendo al instante. Los avisos marcados como urgentes también llegan al instante por correo.",
   "delivery.settings.modeHint.whenUnread": "Si no lo has abierto en {minutes} minutos.",
   "delivery.settings.modeHint.neverPushOff":
     "Sin correo. Móvil y tableta también están desactivados: solo lo ves cuando miras en la aplicación.",

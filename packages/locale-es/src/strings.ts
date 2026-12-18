@@ -645,6 +645,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.saving": "Guardando…",
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Guardado: {stored}. El campo usa ahora {currency}; un importe nuevo se guarda en {currency}.",
+  "delivery.notification.collected-mail": "Correo reunido",
   "delivery.log.col.createdAt": "Hora",
   "delivery.log.col.error": "Motivo",
   "delivery.status.queued": "En espera",
@@ -677,6 +678,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Se alcanzó el límite diario para una dirección bloqueada",
   "delivery.error.held": "El envío está retenido",
   "delivery.error.withdrawn": "Retirado",
+  "delivery.error.collected": "Espera al correo reunido",
+  "delivery.error.collected_into": "Enviado en correo reunido: {when}",
+  "delivery.error.collected_into_unknown": "Enviado en correo reunido",
+  "delivery.error.collectedAt": "Correo reunido: {when}",
+  "delivery.log.collectedCountOne": "1 notificación",
+  "delivery.log.collectedCountMany": "{count} notificaciones",
   "delivery.error.no_address": "Sin dirección",
   "delivery.error.unsubscribed": "Dado de baja",
   "delivery.error.duplicate_idempotency_key": "Solicitud duplicada",
@@ -1987,6 +1994,18 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. Tu administración ha establecido que «{topic}» llegue entonces por correo. Pregunta a alguien con derechos de administración si no lo quieres.",
   "mail.footerNote.settingsLink": "Ajustar notificaciones",
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    "Recibes este correo al instante porque es urgente. Todo lo demás sobre «{topic}» llega reunido.",
+  "mail.footerNote.reasonCollected":
+    "Recibes este correo porque tus notificaciones llegan reunidas en un solo correo a horas fijas. En la aplicación, cada notificación sigue apareciendo al instante.",
+  "mail.collected.subjectOne": "1 notificación nueva en {workspace}",
+  "mail.collected.subjectMany": "{count} notificaciones nuevas en {workspace}",
+  "mail.collected.introOne":
+    "1 notificación nueva en {workspace}. Lo que ya has leído o lo que está hecho ya no aparece aquí.",
+  "mail.collected.introMany":
+    "{count} notificaciones nuevas en {workspace}. Lo que ya has leído o lo que está hecho ya no aparece aquí.",
+  "mail.collected.arrived": "Recibido {time}",
+  "mail.collected.open": "Abrir",
   "mail.footerNote.settingsLinkLocked": "Ver notificaciones",
   "mail.footerNote.topicLink": "Dejar de recibir {topic} por correo",
   "mail.unsubscribe.confirmTitle": "Darse de baja",
@@ -4003,6 +4022,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery.errors.inAppNoticeStays": "Los avisos siempre permanecen visibles en la aplicación",
   "delivery.errors.resubscribeLimitReached": "Esta dirección no puede volver a suscribirse aquí",
   "delivery.errors.modeOrEnabled": "Envía «Activado» o «Entrega», no ambos ni ninguno",
+  "delivery.errors.collectedNotPossible":
+    "«Todo junto en un correo» no es posible para este tipo de notificación.",
   "delivery.errors.whenUnreadNotPossible":
     "«Solo si no se ha leído» solo es posible para correos de mensajes que también llegan a la aplicación",
   "delivery.errors.lockedByPolicy":

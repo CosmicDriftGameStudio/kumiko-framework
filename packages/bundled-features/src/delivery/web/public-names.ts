@@ -82,6 +82,7 @@ export const DeliveryErrors = {
   inAppNoticeStays: "in_app_notice_stays",
   modeOrEnabled: "mode_or_enabled",
   whenUnreadNotPossible: "when_unread_not_possible",
+  collectedNotPossible: "collected_not_possible",
   lockedByPolicy: "locked_by_policy",
   tenantIdsNeedAllMemberships: "tenant_ids_need_all_memberships",
   policyKindNotAllowed: "policy_kind_not_allowed",
@@ -113,6 +114,7 @@ export const DeliveryJobNames = {
   render: "render",
   send: "send",
   attemptLogRetention: "attempt-log-retention",
+  collectedMail: "collected-mail",
 } as const;
 
 // Clears recipientAddress on an attempt row after its recipient was forgotten.

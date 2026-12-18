@@ -53,6 +53,7 @@ export type { DeliveryStatusValue } from "./constants.ts";
 export {
   DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT,
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
+  DELIVERY_ATTEMPT_EVENT,
   DELIVERY_ATTEMPT_HEADER,
   DELIVERY_CHANNEL_EXTENSION,
   DELIVERY_FEATURE,
@@ -94,6 +95,7 @@ export {
 } from "./system-channel-context.ts";
 export {
   deliveryAttemptsTable,
+  deliveryCollectedItemsTable,
   deliveryHoldsTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,

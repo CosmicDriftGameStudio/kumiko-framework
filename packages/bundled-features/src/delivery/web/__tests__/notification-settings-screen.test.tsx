@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   createStaticLocaleResolver,
   DispatcherProvider,
@@ -17,7 +17,7 @@ import {
   type SettingsCategory,
   strongerMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { DELIVERY_I18N } from "../../i18n.ts";
@@ -68,6 +68,8 @@ function fakeServer(options: {
   readonly withPush?: boolean;
   readonly blockedTenantIds?: readonly string[];
   readonly beforeRead?: () => Promise<void>;
+  /** Ids of the categories that may be collected into one email. */
+  readonly collected?: readonly string[];
 }) {
   const cells = new Map<string, CellSeed>(Object.entries(options.seeds));
   const writes: { readonly type: string; readonly payload: Record<string, unknown> }[] = [];
@@ -86,6 +88,7 @@ function fakeServer(options: {
     hintKey: `cat.${id}.hint`,
     channels,
     whenUnreadChannels: whenUnread,
+    collectedChannels: options.collected?.includes(id) === true ? ["email"] : [],
     rings: kind === "alarm",
     perTenant: options.tenants.map((tenant) => ({
       tenantId: tenant.tenantId,
@@ -125,6 +128,12 @@ function fakeServer(options: {
       category("tips", "marketing", ["email"], []),
     ],
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
+    collectedMail: {
+      hours: [9, 15],
+      lastAtByTenant: { t1: "2026-12-18T08:00:00Z" },
+      nextAtByTenant: { t1: "2026-12-18T14:00:00Z", t2: "2026-12-19T08:00:00Z" },
+      timeZoneByTenant: { t1: "Europe/Berlin", t2: "Europe/Berlin" },
+    },
   });
 
   const write = (type: string, raw: unknown) => {
@@ -648,5 +657,125 @@ describe("NotificationSettingsScreen", () => {
     await user.keyboard(" ");
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(server.writes[0]?.payload["mode"]).toBe("never");
+  });
+  describe("together in one email", () => {
+    const ACTION_EMAIL = "combobox-notification-action-email";
+
+    // 11:00 in Berlin: the next send at 15:00 is today, the one at 09:00 the next morning is tomorrow.
+    beforeEach(() => setSystemTime(new Date("2026-12-18T10:00:00Z")));
+    afterEach(() => setSystemTime());
+
+    test("the choice appears only for categories that may be collected, and names the times and what stays urgent", async () => {
+      const server = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
+      const user = mount(server);
+      await user.click(await screen.findByTestId(ACTION_EMAIL));
+      const option = await screen.findByTestId(`${ACTION_EMAIL}-option-collected`);
+      expect(option.textContent).toContain("Together in one email");
+      expect(option.textContent).toMatch(
+        /Everything new arrives together in one email, at 9:00\sAM and 3:00\sPM\. Urgent things still arrive right away\./,
+      );
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByTestId("combobox-notification-reminder-email"));
+      await screen.findByTestId("combobox-notification-reminder-email-option-immediate");
+      expect(
+        screen.queryByTestId("combobox-notification-reminder-email-option-collected"),
+      ).toBeNull();
+    });
+
+    test("choosing it writes collected, and Immediately is one click back in the same choice", async () => {
+      const server = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
+      const user = mount(server);
+      await pick(user, "notification-action-email", "collected");
+      await waitFor(() => expect(server.writes).toHaveLength(1));
+      expect(server.writes[0]?.payload["mode"]).toBe("collected");
+      await pick(user, "notification-action-email", "immediate");
+      await waitFor(() => expect(server.writes).toHaveLength(2));
+      expect(server.writes[1]?.payload["mode"]).toBe("immediate");
+    });
+
+    test("the next collected email shows once on the page, only while a category is collected", async () => {
+      const none = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action", "reminder"] });
+      mount(none);
+      await screen.findByText("Action needed");
+      expect(screen.queryByText(/Next combined email/)).toBeNull();
+      expect(screen.queryByText(/Last combined email/)).toBeNull();
+      cleanup();
+
+      const both = fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": { effective: "collected" },
+          "t1|reminder|email": { effective: "collected" },
+        },
+        collected: ["action", "reminder"],
+      });
+      mount(both);
+      await screen.findByText("Action needed");
+      expect(await screen.findAllByText(/^Next combined email: today, 3:00\sPM$/)).toHaveLength(1);
+      expect(await screen.findAllByText(/^Last combined email: today, 9:00\sAM$/)).toHaveLength(1);
+    });
+
+    test("the sentence with the times stands at the field once collected is chosen, and not before", async () => {
+      const chosen = fakeServer({
+        tenants: [BERGER],
+        seeds: { "t1|action|email": { effective: "collected" } },
+        collected: ["action"],
+      });
+      mount(chosen);
+      const sentence = await screen.findByText(
+        /Everything new about this arrives together in one email/,
+      );
+      expect(sentence.textContent).toMatch(
+        /^Everything new about this arrives together in one email, at 9:00\sAM and 3:00\sPM\. With nothing new, no email is sent\. What you have read by then is left out\. Notifications marked as urgent still arrive right away\.$/,
+      );
+      cleanup();
+
+      const notChosen = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
+      mount(notChosen);
+      await screen.findByText("Action needed");
+      expect(screen.queryByText(/Everything new about this arrives together/)).toBeNull();
+    });
+
+    test("with several workspaces in view the earliest next email is named", async () => {
+      const server = fakeServer({
+        tenants: twoTenants,
+        seeds: {
+          "t1|action|email": { effective: "collected" },
+          "t2|action|email": { effective: "collected" },
+        },
+        collected: ["action"],
+      });
+      const user = mount(server);
+      await screen.findByText(/^Next combined email: today, 3:00\sPM$/);
+      await pick(user, "notification-scope", "t2");
+      await screen.findByText(/^Next combined email: tomorrow, 9:00\sAM$/);
+    });
+
+    test("a team default of collected locks Never and keeps the choice above it open", async () => {
+      const server = fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            effective: "collected",
+            teamDefault: "collected",
+            locked: true,
+            lockedBy: THOMAS,
+          },
+        },
+        collected: ["action"],
+      });
+      const user = mount(server);
+      await screen.findByText("You can choose more, but not less.");
+      await user.click(screen.getByTestId(ACTION_EMAIL));
+      const never = await screen.findByTestId(`${ACTION_EMAIL}-option-never`);
+      expect(never.getAttribute("aria-disabled")).toBe("true");
+      expect(never.textContent).toContain("Locked because it is fixed.");
+      expect(
+        screen.getByTestId(`${ACTION_EMAIL}-option-collected`).getAttribute("aria-disabled"),
+      ).not.toBe("true");
+      expect(
+        screen.getByTestId(`${ACTION_EMAIL}-option-immediate`).getAttribute("aria-disabled"),
+      ).not.toBe("true");
+    });
   });
 });

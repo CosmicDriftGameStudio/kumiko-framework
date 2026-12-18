@@ -22,6 +22,11 @@ import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
 import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, type DeliveryStatusValue } from "../constants.ts";
+import {
+  type CollectedWaiting,
+  loadCollectedCounts,
+  loadCollectedWaiting,
+} from "../log-collected.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
@@ -38,7 +43,50 @@ export type DeliveryLogRow = {
   priority: NotifyPriority;
   confirmed: boolean | null;
   createdAt: Temporal.Instant;
+  collectedIntoAttemptId: string | null;
 };
+
+// What the log says beyond the row: how many notifications a collected mail holds, and when a
+// waiting notification goes out.
+export type CollectedExtras = {
+  readonly counts?: ReadonlyMap<string, number>;
+  readonly waiting?: ReadonlyMap<string, CollectedWaiting>;
+};
+
+// The collected mail a notification went out in, as it stands now.
+export type CollectedIntoInfo = {
+  readonly id: string;
+  readonly status: DeliveryStatusValue;
+  readonly error: DeliveryErrorCode | null;
+  readonly createdAt: Temporal.Instant;
+  // The mail sender's feedback on the collected mail, like `confirmed` on a normal row.
+  readonly confirmed: boolean | null;
+};
+
+export async function loadCollectedInto(
+  db: TenantDb,
+  rows: readonly DeliveryLogRow[],
+): Promise<ReadonlyMap<string, CollectedIntoInfo>> {
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) => (row.collectedIntoAttemptId ? [row.collectedIntoAttemptId] : [])),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const mails = await selectMany<DeliveryLogRow>(db, deliveryAttemptsTable, { id: { in: ids } });
+  return new Map(
+    mails.map((mail) => [
+      mail.id,
+      {
+        id: mail.id,
+        status: mail.status,
+        error: toClientError(mail.error),
+        createdAt: mail.createdAt,
+        confirmed: mail.confirmed,
+      },
+    ]),
+  );
+}
 
 export function toClientError(stored: string | null): DeliveryErrorCode | null {
   if (stored === null) return null;
@@ -115,12 +163,20 @@ export async function toClientRow(
   row: DeliveryLogRow,
   displayNames: ReadonlyMap<string, string>,
   typeLabel: (type: string) => string = (type) => type,
+  collectedInto: ReadonlyMap<string, CollectedIntoInfo> = new Map(),
+  collectedExtras: CollectedExtras = {},
 ) {
   const address =
     row.recipientAddress !== null
       ? await decryptStoredPii(row.recipientAddress, "recipientAddress", "delivery-log")
       : null;
   const name = row.recipientId !== null ? displayNames.get(row.recipientId) : undefined;
+  const tenantSchedule = collectedExtras.waiting?.get(row.tenantId);
+  // Only a row that still waits for the combined email has a time to show.
+  const waitingFor =
+    row.status === "queued" && row.error === "collected" ? tenantSchedule : undefined;
+  // A row already sent in a combined email names that email's time in the same zone.
+  const zoneFor = waitingFor ?? (row.collectedIntoAttemptId === null ? undefined : tenantSchedule);
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -135,6 +191,14 @@ export async function toClientRow(
     priority: row.priority,
     confirmed: row.confirmed,
     createdAt: row.createdAt,
+    collectedIntoAttemptId: row.collectedIntoAttemptId,
+    collectedCount: collectedExtras.counts?.get(row.id) ?? null,
+    collectedNextAt: waitingFor?.nextAt ?? null,
+    collectedTimeZone: zoneFor?.timeZone ?? null,
+    collectedInto:
+      row.collectedIntoAttemptId === null
+        ? null
+        : (collectedInto.get(row.collectedIntoAttemptId) ?? null),
   };
 }
 
@@ -271,8 +335,24 @@ export const logQuery = definePagedQueryHandler({
     // shape the declarative columns read directly.
     const displayNames = await loadDisplayNames(db, ctx.registry, rows);
     const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
+    const collectedInto = await loadCollectedInto(db, rows);
+    const extras: CollectedExtras = {
+      counts: await loadCollectedCounts(db, rows),
+      waiting: await loadCollectedWaiting(
+        {
+          db,
+          registry: ctx.registry,
+          configResolver: ctx.services.configResolver,
+          userId: query.user.id,
+          now: ctx.tz.now(),
+        },
+        rows,
+      ),
+    };
     return {
-      rows: await Promise.all(rows.map((row) => toClientRow(row, displayNames, typeLabel))),
+      rows: await Promise.all(
+        rows.map((row) => toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
+      ),
       nextCursor,
     };
   },

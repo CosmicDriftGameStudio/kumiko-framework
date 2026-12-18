@@ -21,10 +21,24 @@ export const notificationSettingsIt: Readonly<Record<string, string>> = {
   "delivery.settings.cellLabel": "{category}: {column}",
   "delivery.settings.mode.immediate": "Subito",
   "delivery.settings.mode.whenUnread": "Solo se non letta",
+  "delivery.settings.mode.collected": "Tutto insieme in una e-mail",
   "delivery.settings.mode.never": "Mai",
   "delivery.settings.mode.on": "Attivo",
   "delivery.settings.mode.off": "Disattivo",
   "delivery.settings.modeHint.immediate": "Ogni avviso arriva subito come e-mail.",
+  "delivery.settings.modeHint.collected":
+    "Tutte le novità su questo arrivano insieme in una sola e-mail, alle {times}. Se non c'è nulla di nuovo, non viene inviata nessuna e-mail. Ciò che hai già letto fino a quel momento non compare più. Gli avvisi contrassegnati come urgenti arrivano sempre subito.",
+  "delivery.settings.modeHint.collectedList":
+    "Tutte le novità arrivano insieme in una sola e-mail, alle {times}. Ciò che è urgente arriva sempre subito.",
+  "delivery.settings.collectedNext": "Prossima e-mail riepilogativa: {when}",
+  "delivery.settings.collectedLast": "Ultima e-mail riepilogativa: {when}",
+  "delivery.settings.timesAnd": "e",
+  "delivery.settings.when.today": "oggi, {time}",
+  "delivery.settings.when.tomorrow": "domani, {time}",
+  "delivery.settings.when.yesterday": "ieri, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
+  "delivery.team.collectedExplain":
+    "«Tutto insieme in una e-mail» vale per tutto il team allo stesso modo: l'e-mail arriva alle {times}. Nell'app ogni avviso compare comunque subito. Gli avvisi contrassegnati come urgenti arrivano subito anche per e-mail.",
   "delivery.settings.modeHint.whenUnread": "Se non l'hai aperto per {minutes} minuti.",
   "delivery.settings.modeHint.neverPushOff":
     "Nessuna e-mail. Anche telefono e tablet sono disattivati: lo vedi solo quando guardi nell'app.",
