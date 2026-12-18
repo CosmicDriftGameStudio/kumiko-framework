@@ -19,6 +19,9 @@ const { createNotificationScreens, NotificationHomeNotice, useNotificationsHint 
 );
 const { NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import("../push.tsx");
 const { phonesWithoutAlarms } = await import("../notifications/model.ts");
+const { TestOutcomeCard, TestQuestionCard } = await import(
+  "../notifications/test-question-card.tsx"
+);
 
 afterEach(cleanup);
 
@@ -372,6 +375,44 @@ function Redrawable({ children }: { readonly children: ReactElement }): ReactEle
 }
 
 describe("home notice, question and permission", () => {
+  test("a failing permission check neither throws nor keeps the device list from reloading", async () => {
+    const options = { devices: [] as Row[] };
+    mount(
+      <NotificationHomeNotice />,
+      Object.assign(options, {
+        push: {
+          requestPermission: async () => true,
+          isPermissionGranted: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            options.devices = [
+              device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T09:00:00Z" } }),
+            ];
+            throw new Error("binding failed");
+          },
+          getDeviceToken: async () => undefined,
+          subscribeOpened: () => () => {},
+        },
+      }),
+    );
+    await screen.findByText("Yes");
+  });
+
+  test("without a system symbol every answer tile and the silent result still draw a mark", async () => {
+    mount(
+      <>
+        <TestQuestionCard variant="alarm" when="today" onAnswer={() => {}} />
+        <TestOutcomeCard answer="silent" onHelp={() => {}} onDismiss={() => {}} />
+      </>,
+    );
+    for (const answer of ["rang", "silent", "nothing"]) {
+      const tile = await screen.findByTestId(`notification-test-answer-${answer}`);
+      expect(tile.textContent).not.toMatch(/^[A-Za-z]/);
+    }
+    expect(screen.getByTestId("notification-test-outcome-silent").textContent).not.toMatch(
+      /^[A-Za-z]/,
+    );
+  });
+
   test("the question stays on a redraw and after an answer that failed", async () => {
     const writes: Calls = [];
     mount(
@@ -518,7 +559,49 @@ describe("devices list and help", () => {
     });
     const row = await screen.findByTestId("my-device-s-3");
     expect(row.textContent).toContain("Notifications allowed, test not confirmed");
-    expect(row.textContent).toContain("Open the app there and say whether it rang.");
+    expect(row.textContent).toContain("Open the app there and say whether it arrived.");
+    expect(row.textContent).not.toMatch(/alarm|rang/i);
+  });
+
+  test("an app with alarms asks whether it rang and names the last test an alarm", async () => {
+    mount(<DevicesScreen hasAlarms />, {
+      devices: [
+        device({}),
+        device({
+          sessionId: "s-3",
+          name: "iPad Air",
+          current: false,
+          lastTest: { ...OPEN_QUESTION, answerOpen: false },
+        }),
+        device({
+          sessionId: "s-5",
+          name: "Pixel",
+          current: false,
+          lastTest: { ...OPEN_QUESTION, answer: "rang", answerOpen: false },
+        }),
+      ],
+    });
+    const unconfirmed = await screen.findByTestId("my-device-s-3");
+    expect(unconfirmed.textContent).toContain("Open the app there and say whether it rang.");
+    const answered = await screen.findByTestId("my-device-s-5");
+    expect(answered.textContent).toContain("Last test alarm");
+  });
+
+  test("an app without alarms never says alarm for a device with an answered test", async () => {
+    mount(<DevicesScreen />, {
+      devices: [
+        device({}),
+        device({
+          sessionId: "s-5",
+          name: "Pixel",
+          current: false,
+          lastTest: { ...OPEN_QUESTION, answer: "silent", answerOpen: false },
+        }),
+      ],
+    });
+    const row = await screen.findByTestId("my-device-s-5");
+    expect(row.textContent).toContain("Last test notification");
+    expect(row.textContent).not.toMatch(/alarm/i);
   });
 
   test("a browser says there are none, without a state", async () => {

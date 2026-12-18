@@ -9,6 +9,7 @@ import { AppLockedContext } from "./app-lock.tsx";
 import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts";
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
+export const RELEASE_DEVICE_TOKEN_HANDLER = "channel-push:write:release-device-token";
 
 const deviceReportedListeners = new Set<() => void>();
 
@@ -40,6 +41,25 @@ export function NativePushRegistration({
   const dispatcher = useDispatcher();
   const dispatcherRef = useRef(dispatcher);
   dispatcherRef.current = dispatcher;
+  const releasingPush = receivesPush ? undefined : boundPush;
+  // A user without push still takes the device from the previous owner, so that person's
+  // notifications do not appear here after the previous sign-out failed to reach the server.
+  useEffect(() => {
+    if (releasingPush === undefined) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const device = await releasingPush.getDeviceToken();
+        if (cancelled || device === undefined) return;
+        await dispatcherRef.current.write(RELEASE_DEVICE_TOKEN_HANDLER, { token: device.token });
+      } catch {
+        // Best effort; the next start tries again.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [releasingPush]);
   useEffect(() => {
     if (push === undefined) return;
     let cancelled = false;

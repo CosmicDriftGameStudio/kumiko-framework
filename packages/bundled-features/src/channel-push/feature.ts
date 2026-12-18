@@ -16,6 +16,7 @@ import { answerTestWrite } from "./handlers/answer-test.write.ts";
 import { myDevicesQuery } from "./handlers/my-devices.query.ts";
 import { recordTestResultWrite } from "./handlers/record-test-result.write.ts";
 import { registerDeviceWrite } from "./handlers/register-device.write.ts";
+import { releaseDeviceTokenWrite } from "./handlers/release-device-token.write.ts";
 import { removeSessionDevicesWrite } from "./handlers/remove-session-devices.write.ts";
 import { sendTestWrite } from "./handlers/send-test.write.ts";
 import { signOutDeviceWrite } from "./handlers/sign-out-device.write.ts";
@@ -118,6 +119,7 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
       delete: pushDeviceDeleteHook,
     });
     r.writeHandler(registerDeviceWrite);
+    r.writeHandler(releaseDeviceTokenWrite);
     r.writeHandler(removeSessionDevicesWrite);
     r.writeHandler(sendTestWrite);
     r.writeHandler(signOutDeviceWrite);

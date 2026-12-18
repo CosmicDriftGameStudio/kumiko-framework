@@ -87,8 +87,12 @@ function SettingsBody({
   const others = multi && chosen !== undefined ? tenants.filter((tenant) => tenant !== chosen) : [];
   const names = (list: readonly string[]): string =>
     new Intl.ListFormat(locale, { type: "conjunction" }).format(list);
-  const { save, pending } = useNotificationPreferenceSave({ tenants, selected, refetch });
-  const context = { tenants, selected, pending };
+  const { save, pending, takingBack } = useNotificationPreferenceSave({
+    tenants,
+    selected,
+    refetch,
+  });
+  const context = { tenants, selected, pending, takingBack };
   const instant = data.categories.filter(isInstantCategory);
   const digest = data.categories.filter((category) => !isInstantCategory(category));
 

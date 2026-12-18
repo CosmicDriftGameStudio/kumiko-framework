@@ -353,6 +353,37 @@ describe("channel-push devices", () => {
     expect(transport.sent.map((message) => message.token)).toEqual(["token-shared-phone"]);
   });
 
+  test("releasing a token removes the previous owner's device and registers nothing for the caller", async () => {
+    const first = await h.seedUser("released-a@example.com", PASSWORD);
+    await h.seedUser("released-b@example.com", PASSWORD);
+    const firstSession = await h.login("released-a@example.com", PASSWORD);
+    const secondSession = await h.login("released-b@example.com", PASSWORD);
+    await registerDevice(firstSession.token, "ios", "token-released-phone");
+    const released = await h.authedPost("/api/write", secondSession.token, {
+      type: PushDeviceHandlers.releaseDeviceToken,
+      payload: { token: "token-released-phone" },
+    });
+    expect(released.status).toBe(200);
+
+    expect(await selectMany(stack.db, pushDeviceTable, {})).toHaveLength(0);
+    await ping(secondSession.token, first.userId);
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  test("releasing a token keeps the caller's own device", async () => {
+    const { userId } = await h.seedUser("released-own@example.com", PASSWORD);
+    const session = await h.login("released-own@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-released-own");
+    const released = await h.authedPost("/api/write", session.token, {
+      type: PushDeviceHandlers.releaseDeviceToken,
+      payload: { token: "token-released-own" },
+    });
+    expect(released.status).toBe(200);
+
+    const rows = await selectMany<{ userId: string }>(stack.db, pushDeviceTable, {});
+    expect(rows.map((row) => row.userId)).toEqual([userId]);
+  });
+
   test("a failing device is logged with its platform and id, without the token", async () => {
     const { userId } = await h.seedUser("log-fail@example.com", PASSWORD);
     const session = await h.login("log-fail@example.com", PASSWORD);

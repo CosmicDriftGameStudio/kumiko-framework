@@ -70,11 +70,16 @@ export function NotificationHomeNotice({
     if (check === undefined) return undefined;
     let alive = true;
     const read = (): void => {
-      void check().then((granted) => {
-        if (!alive) return;
-        setPermission(granted ? "granted" : "denied");
-        void refetchRef.current();
-      });
+      void check()
+        .then((granted) => {
+          if (alive) setPermission(granted ? "granted" : "denied");
+        })
+        .catch(() => {
+          // The permission stays as it was; the next foreground reads it again.
+        })
+        .finally(() => {
+          if (alive) void refetchRef.current();
+        });
     };
     read();
     const subscription = AppState.addEventListener("change", (state) => {

@@ -24,10 +24,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.declined.rejected.lead":
     "{provider} hat die Nachricht abgelehnt. Versuchen Sie es erneut; hilft das nicht, melden Sie sich auf diesem Gerät neu an.",
   "kumiko.native.notifications.declined.too_late.lead":
-    "{provider} hat ihn nach Ablauf der Frist geliefert, er zählt nicht. Versuchen Sie es erneut.",
+    "Er kam zu spät, um zu zählen, deshalb wurde nichts gesendet. Versuchen Sie es erneut.",
   "kumiko.native.notifications.pushGroupAlarm": "Alarme auf Ihre Geräte",
-  "kumiko.native.notifications.device.unconfirmedHint":
+  "kumiko.native.notifications.device.alarm.unconfirmedHint":
     "Öffnen Sie dort die App und sagen Sie, ob es geklingelt hat.",
+  "kumiko.native.notifications.device.notice.unconfirmedHint":
+    "Öffnen Sie dort die App und sagen Sie, ob sie angekommen ist.",
   "kumiko.native.notifications.help.lead":
     "Hilft das nicht, schreiben Sie uns. Wir sehen, ob {provider} den Testalarm angenommen hat.",
   "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",

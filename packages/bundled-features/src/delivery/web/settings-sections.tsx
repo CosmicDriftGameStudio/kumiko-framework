@@ -1,7 +1,6 @@
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { Stack } from "@cosmicdrift/kumiko-renderer/web";
 import {
-  type CellEntry,
   type DeliveryMode,
   entriesOf,
   hasChannel,
@@ -9,6 +8,7 @@ import {
   type SettingsCategory,
   type TenantRef,
   viewOfCell,
+  withOptimisticMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
 import { DeliveryChannels } from "./public-names.ts";
@@ -28,21 +28,21 @@ type CellContext = {
   readonly tenants: readonly TenantRef[];
   readonly selected: readonly TenantRef[];
   readonly pending: Readonly<Record<string, DeliveryMode>>;
+  readonly takingBack: ReadonlySet<string>;
 };
-
-function withOptimistic(
-  entries: readonly CellEntry[],
-  mode: DeliveryMode | undefined,
-): readonly CellEntry[] {
-  if (mode === undefined) return entries;
-  return entries.map((entry) => ({ ...entry, state: { ...entry.state, effective: mode } }));
-}
 
 function cellOf(context: CellContext, category: SettingsCategory, channel: string) {
   const scopeOfCell = category.kind === "marketing" ? context.tenants : context.selected;
   const key = cellKey(category.category, channel);
-  const entries = withOptimistic(entriesOf(category, scopeOfCell, channel), context.pending[key]);
-  return { entries, view: viewOfCell(entries), busy: context.pending[key] !== undefined };
+  const entries = withOptimisticMode(
+    entriesOf(category, scopeOfCell, channel),
+    context.pending[key],
+  );
+  return {
+    entries,
+    view: viewOfCell(entries),
+    busy: context.pending[key] !== undefined || context.takingBack.has(key),
+  };
 }
 
 export function ScopeSection({

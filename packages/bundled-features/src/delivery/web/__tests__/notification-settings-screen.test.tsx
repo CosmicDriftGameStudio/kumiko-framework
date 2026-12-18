@@ -67,6 +67,7 @@ function fakeServer(options: {
   readonly failWrites?: boolean;
   readonly withPush?: boolean;
   readonly blockedTenantIds?: readonly string[];
+  readonly beforeRead?: () => Promise<void>;
 }) {
   const cells = new Map<string, CellSeed>(Object.entries(options.seeds));
   const writes: { readonly type: string; readonly payload: Record<string, unknown> }[] = [];
@@ -186,9 +187,13 @@ function fakeServer(options: {
 function mount(
   server: ReturnType<typeof fakeServer>,
   devicesSummary?: ComponentType,
+  beforeRead: () => Promise<void> = async () => {},
 ): ReturnType<typeof userEvent.setup> {
   const dispatcher = createMockDispatcher({
-    query: () => ({ isSuccess: true, data: server.query() }),
+    query: async () => {
+      await beforeRead();
+      return { isSuccess: true, data: server.query() };
+    },
     write: server.write,
   });
   render(
@@ -405,6 +410,28 @@ describe("NotificationSettingsScreen", () => {
     expect(toggle?.getAttribute("aria-checked")).toBe("true");
     expect(toggle?.hasAttribute("disabled")).toBe(true);
     screen.getByText(/Thomas Berger/);
+  });
+
+  test("a cell stays locked while it is taken back, so a click cannot be overwritten by the restore", async () => {
+    const server = fakeServer({
+      tenants: [BERGER],
+      seeds: { "t1|action|email": { effective: "when-unread" } },
+    });
+    let finishRead: () => void = () => {};
+    let held: Promise<void> = Promise.resolve();
+    const user = mount(server, undefined, () => held);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-action-email", "immediate");
+    await screen.findByText("Saved");
+    held = new Promise((resolve) => {
+      finishRead = resolve;
+    });
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(server.writes).toHaveLength(2));
+    const trigger = screen.getByTestId("combobox-notification-action-email");
+    expect(trigger.hasAttribute("disabled")).toBe(true);
+    finishRead();
+    await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
   });
 
   test("Undo does not claim success when the server refuses it, and names the workspace", async () => {

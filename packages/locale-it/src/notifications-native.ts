@@ -36,7 +36,8 @@ export const notificationsNativeIt: Readonly<Record<string, string>> = {
     "Vale per entrambe le amministrazioni; le imposti singolarmente al computer.",
   "kumiko.native.notifications.scopeMany":
     "Vale per tutte le {count} amministrazioni; le imposti singolarmente al computer.",
-  "kumiko.native.notifications.testTitle": "Allarme di prova",
+  "kumiko.native.notifications.testTitle.alarm": "Allarme di prova",
+  "kumiko.native.notifications.testTitle.notice": "Notifica di prova",
   "kumiko.native.notifications.failedTitle": "Il test non è partito",
   "kumiko.native.notifications.tooMany":
     "Hai avviato il test troppe volte. Riprova tra qualche minuto.",
@@ -113,9 +114,9 @@ export const notificationsNativeIt: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.declined.rejected.title": "Il test non è stato accettato",
   "kumiko.native.notifications.declined.rejected.lead":
     "{provider} ha rifiutato il messaggio. Riprova; se non aiuta, accedi di nuovo su questo dispositivo.",
-  "kumiko.native.notifications.declined.too_late.title": "Il test è arrivato troppo tardi",
+  "kumiko.native.notifications.declined.too_late.title": "Il test non è stato inviato",
   "kumiko.native.notifications.declined.too_late.lead":
-    "{provider} l’ha consegnato oltre il limite, quindi non conta. Riprova.",
+    "È arrivato troppo tardi per contare, quindi non è stato inviato nulla. Riprova.",
   "kumiko.native.notifications.devicesPhones": "Telefoni e tablet",
   "kumiko.native.notifications.devicesBrowsers": "Browser",
   "kumiko.native.notifications.pushGroupAlarm": "Allarmi sui tuoi dispositivi",
@@ -131,12 +132,15 @@ export const notificationsNativeIt: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.device.notice.unconfirmed":
     "Notifiche consentite, prova non confermata",
   "kumiko.native.notifications.device.notice.browser": "Nel browser non ci sono notifiche",
-  "kumiko.native.notifications.device.unconfirmedHint": "Apri lì l’app e dì se ha suonato.",
+  "kumiko.native.notifications.device.alarm.unconfirmedHint": "Apri lì l’app e dì se ha suonato.",
+  "kumiko.native.notifications.device.notice.unconfirmedHint": "Apri lì l’app e dì se è arrivata.",
   "kumiko.native.notifications.help.lead":
     "Se non basta, scrivici. Vediamo se {provider} ha accettato l’allarme di prova.",
   "kumiko.native.notifications.help.row": "Richiedi aiuto",
   "kumiko.native.notifications.help.rowHint": "Rispondiamo via e-mail.",
   "kumiko.native.notifications.testRow.last.rang": "Ultimo test {when}: {device} ha suonato",
+  "kumiko.native.notifications.device.alarm.lastTest": "Ultimo allarme di prova {when}: {result}",
+  "kumiko.native.notifications.device.notice.lastTest": "Ultima notifica di prova {when}: {result}",
   "kumiko.native.notifications.testRow.last.silent":
     "Ultimo test {when}: {device} l’ha ricevuto senza suono",
   "kumiko.native.notifications.testRow.last.nothing":
@@ -146,7 +150,7 @@ export const notificationsNativeIt: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.testRow.last.rejected":
     "Ultimo test {when}: il test a {device} non è stato accettato",
   "kumiko.native.notifications.testRow.last.too_late":
-    "Ultimo test {when}: il test è arrivato troppo tardi su {device}",
+    "Ultimo test {when}: non inviato a {device}, è arrivato troppo tardi",
   "kumiko.native.notifications.alarmNote.ios":
     "Perché un allarme ti svegli di notte: non mettere il dispositivo in silenzioso e consenti le notifiche urgenti nella modalità Sonno.",
   "kumiko.native.notifications.alarmNote.android":
