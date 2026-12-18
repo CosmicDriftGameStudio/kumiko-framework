@@ -1161,6 +1161,7 @@ type ListColumnSpec =
     cardTitle?: true; // Phone card: this column is the card title, instead of the first column that is no hint.
     cardTime?: true; // Marks the column that holds the time of the row (native shells draw it as the card's time).
     cardAvatar?: true; // Marks the column that names a person: iPhone rows draw its initials as a round monogram avatar (like Contacts).
+    cardSymbol?: Readonly<Record<string, string>>; // Marks the column whose value picks the row's symbol: the map gives a symbol key per value (e.g. `{ iOS: "iphone" }`).
     dateOnlyAfterDays?: number; // Timestamp or relativeTime column: a value older than this many days shows the date only, without the time.
     hidden?: boolean; // Start state for the column picker: the column begins hidden and the user can show it.
     pinned?: ListColumnPin; // Start pin for the column: it sticks to this edge while the table scrolls horizontally.

@@ -19,7 +19,10 @@ export type NativeSymbolName =
   | "photo-stack"
   | "pause"
   | "alert-triangle-fill"
-  | "alert-circle-fill";
+  | "alert-circle-fill"
+  | "iphone"
+  | "ipad"
+  | "laptopcomputer";
 
 export type SystemMenuAction = {
   readonly id: string;

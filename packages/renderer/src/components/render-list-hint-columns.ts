@@ -113,11 +113,12 @@ export function withEmptyPlaceholderColumns(
 
 function cardRoleFlagsOf(
   spec: ReturnType<typeof normalizeListColumn>,
-): Pick<ListColumnViewModel, "cardTime" | "cardAvatar"> {
-  const { cardTime, cardAvatar } = spec;
+): Pick<ListColumnViewModel, "cardTime" | "cardAvatar" | "cardSymbol"> {
+  const { cardTime, cardAvatar, cardSymbol } = spec;
   return {
     ...(cardTime !== undefined && { cardTime }),
     ...(cardAvatar !== undefined && { cardAvatar }),
+    ...(cardSymbol !== undefined && { cardSymbol }),
   };
 }
 

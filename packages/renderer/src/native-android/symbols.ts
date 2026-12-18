@@ -112,6 +112,9 @@ const MATERIAL_SYMBOL_BY_KEY = {
   pause: "pause",
   "alert-triangle-fill": "warning",
   "alert-circle-fill": "error",
+  iphone: "smartphone",
+  ipad: "tablet",
+  laptopcomputer: "laptop",
 } as const satisfies Readonly<Record<NativeSymbolName, string>>;
 
 const TABLE: ReadonlyMap<string, string> = new Map(Object.entries(MATERIAL_SYMBOL_BY_KEY));

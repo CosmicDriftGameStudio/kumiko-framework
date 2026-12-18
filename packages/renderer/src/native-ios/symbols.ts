@@ -113,6 +113,9 @@ const SF_SYMBOL_BY_KEY = {
   pause: "pause.fill",
   "alert-triangle-fill": "exclamationmark.triangle.fill",
   "alert-circle-fill": "exclamationmark.circle.fill",
+  iphone: "iphone",
+  ipad: "ipad",
+  laptopcomputer: "laptopcomputer",
 } as const satisfies Readonly<Record<NativeSymbolName, SFSymbol>>;
 
 /** Every neutral key the iPhone binding draws; the other bindings must cover the same set. */

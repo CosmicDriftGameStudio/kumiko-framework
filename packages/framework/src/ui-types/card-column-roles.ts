@@ -14,6 +14,8 @@ export type CardRoleColumn = {
   readonly cardTime?: boolean;
   /** Author-declared person column: its text gives the monogram avatar of an iPhone row. */
   readonly cardAvatar?: boolean;
+  /** Author-declared symbol column: its value, mapped to a symbol key, is the icon of an iPhone row. */
+  readonly cardSymbol?: Readonly<Record<string, string>>;
   readonly fileDisplay?: { readonly kind: string };
   /** A "to do" hint column: never the default card title. */
   readonly hint?: unknown;
@@ -32,6 +34,8 @@ export type CardColumnRoles<C extends CardRoleColumn> = {
   readonly time?: C;
   /** Pointer to the column the iPhone row draws as a monogram avatar; it also keeps its place among title and meta. */
   readonly avatar?: C;
+  /** Pointer to the column whose value picks the row's symbol; unlike the avatar column it leaves the meta lines. */
+  readonly symbol?: C;
 };
 
 // An explicit `{ format: "image" | "file" }` renderer wins over the field type, the
@@ -107,12 +111,27 @@ export function cardColumnRoles<C extends CardRoleColumn>(
   const lead = textColumns.find(
     (col) => col !== title && col !== status && isLeadCandidate(col) && col.hideOnNarrow !== true,
   );
+  const symbol = columns.find((col) => col.cardSymbol !== undefined);
   const meta = textColumns.filter(
-    (col) => col !== title && col !== status && col !== lead && col.hideOnNarrow !== true,
+    (col) =>
+      col !== title &&
+      col !== status &&
+      col !== lead &&
+      col !== symbol &&
+      col.hideOnNarrow !== true,
   );
   const time = meta.find((col) => col.cardTime === true) ?? meta.find((col) => isTimeColumn(col));
   const avatar = columns.find((col) => col.cardAvatar === true);
-  return { image, lead, title, status, meta, time, ...(avatar !== undefined && { avatar }) };
+  return {
+    image,
+    lead,
+    title,
+    status,
+    meta,
+    time,
+    ...(avatar !== undefined && { avatar }),
+    ...(symbol !== undefined && { symbol }),
+  };
 }
 
 // A run of consecutive `narrowInline` columns shares one line; every other column has its own.

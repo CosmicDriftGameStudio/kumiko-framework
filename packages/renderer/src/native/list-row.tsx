@@ -54,6 +54,7 @@ import {
 
 const TILE_SIZE = 44;
 const AVATAR_SIZE = 40;
+const SYMBOL_SIZE = 28;
 const DOT_SIZE = 10;
 const CIRCLE_SIZE = 24;
 const ROW_INSET = 16;
@@ -89,6 +90,13 @@ const rowStyles = createThemedStyles((colors) => {
       justifyContent: "center",
     },
     avatarText: { fontSize: 17, fontWeight: "600", color: "#ffffff", ...font },
+    symbol: {
+      width: AVATAR_SIZE,
+      height: AVATAR_SIZE,
+      marginLeft: ROW_INSET,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     tileDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#ffffff" },
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
@@ -246,6 +254,16 @@ function InitialsAvatar({ initials }: { readonly initials: string }): ReactNode 
       style={[styles.tile, styles.tileRound, { backgroundColor: toneFill(theme, "muted") }]}
     >
       <Text style={styles.avatarText}>{initials}</Text>
+    </View>
+  );
+}
+
+function RowSymbol({ name }: { readonly name: string }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View testID="row-symbol" style={styles.symbol}>
+      <ControlSymbol name={name} size={SYMBOL_SIZE} color={theme.mutedForeground} />
     </View>
   );
 }
@@ -479,6 +497,18 @@ function ExpansionToggle({
   );
 }
 
+function leadingNodeOf(
+  tile: ReturnType<typeof useRowTile> & {
+    readonly initials: string;
+    readonly symbol: string | undefined;
+  },
+  checked: boolean,
+): ReactNode {
+  if (tile.symbol !== undefined) return <RowSymbol name={tile.symbol} />;
+  if (tile.initials !== "" && !checked) return <InitialsAvatar initials={tile.initials} />;
+  return tile.drawn ? <StatusTile tone={tile.tone} checked={checked} /> : null;
+}
+
 function RowContent({
   props,
   row,
@@ -496,7 +526,10 @@ function RowContent({
   readonly locale: string | undefined;
   readonly opens: boolean;
   readonly selecting: boolean;
-  readonly tile: ReturnType<typeof useRowTile> & { readonly initials: string };
+  readonly tile: ReturnType<typeof useRowTile> & {
+    readonly initials: string;
+    readonly symbol: string | undefined;
+  };
   readonly checked: boolean;
   readonly look: RowLook;
   readonly editedFields: ReadonlySet<string>;
@@ -511,12 +544,7 @@ function RowContent({
   const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
   const dotTone =
     isSystemLook(useNativeTheme()) && isExceptionTone(tile.tone) ? tile.tone : undefined;
-  const tileNode =
-    tile.initials !== "" && !checked ? (
-      <InitialsAvatar initials={tile.initials} />
-    ) : tile.drawn ? (
-      <StatusTile tone={tile.tone} checked={checked} />
-    ) : null;
+  const tileNode = leadingNodeOf(tile, checked);
   return (
     <>
       {look.muted && tileNode !== null ? (
@@ -775,12 +803,24 @@ function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined
 function checkedRowTileOf(
   baseTile: ReturnType<typeof useRowTile>,
   avatarText: string | undefined,
+  symbol: string | undefined,
   checked: boolean,
-): { tile: ReturnType<typeof useRowTile> & { initials: string }; checkedTile: boolean } {
-  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(avatarText ?? "") : "";
+): {
+  tile: ReturnType<typeof useRowTile> & { initials: string; symbol: string | undefined };
+  checkedTile: boolean;
+} {
+  const initials =
+    Platform.OS === "ios" && !baseTile.drawn && symbol === undefined
+      ? initialsOf(avatarText ?? "")
+      : "";
   // iPhone marks a chosen row with the circle at its left, Android with the check tile.
   const checkedTile = checked && Platform.OS === "android";
-  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
+  const tile = {
+    ...baseTile,
+    initials,
+    symbol,
+    drawn: baseTile.drawn || checkedTile || initials !== "" || symbol !== undefined,
+  };
   return { tile, checkedTile };
 }
 
@@ -792,6 +832,18 @@ function avatarTextOf(
 ): string | undefined {
   const column = cardColumnRoles(columns).avatar;
   return column === undefined ? undefined : cellText(row, column, locale, t);
+}
+
+// The symbol is the system look's alone: other looks keep their tile or initials.
+function rowSymbolOf(
+  columns: DataTableProps["columns"],
+  row: ListRowViewModel,
+  system: boolean,
+): string | undefined {
+  const column = cardColumnRoles(columns).symbol;
+  if (!system || column === undefined) return undefined;
+  const value = row.values[column.field];
+  return typeof value === "string" ? column.cardSymbol?.[value] : undefined;
 }
 
 // A plain list on the page ground reads as Mail's: each row is a white cell across the full width.
@@ -826,7 +878,12 @@ export function ListRow({
   const system = isSystemLook(theme);
   const cellBackground = useWhiteCellBackground();
   const avatarText = system ? avatarTextOf(props.columns, row, locale, t) : title;
-  const { tile, checkedTile } = checkedRowTileOf(baseTile, avatarText, checked);
+  const { tile, checkedTile } = checkedRowTileOf(
+    baseTile,
+    avatarText,
+    rowSymbolOf(props.columns, row, system),
+    checked,
+  );
   const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);

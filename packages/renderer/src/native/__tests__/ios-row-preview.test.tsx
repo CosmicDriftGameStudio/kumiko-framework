@@ -81,6 +81,58 @@ describe("initials avatar on iOS", () => {
   });
 });
 
+describe("symbol row on iOS", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Platform.OS = originalOs;
+  });
+
+  const symbolColumns = [
+    ...NO_STATUS_COLUMNS,
+    {
+      field: "kind",
+      label: "Art",
+      type: "text" as const,
+      sortable: false,
+      cardSymbol: { house: "home" },
+    },
+  ];
+  const symbolRows = LEASE_ROWS.map((row, index) => ({
+    ...row,
+    values: { ...row.values, kind: index === 0 ? "house" : "unknown" },
+  }));
+
+  test("a row whose value the map knows draws the symbol and no avatar, other rows none", () => {
+    Platform.OS = "ios";
+    const columns = symbolColumns.map((col) =>
+      col.field === "tenant" ? { ...col, cardAvatar: true as const } : col,
+    );
+    render(<NativeDataTable columns={columns} rows={symbolRows} />);
+    expect(screen.getAllByTestId("row-symbol")).toHaveLength(1);
+    expect(screen.getAllByTestId("row-avatar")).toHaveLength(symbolRows.length - 1);
+  });
+
+  test("the symbol column is not repeated in the row's lines", () => {
+    Platform.OS = "ios";
+    render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);
+    expect(screen.queryByText("house")).toBeNull();
+  });
+
+  test("Android and a brand look draw no symbol", () => {
+    Platform.OS = "android";
+    const { unmount } = render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);
+    expect(screen.queryByTestId("row-symbol")).toBeNull();
+    unmount();
+    Platform.OS = "ios";
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        <NativeDataTable columns={symbolColumns} rows={symbolRows} />
+      </NativeThemeProvider>,
+    );
+    expect(screen.queryByTestId("row-symbol")).toBeNull();
+  });
+});
+
 type MenuProps = ComponentProps<NonNullable<NativeSystemControls["Menu"]>>;
 
 const seenPreviews: MenuProps["preview"][] = [];
