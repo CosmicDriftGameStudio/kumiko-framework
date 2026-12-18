@@ -86,6 +86,7 @@ Then `bun.lock`, every `package.json`, every `CHANGELOG.md`,
    git show origin/release/0.430:$file | jq '[.[] | select(.version == "0.430.1")]' > /tmp/hotfix-entries.json
    git show origin/main:$file | jq --slurpfile hotfix /tmp/hotfix-entries.json \
      '. + $hotfix[0] | sort_by(.version | split(".") | map(-tonumber))' > $file
+   bunx biome format --write $file
    ```
 
    Repeat it for each other `changes.json` the fix touched.

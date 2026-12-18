@@ -126,7 +126,7 @@ export function breakingPerReleaseTable(
 function generateMarkdown(
   changelogs: Map<string, readonly ChangelogEntry[]>,
   verifiedDate: string,
-  allChangelogs: Map<string, readonly ChangelogEntry[]> = changelogs,
+  allChangelogs: Map<string, readonly ChangelogEntry[]>,
 ): string {
   const lines: string[] = [];
 

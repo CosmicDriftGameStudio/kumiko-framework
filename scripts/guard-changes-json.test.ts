@@ -991,6 +991,31 @@ describe("hotfix carry-back changes.json entries", () => {
     expect(findChangesetViolations(root, [file], {})).toEqual([]);
   });
 
+  it("allows a changes.json the hotfix created, but no entry beyond the release tag", () => {
+    const root = buildCarryBackRepo();
+    const newFile = "packages/new-feature/src/changes.json";
+    const env = fixtureGitEnv(root);
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, env });
+      expect(result.exitCode).toBe(0);
+    };
+    const write = (entries: unknown) => {
+      mkdirSync(join(root, "packages/new-feature/src"), { recursive: true });
+      writeFileSync(join(root, newFile), JSON.stringify(entries, null, 2));
+    };
+    write([hotfixEntry]);
+    git("add", ".");
+    git("commit", "-q", "-m", "release with a new feature changelog");
+    git("tag", "-f", TAG);
+    git("reset", "-q", "--hard", "origin/main");
+
+    write([hotfixEntry]);
+    expect(findChangesetViolations(root, [newFile], pullRequest(root))).toEqual([]);
+
+    write([hotfixEntry, { version: "0.2.2", type: "fix", title: "smuggled" }]);
+    expect(findChangesetViolations(root, [newFile], pullRequest(root))).toHaveLength(1);
+  });
+
   it("rejects a hotfix entry inserted more often than the release tag holds it", () => {
     const root = buildCarryBackRepo();
     writeEntries(root, [...mainEntries, hotfixEntry, hotfixEntry]);

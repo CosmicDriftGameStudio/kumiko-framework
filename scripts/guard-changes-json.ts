@@ -251,8 +251,9 @@ export function isCarryBackChangesEdit(repoRoot: string, file: string, releaseVe
   const baseSha = new TextDecoder().decode(mergeBase.stdout).trim();
   const baseRaw = showFileAt(repoRoot, baseSha, file);
   const tagRaw = showFileAt(repoRoot, `refs/tags/${FRAMEWORK_TAG_PREFIX}${releaseVersion}`, file);
-  if (baseRaw === undefined || tagRaw === undefined || !existsSync(join(repoRoot, file))) return false;
-  const before = parseEntryArray(baseRaw);
+  if (tagRaw === undefined || !existsSync(join(repoRoot, file))) return false;
+  // The fold creates changes.json for a feature that had none, so the file may be new on main too.
+  const before = baseRaw === undefined ? [] : parseEntryArray(baseRaw);
   const released = parseEntryArray(tagRaw);
   const after = parseEntryArray(readFileSync(join(repoRoot, file), "utf-8"));
   if (!before || !released || !after) return false;
