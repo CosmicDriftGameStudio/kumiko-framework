@@ -2,7 +2,7 @@
 // Focus: tenant isolation — a cross-tenant reference must NEVER be resolved
 // (TenantDb filters it), or eager loading would leak foreign rows into _refs.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
@@ -30,6 +30,7 @@ import {
 } from "../../engine/index.ts";
 
 import { createTestUser, TestUsers, testTenantId } from "../../seeding/seed-users.ts";
+import { generateId } from "../../utils/index.ts";
 import {
   collectReferenceFields,
   type EagerLoadViewer,
@@ -499,6 +500,60 @@ describe("enrichWithReferences", () => {
 
     expect(single(goodRow, "contact")?.["email"]).toBe("grace@acme.test");
     expect(single(brokenRow, "contact")).toBeUndefined();
+  });
+
+  describe("referenced rows of the same subject", () => {
+    const ids = [generateId(), generateId(), generateId()];
+
+    beforeAll(async () => {
+      const rows = await Promise.all(
+        ids.map((id) =>
+          encryptPiiFieldValues(
+            { id, tenantId: tenantA, name: id, email: `${id}@acme.test` },
+            unrestrictedContactEntity,
+            ["email"],
+            kms,
+            { requestId: "test" },
+            { entityName: "unrestricted-contact" },
+          ),
+        ),
+      );
+      await seedRows(stack.db, unrestrictedContactTable, rows, {
+        projectionOnly: "fixture plants a projection row without its event",
+      });
+    });
+
+    async function referencedEmails(): Promise<unknown[]> {
+      const rows = (await enrichWithReferences(
+        ids.map((id) => ({ id, unrestrictedContact: id })),
+        leadEntity,
+        resolve,
+        dbA,
+        viewer,
+      )) as EagerloadedRow[];
+      return rows.map((row) => single(row, "unrestrictedContact")?.["email"]);
+    }
+
+    test("share one key lookup", async () => {
+      const getKey = spyOn(kms, "getKey");
+      try {
+        expect(await referencedEmails()).toEqual(ids.map((id) => `${id}@acme.test`));
+        expect(getKey).toHaveBeenCalledTimes(1);
+      } finally {
+        getKey.mockRestore();
+      }
+    });
+
+    test("a failed lookup drops one row, the next row asks again", async () => {
+      const getKey = spyOn(kms, "getKey").mockRejectedValueOnce(new Error("connection lost"));
+      try {
+        const emails = await referencedEmails();
+        expect(emails.filter((email) => email === undefined)).toHaveLength(1);
+        expect(getKey).toHaveBeenCalledTimes(2);
+      } finally {
+        getKey.mockRestore();
+      }
+    });
   });
 });
 

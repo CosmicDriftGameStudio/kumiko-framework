@@ -390,8 +390,14 @@ export function readEachSubjectKeyOnce(kms: SubjectKeyReader): SubjectKeyReader 
   return {
     getKey(subject, kmsCtx) {
       const subjectKey = subjectIdToKey(subject);
-      const lookup = lookups.get(subjectKey) ?? kms.getKey(subject, kmsCtx);
+      const shared = lookups.get(subjectKey);
+      if (shared !== undefined) return shared;
+      const lookup = kms.getKey(subject, kmsCtx);
       lookups.set(subjectKey, lookup);
+      // An outage must not stick to the rows that follow; an erased key is a final answer.
+      lookup.catch((error: unknown) => {
+        if (!(error instanceof KeyErasedError)) lookups.delete(subjectKey);
+      });
       return lookup;
     },
   };
