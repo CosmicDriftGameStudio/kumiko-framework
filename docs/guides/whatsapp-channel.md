@@ -42,7 +42,7 @@ With `delivery` set, the feature requires `delivery` and registers the queued ch
 - The aggregate id is derived from tenant and wamid. A redelivered message is stored once and answered 200. If a dispatch fails the route answers 500, so Meta redelivers; the dedupe makes that safe.
 - No media is fetched in the request path. The event carries the media id and mime type; load the bytes later with `fetchMedia`.
 
-Sender number and user id, shared phone, text, button payload and status recipient are PII. They are stored as tenant-key ciphertext (encrypted before the event is appended), so erasing the tenant key makes them unreadable. Read them with `readWhatsappMessagePii(tenantId, payload)`.
+Sender number and user id, shared phone, text, button payload and status recipient are PII. They are encrypted before the event is appended, each event stream under its own key, so erasing that key makes them unreadable. Read them with `readWhatsappMessagePii(tenantId, payload)`.
 
 ### Sender limit
 
