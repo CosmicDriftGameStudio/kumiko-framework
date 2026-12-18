@@ -1356,6 +1356,7 @@ type NotificationCatalogEntry = {
     keepDays?: number;
   };
   substitute?: true;
+  sender?: NotificationSender; // Whose look the mail wears.
 };
 type NotificationDefinition = {
   name: string;

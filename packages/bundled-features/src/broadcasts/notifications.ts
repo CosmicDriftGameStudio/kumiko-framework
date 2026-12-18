@@ -73,6 +73,8 @@ export function registerBroadcastNotifications(
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: BROADCAST_TTL_MINUTES,
       proof: {},
+      // The operator writes it, so the mail wears the operator's look, not the recipient's administration.
+      sender: "platform",
     },
     variables: MESSAGE_VARIABLES,
     localizedTemplate: messageTemplate,

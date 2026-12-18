@@ -656,7 +656,16 @@ export type NotificationCatalogEntry = {
   readonly proof?: { readonly keepDays?: number };
   // Also goes to the substitute of a person who is absent.
   readonly substitute?: true;
+  /**
+   * Whose look the mail wears. Default "tenant": the recipient's administration (name, logo, color,
+   * footer, layout). "platform": the operator of the app, for a message the operator writes to many
+   * administrations. Only the look changes; delivery, proof, log, unsubscribe link and recipient stay
+   * with the recipient's tenant.
+   */
+  readonly sender?: NotificationSender;
 };
+
+export type NotificationSender = "tenant" | "platform";
 
 // Without a trigger the notification is only sent explicitly via ctx.notify;
 // trigger, recipient and data belong together (boot-checked).

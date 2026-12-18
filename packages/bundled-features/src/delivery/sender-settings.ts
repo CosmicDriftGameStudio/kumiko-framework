@@ -2,6 +2,7 @@ import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { COLLECTED_MAIL_NOTIFICATION, SENDER_TEST_NOTIFICATION } from "./constants.ts";
 import { catalogEntryOf } from "./notification-catalog.ts";
+import { isPlatformNotification } from "./notification-sender.ts";
 import { currentNotificationType } from "./notification-type-aliases.ts";
 import type { ChannelContext } from "./types.ts";
 
@@ -68,6 +69,8 @@ export async function tenantSenderFor(
   notificationType: string,
 ): Promise<TenantSender> {
   if (ctx.config === undefined || ctx.tenantId === SYSTEM_TENANT_ID) return {};
+  // A mail in the operator's look must not name a Verwaltung as its sender or collect the replies there.
+  if (isPlatformNotification(ctx.registry, notificationType)) return {};
   const current = currentNotificationType(ctx.registry, notificationType);
   const entry = catalogEntryOf(ctx.registry, current);
   // Both have no catalog entry on purpose: the test mail must show the sender it tests, and the

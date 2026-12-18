@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mergeSender, SenderConfigKeys, senderIssue } from "../sender-settings.ts";
+import { createRegistry, defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { mergeSender, SenderConfigKeys, senderIssue, tenantSenderFor } from "../sender-settings.ts";
+import type { ChannelContext } from "../types.ts";
 
 describe("senderIssue", () => {
   test("empty is fine", () => {
@@ -37,5 +39,46 @@ describe("mergeSender", () => {
   test("config keys are the qualified kebab-case names", () => {
     expect(SenderConfigKeys.senderName).toBe("delivery:config:sender-name");
     expect(SenderConfigKeys.replyTo).toBe("delivery:config:reply-to");
+  });
+});
+
+describe("tenantSenderFor", () => {
+  const registry = createRegistry([
+    defineFeature("sender-demo", (r) => {
+      for (const [name, sender] of [
+        ["operator-news", "platform"],
+        ["own-news", undefined],
+      ] as const) {
+        r.notification({
+          name,
+          catalog: {
+            kind: "notice",
+            category: "operator-news",
+            channels: { email: "on" },
+            timeToLiveMinutes: 60,
+            ...(sender !== undefined && { sender }),
+          },
+        });
+      }
+    }),
+  ]);
+  const saved: Record<string, string> = {
+    [SenderConfigKeys.senderName]: "Hausverwaltung Berger",
+    [SenderConfigKeys.replyTo]: "verwaltung@berger.example",
+  };
+  const ctx = {
+    registry,
+    tenantId: "00000000-0000-4000-8000-000000000071" as TenantId,
+    config: async (key: string) => saved[key],
+  } as unknown as ChannelContext; // @cast-boundary test-seam — the function reads only these three
+
+  test("the mail of a Verwaltung carries its name and reply address", async () => {
+    expect(await tenantSenderFor(ctx, "sender-demo:notify:own-news")).toEqual({
+      fromName: "Hausverwaltung Berger",
+      replyTo: "verwaltung@berger.example",
+    });
+  });
+  test("a mail of the operator carries neither", async () => {
+    expect(await tenantSenderFor(ctx, "sender-demo:notify:operator-news")).toEqual({});
   });
 });

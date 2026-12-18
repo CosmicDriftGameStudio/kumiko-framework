@@ -61,6 +61,12 @@ test("list with every state", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openList(page, "Neue Funktion: Mitteilungen");
   await expect(page.getByText("Angehalten").first()).toBeVisible();
+  // The seed sends the finished message in the background; reload until the row says it is done.
+  const sentRow = page.getByRole("row").filter({ hasText: "Neue Funktion: Mitteilungen" });
+  await expect(async () => {
+    await page.reload();
+    await expect(sentRow.getByText("Abgeschlossen")).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: E2E_TIMEOUT_MS.poll });
   await shot(page, "rund-liste");
   await page.setViewportSize(PHONE);
   await shot(page, "rund-handy-liste");
@@ -77,6 +83,7 @@ test("preview and test mail", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openMessage(page, "Neue Öffnungszeiten der Hotline");
   await page.getByRole("button", { name: "Probe an mich" }).click();
+  await expect(page.getByText("Probe an die eigene Adresse abgeschickt.")).toBeVisible();
   await shot(page, "rund-vorschau");
 });
 

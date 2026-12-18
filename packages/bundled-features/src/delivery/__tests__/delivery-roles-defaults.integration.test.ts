@@ -23,13 +23,14 @@ import { seedUser } from "../../user/seeding.ts";
 import { selectPoliciesForMembers } from "../db/queries/policies.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { notificationPoliciesTable } from "../tables.ts";
+import { DeliveryErrors } from "../web/public-names.ts";
 
 const tenantId = testTenantId(851);
 const otherTenantId = testTenantId(852);
 const lead = createTestUser({ id: 8501, tenantId, roles: ["TenantAdmin"] });
 const plainMember = createTestUser({ id: 8502, tenantId, roles: ["Member"] });
 const otherLead = createTestUser({ id: 8503, tenantId: otherTenantId, roles: ["TenantAdmin"] });
-// A notice that can be collected: mail next to the app list, living longer than a collection gap.
+// A notice with mail next to the app list, so the lead may choose "only when unread" for it.
 const probe = defineFeature("roles-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.translations({
@@ -88,18 +89,22 @@ async function newMember(roles: string[], tenant = tenantId): Promise<string> {
   return id;
 }
 
-const setRolePolicy = (caller: typeof lead, role: string, mode: string | null = "collected") =>
-  stack.http.write(
-    "delivery:write:set-policy",
-    { category: "deadlines", channel: "email", mode, locked: false, role },
-    caller,
-  );
+const SET_POLICY = "delivery:write:set-policy";
+const rolePolicy = (role: string) => ({
+  category: "deadlines",
+  channel: "email",
+  mode: "when-unread",
+  locked: false,
+  role,
+});
+const setRolePolicy = (caller: typeof lead, role: string) =>
+  stack.http.write(SET_POLICY, rolePolicy(role), caller);
 
 describe("defaults per role", () => {
   test("a role that nobody holds is rejected and nothing is stored", async () => {
     await newMember(["Praktikum"]);
-    const result = await setRolePolicy(lead, "Ghost");
-    expect(result.ok).toBe(false);
+    const error = await stack.http.writeErr(SET_POLICY, rolePolicy("Ghost"), lead);
+    expect(JSON.stringify(error)).toContain(DeliveryErrors.unknownRole);
     const read = await selectPoliciesForMembers(
       createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
       tenantId,
@@ -115,7 +120,8 @@ describe("defaults per role", () => {
 
   test("another Verwaltung cannot set a role it does not have, and changes nothing here", async () => {
     const intern = await newMember(["Praktikum"]);
-    expect((await setRolePolicy(otherLead, "Praktikum")).ok).toBe(false);
+    const error = await stack.http.writeErr(SET_POLICY, rolePolicy("Praktikum"), otherLead);
+    expect(JSON.stringify(error)).toContain(DeliveryErrors.unknownRole);
     const read = await selectPoliciesForMembers(
       createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
       tenantId,
@@ -133,7 +139,7 @@ describe("defaults per role", () => {
       tenantId,
       [intern, clerk],
     );
-    expect(read.get(intern)?.map((row) => row.mode)).toEqual(["collected"]);
+    expect(read.get(intern)?.map((row) => row.mode)).toEqual(["when-unread"]);
     expect(read.get(clerk) ?? []).toHaveLength(0);
   });
 
@@ -146,7 +152,7 @@ describe("defaults per role", () => {
       tenantId,
       [newcomer],
     );
-    expect(read.get(newcomer)?.[0]?.mode).toBe("collected");
+    expect(read.get(newcomer)?.[0]?.mode).toBe("when-unread");
   });
 
   test("the team screen lists only roles that occur, with how many people hold them", async () => {

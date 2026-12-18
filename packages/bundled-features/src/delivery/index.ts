@@ -71,11 +71,8 @@ export {
 } from "./constants.ts";
 export { selectPoliciesForMembers } from "./db/queries/policies.ts";
 export type { RateLimitConfig } from "./delivery-rate-limit.ts";
-export {
-  collectChannels,
-  createDeliveryService,
-  type DeliveryServiceOptions,
-} from "./delivery-service.ts";
+export { collectChannels, createDeliveryService } from "./delivery-service.ts";
+export type { DeliveryServiceOptions } from "./delivery-service-options.ts";
 export {
   BROADCAST_SUBJECT_PREFIX,
   recordWithdrawal,
@@ -92,6 +89,7 @@ export {
   SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
 } from "./mail-footer-note.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
+export { isPlatformNotification } from "./notification-sender.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";

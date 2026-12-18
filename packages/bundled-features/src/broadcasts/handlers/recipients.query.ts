@@ -43,7 +43,9 @@ export const broadcastRecipientsQuery = defineQueryHandler({
       people.map((p) => p.tenantId),
     );
     const label = (result: PersonResult | undefined): string =>
-      results === undefined ? "" : text(`broadcasts.person.${result ?? "waiting"}`);
+      results === undefined
+        ? text("broadcasts.person.not-approved")
+        : text(`broadcasts.person.${result ?? "waiting"}`);
     return {
       rows: people.map((p) => ({
         id: p.userId,
