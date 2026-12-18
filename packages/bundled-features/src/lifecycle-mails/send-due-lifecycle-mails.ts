@@ -43,10 +43,10 @@ async function recordSteps(
   }
 }
 
-// A skip is final when the user chose it (no consent, unsubscribed), the mail already went out or
-// the catalog rules it out for good (channel not provided, expired, no longer a member), the address
-// or is blocked; channel_disabled, rate_limited, no_address and held (an operator pause that is
-// still active) are transient, so the step stays open.
+// A skip is final when the user chose it (no consent, unsubscribed), the mail already went out, the
+// catalog rules it out for good (channel not provided, expired, no longer a member) or the address
+// is blocked. channel_disabled, rate_limited, no_address and held (an operator pause that is still
+// active) are transient, so the step stays open.
 const FINAL_SKIP_REASONS: ReadonlySet<string> = new Set([
   "preference_disabled",
   "unsubscribed",

@@ -37,7 +37,7 @@ export const deliveryAdminIt: Readonly<Record<string, string>> = {
   "delivery.blocked.empty.hint":
     "Un indirizzo viene bloccato quando le e-mail inviate tornano indietro.",
   "delivery.holds.notice":
-    "I codici di accesso e le e-mail di sicurezza partono sempre. Nell'app i messaggi continuano a comparire.",
+    "I codici di accesso e le e-mail di sicurezza partono sempre. Nell'app i messaggi continuano a comparire. I messaggi senza voce nel catalogo vengono trattenuti solo se li scegli uno per uno.",
   "delivery.holds.col.what": "Messaggio",
   "delivery.holds.col.where": "Dove",
   "delivery.holdForm.unrestricted": "Senza limiti",
@@ -62,7 +62,7 @@ export const deliveryAdminIt: Readonly<Record<string, string>> = {
     "Con «Trattieni l'invio» fermi i messaggi in attesa, ad esempio se un'e-mail ha un contenuto sbagliato.",
   "delivery.holdForm.field.everything": "Trattieni tutto",
   "delivery.holdForm.help.everything":
-    "Oppure limita qui sotto: scegli un'amministrazione, un canale o un messaggio. I codici di accesso e le e-mail di sicurezza partono sempre.",
+    "Oppure limita qui sotto: scegli un'amministrazione, un canale o un messaggio. I codici di accesso e le e-mail di sicurezza partono sempre. I messaggi senza voce nel catalogo vengono trattenuti solo se li scegli uno per uno.",
   "delivery.holdForm.field.heldTenantId": "Amministrazione",
   "delivery.holdForm.field.channel": "Canale",
   "delivery.holdForm.field.notificationType": "Messaggio",

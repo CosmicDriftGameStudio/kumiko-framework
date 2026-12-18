@@ -80,9 +80,14 @@ export function createScalewayMailFeedbackRoutes(
     message: string,
     deps: SignatureExtraRouteDeps,
   ): Promise<Response> {
-    const event = parseScalewayEvent(message);
-    const mapping = event === undefined ? undefined : mapScalewayEvent(event);
-    if (event === undefined || mapping === undefined) return c.json({ status: "ignored" }, 200);
+    const parse = parseScalewayEvent(message);
+    if (parse.kind === "unreadable") {
+      log.warn("mail feedback event unreadable", { problems: parse.problems });
+      return c.json({ status: "ignored" }, 200);
+    }
+    const event = parse.event;
+    const mapping = mapScalewayEvent(event);
+    if (mapping === undefined) return c.json({ status: "ignored" }, 200);
     const deliveryAttemptId = attemptIdOf(event);
     if (deliveryAttemptId === undefined) {
       withoutAttemptId += 1;

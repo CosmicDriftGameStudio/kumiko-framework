@@ -37,7 +37,7 @@ export const deliveryAdminFr: Readonly<Record<string, string>> = {
   "delivery.blocked.empty.hint":
     "Une adresse est bloquée lorsque les e-mails qui lui sont envoyés sont renvoyés.",
   "delivery.holds.notice":
-    "Les codes de connexion et les e-mails de sécurité partent toujours. Dans l'app, les messages continuent d'apparaître.",
+    "Les codes de connexion et les e-mails de sécurité partent toujours. Dans l'app, les messages continuent d'apparaître. Les messages sans entrée dans le catalogue ne sont suspendus que si vous les choisissez un par un.",
   "delivery.holds.col.what": "Message",
   "delivery.holds.col.where": "Où",
   "delivery.holdForm.unrestricted": "Sans restriction",
@@ -62,7 +62,7 @@ export const deliveryAdminFr: Readonly<Record<string, string>> = {
     "Avec « Suspendre l'envoi », vous arrêtez les messages en attente, par exemple si un e-mail a un contenu erroné.",
   "delivery.holdForm.field.everything": "Tout suspendre",
   "delivery.holdForm.help.everything":
-    "Ou précisez ci-dessous : choisissez une administration, un canal ou un message. Les codes de connexion et les e-mails de sécurité partent toujours.",
+    "Ou précisez ci-dessous : choisissez une administration, un canal ou un message. Les codes de connexion et les e-mails de sécurité partent toujours. Les messages sans entrée dans le catalogue ne sont suspendus que si vous les choisissez un par un.",
   "delivery.holdForm.field.heldTenantId": "Administration",
   "delivery.holdForm.field.channel": "Canal",
   "delivery.holdForm.field.notificationType": "Message",

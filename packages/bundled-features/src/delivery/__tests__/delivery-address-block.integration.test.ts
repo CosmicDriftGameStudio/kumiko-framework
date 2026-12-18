@@ -19,6 +19,7 @@ import { notificationAddressBlocksTable } from "../tables.ts";
 import {
   type FeedbackHarness,
   NOTICE,
+  PLAIN,
   SECURITY,
   setupFeedbackHarness,
 } from "./address-feedback-harness.ts";
@@ -206,6 +207,25 @@ describe("feedback and block", () => {
     await harness.runSendJobs(tenant);
     const sent = (await harness.attemptsOf(SECURITY, tenant)).filter((r) => r.status === "sent");
     expect(sent).toHaveLength(3);
+  });
+});
+
+describe("delivered after a block", () => {
+  test("a late report of a mail sent before the block keeps it, a mail sent after lifts it", async () => {
+    const tenant = testTenantId(812);
+    const address = "late@example.com";
+    const [early] = await sendOne(tenant, NOTICE, address);
+    const [bounced] = await sendOne(tenant, PLAIN, address);
+    await feedback(bounced?.id ?? "", "undeliverable", "late-1");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
+
+    await feedback(early?.id ?? "", "delivered", "late-2");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
+
+    const [afterBlock] = await sendOne(tenant, SECURITY, address);
+    expect(afterBlock?.status).toBe("sent");
+    await feedback(afterBlock?.id ?? "", "delivered", "late-3");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: false })]);
   });
 });
 

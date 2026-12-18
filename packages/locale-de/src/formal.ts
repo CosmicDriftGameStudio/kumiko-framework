@@ -696,8 +696,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Zu dieser Adresse gibt es in den letzten 90 Tagen keine Nachricht. Prüfen Sie die Schreibweise.",
   "delivery.holds.empty.hint":
     "Mit „Versand anhalten“ stoppen Sie wartende Nachrichten, zum Beispiel wenn eine Mail falschen Inhalt hat.",
+  "delivery.holds.notice":
+    "Anmeldecodes und Sicherheitsmails gehen immer raus. In der App erscheinen Nachrichten weiter. Nachrichten ohne Katalogeintrag werden nur angehalten, wenn Sie sie einzeln wählen.",
   "delivery.holdForm.help.everything":
-    "Oder unten eingrenzen: Wählen Sie eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus.",
+    "Oder unten eingrenzen: Wählen Sie eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus. Nachrichten ohne Katalogeintrag werden nur angehalten, wenn Sie sie einzeln wählen.",
   "delivery.holds.send.confirm":
     "{what}, {where}. Wartende Nachrichten: {waiting}. Jede geht in den nächsten 10 Minuten einmal raus, mit unverändertem Inhalt. Steht ein falscher Betrag drin, nehmen Sie stattdessen „Verwerfen“.",
   "delivery.errors.holdNeedsScope":

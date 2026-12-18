@@ -31,7 +31,7 @@ import {
 // its event stream 1:1 — same convention as jobRunsTable + tenantSecretsTable.
 // Event replays stay idempotent (primary-key conflict instead of duplicate rows).
 const DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX = "store_delivery_attempts_tenant_id_created_at_idx";
-const DELIVERY_ATTEMPTS_TENANT_ADDRESS_INDEX = "store_delivery_attempts_tenant_id_address_hash_idx";
+const DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX = "store_delivery_attempts_address_hash_tenant_id_idx";
 const DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX =
   "store_delivery_attempts_tenant_id_idempotency_key_idx";
 
@@ -60,7 +60,8 @@ export const deliveryAttemptsTable = pgTable(
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),
-    index(DELIVERY_ATTEMPTS_TENANT_ADDRESS_INDEX).on(t.tenantId, t.addressHash, t.createdAt),
+    // Leads with the hash: the SystemAdmin address search filters by hash without a tenant.
+    index(DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX).on(t.addressHash, t.tenantId, t.createdAt),
     index(DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX).on(t.tenantId, t.idempotencyKey),
   ],
 );
@@ -233,6 +234,7 @@ export const deliveryHoldEntity = createEntity({
     releaseMode: createTextField({ personal: false, reason: "technical_reference" }),
     releasedAt: createTimestampField(),
     setByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+    releasedByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
   },
 });
 
@@ -246,4 +248,5 @@ export const deliveryHoldsTable = pgTable("read_delivery_holds", {
   releaseMode: text("release_mode").$type<"send" | "discard">(),
   releasedAt: instant("released_at"),
   setByUserId: text("set_by_user_id"),
+  releasedByUserId: text("released_by_user_id"),
 });

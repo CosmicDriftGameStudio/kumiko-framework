@@ -8,6 +8,7 @@ import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import { hashOpaqueTokenSync } from "@cosmicdrift/kumiko-framework/crypto";
 import type { Redis } from "ioredis";
 import * as z from "zod";
+import { parseStoredJson } from "./parse-stored-json.ts";
 
 const KEY_PREFIX = "email-change:by-user:";
 
@@ -50,15 +51,6 @@ export async function storePendingEmailChange(
   return token;
 }
 
-function parseStored(raw: string): z.infer<typeof StoredEmailChange> | null {
-  try {
-    const parsed = StoredEmailChange.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Returns the user's pending change once for the right, unexpired token; every other call gets null. */
 export async function consumePendingEmailChange(
   redis: Redis,
@@ -68,7 +60,7 @@ export async function consumePendingEmailChange(
 ): Promise<PendingEmailChange | null> {
   const key = pendingKey(userId);
   const raw = await redis.get(key);
-  const stored = raw === null ? null : parseStored(raw);
+  const stored = parseStoredJson(raw, StoredEmailChange);
   if (raw === null || stored === null) return null;
   if (hashOpaqueTokenSync(token) !== stored.tokenHash) return null;
   if ((await redis.eval(DELETE_IF_EQUAL, 1, key, raw)) !== 1) return null;

@@ -228,21 +228,26 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     },
     code: DeliveryErrorCode,
     err: unknown,
+    attemptId: string,
   ): Promise<void> {
     logError.error(`${args.channel.name} ${code}: ${errorKindOf(err)}`, {
       notificationType: args.notificationType,
       channel: args.channel.name,
     });
-    await logDelivery(run, {
-      tenantId: args.tenantId,
-      notificationType: args.notificationType,
-      channel: args.channel.name,
-      recipientId: args.recipientId,
-      recipientAddress: args.address,
-      status: "failed",
-      error: code,
-      priority: args.priority,
-    });
+    await logDelivery(
+      run,
+      {
+        tenantId: args.tenantId,
+        notificationType: args.notificationType,
+        channel: args.channel.name,
+        recipientId: args.recipientId,
+        recipientAddress: args.address,
+        status: "failed",
+        error: code,
+        priority: args.priority,
+      },
+      attemptId,
+    );
   }
 
   // Deliver one resolved (channel, address) pair. Inline channels (inApp) and
@@ -355,7 +360,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       try {
         rendered = await channel.render(message, sendCtx);
       } catch (err) {
-        await logInlineFailure(run, args, "render_failed", err);
+        await logInlineFailure(run, args, "render_failed", err, attemptId);
         // skip: logInlineFailure recorded and logged the failure
         return;
       }
@@ -364,7 +369,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     try {
       result = await channel.send(address, message, sendCtx, rendered);
     } catch (err) {
-      await logInlineFailure(run, args, "send_failed", err);
+      await logInlineFailure(run, args, "send_failed", err, attemptId);
       // skip: logInlineFailure recorded and logged the failure
       return;
     }

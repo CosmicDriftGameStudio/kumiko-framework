@@ -15,13 +15,24 @@ export type MailFeedbackMapping = {
   readonly blocksAddress: boolean;
 };
 
-export function parseScalewayEvent(message: string): ScalewayMailEvent | undefined {
+export type ScalewayEventParse =
+  | { readonly kind: "parsed"; readonly event: ScalewayMailEvent }
+  // `problems` holds Zod paths and codes only: the payload carries recipient addresses.
+  | { readonly kind: "unreadable"; readonly problems: readonly string[] };
+
+export function parseScalewayEvent(message: string): ScalewayEventParse {
+  let json: unknown;
   try {
-    const parsed = scalewayEventSchema.safeParse(JSON.parse(message));
-    return parsed.success ? parsed.data : undefined;
+    json = JSON.parse(message);
   } catch {
-    return undefined;
+    return { kind: "unreadable", problems: ["invalid_json"] };
   }
+  const parsed = scalewayEventSchema.safeParse(json);
+  if (parsed.success) return { kind: "parsed", event: parsed.data };
+  return {
+    kind: "unreadable",
+    problems: parsed.error.issues.map((issue) => `${issue.path.join(".")}:${issue.code}`),
+  };
 }
 
 const ATTEMPT_HEADER_LOWERCASE = DELIVERY_ATTEMPT_HEADER.toLowerCase();

@@ -669,6 +669,19 @@ describe("channel-push devices", () => {
     expect(loggedLines.join("\n")).not.toContain("token-secret-value");
   });
 
+  test("a device the provider no longer knows is removed by the real send job", async () => {
+    const { userId } = await h.seedUser("job-dead@example.com", PASSWORD);
+    const session = await h.login("job-dead@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-gone");
+    transport.failure = "unregistered";
+    deliverThroughJobs = true;
+    await ping(session.token, userId);
+    await stack.drainJobs();
+
+    expect(await selectMany(stack.db, pushDeviceTable, {})).toHaveLength(0);
+    expect(loggedLines.join("\n")).not.toContain("push device removal failed");
+  });
+
   test("tenantHasPushDevices tells whether anyone in the tenant registered a device", async () => {
     await h.seedUser("any-device@example.com", PASSWORD);
     const session = await h.login("any-device@example.com", PASSWORD);
