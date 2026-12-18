@@ -6,7 +6,7 @@ import {
   type TestRedis,
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { Queue } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import { discardQueuedJobs } from "../discard-queued-jobs.ts";
 import { parseRedisOpts } from "../job-runner-helpers.ts";
 import { obliterateJobQueues } from "../obliterate-job-queues.ts";
@@ -43,6 +43,45 @@ describe("discardQueuedJobs", () => {
       expect(schedulers.map((scheduler) => scheduler.key)).toEqual(["scheduler-keep"]);
     } finally {
       await queue.close();
+      await obliterateJobQueues({ redisUrl: testRedis.redisUrl, queueNamePrefix });
+    }
+  });
+
+  test("drops a job that a still running job of the other lane parks after the first pass", async () => {
+    const queueNamePrefix = testRunQueueNamePrefix("discard-active");
+    const connection = parseRedisOpts(testRedis.redisUrl);
+    const apiQueue = new Queue(`${queueNamePrefix}-api`, { connection });
+    const workerQueue = new Queue(`${queueNamePrefix}-worker`, { connection });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const worker = new Worker(
+      `${queueNamePrefix}-api`,
+      async () => {
+        started.resolve();
+        await release.promise;
+        await workerQueue.add("parked-late", {}, { delay: 60_000 });
+      },
+      { connection },
+    );
+    apiQueue.on("error", () => {});
+    workerQueue.on("error", () => {});
+    worker.on("error", () => {});
+    try {
+      await workerQueue.add("parked-early", {}, { delay: 60_000 });
+      await apiQueue.add("running", {});
+      await started.promise;
+
+      const discarded = discardQueuedJobs({ redisUrl: testRedis.redisUrl, queueNamePrefix });
+      // The early job is gone once the first pass went through the worker lane.
+      while ((await workerQueue.getDelayedCount()) > 0) await Bun.sleep(5);
+      release.resolve();
+      await discarded;
+
+      expect(await workerQueue.getDelayedCount()).toBe(0);
+    } finally {
+      release.resolve();
+      await worker.close();
+      await Promise.all([apiQueue.close(), workerQueue.close()]);
       await obliterateJobQueues({ redisUrl: testRedis.redisUrl, queueNamePrefix });
     }
   });

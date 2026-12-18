@@ -8,13 +8,14 @@ const SETTLE_POLL_MS = 25;
 export type DiscardQueuedJobsOptions = ObliterateJobQueuesOptions;
 
 // Drops the waiting and delayed jobs of a runner's lane queues but keeps its cron schedulers; the runner
-// may keep running. The second drain catches a job that was active during the first one and parked itself.
+// may keep running. A job that is active during the first pass can still park one in any lane, so the
+// second pass starts only after both lanes are quiet.
 export async function discardQueuedJobs(options: DiscardQueuedJobsOptions): Promise<void> {
   await forEachLaneQueue(options, async (queue, lane) => {
     await queue.drain(true);
     await waitUntilNoJobIsActive(queue, lane);
-    await queue.drain(true);
   });
+  await forEachLaneQueue(options, (queue) => queue.drain(true));
 }
 
 async function waitUntilNoJobIsActive(queue: Queue, lane: JobRunIn): Promise<void> {
