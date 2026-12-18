@@ -347,6 +347,17 @@ describe("publish-with-oidc.sh on a hotfix branch", () => {
     expect(npmCalls.filter((call) => call.endsWith(" next"))).toEqual([]);
   });
 
+  test("a hotfix lifts next off the plain release it replaces", () => {
+    const { exitCode, npmCalls } = runPublish("0.430.1", [], {
+      GITHUB_REF_NAME: "release/0.430",
+      STUB_NEXT: "0.430.0",
+      STUB_LATEST: "0.430.0",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(npmCalls).toContain("dist-tag add @cosmicdrift/kumiko-framework@0.430.1 next");
+  });
+
   test("the repair in the skip branch does not lift next either", () => {
     const { exitCode, npmCalls } = runPublish("0.430.1", [], {
       GITHUB_REF_NAME: "release/0.430",

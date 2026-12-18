@@ -44,11 +44,6 @@ case "$dist_tag" in
   *) echo "[fail] unknown dist-tag '$dist_tag' (allowed: latest, next)" >&2; exit 2 ;;
 esac
 
-# A hotfix branch lacks the unreleased changes of main, so its release must not
-# pull `next` (the canary of main) down onto the hotfix build.
-lift_next=true
-case "${GITHUB_REF_NAME:-}" in release/*) lift_next=false ;; esac
-
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
@@ -202,6 +197,11 @@ lift_next_to_release() {
     echo "::warning::$name@$version: reading the next dist-tag failed; leaving it where it is" >&2
     return 0
   fi
+  # A hotfix branch lacks the unreleased changes of main, so it must not pull `next` down from a
+  # canary of main. A plain release on `next` is the version the hotfix replaces: lift that one.
+  if [[ "${GITHUB_REF_NAME:-}" == release/* && "$next_version" == *-* ]]; then
+    return 0
+  fi
   if [ -n "$next_version" ]; then
     next_core="${next_version%%-*}"
     if [ "$(printf '%s\n%s\n' "$next_core" "$version" | sort -V | tail -n 1)" != "$version" ]; then
@@ -286,7 +286,7 @@ for pkg_json in packages/*/package.json; do
       case "$(latest_dist_tag_state "$name" "$version")" in
         ok)
           npm dist-tag add "$name@$version" latest >&2
-          if [ "$lift_next" = "true" ]; then lift_next_to_release "$name" "$version"; fi
+          lift_next_to_release "$name" "$version"
           ;;
         ahead)
           echo "::warning::$name@$version: npm latest is already newer; leaving it where it is" >&2
@@ -399,7 +399,7 @@ for pkg_json in packages/*/package.json; do
       skipped=$((skipped + 1))
     else
       published=$((published + 1))
-      if [ "$dist_tag" = "latest" ] && [ "$lift_next" = "true" ]; then lift_next_to_release "$name" "$version"; fi
+      if [ "$dist_tag" = "latest" ]; then lift_next_to_release "$name" "$version"; fi
       published_json="$(jq -c \
         --arg name "$name" --arg version "$version" \
         '. + [{name: $name, version: $version}]' <<<"$published_json")"

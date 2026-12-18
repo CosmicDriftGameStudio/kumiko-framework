@@ -362,7 +362,6 @@ function runPublishOutcomeBranch(
     [
       "set -euo pipefail",
       "dist_tag=latest",
-      "lift_next=true",
       'lockstep_followers=""',
       EMIT_TAG_FN,
       REMOVE_TMP_TAG_FN,

@@ -1016,6 +1016,36 @@ describe("hotfix carry-back changes.json entries", () => {
     expect(findChangesetViolations(root, [newFile], pullRequest(root))).toHaveLength(1);
   });
 
+  it("rejects a carry-back that leaves the file of main untouched", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, mainEntries);
+
+    const violations = findChangesetViolations(root, [], pullRequest(root));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ file, detail: expect.stringContaining("1 entry(ies) of hotfix 0.2.1 are missing") });
+  });
+
+  it("rejects a carry-back that brings only one of two hotfix entries", () => {
+    const root = buildCarryBackRepo();
+    const env = fixtureGitEnv(root);
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, env });
+      expect(result.exitCode).toBe(0);
+    };
+    const secondEntry = { ...hotfixEntry, title: "second hotfix entry" };
+    writeEntries(root, [...mainEntries, hotfixEntry, secondEntry]);
+    git("add", ".");
+    git("commit", "-q", "-m", "release with two hotfix entries");
+    git("tag", "-f", TAG);
+    git("reset", "-q", "--hard", "origin/main");
+
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+
+    writeEntries(root, [...mainEntries, hotfixEntry, secondEntry]);
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toEqual([]);
+  });
+
   it("rejects a hotfix entry inserted more often than the release tag holds it", () => {
     const root = buildCarryBackRepo();
     writeEntries(root, [...mainEntries, hotfixEntry, hotfixEntry]);
@@ -1055,7 +1085,10 @@ describe("hotfix carry-back changes.json entries", () => {
     const root = buildCarryBackRepo({ tag: false });
     writeEntries(root, [...mainEntries, hotfixEntry]);
 
-    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+    expect(findChangesetViolations(root, [file], pullRequest(root)).map(({ detail }) => detail)).toEqual([
+      expect.stringContaining("run git fetch origin --tags"),
+      expect.stringContaining("direct changes.json edits are forbidden"),
+    ]);
   });
 
   it("rejects other branch names, including a version that is not strictly 0.X.Y", () => {

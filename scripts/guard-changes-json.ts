@@ -230,22 +230,12 @@ export function carryBackReleaseVersion(
   return CARRY_BACK_BRANCH_RE.exec(branch ?? "")?.[1];
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (isRecord(value)) {
-    const keys = Object.keys(value).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 function showFileAt(repoRoot: string, rev: string, file: string): string | undefined {
   const shown = Bun.spawnSync(["git", "show", `${rev}:${file}`], { cwd: repoRoot, env: gitEnv() });
   return shown.exitCode === 0 ? new TextDecoder().decode(shown.stdout) : undefined;
 }
 
 export function isCarryBackChangesEdit(repoRoot: string, file: string, releaseVersion: string): boolean {
-  if (!/^0\.\d+\.\d+$/.test(releaseVersion)) return false;
   const mergeBase = Bun.spawnSync(["git", "merge-base", "HEAD", "origin/main"], { cwd: repoRoot, env: gitEnv() });
   if (mergeBase.exitCode !== 0) return false;
   const baseSha = new TextDecoder().decode(mergeBase.stdout).trim();
@@ -262,18 +252,46 @@ export function isCarryBackChangesEdit(repoRoot: string, file: string, releaseVe
   // entry must be one the release tag holds as well, and no more often than it does there.
   const remaining = new Map<string, number>();
   for (const entry of after) {
-    const key = canonicalJson(entry);
+    const key = JSON.stringify(entry);
     remaining.set(key, (remaining.get(key) ?? 0) + 1);
   }
   for (const entry of before) {
-    const key = canonicalJson(entry);
+    const key = JSON.stringify(entry);
     const count = remaining.get(key) ?? 0;
     if (count === 0) return false;
     remaining.set(key, count - 1);
   }
   const countIn = (entries: readonly unknown[], key: string) =>
-    entries.filter((entry) => canonicalJson(entry) === key).length;
+    entries.filter((entry) => JSON.stringify(entry) === key).length;
   return [...remaining].every(([key, count]) => count === 0 || countIn(after, key) <= countIn(released, key));
+}
+
+/** Files whose hotfix entries did not arrive on the carry-back branch. Entries are looked up across all files, because main may have moved a feature. */
+function missingCarryBackEntries(repoRoot: string, releaseVersion: string): ChangelogViolation[] {
+  const tagRef = `refs/tags/${FRAMEWORK_TAG_PREFIX}${releaseVersion}`;
+  const listed = Bun.spawnSync(["git", "ls-tree", "-r", "--name-only", tagRef, "--", "packages"], {
+    cwd: repoRoot,
+    env: gitEnv(),
+  });
+  if (listed.exitCode !== 0) {
+    return [{ file: "packages", detail: `release tag ${FRAMEWORK_TAG_PREFIX}${releaseVersion} not found; run git fetch origin --tags` }];
+  }
+  const present = new Set(
+    findChangesFiles(repoRoot).flatMap((file) =>
+      (parseEntryArray(readFileSync(join(repoRoot, file), "utf-8")) ?? []).map((entry) => JSON.stringify(entry)),
+    ),
+  );
+  return new TextDecoder()
+    .decode(listed.stdout)
+    .split("\n")
+    .filter((file) => file.endsWith("/changes.json"))
+    .flatMap((file) => {
+      const released = parseEntryArray(showFileAt(repoRoot, tagRef, file) ?? "[]") ?? [];
+      const missing = released.filter((entry) => entry["version"] === releaseVersion && !present.has(JSON.stringify(entry)));
+      return missing.length === 0
+        ? []
+        : [{ file, detail: `${missing.length} entry(ies) of hotfix ${releaseVersion} are missing; carry them over from the release tag` }];
+    });
 }
 
 export function isReleaseBranch(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
@@ -371,6 +389,7 @@ export function findChangesetViolations(
   // A push run follows the PR run that already enforced this; the post-merge release commit legitimately rewrites changes.json.
   if (!isReleaseBranch(env) && env["GITHUB_EVENT_NAME"] !== "push") {
     const carryBackVersion = carryBackReleaseVersion(repoRoot, env);
+    if (carryBackVersion) violations.push(...missingCarryBackEntries(repoRoot, carryBackVersion));
     for (const file of changedFilesToCheck.filter((path) => /^packages\/.*\/changes\.json$/.test(path))) {
       if (isTextOnlyChangesEdit(repoRoot, file)) continue;
       if (isUnchangedChangesMove(repoRoot, file)) continue;
