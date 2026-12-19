@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement, ReactNode } from "react";
 import { ExtensionSectionFallbackContext } from "../../app/extension-sections.tsx";
@@ -37,6 +37,10 @@ function setPlatform(os: "android" | "ios"): void {
 }
 beforeEach(() => setPlatform("ios"));
 afterEach(() => setPlatform(originalOs as "android" | "ios"));
+
+// The offline line shows only the clock on the day of the answer and the full date afterwards.
+beforeEach(() => setSystemTime(new Date("2026-12-18T09:00:00Z")));
+afterEach(() => setSystemTime());
 
 const SYSTEM_LOOK = () => ({ ...COLORS });
 const BRAND_LOOK = () => ({ ...COLORS, brandLook: true });
