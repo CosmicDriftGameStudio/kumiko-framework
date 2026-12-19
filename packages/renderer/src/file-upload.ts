@@ -58,9 +58,13 @@ export function fileRefIdFromUploadReply(status: number, json: unknown): string 
   const id = propertyOf(json, "id");
   const handle = propertyOf(json, "handle");
   if (status < 200 || status >= 300 || typeof id !== "string") {
-    const message = propertyOf(json, "error");
-    const code = propertyOf(json, "code");
-    const i18nKey = propertyOf(json, "i18nKey");
+    // The upload route answers flat ({ error: "…", code }); the auth layer in front of it nests the
+    // same fields ({ error: { message, code } }), e.g. when the session has ended.
+    const error = propertyOf(json, "error");
+    const source = typeof error === "string" ? json : error;
+    const message = typeof error === "string" ? error : propertyOf(error, "message");
+    const code = propertyOf(source, "code");
+    const i18nKey = propertyOf(source, "i18nKey");
     throw typeof message === "string"
       ? new FileUploadFailedError(
           message,

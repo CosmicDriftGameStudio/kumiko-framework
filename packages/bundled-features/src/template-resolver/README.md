@@ -77,12 +77,13 @@ Variables come from the notification with the same qualified name
 as system templates per locale; `applyBootSeeds` calls this at boot. The code is authoritative:
 changed text updates the row, unchanged text produces no event. Tenant overrides remain untouched.
 
-## Resolver order (four-stage fallback)
+## Resolver order
 
-1. `tenantId` + requested locale
-2. `SYSTEM_TENANT_ID` + requested locale
-3. `tenantId` + `FALLBACK_LOCALE` (default "de")
-4. `SYSTEM_TENANT_ID` + `FALLBACK_LOCALE`
+Three locales are tried in this order, each first for `tenantId`, then for `SYSTEM_TENANT_ID`:
+
+1. the requested locale (`en-US`)
+2. its language without the region (`en`)
+3. `FALLBACK_LOCALE` (default "de")
 
 If nothing is found, `TemplateNotFoundError`.
 

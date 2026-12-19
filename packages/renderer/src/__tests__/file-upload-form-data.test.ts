@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildFileUploadFormData } from "../file-upload.ts";
+import { buildFileUploadFormData, fileRefIdFromUploadReply } from "../file-upload.ts";
+import { isSessionEndedCause } from "../session/session-ended.tsx";
 
 describe("buildFileUploadFormData", () => {
   const file = new File(["x"], "a.png", { type: "image/png" });
@@ -33,5 +34,29 @@ describe("buildFileUploadFormData", () => {
     expect(formData.get("fieldName")).toBe("belege");
     expect(formData.has("entityType")).toBe(false);
     expect(buildFileUploadFormData({ file }).has("actionForm")).toBe(false);
+  });
+});
+
+describe("fileRefIdFromUploadReply", () => {
+  function refusalOf(status: number, json: unknown): unknown {
+    try {
+      return fileRefIdFromUploadReply(status, json);
+    } catch (cause) {
+      return cause;
+    }
+  }
+
+  test("an ended session is recognised in the flat and in the nested answer", () => {
+    const flat = { error: "not signed in", code: "unauthenticated" };
+    const nested = {
+      error: { code: "session_invalid", httpStatus: 401, message: "session revoked" },
+    };
+    expect(isSessionEndedCause(refusalOf(401, flat))).toBe(true);
+    expect(isSessionEndedCause(refusalOf(401, nested))).toBe(true);
+  });
+
+  test("a nested refusal that is not about the session does not end it", () => {
+    const nested = { error: { code: "tenant_mismatch", message: "other tenant" } };
+    expect(isSessionEndedCause(refusalOf(400, nested))).toBe(false);
   });
 });

@@ -143,6 +143,12 @@ export { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 // it when the requested locale and the tenant default are missing.
 export const FALLBACK_LOCALE = "de";
 
+/** Locales a stored template is looked up under, best first. Accounts store regional tags ("en-US")
+ *  while templates are stored per language ("en"). */
+export function templateLocaleChain(locale: string): readonly string[] {
+  return [...new Set([locale, locale.split("-")[0] ?? locale, FALLBACK_LOCALE])];
+}
+
 // A collection mounted without `access` is maintained by the platform only; TenantAdmin access is an explicit mount decision.
 export const DEFAULT_COLLECTION_ACCESS = { roles: ["SystemAdmin"] } as const;
 

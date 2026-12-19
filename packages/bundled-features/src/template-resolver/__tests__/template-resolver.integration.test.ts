@@ -45,6 +45,7 @@ const unlockedSlugs: readonly (readonly [TemplateKind, readonly string[]])[] = [
       "fallback-2",
       "fallback-3",
       "fallback-4",
+      "fallback-region",
       "isolation-find",
       "isolation-test",
       "json-test",
@@ -254,6 +255,28 @@ describe("template-resolver :: resolveTemplate :: 4-step fallback", () => {
     expect(result.content).toBe("system-fallback-content");
     expect(result.scope).toBe("system");
     expect(result.locale).toBe(FALLBACK_LOCALE);
+  });
+
+  test("a regional locale takes the template of its language before FALLBACK_LOCALE", async () => {
+    for (const [tenantId, scope, locale, content] of [
+      [SYSTEM_TENANT_ID, "system", "en", "system-en"],
+      [SYSTEM_TENANT_ID, "system", FALLBACK_LOCALE, "system-de"],
+      [TENANT_A, "tenant", FALLBACK_LOCALE, "tenant-de"],
+    ] as const) {
+      await seedTemplate({
+        tenantId,
+        slug: "fallback-region",
+        kind: "mail",
+        locale,
+        scope,
+        content,
+      });
+    }
+    const resolve = (locale: string) =>
+      api.resolveTemplate({ tenantId: TENANT_A, slug: "fallback-region", kind: "mail", locale });
+    expect((await resolve("en-US")).content).toBe("system-en");
+    expect((await resolve("de-AT")).content).toBe("tenant-de");
+    expect((await resolve("tr-TR")).content).toBe("tenant-de");
   });
 
   test("Tenant override wins over system default (step 1 before step 2)", async () => {

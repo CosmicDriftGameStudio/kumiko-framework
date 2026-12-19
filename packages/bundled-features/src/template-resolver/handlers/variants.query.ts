@@ -9,7 +9,7 @@ import {
   VARIANT_KIND,
   VARIANT_SEPARATOR,
 } from "../template-variants.ts";
-import { ACTIVE_TEMPLATE_STATUS, FALLBACK_LOCALE, SYSTEM_TENANT_ID } from "../web/constants.ts";
+import { ACTIVE_TEMPLATE_STATUS, SYSTEM_TENANT_ID, templateLocaleChain } from "../web/constants.ts";
 import { localeSchema, templateSlugSchema } from "./shared.ts";
 import { parseStoredJson } from "./template-gates.ts";
 
@@ -22,9 +22,9 @@ export type VariantSummary = {
   readonly locale: string;
 };
 
-// Tenant rows win over system rows of the same slug, the requested locale over the fallback locale.
-function precedence(row: TemplateResourceRow, locale: string): number {
-  return (row.tenantId === SYSTEM_TENANT_ID ? 1 : 0) + (row.locale === locale ? 0 : 2);
+// An earlier locale of the chain wins; within one locale the tenant's row wins over the system's.
+function precedence(row: TemplateResourceRow, locales: readonly string[]): number {
+  return locales.indexOf(row.locale) * 2 + (row.tenantId === SYSTEM_TENANT_ID ? 1 : 0);
 }
 
 export const variantsQuery = defineQueryHandler({
@@ -42,7 +42,7 @@ export const variantsQuery = defineQueryHandler({
     "Lists the active variants of a PDF document template (kind document-pdf, slug <baseSlug>:<name>) that the caller's tenant can use: the app's system variants and the tenant's own, each with slug, title (text or a translation key), scope (system or tenant) and locale. A tenant variant replaces a system variant of the same slug. Only published variants appear, and tenant variants only while the app still allows variants for the base template. Pass a returned slug as the variant when rendering the document.",
   handler: async (query, ctx) => {
     const { baseSlug, locale } = query.payload;
-    const locales = locale === FALLBACK_LOCALE ? [locale] : [locale, FALLBACK_LOCALE];
+    const locales = templateLocaleChain(locale);
     const rows = await selectMany<TemplateResourceRow>(
       ctx.db,
       templateResourcesTable,
@@ -67,7 +67,7 @@ export const variantsQuery = defineQueryHandler({
     const best = new Map<string, TemplateResourceRow>();
     for (const row of delivered) {
       const current = best.get(row.slug);
-      if (current === undefined || precedence(row, locale) < precedence(current, locale)) {
+      if (current === undefined || precedence(row, locales) < precedence(current, locales)) {
         best.set(row.slug, row);
       }
     }

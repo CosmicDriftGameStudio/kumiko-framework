@@ -25,7 +25,7 @@ import {
 import { activeVersionOf, isSystemAdmin, servedVersionOf, toWorkingRow } from "./template-draft.ts";
 import { parseTemplateMeta, type TemplateMeta } from "./template-meta.ts";
 import type { ContentFormat, TemplateKind } from "./web/constants.ts";
-import { FALLBACK_LOCALE, SYSTEM_TENANT_ID } from "./web/constants.ts";
+import { SYSTEM_TENANT_ID, templateLocaleChain } from "./web/constants.ts";
 
 // Public TemplateResource: what consumers see. Hides DB-internal columns
 // (insertedById, internal id-type) but keeps the fields needed for rendering.
@@ -91,8 +91,8 @@ export type TemplateResolverApi = {
   }) => Promise<TemplateResource | null>;
 
   /**
-   * Four-step fallback: tenant+locale, system+locale, tenant+FALLBACK_LOCALE,
-   * system+FALLBACK_LOCALE (see template-resolver.md).
+   * Fallback per locale of the chain (requested, its language without region, FALLBACK_LOCALE):
+   * the tenant's row, then the system's (see template-resolver.md).
    * Tenant rows count only for templates unlocked for tenants (tenantEditable,
    * or a collection with access); locked overrides are skipped but stay stored.
    */
@@ -101,7 +101,7 @@ export type TemplateResolverApi = {
   /**
    * Layouts are locale-neutral in the product (the layout editor saves under the locale of the
    * row it loaded), so the locale chain is wider than resolveTemplate: tenant (requested,
-   * FALLBACK_LOCALE, any active locale), then system (same). Only active rows count; among
+   * its language, FALLBACK_LOCALE, any active locale), then system (same). Only active rows count; among
    * "any" the highest version wins, then the alphabetically first locale, so the pick is stable.
    * Throws TemplateNotFoundError when neither scope has an active row.
    *
@@ -133,16 +133,10 @@ export function createTemplateResolverApi(
         kind,
       });
       const systemTemplateStored = rows.some((r) => r.tenantId === SYSTEM_TENANT_ID);
-      const candidates: ReadonlyArray<{ tid: string; loc: string }> = [
-        { tid: tenantId, loc: locale },
-        { tid: SYSTEM_TENANT_ID, loc: locale },
-        ...(locale !== FALLBACK_LOCALE
-          ? [
-              { tid: tenantId, loc: FALLBACK_LOCALE },
-              { tid: SYSTEM_TENANT_ID, loc: FALLBACK_LOCALE },
-            ]
-          : []),
-      ];
+      const candidates = templateLocaleChain(locale).flatMap((loc) => [
+        { tid: tenantId, loc },
+        { tid: SYSTEM_TENANT_ID, loc },
+      ]);
       for (const c of candidates) {
         if (!isRowServed(deliveryPolicy, { tenantId: c.tid, kind, slug })) continue;
         const row = rows.find((r) => r.tenantId === c.tid && r.locale === c.loc);
@@ -280,12 +274,11 @@ function pickLayoutRow(
   const active = candidates.sort(
     (a, b) => activeVersionOf(b) - activeVersionOf(a) || a.locale.localeCompare(b.locale),
   );
-  return (
-    active.find((row) => row.locale === locale) ??
-    active.find((row) => row.locale === FALLBACK_LOCALE) ??
-    active[0] ??
-    null
-  );
+  for (const candidate of templateLocaleChain(locale)) {
+    const row = active.find((r) => r.locale === candidate);
+    if (row !== undefined) return row;
+  }
+  return active[0] ?? null;
 }
 
 async function fetchTemplate(
