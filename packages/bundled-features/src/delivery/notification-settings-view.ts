@@ -4,7 +4,7 @@ import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
-import { appHasChannel } from "./delivery-service.ts";
+import { appHasChannel, appHasInbox } from "./delivery-channels.ts";
 import { modeOfPreference, weakestMode } from "./effective-delivery-mode.ts";
 import {
   catalogDeliveryMode,
@@ -36,7 +36,7 @@ export function canWaitForRead(
   entry: NotificationCatalogEntry,
   channel: string,
 ): boolean {
-  return supportsWhenUnread(entry, channel) && appHasChannel(registry, IN_APP_CHANNEL_NAME);
+  return supportsWhenUnread(entry, channel) && appHasInbox(registry);
 }
 
 // Categories in the order the catalog registered them; one category belongs to one kind.
@@ -133,6 +133,7 @@ export function effectiveCategoryMode(args: {
         names: notificationTypeNames(registry, name),
         channelName: channel,
         collectedHours,
+        hasInbox: appHasInbox(registry),
       }),
     );
   return weakestMode(modes) ?? "never";
@@ -147,5 +148,8 @@ export function categoryTeamDefault(
     ({ entry }) => teamDefaultFor(entry, channel, policies) !== undefined,
   );
   if (!isBoundByTeam) return undefined;
-  return policies.find((row) => row.category === info.category && row.channel === channel);
+  const policy = policies.find((row) => row.category === info.category && row.channel === channel);
+  // Stored before the app lost its list, or before this was refused: it sends at once, so say so.
+  const cannotWait = policy?.mode === "when-unread" && !info.whenUnreadChannels.includes(channel);
+  return policy !== undefined && cannotWait ? { ...policy, mode: "immediate" } : policy;
 }

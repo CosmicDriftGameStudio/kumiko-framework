@@ -49,8 +49,8 @@ import {
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { appHasInbox, collectChannels } from "./delivery-channels.ts";
 import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
-import { collectChannels } from "./delivery-service.ts";
 import { subjectKeySchema, wasWithdrawn } from "./delivery-withdrawal.ts";
 import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
 import {
@@ -463,6 +463,7 @@ export async function deliveryModeNow(
     channelName: p.channelName,
     priority: p.priority,
     collectedHours: collectedMailHoursOf(registry),
+    hasInbox: appHasInbox(registry),
   });
 }
 

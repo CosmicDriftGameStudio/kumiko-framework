@@ -310,6 +310,12 @@ test("an own choice stands next to what the team has", async ({ page, browser })
   await page.getByRole("option", { name: new RegExp(`Nur ${berger.tenantName}`) }).click();
   await expect(page.getByText("Im Team gilt: Nur wenn ungelesen")).toBeVisible();
   await shot(page, "eigene-neben-team");
+  // The menu group, over a default that everyone may still change.
+  const menuPage = await context.newPage();
+  await menuPage.goto("/team-notification-settings");
+  await menuPage.getByRole("link", { name: "Vertretungen" }).scrollIntoViewIfNeeded();
+  await menuPage.evaluate(() => document.fonts.ready);
+  await captureScreenshot(menuPage, "menue");
   // The next test looks at the fixed default without an own choice.
   await setOwnMail(page.request, anna.csrf, berger.tenantId, "default");
   await setTeamDefault(context.request, thomas.csrf, { mode: "when-unread", locked: true });
@@ -329,6 +335,19 @@ test("the fixed default shows in Anna's settings", async ({ page }) => {
   await page.locator("#notification-action-required-email").click();
   await expect(page.getByRole("option", { name: /^Nie/ })).toHaveAttribute("aria-disabled", "true");
   await shot(page, "t3-auswahl");
+});
+
+test("the team view of one role under the fixed default", async ({ page }) => {
+  await login(page.request, NOTICES_PEOPLE.thomas.email);
+  await page.goto("/team-notification-settings");
+  await page.getByLabel("Gilt für").click();
+  await page.getByRole("option", { name: /Praktikum/ }).click();
+  await expect(page.getByText(/Für alle festgelegt/).first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await captureScreenshot(page, "team-rolle");
+  await page.setViewportSize(PHONE);
+  await page.evaluate(() => document.fonts.ready);
+  await captureScreenshot(page, "team-rolle-handy");
 });
 
 test("devices: three, one signed out", async ({ page, browser }) => {

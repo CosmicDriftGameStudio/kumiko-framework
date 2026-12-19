@@ -1,7 +1,7 @@
 import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
-import { collectChannels } from "../delivery-service.ts";
+import { collectChannels } from "../delivery-channels.ts";
 import { overridesOptOut } from "../notification-catalog.ts";
 import { createNotificationLabeller, declaredTextOr } from "../notification-label.ts";
 

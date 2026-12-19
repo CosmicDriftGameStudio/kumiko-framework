@@ -11,6 +11,7 @@ import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foun
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { type NotificationPolicyRow, selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { appHasInbox } from "./delivery-channels.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
@@ -169,6 +170,7 @@ export async function mailFooterNoteFor(args: {
     names,
     channelName,
     collectedHours: collectedMailHoursOf(registry),
+    hasInbox: appHasInbox(registry),
   });
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);

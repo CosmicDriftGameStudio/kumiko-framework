@@ -61,6 +61,7 @@ function verdict(
     names,
     channelName,
     collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
+    hasInbox: true,
   });
 }
 
@@ -77,6 +78,7 @@ function modeOf(
     names: [NAME],
     channelName,
     collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
+    hasInbox: true,
   });
 }
 
@@ -311,6 +313,7 @@ describe("catalogDeliveryMode with a team default and stored choices", () => {
         names: [NAME],
         channelName: "email",
         collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
+        hasInbox: true,
       });
     expect(deliver(15)).toBe("immediate");
     expect(deliver(16)).toBe("when-unread");
@@ -330,6 +333,21 @@ describe("catalogDeliveryMode with a team default and stored choices", () => {
         names: [NAME],
         channelName: "email",
         collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
+        hasInbox: true,
+      }),
+    ).toBe("immediate");
+  });
+
+  test("only-unread stored earlier sends at once when the app has no list to read in", () => {
+    expect(
+      catalogDeliveryMode({
+        entry: entry("notice"),
+        rows: [row(NAME, "email", true, true)],
+        policies: [],
+        names: [NAME],
+        channelName: "email",
+        collectedHours: DEFAULT_COLLECTED_MAIL_HOURS,
+        hasInbox: false,
       }),
     ).toBe("immediate");
   });
@@ -367,6 +385,7 @@ describe("catalogDeliveryMode with the app's own collection hours", () => {
       names: [NAME],
       channelName: "email",
       collectedHours,
+      hasInbox: true,
     });
 
   test("a notice that lives 19 h waits when the largest gap is 8 h, not when it is 9 h", () => {

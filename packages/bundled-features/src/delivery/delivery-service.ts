@@ -4,7 +4,6 @@ import type {
   NotifyDispatched,
   NotifyOptions,
   NotifyPriority,
-  Registry,
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -17,7 +16,7 @@ import { assertNotifyTargetsOwnTenant } from "@cosmicdrift/kumiko-framework/pipe
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { fileContextFromResolver } from "../file-foundation/index.ts";
-import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
+import { errorKindOf } from "../shared/index.ts";
 import {
   resolveSubstituteCopies,
   type SubstituteCopy,
@@ -35,13 +34,13 @@ import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { collectedOriginFor } from "./collected-origin.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
-  DELIVERY_CHANNEL_EXTENSION,
   DeliveryJobs,
   deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectPoliciesForMembers } from "./db/queries/policies.ts";
+import { appHasInbox } from "./delivery-channels.ts";
 import {
   type ChannelGate,
   onBehalfMessage,
@@ -82,23 +81,15 @@ import { sealMailProof } from "./proofs.ts";
 import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { resolveUserIdsForTenant } from "./tenant-recipients.ts";
-import {
-  type ChannelResult,
-  type DeliveryChannel,
-  type DeliveryLogEntry,
-  type DeliveryService,
-  isDeliveryChannelPlugin,
-  type RenderedMessage,
+import type {
+  ChannelResult,
+  DeliveryChannel,
+  DeliveryLogEntry,
+  DeliveryService,
+  RenderedMessage,
 } from "./types.ts";
 
-// Build channel list from registry extension usages
-export function collectChannels(registry: Registry): DeliveryChannel[] {
-  return collectExtensionOptions(registry, DELIVERY_CHANNEL_EXTENSION, isDeliveryChannelPlugin);
-}
-
-export function appHasChannel(registry: Registry, channelName: string): boolean {
-  return collectChannels(registry).some((channel) => channel.name === channelName);
-}
+export { collectChannels } from "./delivery-channels.ts";
 
 export function createDeliveryService(options: DeliveryServiceOptions): DeliveryService {
   const {
@@ -485,6 +476,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             names: notificationTypeNames(registry, notificationType),
             channelName,
             collectedHours: collectedMailHoursOf(registry),
+            hasInbox: appHasInbox(registry),
           })
         : notificationType === COLLECTED_MAIL_NOTIFICATION
           ? // Its items were each judged against the person's own choices already; an old

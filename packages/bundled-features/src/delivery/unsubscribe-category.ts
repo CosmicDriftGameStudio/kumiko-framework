@@ -15,6 +15,7 @@ import * as z from "zod";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
+import { appHasInbox } from "./delivery-channels.ts";
 import { modeOfPreference, preferenceFieldsOfMode } from "./effective-delivery-mode.ts";
 import { catalogDeliveryMode, categoryPreferenceType } from "./notification-catalog.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
@@ -130,6 +131,7 @@ export async function unsubscribeCategory(args: {
     names: notificationTypeNames(registry, notificationType),
     channelName: channel,
     collectedHours: collectedMailHoursOf(registry),
+    hasInbox: appHasInbox(registry),
   });
 
   const failure = await writeChoices(args, [

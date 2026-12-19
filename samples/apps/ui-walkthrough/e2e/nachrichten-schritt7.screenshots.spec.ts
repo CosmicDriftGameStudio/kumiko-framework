@@ -1,6 +1,7 @@
 // @runtime test
 // Step 7 of the notification work for the office manager: the proof of a mail, substitutes, the
-// sender, the team defaults per role and the menu. Runs only with SCREENSHOT_DIR set. One serial
+// sender. The team defaults per role and the menu are in notifications.screenshots.spec.ts, which
+// owns the team default they show. Runs only with SCREENSHOT_DIR set. One serial
 // file: the pictures build on the seeded mails of seed-delivery-admin and seed-notices.
 
 import {
@@ -170,20 +171,4 @@ test("sender test mail says it went out and what to check", async ({ page }) => 
   await page.getByRole("button", { name: "Test-Mail an mich" }).click();
   await expect(page.getByText("Abgeschickt an deine Adresse.")).toBeVisible();
   await shot(page, "absender-test");
-});
-
-test("team defaults with a chosen role", async ({ page }) => {
-  await signInNotices(page, NOTICES_PEOPLE.thomas.email);
-  await page.goto("/team-notification-settings");
-  await page.getByLabel("Gilt für").click();
-  await page.getByRole("option", { name: /Praktikum/ }).click();
-  await expect(page.getByText(/Eigene Vorgabe für diese Rolle|Wie für alle/).first()).toBeVisible();
-  await shot(page, "team-rolle", true);
-});
-
-test("menu group", async ({ page }) => {
-  await signInNotices(page, NOTICES_PEOPLE.thomas.email);
-  await page.goto("/team-notification-settings");
-  await page.getByRole("link", { name: "Vertretungen" }).scrollIntoViewIfNeeded();
-  await shot(page, "menue");
 });

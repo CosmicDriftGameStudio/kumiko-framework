@@ -6,6 +6,7 @@ import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
+import { appHasInbox } from "../delivery-channels.ts";
 import { readPoliciesByTenant, readRecipientTenants } from "../member-settings-data.ts";
 import {
   catalogDeliveryMode,
@@ -119,6 +120,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
           names: notificationTypeNames(ctx.registry, name),
           channelName: channel,
           collectedHours,
+          hasInbox: appHasInbox(ctx.registry),
         });
       const modes =
         categoryNotifications.length === 0

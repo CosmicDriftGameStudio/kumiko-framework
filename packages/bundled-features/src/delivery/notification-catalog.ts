@@ -235,6 +235,8 @@ export function catalogDeliveryMode(args: {
   readonly channelName: string;
   // The hours the app collects at: they decide whether the notification can wait for a mail at all.
   readonly collectedHours: readonly number[];
+  // Without a list in the app nothing can be read there, so a mail never waits for it.
+  readonly hasInbox: boolean;
   // A critical mail goes out at once, whatever collected mode its category is in.
   readonly priority?: NotifyPriority;
 }): DeliveryMode {
@@ -254,7 +256,9 @@ export function catalogDeliveryMode(args: {
     teamDefault: teamDefaultFor(entry, channelName, policies),
     catalog: catalogDefaultMode(entry, channelName),
   });
-  if (mode === "when-unread" && !supportsWhenUnread(entry, channelName)) return "immediate";
+  if (mode === "when-unread" && !(args.hasInbox && supportsWhenUnread(entry, channelName))) {
+    return "immediate";
+  }
   if (
     mode === "collected" &&
     (!supportsCollected(entry, channelName, args.collectedHours) || args.priority === "critical")
@@ -271,6 +275,7 @@ export function catalogPreferenceVerdict(args: {
   readonly names: readonly string[];
   readonly channelName: string;
   readonly collectedHours: readonly number[];
+  readonly hasInbox: boolean;
 }): CatalogPreferenceVerdict {
   return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
 }

@@ -23,7 +23,10 @@ import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { selectPoliciesForMembers } from "../db/queries/policies.ts";
 import { createDeliveryFeature } from "../feature.ts";
+import { deliveryModeNow } from "../jobs.ts";
+import { catalogEntryOf } from "../notification-catalog.ts";
 import { notificationPoliciesTable } from "../tables.ts";
+import { upsertPolicy } from "../upsert-policy.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
 const tenantId = testTenantId(851);
@@ -50,6 +53,8 @@ const probe = defineFeature("roles-probe", (r) => {
     },
   });
 });
+
+const DEADLINE = "roles-probe:notify:deadline";
 
 let stack: TestStack;
 let counter = 0;
@@ -251,5 +256,54 @@ describe("an app without the list in the app", () => {
       lead,
     );
     expect(JSON.stringify(team)).toContain(DeliveryErrors.whenUnreadNotPossible);
+  });
+
+  test("a fixed default stored before this was refused sends at once, and the screens say so", async () => {
+    const id = await newMember(["Member"]);
+    const db = createTenantDb({ db: stack.db, tenantId, mode: "tenant" });
+    const stored = await upsertPolicy(db, lead, {
+      tenantId,
+      category: "deadlines",
+      channel: "email",
+      mode: "when-unread",
+      locked: true,
+      setByUserId: null,
+    });
+    expect(stored.isSuccess).toBe(true);
+
+    const entry = catalogEntryOf(stack.registry, DEADLINE);
+    if (entry === undefined) throw new Error("the probe notification has a catalog entry");
+    const message = {
+      notificationType: DEADLINE,
+      channelName: "email",
+      priority: "normal",
+    } as const;
+    expect(await deliveryModeNow(message, stack.db, stack.registry, tenantId, id, entry)).toBe(
+      "immediate",
+    );
+
+    const own = await stack.http.queryOk<{
+      categories: {
+        category: string;
+        perTenant: {
+          channels: { channel: string; effective: string; teamDefault: string; locked: boolean }[];
+        }[];
+      }[];
+    }>(
+      "delivery:query:notification-settings",
+      {},
+      createTestUser({ id, tenantId, roles: ["Member"] }),
+    );
+    const mail = own.categories
+      .find((item) => item.category === "deadlines")
+      ?.perTenant[0]?.channels.find((item) => item.channel === "email");
+    expect(mail).toMatchObject({ effective: "immediate", teamDefault: "immediate", locked: true });
+
+    const team = await stack.http.queryOk<{
+      categories: { category: string; effectiveMode: string; policy: { mode: string } | null }[];
+    }>("delivery:query:team-notification-settings", {}, lead);
+    const deadlines = team.categories.find((item) => item.category === "deadlines");
+    expect(deadlines?.effectiveMode).toBe("immediate");
+    expect(deadlines?.policy?.mode).toBe("immediate");
   });
 });
