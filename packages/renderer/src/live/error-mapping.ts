@@ -2,6 +2,7 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { rendererWarn } from "../dev-console.ts";
 import { buildNetworkError } from "../headless/dispatcher/network-error.ts";
 import type { DispatcherError, FieldIssue } from "../headless/index.ts";
+import { readActiveTenantName } from "./active-tenant.ts";
 
 export { buildNetworkError };
 
@@ -37,12 +38,23 @@ export function mapServerError(serverError: ServerErrorInfo): DispatcherError {
   return {
     code: serverError.code,
     httpStatus: serverError.httpStatus,
-    i18nKey: serverError.i18nKey,
+    ...textOf(serverError),
     message: serverError.message,
-    ...(serverError.i18nParams && { i18nParams: serverError.i18nParams }),
     ...(normalizedDetails && { details: normalizedDetails }),
     ...(serverError.docsUrl && { docsUrl: serverError.docsUrl }),
     ...(serverError.requestId && { requestId: serverError.requestId }),
+  };
+}
+
+// The server compares ids only; the page knows the name of the tenant it was opened in.
+function textOf(serverError: ServerErrorInfo): Pick<DispatcherError, "i18nKey" | "i18nParams"> {
+  const current = serverError.code === "tenant_mismatch" ? readActiveTenantName() : undefined;
+  if (current !== undefined) {
+    return { i18nKey: "auth.errors.tenantMismatchNamed", i18nParams: { current } };
+  }
+  return {
+    i18nKey: serverError.i18nKey,
+    ...(serverError.i18nParams && { i18nParams: serverError.i18nParams }),
   };
 }
 

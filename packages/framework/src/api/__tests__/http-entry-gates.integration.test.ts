@@ -257,6 +257,36 @@ describe("anonymous queries on a host that resolves no tenant", () => {
       expect(res.status).toBe(200);
     });
 
+    // The page stays open with its unsaved input and still names the tenant of its dead session.
+    test.each([
+      ["a host that resolves no tenant", () => noTenantStack],
+      ["an app anchored at another tenant", () => stack],
+    ])(
+      "the tenant of the dead session does not stop a flagged query on %s",
+      async (_name, target) => {
+        const headers = { ...staleCookie, "X-Tenant": "not-a-tenant" };
+        const junk = await postAnonymous(
+          "/api/query",
+          { type: SYSTEM_LOOKUP, payload: {} },
+          { target: target(), headers },
+        );
+        expect(junk.status).toBe(401);
+        const named = { ...staleCookie, "X-Tenant": crypto.randomUUID() };
+        const flagged = await postAnonymous(
+          "/api/query",
+          { type: SYSTEM_LOOKUP, payload: {} },
+          { target: target(), headers: named },
+        );
+        expect(flagged.status).toBe(200);
+        const write = await postAnonymous(
+          "/api/write",
+          { type: SYSTEM_INTAKE, payload: {} },
+          { target: stack, headers: named },
+        );
+        expect(write.status).toBe(401);
+      },
+    );
+
     test("an unflagged query keeps 401 invalid_token", async () => {
       const res = await postAnonymous(
         "/api/query",

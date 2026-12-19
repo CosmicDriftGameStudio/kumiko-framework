@@ -15,7 +15,7 @@ import {
   hasUnsavedInput,
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
-import { readCsrfToken, setActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
+import { readCsrfToken, setActiveTenant } from "@cosmicdrift/kumiko-renderer/live";
 import {
   clearNavCollapseState,
   clearRememberedListState,
@@ -57,12 +57,6 @@ export type SessionBootstrapFailure = {
   readonly failedAtEpochMs: number;
 };
 
-/** A link from a mail named an administration other than the active one the person belongs to.
- *  The app waits behind a question until the person chose. */
-export type LinkedTenantPrompt = {
-  readonly tenantId: string;
-};
-
 export type SessionState = {
   readonly status: SessionStatus;
   readonly user: CurrentUserProfile | null;
@@ -91,8 +85,9 @@ export type SessionState = {
   readonly confirmSignInMethod?: SignInMethod | undefined;
   /** The person signed in again, but the new session could not be read; the window says so. */
   readonly confirmSignInFailed?: boolean;
-  /** Set while the page waits for the person to decide about a mail link into another administration. */
-  readonly linkedTenantPrompt?: LinkedTenantPrompt | undefined;
+  /** The other administration a mail link named, while the app waits behind the question whether to
+   *  switch there. */
+  readonly linkedTenantId?: string | undefined;
 };
 
 export type SessionApi = SessionState & {
@@ -245,21 +240,25 @@ async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionStat
   return refresh();
 }
 
-// A link from a mail names the administration its page belongs to. The parameter is removed from the
-// address at once, so a later reload cannot ask again. Switching is the person's decision: the cookie
-// is shared by every tab, and a tab of the other administration would otherwise write into the wrong one.
-function askAboutLinkedTenant(state: SessionState): SessionState {
-  if (state.status !== "authenticated" || typeof location === "undefined") return state;
+function removeLinkedTenantFromAddress(): void {
   const url = new URL(location.href);
-  const linkedTenantId = url.searchParams.get(NOTIFICATION_TENANT_PARAM);
-  if (linkedTenantId === null) return state;
   url.searchParams.delete(NOTIFICATION_TENANT_PARAM);
   window.history.replaceState(window.history.state, "", url.href);
+}
+
+// A link from a mail names the administration its page belongs to. Switching is the person's decision:
+// the cookie is shared by every tab, and a tab of the other administration would otherwise write into
+// the wrong one. The parameter stays in the address until they chose, so a reload asks again.
+function askAboutLinkedTenant(state: SessionState): SessionState {
+  if (state.status !== "authenticated" || typeof location === "undefined") return state;
+  const linkedTenantId = new URL(location.href).searchParams.get(NOTIFICATION_TENANT_PARAM);
+  if (linkedTenantId === null) return state;
   const isOtherMembership =
     linkedTenantId !== state.activeTenantId &&
     state.tenants.some((tenant) => tenant.tenantId === linkedTenantId);
-  if (!isOtherMembership) return state;
-  return { ...state, linkedTenantPrompt: { tenantId: linkedTenantId } };
+  if (isOtherMembership) return { ...state, linkedTenantId };
+  removeLinkedTenantFromAddress();
+  return state;
 }
 
 export function SessionProvider({
@@ -331,15 +330,7 @@ export function SessionProvider({
           return;
         }
       }
-      // A later refresh (sign-in, MFA) finds the parameter already removed; the open question stays.
-      setState((prev) =>
-        next.linkedTenantPrompt === undefined &&
-        prev.linkedTenantPrompt !== undefined &&
-        next.status === "authenticated" &&
-        next.activeTenantId === prev.activeTenantId
-          ? { ...next, linkedTenantPrompt: prev.linkedTenantPrompt }
-          : next,
-      );
+      setState(next);
     } catch (err) {
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
@@ -417,7 +408,7 @@ export function SessionProvider({
 
   const logout = useCallback<SessionApi["logout"]>(async () => {
     await logoutApi();
-    setActiveTenantId(null);
+    setActiveTenant(null);
     // The reload below would hide the identity change from the list-state boot.
     clearRememberedListState();
     clearNavCollapseState();
@@ -463,20 +454,22 @@ export function SessionProvider({
   );
 
   const switchToLinkedTenant = useCallback(async () => {
-    const prompt = latestStateRef.current.linkedTenantPrompt;
-    if (prompt === undefined) return;
+    const { linkedTenantId } = latestStateRef.current;
+    if (linkedTenantId === undefined) return;
     try {
-      await switchTenantApi(prompt.tenantId);
+      await switchTenantApi(linkedTenantId);
     } catch (error) {
       // Another tab may have switched there already; the server refuses a second switch.
       const current = await fetchTenants().catch(() => null);
-      if (current?.activeTenantId !== prompt.tenantId) throw error;
+      if (current?.activeTenantId !== linkedTenantId) throw error;
     }
+    removeLinkedTenantFromAddress();
     if (typeof window !== "undefined") window.location.reload();
   }, []);
 
   const stayInActiveTenant = useCallback(() => {
-    setState((prev) => ({ ...prev, linkedTenantPrompt: undefined }));
+    removeLinkedTenantFromAddress();
+    setState((prev) => ({ ...prev, linkedTenantId: undefined }));
   }, []);
 
   // Set while rendering, not in an effect: the app below fires its first requests in effects that
@@ -484,7 +477,10 @@ export function SessionProvider({
   // leaves it alone: until the reload this page still belongs to the administration it was opened in.
   // An ended session that keeps the app for its unsaved input keeps its administration too: another
   // tab may sign in to a different one meanwhile.
-  setActiveTenantId(state.activeTenantId);
+  setActiveTenant(
+    state.activeTenantId,
+    state.tenants.find((tenant) => tenant.tenantId === state.activeTenantId)?.name,
+  );
 
   const api: SessionApi = {
     ...state,

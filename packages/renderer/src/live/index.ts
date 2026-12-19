@@ -1,7 +1,8 @@
 export {
   activeTenantHeader,
   readActiveTenantId,
-  setActiveTenantId,
+  readActiveTenantName,
+  setActiveTenant,
   TENANT_HEADER_NAME,
 } from "./active-tenant.ts";
 export { CSRF_HEADER_NAME, readCsrfToken } from "./csrf.ts";

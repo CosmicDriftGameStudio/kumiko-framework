@@ -18,7 +18,7 @@ import {
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { DEFAULT_LOGIN_PATH } from "./auth-paths.ts";
 import { assertNavigableUrl, buildLoginRedirectUrl, followAfterLogin } from "./auth-redirect.ts";
-import { LinkedTenantPrompt } from "./linked-tenant-screen.tsx";
+import { LinkedTenantScreen } from "./linked-tenant-screen.tsx";
 import { LoginScreen, type LoginScreenProps } from "./login-screen.tsx";
 import type { LoginUrlBuilder } from "./login-url.ts";
 
@@ -277,7 +277,7 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
       user,
       cancelSignInConfirmation,
       confirmSignIn,
-      linkedTenantPrompt,
+      linkedTenantId,
     } = useSession();
     useFreshSignInHandler(confirmSignIn ?? declineFreshSignIn);
     const loginOverApp = status === "unauthenticated" && inputKeptOnSessionEnd === true;
@@ -301,8 +301,8 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
       if (redirectUrl !== null) window.location.replace(redirectUrl);
     }, [redirectUrl]);
     // Before the app: it must not mount, and so must not query or save, until the person chose.
-    if (status === "authenticated" && linkedTenantPrompt !== undefined) {
-      return <LinkedTenantPrompt linkedTenantId={linkedTenantPrompt.tenantId} />;
+    if (status === "authenticated" && linkedTenantId !== undefined) {
+      return <LinkedTenantScreen linkedTenantId={linkedTenantId} />;
     }
     // One element shape for both cases, so the kept children never remount.
     if (status === "authenticated" || loginOverApp) {

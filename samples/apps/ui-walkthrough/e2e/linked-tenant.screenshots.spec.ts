@@ -23,7 +23,7 @@ const DESKTOP = { width: 1440, height: 900 } as const;
 const PHONE = { width: 390, height: 844 } as const;
 const { first, second } = LINKED_TENANTS;
 const STALE_TAB_LEASE = { mieter: "Familie Sommer", liegenschaft: "Birkenweg 9" } as const;
-const MISMATCH_TEXT = "In einem anderen Tab arbeitest du inzwischen in einer anderen Verwaltung.";
+const MISMATCH_TEXT = `Dieser Tab gehört zu ${first.tenantName}.`;
 
 test.use({ locale: "de-DE", viewport: DESKTOP });
 test.describe.configure({ mode: "default" });
@@ -119,6 +119,9 @@ test("link into the other administration asks first, then switches or stays", as
   await switchButton(page).click();
   await expect(mieterInput(page)).toHaveValue(LINKED_LEASE.mieter);
   await expect(page).not.toHaveURL(/notificationTenant/);
+  await expect(page.getByRole("button", { name: LINKED_PERSON.name })).toContainText(
+    second.tenantName,
+  );
   await shot(page, "nach-wechsel");
 
   // Back in the first administration with the same link, "stay" opens the app of the first one.

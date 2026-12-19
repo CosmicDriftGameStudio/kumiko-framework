@@ -10,11 +10,18 @@
 export const TENANT_HEADER_NAME = "X-Tenant";
 
 let activeTenantId: string | undefined;
+let activeTenantName: string | undefined;
 
 // SessionProvider sets it from the loaded session. It stays while an ended session keeps the app
 // and its unsaved input on the screen, and is cleared on sign-out.
-export function setActiveTenantId(tenantId: string | null): void {
+export function setActiveTenant(tenantId: string | null, name?: string): void {
   activeTenantId = tenantId === null || tenantId === "" ? undefined : tenantId;
+  activeTenantName = activeTenantId === undefined || name?.trim() === "" ? undefined : name;
+}
+
+// For messages to the person; undefined when the server sent no name. Never fall back to the id.
+export function readActiveTenantName(): string | undefined {
+  return activeTenantName;
 }
 
 export function readActiveTenantId(): string | undefined {

@@ -626,18 +626,13 @@ async function handleAnonymous(
   const cookieCheck = parseClientTenant(cookieRaw, "kumiko_tenant cookie");
   if (cookieCheck.error) return rejectTenant(cookieCheck.error);
 
-  const clientTenant: { id: TenantId; source: "header" | "cookie" } | null =
-    headerCheck.tenantId !== null
-      ? { id: headerCheck.tenantId, source: "header" }
-      : cookieCheck.tenantId !== null
-        ? { id: cookieCheck.tenantId, source: "cookie" }
-        : null;
-
   // Step 3: pick the authoritative tenant.
-  const resolved = await resolveTenantOrTenantless(c, config, clientTenant, {
-    staleCredential: staleCredential !== undefined,
-    isTenantlessAnonymousHandler,
-  });
+  const resolved = await resolveClientTenants(
+    c,
+    config,
+    { header: headerCheck.tenantId ?? null, cookie: cookieCheck.tenantId ?? null },
+    { staleCredential: staleCredential !== undefined, isTenantlessAnonymousHandler },
+  );
   if ("error" in resolved) return rejectTenant(resolved.error);
 
   // Step 4: existence check for untrusted sources.
@@ -672,6 +667,38 @@ async function handleAnonymous(
   return;
 }
 
+type ClientTenant = { readonly id: TenantId; readonly source: "header" | "cookie" };
+
+type TenantlessExemption = {
+  readonly staleCredential: boolean;
+  readonly isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler | undefined;
+};
+
+// The header wins over the cookie. A page kept open after its session ended still names that
+// session's tenant; its sign-in window must load all the same, so for a stale credential a flagged
+// query is answered as if the header were not there.
+async function resolveClientTenants(
+  c: Context,
+  config: AnonymousAccessResolved,
+  named: { readonly header: TenantId | null; readonly cookie: TenantId | null },
+  tenantless: TenantlessExemption,
+): Promise<ResolvedTenant | ResolveError> {
+  const cookieTenant: ClientTenant | null =
+    named.cookie !== null ? { id: named.cookie, source: "cookie" } : null;
+  if (named.header === null) {
+    return resolveTenantOrTenantless(c, config, cookieTenant, tenantless);
+  }
+  const headerTenant: ClientTenant = { id: named.header, source: "header" };
+  const resolved = await resolveTenantOrTenantless(c, config, headerTenant, tenantless);
+  const { staleCredential, isTenantlessAnonymousHandler } = tenantless;
+  if (!("error" in resolved) || !staleCredential || isTenantlessAnonymousHandler === undefined) {
+    return resolved;
+  }
+  return (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential))
+    ? resolveTenantOrTenantless(c, config, cookieTenant, tenantless)
+    : resolved;
+}
+
 // Queries have no route gate like assertWriteEntryAllowed: apps booted with
 // defaultTenantId: SYSTEM_TENANT_ID run every anonymous query under the system
 // tenant on purpose, so only this middleware tells the flagged ones apart.
@@ -687,11 +714,8 @@ async function handleAnonymous(
 async function resolveTenantOrTenantless(
   c: Context,
   config: AnonymousAccessResolved,
-  clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
-  tenantless: {
-    readonly staleCredential: boolean;
-    readonly isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler | undefined;
-  },
+  clientTenant: ClientTenant | null,
+  tenantless: TenantlessExemption,
 ): Promise<ResolvedTenant | ResolveError> {
   const resolved = await resolveTenant(c, config, clientTenant);
   const { isTenantlessAnonymousHandler } = tenantless;
@@ -766,7 +790,7 @@ type ResolveError = { error: RejectArgs };
 async function resolveTenant(
   c: Context,
   config: AnonymousAccessResolved,
-  clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
+  clientTenant: ClientTenant | null,
 ): Promise<ResolvedTenant | ResolveError> {
   if (config.defaultTenantId !== undefined) {
     return resolveAgainstDefault(config.defaultTenantId, clientTenant);
@@ -782,7 +806,7 @@ async function resolveTenant(
 // that think they're talking to a different installation.
 function resolveAgainstDefault(
   defaultTenantId: TenantId,
-  clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
+  clientTenant: ClientTenant | null,
 ): ResolvedTenant | ResolveError {
   if (clientTenant && clientTenant.id !== defaultTenantId) {
     return {
@@ -805,7 +829,7 @@ function resolveAgainstDefault(
 async function resolveWithAuthoritativeResolver(
   c: Context,
   tenantResolver: TenantResolver,
-  clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
+  clientTenant: ClientTenant | null,
 ): Promise<ResolvedTenant | ResolveError> {
   const resolved = await tenantResolver(c);
   if (resolved !== null && resolved !== undefined) {
@@ -839,7 +863,7 @@ async function resolveWithAuthoritativeResolver(
 async function resolveWithClientPrecedence(
   c: Context,
   tenantResolver: TenantResolver | undefined,
-  clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
+  clientTenant: ClientTenant | null,
 ): Promise<ResolvedTenant | ResolveError> {
   if (clientTenant) {
     return { tenantId: clientTenant.id, source: clientTenant.source };

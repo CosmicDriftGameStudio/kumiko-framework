@@ -135,8 +135,8 @@ describe("a link from a mail into another administration asks before it switches
     expect(appMounts).toEqual([]);
     expect(appRequests).toEqual([]);
     expect(switches).toEqual([]);
-    expect(window.location.search).toBe("?id=c-1");
-    expect(window.history.state).toEqual({ keep: "state" });
+    // Kept until the person chose: a reload of the open question asks again.
+    expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
   });
 
   test("switching changes the administration, then loads the link's address", async () => {
@@ -157,6 +157,8 @@ describe("a link from a mail into another administration asks before it switches
     await screen.findByTestId("app");
     expect(screen.queryByRole("button", { name: STAY_BUTTON })).toBeNull();
     expect(switches).toEqual([]);
+    expect(window.location.search).toBe("?id=c-1");
+    expect(window.history.state).toEqual({ keep: "state" });
     expect(reloadMock).not.toHaveBeenCalled();
     expect(readActiveTenantId()).toBe(HOME);
   });
@@ -226,7 +228,6 @@ describe("a link from a mail into another administration asks before it switches
     await screen.findByRole("button", { name: STAY_BUTTON });
     expect(appMounts).toEqual([]);
     expect(appRequests).toEqual([]);
-    expect(window.location.search).toBe("?id=c-1");
   });
 
   test("a gate that sends the visitor to a login page hands the parameter over in next", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { setActiveTenantId } from "../active-tenant.ts";
+import { setActiveTenant } from "../active-tenant.ts";
 import { createLiveDispatcher } from "../dispatcher-live.ts";
 
 function recordingFetch(): {
@@ -27,10 +27,10 @@ function recordingFetch(): {
 }
 
 describe("the dispatcher names the administration of its page", () => {
-  afterEach(() => setActiveTenantId(null));
+  afterEach(() => setActiveTenant(null));
 
   test("write, query and stream carry X-Tenant while a session knows its administration", async () => {
-    setActiveTenantId("t-home");
+    setActiveTenant("t-home");
     const { fetch, headersOfCall } = recordingFetch();
     const dispatcher = createLiveDispatcher({ fetch, readCsrf: () => "csrf" });
 
@@ -45,13 +45,42 @@ describe("the dispatcher names the administration of its page", () => {
     expect(headersOfCall(2)["X-Tenant"]).toBe("t-home");
   });
 
+  test("a refused old tab says which administration it belongs to, never an id", async () => {
+    const refusal = {
+      isSuccess: false,
+      error: {
+        code: "tenant_mismatch",
+        httpStatus: 400,
+        i18nKey: "auth.errors.tenantMismatch",
+        message: "tenant mismatch",
+      },
+    };
+    const fetch = mock(async () => new Response(JSON.stringify(refusal), { status: 400 }));
+    const dispatcher = createLiveDispatcher({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      readCsrf: () => "csrf",
+    });
+    const textOfRefusal = async () => {
+      const result = await dispatcher.write("app:write:x:create", {});
+      return result.isSuccess ? undefined : [result.error.i18nKey, result.error.i18nParams];
+    };
+
+    setActiveTenant("t-home", "Home Ltd");
+    expect(await textOfRefusal()).toEqual([
+      "auth.errors.tenantMismatchNamed",
+      { current: "Home Ltd" },
+    ]);
+    setActiveTenant("t-home");
+    expect(await textOfRefusal()).toEqual(["auth.errors.tenantMismatch", undefined]);
+  });
+
   test("without a session or its cookie the request stays anonymous and names none", async () => {
     let csrf: string | undefined = "csrf";
     const { fetch, headersOfCall } = recordingFetch();
     const dispatcher = createLiveDispatcher({ fetch, readCsrf: () => csrf });
 
     await dispatcher.query("app:query:x:list", {});
-    setActiveTenantId("t-home");
+    setActiveTenant("t-home");
     await dispatcher.query("app:query:x:list", {});
     // Expired, or signed out in another tab: this page still believes in its session.
     csrf = undefined;
