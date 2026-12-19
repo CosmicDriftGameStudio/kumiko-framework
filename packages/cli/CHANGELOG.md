@@ -1,5 +1,168 @@
 # @cosmicdrift/kumiko-cli
 
+## 0.430.0
+
+### Patch Changes
+
+- 7d0b76d: `createMcpServerFeature({ generatedTools: false })` offers over MCP only what `queryAllowlist` and `writeAllowlist` name. An MCP token can no longer be created for a tenant where `mcp-server` is switched off.
+  
+  <!-- kumiko-changes
+  feature: mcp-server
+  type: improvement
+  title: MCP can be restricted to the allowlists, and no MCP token is created where MCP is off
+  detail: The new option generatedTools (default true) turns off the generated get, list, search and find-by tools; they are neither listed nor callable, and the tool name snapshot follows the same rule. Creating a token of kind mcp is refused with 422 mcp_not_enabled (before the sign-in check) when mcp-server is mounted but it or audit is off for the tenant, instead of handing out a token the route answers with 403. Api tokens are unaffected.
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- Updated dependencies [f3f62b0]
+- Updated dependencies [db591c5]
+- Updated dependencies [355c358]
+- Updated dependencies [dd2d8cc]
+- Updated dependencies [27262a2]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [04b0add]
+- Updated dependencies [8d1f9c6]
+- Updated dependencies [511aaef]
+- Updated dependencies [a4cc21b]
+- Updated dependencies [14e4a79]
+- Updated dependencies [65d77b8]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6630193]
+- Updated dependencies [511aaef]
+- Updated dependencies [511aaef]
+- Updated dependencies [2811b0a]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [c79b951]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [3682433]
+- Updated dependencies [48948de]
+- Updated dependencies [3611e98]
+- Updated dependencies [4178b8e]
+- Updated dependencies [12805fb]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [355c358]
+- Updated dependencies [247c8c7]
+- Updated dependencies [0aadb06]
+- Updated dependencies [047506b]
+- Updated dependencies [3a06e7c]
+- Updated dependencies [50aa2c2]
+- Updated dependencies [8b8346c]
+- Updated dependencies [57ec943]
+- Updated dependencies [8d1f9c6]
+- Updated dependencies [14e4a79]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [7d0b76d]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [71916b0]
+- Updated dependencies [5c0ca7b]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [48948de]
+- Updated dependencies [94ecf12]
+- Updated dependencies [55a72f9]
+- Updated dependencies [48948de]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [5c0ca7b]
+- Updated dependencies [217a4ca]
+- Updated dependencies [48948de]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [3611e98]
+- Updated dependencies [11aae1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [d1ca1ea]
+- Updated dependencies [3611e98]
+- Updated dependencies [55a72f9]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [29fd9b0]
+- Updated dependencies [1b09d0a]
+- Updated dependencies [48948de]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [71916b0]
+- Updated dependencies [c5fda28]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [3611e98]
+- Updated dependencies [57f6199]
+- Updated dependencies [1b09d0a]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [48948de]
+- Updated dependencies [4bb41b9]
+- Updated dependencies [27262a2]
+- Updated dependencies [48948de]
+- Updated dependencies [48948de]
+- Updated dependencies [3860f06]
+- Updated dependencies [355c358]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [5626c68]
+- Updated dependencies [dc09dee]
+- Updated dependencies [10c298e]
+- Updated dependencies [c6416e0]
+- Updated dependencies [e43322a]
+- Updated dependencies [b19a833]
+- Updated dependencies [70abccb]
+- Updated dependencies [75675c5]
+- Updated dependencies [6adea3b]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [b394104]
+- Updated dependencies [08a1b86]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [b624a87]
+- Updated dependencies [3888005]
+- Updated dependencies [5bdefda]
+- Updated dependencies [6c40854]
+- Updated dependencies [b7b577c]
+- Updated dependencies [6aea26f]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [4feca80]
+- Updated dependencies [119d022]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [c79b951]
+- Updated dependencies [3860f06]
+- Updated dependencies [88b4241]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [c29f159]
+- Updated dependencies [0782ed1]
+  - @cosmicdrift/kumiko-renderer@0.430.0
+  - @cosmicdrift/kumiko-server-runtime@0.430.0
+  - @cosmicdrift/kumiko-bundled-features@0.430.0
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-dev-server@0.430.0
+  - @cosmicdrift/kumiko-feature-ast@0.430.0
+  - @cosmicdrift/kumiko-testing@0.430.0
+  - @cosmicdrift/kumiko-guards@0.430.0
+  - create-kumiko-app@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

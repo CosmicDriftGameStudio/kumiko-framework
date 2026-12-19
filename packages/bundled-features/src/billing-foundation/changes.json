@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Catalog subscription terms apply only to catalog plans of catalog providers"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Plan checkout supports provider-computed tax and a trial-aware first charge",

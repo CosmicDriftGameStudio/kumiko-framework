@@ -1,5 +1,200 @@
 # @cosmicdrift/kumiko-dev-server
 
+## 0.430.0
+
+### Patch Changes
+
+- 6c5ad28: A native app can stay signed in for the whole session without the password. Right after signing in it asks once for a device secret and from then on trades that secret for a new token of the same session, until the session ends after 30 days or is signed out, revoked or invalidated by a password change.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: breaking
+  title: Native apps renew their token with a device secret
+  detail: `POST /api/auth/session/device` (bearer token only, a sign-in from the last five minutes, a live session) answers `{ isSuccess: true, deviceSecret, expiresAt }` once per session; a second call gets 409 `device_secret_exists`, a cookie session 403 `bearer_transport_required`, an older sign-in 422 `fresh_sign_in_required`. `POST /api/auth/session/renew` takes `{ sessionId, deviceSecret }` without a token and answers `{ isSuccess: true, token, deviceSecret, user: { id, tenantId, roles } }` with a token for the same session, roles read fresh from the database and the original sign-in time, so a renewal never counts as a fresh sign-in. Every renewal rotates the secret; the previous one stays valid until the new one has been used, so a lost response does not lock the app out. A secret that was already replaced and comes back ends the session, because two holders then use it. A renewal also runs the gate for the second factor: if the current role or policy demands one that the person has not set up, the renewal is refused and the next sign-in leads through the setup; an enrolled person is not asked again, and a passkey sign-in counts as both factors. Any rejection is 401 `device_session_invalid`. The session's 30-day end is never extended, no cookie is set, and only a SHA-256 of the secret is stored. The renew route shares the login rate limit per client IP unless `auth.sessionRenewRateLimit` is set. Apps with the sessions feature get both routes without configuration; `SessionStore`, `AuthRoutesConfig` and `SessionCallbacks` gained `deviceSecretIssuer` and `sessionRenewer`.
+  affects: SessionCallbacks, MfaStatusChecker, mfaStatusChecker, createSessionCallbacks
+  migration: Apps that mount sessions run `kumiko-schema generate` and ship the migration that adds the nullable columns `device_secret_family_hash`, `device_secret_hash`, `device_secret_previous_hash`, `signed_in_at` and `sign_in_method` to `store_user_sessions`. Code that builds a `SessionCallbacks` object by hand adds the two new callbacks. `mfaStatusChecker` and `MfaStatusChecker` take all six arguments now, `signInMethod` as `SignInMethod | undefined` and `purpose` as `"sign-in"` or `"session-renewal"`; an own wrapper passes both through, otherwise it no longer typechecks. If `purpose` got lost, an enrolled person cannot renew, and with the e-mail factor every renewal sends a code.
+  -->
+- 247c8c7: Live updates need far fewer requests and reach read models that were left out: the signal carries the changed row for roles that read every row, projections and store tables announce themselves, bulk changes travel as a few signals, and public queries can push one finished answer to every visitor.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Projections, store tables and public pages update live
+  detail: `liveSources` on a query handler names the multi-stream projections (`feature:projection:name`) and store tables it reads; projections signal after their commit, code that writes a store table calls `ctx.services.liveSources.changed(name)`. The job run and failure lists of a tenant use it. `liveIfMounted` takes names of features the app may leave out. `sharedAnswer: true` publishes an anonymous query whose answer is the same for every visitor: the server computes it once per change and pushes it to `/api/sse?answers=<query>`, which a public page opens with its own `EventSource`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A change costs one or two requests instead of one per counter
+  detail: The live signal carries the changed row when the viewer's roles read every row of the entity, so a list swaps it without a request. Counters, totals and dashboard panels hit by the same signal reload in one batch, and an answer that did not change causes no re-render. Several events of one row in one dispatcher pass become one signal with the `eventType` of the newest, and up to 200 changed rows travel as one signal that names them in `ids`. The notification bell and the native app load nothing while hidden and catch up on return. `live: true` on a query that no signal can reach logs a warning in development.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: Usage cards update live
+  detail: A cap names the entities and live sources its `usage` and `limit` read in `liveIfMounted`; open usage cards refetch when one of them or the tenant's tier changes. Without it a card refreshes on a tier change only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Live frames can stand for several events and several rows
+  detail: One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.
+  affects: useLiveEvents, /api/sse, useQuery data reference
+  migration: An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as "anything may have changed", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- Updated dependencies [f3f62b0]
+- Updated dependencies [db591c5]
+- Updated dependencies [355c358]
+- Updated dependencies [dd2d8cc]
+- Updated dependencies [27262a2]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [04b0add]
+- Updated dependencies [8d1f9c6]
+- Updated dependencies [511aaef]
+- Updated dependencies [a4cc21b]
+- Updated dependencies [14e4a79]
+- Updated dependencies [65d77b8]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6630193]
+- Updated dependencies [511aaef]
+- Updated dependencies [511aaef]
+- Updated dependencies [2811b0a]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [c79b951]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [3682433]
+- Updated dependencies [48948de]
+- Updated dependencies [3611e98]
+- Updated dependencies [4178b8e]
+- Updated dependencies [12805fb]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [355c358]
+- Updated dependencies [247c8c7]
+- Updated dependencies [0aadb06]
+- Updated dependencies [047506b]
+- Updated dependencies [3a06e7c]
+- Updated dependencies [50aa2c2]
+- Updated dependencies [8b8346c]
+- Updated dependencies [57ec943]
+- Updated dependencies [8d1f9c6]
+- Updated dependencies [14e4a79]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [7d0b76d]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [71916b0]
+- Updated dependencies [5c0ca7b]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [48948de]
+- Updated dependencies [94ecf12]
+- Updated dependencies [55a72f9]
+- Updated dependencies [48948de]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [5c0ca7b]
+- Updated dependencies [217a4ca]
+- Updated dependencies [48948de]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [3611e98]
+- Updated dependencies [11aae1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [d1ca1ea]
+- Updated dependencies [3611e98]
+- Updated dependencies [55a72f9]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [29fd9b0]
+- Updated dependencies [1b09d0a]
+- Updated dependencies [48948de]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [71916b0]
+- Updated dependencies [c5fda28]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [3611e98]
+- Updated dependencies [57f6199]
+- Updated dependencies [1b09d0a]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [48948de]
+- Updated dependencies [4bb41b9]
+- Updated dependencies [27262a2]
+- Updated dependencies [48948de]
+- Updated dependencies [48948de]
+- Updated dependencies [3860f06]
+- Updated dependencies [355c358]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [5626c68]
+- Updated dependencies [dc09dee]
+- Updated dependencies [10c298e]
+- Updated dependencies [c6416e0]
+- Updated dependencies [e43322a]
+- Updated dependencies [b19a833]
+- Updated dependencies [70abccb]
+- Updated dependencies [75675c5]
+- Updated dependencies [6adea3b]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [b394104]
+- Updated dependencies [08a1b86]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [b624a87]
+- Updated dependencies [3888005]
+- Updated dependencies [5bdefda]
+- Updated dependencies [6c40854]
+- Updated dependencies [b7b577c]
+- Updated dependencies [6aea26f]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [4feca80]
+- Updated dependencies [119d022]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [c79b951]
+- Updated dependencies [3860f06]
+- Updated dependencies [88b4241]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [c29f159]
+- Updated dependencies [0782ed1]
+  - @cosmicdrift/kumiko-renderer@0.430.0
+  - @cosmicdrift/kumiko-server-runtime@0.430.0
+  - @cosmicdrift/kumiko-bundled-features@0.430.0
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-types@0.430.0
+  - @cosmicdrift/kumiko-feature-ast@0.430.0
+  - @cosmicdrift/kumiko-testing@0.430.0
+  - @cosmicdrift/kumiko-guards@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

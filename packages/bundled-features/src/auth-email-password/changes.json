@@ -1,5 +1,39 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Email-change link is given back after a failed confirmation"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The login-link page takes the address and a source from its URL",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The login link page works as an entry page"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "loginLink next to auth-mfa needs an mfaStatusChecker, and mintSessionAndRespond no longer carries signedInAt",
+    "detail": "Booting `auth-email-password` with `loginLink` next to `auth-mfa` now fails unless an `mfaStatusChecker` is wired. `mintSessionAndRespond` drops `signedInAt` unless `signedInNow` or the new `carrySignInFrom` option is given.",
+    "migration": "Apps that mount `loginLink` together with `auth-mfa` pass an `mfaStatusChecker` to `auth-email-password`. Callers of `mintSessionAndRespond` that relied on a carried `signedInAt` pass `carrySignInFrom` with the session whose sign-in time should carry over, or `signedInNow` for a fresh sign-in.",
+    "affects": [
+      "loginLink",
+      "mfaStatusChecker",
+      "mintSessionAndRespond",
+      "carrySignInFrom"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The hourly login-link budget per address always expires"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Passwordless sign-in links for accounts the app created",

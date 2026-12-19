@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A second-factor re-check tries the code in one tenant only"
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "Manage passkeys in account-security"

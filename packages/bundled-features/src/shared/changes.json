@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Fresh-sign-in and token-session checks are public exports"
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "mailHeading takes a level, mailButton takes paragraph options"

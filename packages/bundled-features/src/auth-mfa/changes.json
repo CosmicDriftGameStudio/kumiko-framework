@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "An admin-reset cleanup provider's remove handler must return { removed: number }",
+    "detail": "The mail and the answer of the admin reset name passkeys as removed only when the provider's remove handler reports a removal with `{ removed: number }`.",
+    "migration": "A cleanup provider registered for the admin reset makes its remove handler return `{ removed: number }` with the number of passkeys it removed.",
+    "affects": ["adminResetCleanup", "admin-reset"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Admin reset always signs the member out here"
+  },
+  {
     "version": "0.429.0",
     "type": "fix",
     "title": "Copy buttons for the authenticator key and the recovery codes",

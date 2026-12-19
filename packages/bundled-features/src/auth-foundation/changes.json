@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Token locks, claim hooks and sign-in proof hardened"
+  },
+  {
     "version": "0.429.0",
     "type": "breaking",
     "title": "AuthProviderBuildDeps is split, session store and tenant providers take AuthProviderBaseDeps",
