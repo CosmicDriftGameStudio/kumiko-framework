@@ -1216,7 +1216,7 @@ describe("tool hints and discovery off", () => {
     const tools = json["result"].tools as {
       name: string;
       title?: string;
-      annotations: { readOnlyHint: boolean; destructiveHint?: boolean };
+      annotations: { title?: string; readOnlyHint: boolean; destructiveHint?: boolean };
     }[];
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) expect([tool.name, typeof tool.title]).toEqual([tool.name, "string"]);
@@ -1224,6 +1224,7 @@ describe("tool hints and discovery off", () => {
     expect(write?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     const read = tools.find((tool) => tool.name === "list_ticket");
     expect(read?.annotations.readOnlyHint).toBe(true);
+    expect(read?.annotations.title).toMatch(/\S/);
     expect(read?.annotations.destructiveHint).toBeUndefined();
   });
 
