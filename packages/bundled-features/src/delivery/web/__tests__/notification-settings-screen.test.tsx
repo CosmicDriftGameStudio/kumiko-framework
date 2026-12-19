@@ -67,6 +67,7 @@ function fakeServer(options: {
   readonly failWrites?: boolean;
   readonly withPush?: boolean;
   readonly appHasInbox?: boolean;
+  readonly appHasPush?: boolean;
   readonly blockedTenantIds?: readonly string[];
   readonly beforeRead?: () => Promise<void>;
   /** Ids of the categories that may be collected into one email. */
@@ -129,6 +130,7 @@ function fakeServer(options: {
       category("tips", "marketing", ["email"], []),
     ],
     ...(options.appHasInbox !== undefined && { appHasInbox: options.appHasInbox }),
+    ...(options.appHasPush !== undefined && { appHasPush: options.appHasPush }),
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
     collectedMail: {
       hours: [9, 15],
@@ -628,6 +630,11 @@ describe("NotificationSettingsScreen", () => {
     mount(fakeServer({ tenants: [BERGER], seeds: {}, withPush: false }));
     await screen.findByText(/Here you decide what additionally comes by email\./);
     expect(document.body.textContent).not.toContain("phone");
+  });
+
+  test("topics that could use the phone do not make the intro name one the app cannot reach", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {}, appHasPush: false }));
+    await screen.findByText(/Here you decide what additionally comes by email\./);
   });
 
   test("without list and phone the intro names only email and the Never hint promises no app", async () => {

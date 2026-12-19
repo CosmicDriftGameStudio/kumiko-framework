@@ -362,7 +362,14 @@ function bootDeliveryContext(
     readonly configResolver: ConfigResolver | undefined;
   },
 ): Record<string, unknown> {
-  if (!opts.features.some((f) => f.name === DELIVERY_FEATURE)) return {};
+  if (!opts.features.some((f) => f.name === DELIVERY_FEATURE)) {
+    if (opts.deliveryMaxPerHour !== undefined) {
+      throw new Error(
+        "deliveryMaxPerHour needs the delivery feature: without it nothing is sent and the limit would be ignored",
+      );
+    }
+    return {};
+  }
   const hasTenantFeature = opts.features.some((f) => f.name === TENANT_FEATURE);
   const { crypto, secrets, escapeHatchAuditSink } = parts;
   return {

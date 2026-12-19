@@ -64,6 +64,19 @@ describe("buildBootExtraContext — framework-default provider autowire", () => 
     expect(() => boot(100)).toThrow(/deliveryMaxPerHour needs Redis/);
   });
 
+  test("deliveryMaxPerHour without the delivery feature aborts instead of being dropped", () => {
+    expect(() =>
+      buildBootExtraContext({
+        db: fakeDb,
+        features: [otherFeature],
+        envSource: {},
+        registry,
+        hasAuth: false,
+        deliveryMaxPerHour: 100,
+      }),
+    ).toThrow(/deliveryMaxPerHour needs the delivery feature/);
+  });
+
   test("appOverrides without auth or delivery feature aborts instead of being dropped", () => {
     expect(() =>
       buildBootExtraContext({

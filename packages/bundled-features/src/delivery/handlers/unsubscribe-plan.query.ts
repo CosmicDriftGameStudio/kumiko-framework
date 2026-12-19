@@ -1,11 +1,12 @@
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
+import { appHasChannel } from "../delivery-service.ts";
 import { readPoliciesByTenant, readRecipientTenants } from "../member-settings-data.ts";
 import {
   catalogDeliveryMode,
@@ -13,9 +14,12 @@ import {
   IN_APP_CHANNEL_NAME,
   isInAppNotice,
   overridesOptOut,
-  teamDefaultFor,
 } from "../notification-catalog.ts";
-import { type CatalogCategoryInfo, catalogCategories } from "../notification-settings-view.ts";
+import {
+  type CatalogCategoryInfo,
+  catalogCategories,
+  categoryTeamDefault,
+} from "../notification-settings-view.ts";
 import { currentNotificationType, notificationTypeNames } from "../notification-type-aliases.ts";
 import { notificationPreferencesTable } from "../tables.ts";
 import { DeliveryChannels } from "../web/public-names.ts";
@@ -30,11 +34,12 @@ export function maskAddressForPage(address: string): string | null {
   return `${Array.from(local)[0]}${MASK_DOTS}@${domain}`;
 }
 
-function otherWaysOf(info: CatalogCategoryInfo | undefined) {
-  const channels = info?.channels ?? [];
+function otherWaysOf(registry: Registry, info: CatalogCategoryInfo | undefined) {
+  const has = (channel: string): boolean =>
+    info?.channels.includes(channel) === true && appHasChannel(registry, channel);
   return {
-    hasInAppChannel: channels.includes(IN_APP_CHANNEL_NAME),
-    hasPushChannel: channels.includes(DeliveryChannels.push),
+    hasInAppChannel: has(IN_APP_CHANNEL_NAME),
+    hasPushChannel: has(DeliveryChannels.push),
   };
 }
 
@@ -122,7 +127,11 @@ export const unsubscribePlanQuery = defineQueryHandler({
           ? [modeOf(entry, notificationType)]
           : categoryNotifications.map(({ name, entry: sibling }) => modeOf(sibling, name));
       const mode = modes.every((candidate) => candidate === "never") ? "never" : "immediate";
-      const teamDefault = teamDefaultFor(entry, channel, policies);
+      // Over the whole category like the write check, so the page never promises what it refuses.
+      const teamDefault =
+        categoryInfo === undefined
+          ? undefined
+          : categoryTeamDefault(categoryInfo, channel, policies);
       if (teamDefault?.locked === true && teamDefault.mode !== "never") {
         return { tenantId, state: "locked" };
       }
@@ -143,7 +152,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
       maskedAddress: address === null ? null : maskAddressForPage(address),
       linkTenantId: query.user.tenantId,
       topic,
-      ...otherWaysOf(categoryInfo),
+      ...otherWaysOf(ctx.registry, categoryInfo),
     };
   },
 });

@@ -171,9 +171,9 @@ function SettingsBody({
   const digest = data.categories.filter((category) => !isInstantCategory(category));
 
   const appHasInbox = data.appHasInbox !== false;
-  const appHasPush = data.categories.some((category) =>
-    hasChannel(category, DeliveryChannels.push),
-  );
+  const appHasPush =
+    data.appHasPush !== false &&
+    data.categories.some((category) => hasChannel(category, DeliveryChannels.push));
   const emailBlockedText = blockedNoticeText(data, selected, multi, t, names);
   const collectedTimes = collectedTimesText(data.collectedMail.hours, locale, t);
 

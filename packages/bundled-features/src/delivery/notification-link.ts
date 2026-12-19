@@ -67,16 +67,6 @@ export function notificationLinkOf(
   }
 }
 
-// For the proof page the person's target is all there is: the page the app maps it to, if any.
-export function linkOfTargetRef(
-  target: NotificationTargetRef,
-  tenantId: TenantId,
-  linkFor: NotificationLinkFor | undefined,
-  onMappingError: (error: unknown) => void,
-): string | undefined {
-  return notificationLinkOf({ url: undefined, target }, tenantId, linkFor, onMappingError);
-}
-
 // The part of a call's data.target kept on the attempt: spread into the run.
 export function targetOf(data: Record<string, unknown> | undefined): {
   readonly target?: NotificationTargetRef;

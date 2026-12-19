@@ -111,6 +111,8 @@ export type NotificationSettingsResult = {
   readonly always: readonly SecurityCategory[];
   /** Whether the app has the notifications list (channel inApp). Missing counts as yes, for a server that does not send it yet. */
   readonly appHasInbox?: boolean;
+  /** Whether the app sends to phones at all (channel push). Missing counts as yes, like `appHasInbox`. */
+  readonly appHasPush?: boolean;
   /** The fixed times of the collected email; `nextAtByTenant` maps an own tenant to its next send as an ISO instant. */
   readonly collectedMail: {
     /** Hours 0 to 23 in the time zone of the administration. */

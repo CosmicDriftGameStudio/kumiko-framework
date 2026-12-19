@@ -96,6 +96,10 @@ export function collectChannels(registry: Registry): DeliveryChannel[] {
   return collectExtensionOptions(registry, DELIVERY_CHANNEL_EXTENSION, isDeliveryChannelPlugin);
 }
 
+export function appHasChannel(registry: Registry, channelName: string): boolean {
+  return collectChannels(registry).some((channel) => channel.name === channelName);
+}
+
 export function createDeliveryService(options: DeliveryServiceOptions): DeliveryService {
   const {
     db,

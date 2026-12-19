@@ -366,7 +366,7 @@ export const deliveryWithdrawalsTable = pgTable(
 
 // A person is away from startsOn to endsOn and the notifications marked `substitute` also go to the
 // substitute. Whether someone is absent today is computed from these days, never stored. The days are
-// ISO text (YYYY-MM-DD) because the framework db entry does not export a calendar-day column.
+// ISO text (YYYY-MM-DD); they only ever compare with each other and with today's day as text.
 export const deliveryAbsenceEntity = createEntity({
   name: "delivery-absence",
   table: "read_delivery_absences",

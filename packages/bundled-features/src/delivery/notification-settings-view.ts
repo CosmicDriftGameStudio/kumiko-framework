@@ -132,9 +132,9 @@ export function categoryTeamDefault(
   channel: string,
   policies: readonly NotificationPolicyRow[],
 ): NotificationPolicyRow | undefined {
-  const first = info.notifications[0];
-  if (first === undefined || teamDefaultFor(first.entry, channel, policies) === undefined) {
-    return undefined;
-  }
+  const isBoundByTeam = info.notifications.some(
+    ({ entry }) => teamDefaultFor(entry, channel, policies) !== undefined,
+  );
+  if (!isBoundByTeam) return undefined;
   return policies.find((row) => row.category === info.category && row.channel === channel);
 }

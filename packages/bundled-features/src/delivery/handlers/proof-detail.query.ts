@@ -16,7 +16,7 @@ import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { hasUserFeature } from "../member-settings-data.ts";
 import { catalogEntryOf, proofKeepDaysOf } from "../notification-catalog.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
-import { linkOfTargetRef, type NotificationLinkFor } from "../notification-link.ts";
+import { type NotificationLinkFor, notificationLinkOf } from "../notification-link.ts";
 import {
   loadSubjects,
   type NotificationSubjectFor,
@@ -140,7 +140,7 @@ async function subjectNoteOf(
   const subject = subjects.get(subjectKeyOf(row));
   const tenantId = parseTenantId(row.tenantId);
   if (subject === undefined || tenantId === null) return null;
-  const href = linkOfTargetRef(target, tenantId, options.linkFor, (error) =>
+  const href = notificationLinkOf({ url: undefined, target }, tenantId, options.linkFor, (error) =>
     ctx.obs.log.warn(`delivery.proof link mapping failed: ${errorKindOf(error)}`),
   );
   return {

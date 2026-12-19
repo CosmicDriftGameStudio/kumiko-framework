@@ -69,6 +69,16 @@ const probe = defineFeature("ovw", (r) => {
     },
   });
   r.notification({
+    name: "updates-operator",
+    catalog: {
+      kind: "notice",
+      category: "updates",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
+      audience: "operator",
+    },
+  });
+  r.notification({
     name: "notice-a",
     catalog: {
       kind: "notice",
@@ -483,6 +493,18 @@ describe("setPreference for all memberships", () => {
     const operator = await overview(asUser(anna, tenantA, ["Member", "SystemAdmin"]));
     expect(operator.categories.map((c) => c.category)).toContain("ops");
     expect(operator.categories.map((c) => c.category)).not.toContain("mailed");
+  });
+
+  test("a SystemAdmin sees the team's lock although the topic's first notification is for operators", async () => {
+    const thomas = await person("Thomas Reihenfolge", [tenantD], ["TenantAdmin"]);
+    const olga = await person("Olga Reihenfolge", [tenantD]);
+    await setPolicy(asUser(thomas, tenantD, ["TenantAdmin"]), "updates", "when-unread", true);
+    const seen = await overview(asUser(olga, tenantD, ["Member", "SystemAdmin"]));
+    const email = seen.categories
+      .find((c) => c.category === "updates")
+      ?.perTenant[0]?.channels.find((c) => c.channel === "email");
+    expect(email).toMatchObject({ locked: true, teamDefault: "when-unread" });
+    expect(seen).toMatchObject({ appHasInbox: false, appHasPush: false });
   });
 
   test("writing a choice for a category without a switch is refused like an unknown one", async () => {

@@ -14,6 +14,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
+import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
@@ -44,14 +45,39 @@ const NOTICE = "unsub-cat:notify:deadline";
 const REMINDER = "unsub-cat:notify:deadline-reminder";
 const PLAIN = "unsub-cat:notify:plain";
 const SECURITY = "unsub-cat:notify:sign-in";
+const OPERATOR = "unsub-cat:notify:outage-operator";
 const probe = defineFeature("unsub-cat", (r) => {
   r.requires({ features: ["delivery"] });
   r.translations({
     keys: {
       "delivery.category.deadlines.label": { en: "Deadlines" },
       "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+      "delivery.category.outages.label": { en: "Outages" },
+      "delivery.category.outages.hint": { en: "When something is down." },
       "delivery.category.account.label": { en: "Account" },
       "delivery.category.account.hint": { en: "Sign-in and security." },
+    },
+  });
+  // The operator entry first on purpose: the team's lock must not depend on the order.
+  r.notification({
+    name: "outage-operator",
+    unsubscribe: true,
+    catalog: {
+      kind: "notice",
+      category: "outages",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
+      audience: "operator",
+    },
+  });
+  r.notification({
+    name: "outage",
+    unsubscribe: true,
+    catalog: {
+      kind: "notice",
+      category: "outages",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
     },
   });
   r.notification({
@@ -60,7 +86,7 @@ const probe = defineFeature("unsub-cat", (r) => {
     catalog: {
       kind: "notice",
       category: "deadlines",
-      channels: { inApp: "on", email: "on" },
+      channels: { inApp: "on", push: "on", email: "on" },
       timeToLiveMinutes: 24 * 60,
     },
   });
@@ -104,6 +130,7 @@ beforeAll(async () => {
       createUserFeature(),
       createTenantFeature(),
       createDeliveryFeature(),
+      createChannelInAppFeature(),
       probe,
     ],
     extraRoutes: [...createUnsubscribeRoutes({ secret: SECRET })],
@@ -147,10 +174,15 @@ async function person(displayName: string, memberOf: readonly TenantId[], roles 
   return { id, email };
 }
 
-const lockMail = async (adminId: string, tenantId: TenantId, locked: boolean) =>
+const lockMail = async (
+  adminId: string,
+  tenantId: TenantId,
+  locked: boolean,
+  category = "deadlines",
+) =>
   stack.http.writeOk(
     "delivery:write:set-policy",
-    { category: "deadlines", channel: "email", mode: "immediate", locked },
+    { category, channel: "email", mode: "immediate", locked },
     createTestUser({ id: adminId, tenantId, roles: ["TenantAdmin"] }),
   );
 
@@ -183,7 +215,7 @@ const LOCKED_OTHER_SENTENCE =
   "In another workspace these emails keep coming. That was set there for everyone.";
 const WORKS_ELSEWHERE_SENTENCE = "From your other workspaces you will no longer get them.";
 const WORKS_ELSEWHERE_DONE_SENTENCE = "From your other workspaces they no longer come.";
-// The probe category has the app but no phone channel, so only the app is promised.
+// The probe category may use app and phone, but this app mounts no push channel.
 const APP_ONLY_SENTENCE = "In the app everything stays as before.";
 const LOCKED_HERE_SENTENCE =
   "From this workspace these emails keep coming. That was set here for everyone.";
@@ -276,6 +308,21 @@ describe("the page names where the link works and where not", () => {
     expect(html).not.toContain(LOCKED_OTHER_SENTENCE);
     expect(html).not.toContain("You have been unsubscribed");
     expect(await prefRows(lonely.id, tenantA)).toHaveLength(0);
+  });
+
+  test("the link of an operator mail sees the team's lock on the topic it shares with members", async () => {
+    const thomas = await person("Thomas Betrieb", [tenantA], ["TenantAdmin"]);
+    const operator = await person("Olga Betrieb", [tenantA]);
+    await lockMail(thomas.id, tenantA, true, "outages");
+    const token = await tokenFor(operator.id, tenantA, OPERATOR);
+
+    for (const html of [
+      await (await openPage(token)).text(),
+      await (await confirmForm(token)).text(),
+    ]) {
+      expect(html).toContain("These emails keep coming");
+    }
+    expect(await prefRows(operator.id, tenantA)).toHaveLength(0);
   });
 
   test("the one-click request of a mail client still answers 200, and writes nothing where it is locked", async () => {
