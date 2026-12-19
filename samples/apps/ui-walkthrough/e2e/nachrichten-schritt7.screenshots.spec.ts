@@ -1,8 +1,9 @@
 // @runtime test
-// Step 7 of the notification work for the office manager: the proof of a mail, substitutes, the
-// sender. The team defaults per role and the menu are in notifications.screenshots.spec.ts, which
-// owns the team default they show. Runs only with SCREENSHOT_DIR set. One serial
-// file: the pictures build on the seeded mails of seed-delivery-admin and seed-notices.
+// Step 7 of the notification work for the office manager: the proof of a mail, substitutes and the
+// sender. Pictures of the team default and of Anna are in notifications.screenshots.spec.ts, which
+// runs at the same time, changes that default and signs her other devices out. Runs only with
+// SCREENSHOT_DIR set. One serial file: the pictures build on the seeded mails of
+// seed-delivery-admin and seed-notices.
 
 import {
   captureScreenshot,
@@ -25,15 +26,6 @@ const PHONE = { width: 390, height: 844 } as const;
 
 test.use({ locale: "de-DE", viewport: DESKTOP });
 test.describe.configure({ mode: "serial" });
-
-// The end of a substitute entry in the form's own format, relative to the day the pictures are taken.
-function daysFromToday(days: number): string {
-  return new Date(Date.now() + days * 24 * 3600 * 1000).toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
 
 async function signIn(page: Page, email: string, password: string): Promise<void> {
   const res = await page.request.post("/api/auth/login", { data: { email, password } });
@@ -130,20 +122,11 @@ test("proof of a mail that came back", async ({ page }) => {
   await shot(page, "nachweis-zurueck");
 });
 
-test("substitutes: list and new entry with the proposed substitute", async ({ page }) => {
+test("substitutes: the list", async ({ page }) => {
   await signInNotices(page, NOTICES_PEOPLE.thomas.email);
   await page.goto("/delivery-absences");
   await expect(page.getByText("Läuft").first()).toBeVisible();
   await shot(page, "vertretungen");
-  await signInNotices(page, NOTICES_PEOPLE.anna.email);
-  await page.goto("/delivery-absences");
-  await page.getByRole("button", { name: "Vertretung eintragen" }).first().click();
-  await expect(page.getByText("Wer ist weg")).toBeVisible();
-  await expect(page.getByText("Jonas Berger").first()).toBeVisible();
-  await expect(page.getByText("Ab heute heißt: gilt sofort.")).toBeVisible();
-  await shot(page, "vertretung-vorschlag");
-  await page.getByRole("textbox", { name: "bis (einschließlich)" }).fill(daysFromToday(10));
-  await shot(page, "vertretung-neu", true);
 });
 
 test("substitutes as a plain member", async ({ page }) => {

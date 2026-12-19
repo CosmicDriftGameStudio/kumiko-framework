@@ -49,6 +49,15 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.setViewportSize(DESKTOP);
 }
 
+// The end of a substitute entry in the form's own format, relative to the day the pictures are taken.
+function daysFromToday(days: number): string {
+  return new Date(Date.now() + days * 24 * 3600 * 1000).toLocaleDateString("de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
 type LoggedIn = { readonly userId: string; readonly csrf: string };
 
 async function login(request: APIRequestContext, email: string): Promise<LoggedIn> {
@@ -348,6 +357,22 @@ test("the team view of one role under the fixed default", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.evaluate(() => document.fonts.ready);
   await captureScreenshot(page, "team-rolle-handy");
+});
+
+test("a new substitute entry proposes a person", async ({ page }) => {
+  await login(page.request, NOTICES_PEOPLE.anna.email);
+  await page.goto("/delivery-absences");
+  await page.getByRole("button", { name: "Vertretung eintragen" }).first().click();
+  await expect(page.getByText("Wer ist weg")).toBeVisible();
+  await expect(page.getByText("Jonas Berger").first()).toBeVisible();
+  await expect(page.getByText("Ab heute heißt: gilt sofort.")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await captureScreenshot(page, "vertretung-vorschlag");
+  await page.getByRole("textbox", { name: "bis (einschließlich)" }).fill(daysFromToday(10));
+  await captureScreenshot(page, "vertretung-neu");
+  await page.setViewportSize(PHONE);
+  await page.evaluate(() => document.fonts.ready);
+  await captureScreenshot(page, "vertretung-neu-handy");
 });
 
 test("devices: three, one signed out", async ({ page, browser }) => {
