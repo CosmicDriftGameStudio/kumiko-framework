@@ -15,6 +15,7 @@ import {
   overridesOptOut,
   preferenceTypeNamesFor,
   proofKeepDaysOf,
+  teamDefaultFor,
 } from "../notification-catalog.ts";
 
 const NAME = "app:notify:thing";
@@ -94,6 +95,19 @@ describe("category preference type", () => {
       "category:things",
     ]);
     expect(preferenceTypeNamesFor([NAME], undefined)).toEqual([NAME]);
+  });
+});
+
+describe("teamDefaultFor", () => {
+  test("a stored default acts on mails to members only, nobody could lift it for the others", () => {
+    const stored = [policy("never", true)];
+    expect(teamDefaultFor(entry("notice"), "email", stored)).toEqual({
+      mode: "never",
+      locked: true,
+    });
+    for (const audience of ["address", "operator"] as const) {
+      expect(teamDefaultFor({ ...entry("notice"), audience }, "email", stored)).toBeUndefined();
+    }
   });
 });
 

@@ -32,6 +32,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery:write:apply-member-preference:field:notificationType": "Notification type",
   "delivery:write:apply-member-preference:field:channel": "Channel",
   "delivery:write:apply-member-preference:field:mode": "Delivery",
+  "delivery:write:apply-member-preference:field:isOperator": "Platform operator",
   "delivery.category.sign-in.label": "Sign-in codes and links",
   "delivery.category.sign-in.hint": "To sign in, to confirm something or to set a new password.",
   "delivery.category.account-access.label": "Changes to your access",
@@ -155,6 +156,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverAppOnly": "No email. You only see this in the app.",
   "delivery.settings.modeHint.neverPushOffNoInbox":
     "No email. Phone and tablet are off too: you will not get this at all.",
+  "delivery.settings.modeHint.neverMailOnly": "No email.",
   "delivery.settings.modeHint.neverNowhere": "No email. You will not get this at all.",
   "delivery.settings.teamHolds": "In the team: {mode}",
   "delivery.settings.differs": "Different",

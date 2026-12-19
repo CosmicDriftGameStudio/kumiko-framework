@@ -62,6 +62,8 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.account.hint": { en: "Sign-in and security." },
       "delivery.category.mailed.label": { en: "Mailed" },
       "delivery.category.mailed.hint": { en: "Goes to an address." },
+      "delivery.category.mixed.label": { en: "Mixed" },
+      "delivery.category.mixed.hint": { en: "To members and to an address." },
       "delivery.category.ops.label": { en: "Operations" },
       "delivery.category.ops.hint": { en: "For the operator." },
     },
@@ -108,6 +110,25 @@ const probe = defineFeature("ovw", (r) => {
     catalog: {
       kind: "notice",
       category: "mailed",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      audience: "address",
+    },
+  });
+  r.notification({
+    name: "mixed-member-a",
+    catalog: {
+      kind: "notice",
+      category: "mixed",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+  });
+  r.notification({
+    name: "mixed-address-a",
+    catalog: {
+      kind: "notice",
+      category: "mixed",
       channels: { email: "on" },
       timeToLiveMinutes: 60,
       audience: "address",
@@ -188,7 +209,7 @@ async function person(displayName: string, memberOf: readonly TenantId[], roles 
   return id;
 }
 
-type Mode = "immediate" | "when-unread" | "never";
+type Mode = "immediate" | "when-unread" | "collected" | "never";
 const asUser = (id: string, tenantId: TenantId, roles: string[] = ["Member"]) =>
   createTestUser({ id, tenantId, roles });
 
@@ -323,6 +344,17 @@ describe("own overview across administrations", () => {
 });
 
 describe("setPreference for all memberships", () => {
+  test("every mode offered for a topic that also mails an address can be saved, in each administration", async () => {
+    const anna = asUser(await person("Anna Gemischt", [tenantA, tenantB]), tenantA);
+    const mixed = (await overview(anna)).categories.find((c) => c.category === "mixed");
+    expect(mixed?.whenUnreadChannels).toContain("email");
+    expect(mixed?.collectedChannels).toContain("email");
+    for (const mode of ["when-unread", "collected"] as const) {
+      const result = await setOwn(anna, "category:mixed", mode, { scope: "all-memberships" });
+      expect(result.results?.map((entry) => entry.status)).toEqual(["written", "written"]);
+    }
+  });
+
   test("writes each own tenant on its own, skips the one with a stronger locked default and names who set it", async () => {
     const thomas = await person("Thomas Berger 2", [tenantA], ["TenantAdmin"]);
     const anna = await person("Anna Vier", [tenantA, tenantB]);

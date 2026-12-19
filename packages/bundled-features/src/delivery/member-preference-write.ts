@@ -1,5 +1,10 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import type { Registry, SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import type {
+  NotificationCatalogEntry,
+  Registry,
+  SessionUser,
+  TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
   FOLLOW_DEFAULT,
@@ -55,26 +60,18 @@ export function catalogEntriesOf(registry: Registry, notificationType: string) {
   return entry === undefined ? [] : [entry];
 }
 
-function whenUnreadAllowedFor(
-  registry: Registry,
-  notificationType: string,
-  channel: string,
-): boolean {
+// The settings page offers a mode by the entries that ask this person's setting, so the same ones decide here.
+function entriesDecidingMode(registry: Registry, notificationType: string, isOperator: boolean) {
   const entries = catalogEntriesOf(registry, notificationType);
-  return entries.length > 0 && entries.every((entry) => supportsWhenUnread(entry, channel));
+  return categoryOfPreferenceType(notificationType) === undefined
+    ? entries
+    : entries.filter((entry) => isSettingsEntryFor(entry, isOperator));
 }
 
-function collectedAllowedFor(
-  registry: Registry,
-  notificationType: string,
-  channel: string,
-): boolean {
-  const entries = catalogEntriesOf(registry, notificationType);
-  return (
-    entries.length > 0 &&
-    entries.every((entry) => supportsCollected(entry, channel, collectedMailHoursOf(registry)))
-  );
-}
+const allSupport = (
+  entries: readonly NotificationCatalogEntry[],
+  supports: (entry: NotificationCatalogEntry) => boolean,
+): boolean => entries.length > 0 && entries.every(supports);
 
 function kindOfType(registry: Registry, notificationType: string) {
   const category = categoryOfPreferenceType(notificationType);
@@ -105,6 +102,7 @@ export function categoryWithoutSettings(
 export function prepareMemberPreference(
   registry: Registry,
   choice: PreferenceChoice,
+  isOperator: boolean,
 ): PreparedPreference | WriteFailure {
   const requested = requestedModeOf(choice);
   if (requested === undefined) {
@@ -128,13 +126,22 @@ export function prepareMemberPreference(
   if (kind === "notice" && channel === IN_APP_CHANNEL_NAME && requested === "never") {
     return unprocessable(DeliveryErrors.inAppNoticeStays, "delivery.errors.inAppNoticeStays");
   }
-  if (requested === "when-unread" && !whenUnreadAllowedFor(registry, notificationType, channel)) {
+  const entries = entriesDecidingMode(registry, notificationType, isOperator);
+  if (
+    requested === "when-unread" &&
+    !allSupport(entries, (entry) => supportsWhenUnread(entry, channel))
+  ) {
     return unprocessable(
       DeliveryErrors.whenUnreadNotPossible,
       "delivery.errors.whenUnreadNotPossible",
     );
   }
-  if (requested === "collected" && !collectedAllowedFor(registry, notificationType, channel)) {
+  if (
+    requested === "collected" &&
+    !allSupport(entries, (entry) =>
+      supportsCollected(entry, channel, collectedMailHoursOf(registry)),
+    )
+  ) {
     return unprocessable(
       DeliveryErrors.collectedNotPossible,
       "delivery.errors.collectedNotPossible",

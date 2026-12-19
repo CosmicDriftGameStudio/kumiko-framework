@@ -65,7 +65,7 @@ const mailProbe = defineFeature("mail-language-probe", (r) => {
     resolve: async (userId: string) => `${userId}@mail.test`,
     // A mail that links its own page carries that address in `pageLink`.
     render: async (message) => ({
-      html: `<p>${String(message.data?.["pageLink"] ?? "x")}</p>`,
+      html: `<a href="${String(message.data?.["pageLink"] ?? "x")}">x</a>`,
       subject: "x",
     }),
     send: async (_address: string, message): Promise<ChannelResult> => {
@@ -355,6 +355,14 @@ describe("a catalog mail opens the app with one button", () => {
     });
     expect(mail).toBeDefined();
     expect(mail?.openInApp).toBeUndefined();
+  });
+
+  test("a link to another record that starts the same does not cost the button", async () => {
+    const mail = await mailWith("mail-language:notify:passthrough", {
+      target: loan,
+      pageLink: "https://app.test/loan/70",
+    });
+    expect(mail?.openInApp).toMatchObject({ url: "https://app.test/loan/7" });
   });
 
   test.each([

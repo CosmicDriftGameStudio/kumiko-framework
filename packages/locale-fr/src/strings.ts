@@ -4111,6 +4111,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery:write:apply-member-preference:field:notificationType": "Type de notification",
   "delivery:write:apply-member-preference:field:channel": "Canal",
   "delivery:write:apply-member-preference:field:mode": "Remise",
+  "delivery:write:apply-member-preference:field:isOperator": "Exploitant de la plateforme",
   "delivery.category.sign-in.label": "Codes et liens de connexion",
   "delivery.category.sign-in.hint":
     "Pour vous connecter, confirmer une action ou définir un nouveau mot de passe.",

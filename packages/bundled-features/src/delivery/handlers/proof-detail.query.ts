@@ -140,7 +140,9 @@ async function subjectNoteOf(
   const subject = subjects.get(subjectKeyOf(row));
   const tenantId = parseTenantId(row.tenantId);
   if (subject === undefined || tenantId === null) return null;
-  const href = linkOfTargetRef(target, tenantId, options.linkFor);
+  const href = linkOfTargetRef(target, tenantId, options.linkFor, (error) =>
+    ctx.obs.log.warn(`delivery.proof link mapping failed: ${errorKindOf(error)}`),
+  );
   return {
     key: "delivery.proof.subject",
     params: { subject },

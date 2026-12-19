@@ -10,6 +10,7 @@ import {
   isWeaker,
   latestCollectedAt,
   type NotificationSettingsResult,
+  neverMailHintKey,
   type SettingsChannelState,
   strongerMode,
   viewOfCell,
@@ -128,6 +129,38 @@ describe("agoText", () => {
   test("is empty without a moment", () => {
     expect(agoOf(null)).toBe("");
     expect(agoOf("not a date")).toBe("");
+  });
+});
+
+describe("neverMailHintKey", () => {
+  const hintOf = (channels: readonly string[], push: "on" | "off" | "none", appHasInbox = true) =>
+    neverMailHintKey(
+      {
+        category: "requests",
+        kind: "notice",
+        labelKey: "requests.label",
+        hintKey: "requests.hint",
+        channels,
+        whenUnreadChannels: [],
+        collectedChannels: [],
+        rings: false,
+        perTenant: [],
+      },
+      push,
+      appHasInbox,
+    ).replace("delivery.settings.modeHint.", "");
+
+  test("names the app only for a category that shows there", () => {
+    expect(hintOf(["inApp", "email"], "none")).toBe("neverAppOnly");
+    expect(hintOf(["inApp", "push", "email"], "off")).toBe("neverPushOff");
+    expect(hintOf(["push", "email"], "off")).toBe("neverPushOffNoInbox");
+    expect(hintOf(["inApp", "email"], "none", false)).toBe("neverNowhere");
+  });
+
+  test("promises neither silence nor the app when a chat channel still delivers", () => {
+    expect(hintOf(["email", "telegram"], "none")).toBe("neverMailOnly");
+    expect(hintOf(["email", "telegram"], "none", false)).toBe("neverMailOnly");
+    expect(hintOf(["push", "email", "telegram"], "off")).toBe("neverMailOnly");
   });
 });
 

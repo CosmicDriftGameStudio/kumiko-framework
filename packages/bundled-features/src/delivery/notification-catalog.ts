@@ -207,13 +207,18 @@ export function supportsCollected(
   );
 }
 
-// Team defaults exist for the mail channel of notices and alarms only.
+// Team defaults exist for the mail channel of notices and alarms to members only: for other mails
+// nobody can set or lift one, so a default stored earlier must not act on them.
 export function teamDefaultFor(
   entry: NotificationCatalogEntry,
   channelName: string,
   policies: readonly NotificationPolicyRow[],
 ): TeamDefault | undefined {
-  if (channelName !== EMAIL_CHANNEL_NAME || (entry.kind !== "notice" && entry.kind !== "alarm")) {
+  if (
+    channelName !== EMAIL_CHANNEL_NAME ||
+    (entry.kind !== "notice" && entry.kind !== "alarm") ||
+    !isMemberEntry(entry)
+  ) {
     return undefined;
   }
   const policy = resolveDefaultForRoles(policies, entry.category, channelName, []);

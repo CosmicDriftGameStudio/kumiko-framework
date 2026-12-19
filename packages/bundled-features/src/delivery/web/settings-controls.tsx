@@ -17,8 +17,6 @@ import { setterIsPerson } from "./settings-model.ts";
 
 const MIXED_VALUE = "mixed";
 
-export type PushState = "off" | "on" | "none";
-
 export function useModeLabel(): (mode: DeliveryMode) => string {
   const t = useTranslation();
   return (mode) => t(MODE_LABEL_KEYS[mode]);
@@ -153,19 +151,6 @@ function ControlRow({
   );
 }
 
-// Only promises what exists: the notifications list and the phone are named when the app has them.
-function neverHintKey(pushState: PushState, appHasInbox: boolean): string {
-  if (pushState === "on") return "delivery.settings.modeHint.neverPushOn";
-  if (pushState === "off") {
-    return appHasInbox
-      ? "delivery.settings.modeHint.neverPushOff"
-      : "delivery.settings.modeHint.neverPushOffNoInbox";
-  }
-  return appHasInbox
-    ? "delivery.settings.modeHint.neverAppOnly"
-    : "delivery.settings.modeHint.neverNowhere";
-}
-
 /** The mail choice: Immediately, Only if unread or Together in one email (where the category can wait) or Never, each with its consequence. */
 export function EmailChoice({
   id,
@@ -176,8 +161,7 @@ export function EmailChoice({
   whenUnreadPossible,
   collectedPossible,
   collectedTimes,
-  pushState,
-  appHasInbox,
+  neverHintKey,
   busy,
   onChange,
 }: {
@@ -190,8 +174,7 @@ export function EmailChoice({
   readonly collectedPossible: boolean;
   /** The fixed send times as text for one sentence ("9:00 und 15:00"). */
   readonly collectedTimes: string;
-  readonly pushState: PushState;
-  readonly appHasInbox: boolean;
+  readonly neverHintKey: string;
   readonly busy: boolean;
   readonly onChange: (mode: DeliveryMode) => void;
 }): ReactNode {
@@ -208,7 +191,7 @@ export function EmailChoice({
     }
     if (mode === "collected")
       return t("delivery.settings.modeHint.collectedList", { times: collectedTimes });
-    return t(neverHintKey(pushState, appHasInbox));
+    return t(neverHintKey);
   };
   const options = [
     ...(view.mode === null

@@ -50,6 +50,7 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverAppOnly": "Sin correo. Solo lo ves en la aplicación.",
   "delivery.settings.modeHint.neverPushOffNoInbox":
     "Sin correo. Móvil y tableta también están desactivados: no te enterarás de esto.",
+  "delivery.settings.modeHint.neverMailOnly": "Sin correo.",
   "delivery.settings.modeHint.neverNowhere": "Sin correo. No te enterarás de esto.",
   "delivery.settings.teamHolds": "En el equipo rige: {mode}",
   "delivery.settings.differs": "Distinto",

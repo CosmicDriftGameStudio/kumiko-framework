@@ -6,6 +6,8 @@ import {
   type DeliveryMode,
   isWeaker,
   MODE_LABEL_KEYS,
+  neverMailHintKey,
+  type PushState,
   type SettingsCategory,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -18,21 +20,13 @@ import { CHANNEL_EMAIL } from "./model.ts";
 import { Note, PlainLine } from "./parts.tsx";
 import { currentValueOf, lockNoteOf } from "./settings-text.ts";
 
-export type PushState = "off" | "on" | "none";
-
-function neverHintKey(pushState: PushState): string {
-  if (pushState === "off") return "delivery.settings.modeHint.neverPushOff";
-  return pushState === "on"
-    ? "delivery.settings.modeHint.neverPushOn"
-    : "delivery.settings.modeHint.neverAppOnly";
-}
-
 /** The mail choice of one category: right away, only if unread, collected into fixed-time mails, or never, each with its consequence. */
 export function MailChoicePage({
   category,
   entries,
   view,
   pushState,
+  appHasInbox,
   collectedHours,
   busy,
   onPick,
@@ -41,6 +35,7 @@ export function MailChoicePage({
   readonly entries: readonly CellEntry[];
   readonly view: CellView;
   readonly pushState: PushState;
+  readonly appHasInbox: boolean;
   /** Hours of the day (0 to 23) at which the collected mail goes out. */
   readonly collectedHours: readonly number[];
   readonly busy: boolean;
@@ -64,7 +59,7 @@ export function MailChoicePage({
         times: collectedTimesText(collectedHours, locale, t),
       });
     }
-    return t(neverHintKey(pushState));
+    return t(neverMailHintKey(category, pushState, appHasInbox));
   };
   // Under a fixed default the weaker options stay in the list, locked, so the person sees why.
   const options = DELIVERY_MODES.filter(

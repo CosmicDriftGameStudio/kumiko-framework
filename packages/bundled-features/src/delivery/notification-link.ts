@@ -72,8 +72,9 @@ export function linkOfTargetRef(
   target: NotificationTargetRef,
   tenantId: TenantId,
   linkFor: NotificationLinkFor | undefined,
+  onMappingError: (error: unknown) => void,
 ): string | undefined {
-  return notificationLinkOf({ url: undefined, target }, tenantId, linkFor, () => undefined);
+  return notificationLinkOf({ url: undefined, target }, tenantId, linkFor, onMappingError);
 }
 
 // The part of a call's data.target kept on the attempt: spread into the run.

@@ -45,9 +45,9 @@ export function appPageOf(args: {
   );
 }
 
-// The mail already links the page when its finished HTML holds the address, as written or escaped.
+// The whole attribute, not the bare address: ".../loan/7" also starts ".../loan/70".
 function linksTo(rendered: RenderedMessage, url: string): boolean {
-  return rendered.html.includes(url) || rendered.html.includes(escapeHtmlAttr(url));
+  return [url, escapeHtmlAttr(url)].some((address) => rendered.html.includes(`href="${address}"`));
 }
 
 // Rendered a second time with the button only when the first mail does not link the page itself.

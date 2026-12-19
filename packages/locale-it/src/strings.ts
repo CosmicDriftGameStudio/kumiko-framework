@@ -4074,6 +4074,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery:write:apply-member-preference:field:notificationType": "Tipo di notifica",
   "delivery:write:apply-member-preference:field:channel": "Canale",
   "delivery:write:apply-member-preference:field:mode": "Consegna",
+  "delivery:write:apply-member-preference:field:isOperator": "Gestore della piattaforma",
   "delivery.category.sign-in.label": "Codici e link di accesso",
   "delivery.category.sign-in.hint":
     "Per accedere, confermare qualcosa o impostare una nuova password.",

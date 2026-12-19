@@ -87,6 +87,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   [handlerFieldLabelKey(H.applyMemberPreference, "notificationType")]: { en: "Notification type" },
   [handlerFieldLabelKey(H.applyMemberPreference, "channel")]: { en: "Channel" },
   [handlerFieldLabelKey(H.applyMemberPreference, "mode")]: { en: "Delivery" },
+  [handlerFieldLabelKey(H.applyMemberPreference, "isOperator")]: { en: "Platform operator" },
   [handlerTitleKey(H.setPolicy)]: { en: "Set team default for a notification category" },
   [handlerFieldLabelKey(H.setPolicy, "category")]: { en: "Category" },
   [handlerFieldLabelKey(H.setPolicy, "channel")]: { en: "Channel" },
@@ -224,6 +225,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.modeHint.neverPushOffNoInbox": {
     en: "No email. Phone and tablet are off too: you will not get this at all.",
   },
+  "delivery.settings.modeHint.neverMailOnly": { en: "No email." },
   "delivery.settings.modeHint.neverNowhere": { en: "No email. You will not get this at all." },
   "delivery.settings.teamHolds": { en: "In the team: {mode}" },
   "delivery.settings.modeHint.locked": { en: "Locked because it is fixed." },

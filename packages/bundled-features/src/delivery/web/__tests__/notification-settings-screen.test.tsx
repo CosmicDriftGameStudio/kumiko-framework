@@ -116,13 +116,13 @@ function fakeServer(options: {
       category(
         "action",
         "notice",
-        options.withPush === false ? ["in-app", "email"] : ["in-app", "push", "email"],
+        options.withPush === false ? ["inApp", "email"] : ["inApp", "push", "email"],
         ["email"],
       ),
       category(
         "reminder",
         "notice",
-        options.withPush === false ? ["in-app", "email"] : ["in-app", "push", "email"],
+        options.withPush === false ? ["inApp", "email"] : ["inApp", "push", "email"],
         ["email"],
       ),
       category("briefing", "notice", ["email"], []),

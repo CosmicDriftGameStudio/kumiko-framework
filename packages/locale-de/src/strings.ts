@@ -4067,6 +4067,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery:write:apply-member-preference:field:notificationType": "Benachrichtigungsart",
   "delivery:write:apply-member-preference:field:channel": "Kanal",
   "delivery:write:apply-member-preference:field:mode": "Zustellung",
+  "delivery:write:apply-member-preference:field:isOperator": "Betreiber der Plattform",
   "delivery.category.sign-in.label": "Anmeldecodes und Links",
   "delivery.category.sign-in.hint": "Zum Anmelden, zum Bestätigen und für ein neues Passwort.",
   "delivery.category.account-access.label": "Änderungen an deinem Zugang",

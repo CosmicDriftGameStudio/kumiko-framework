@@ -46,6 +46,8 @@ export function preferenceTypeOfCategory(category: string): string {
 }
 
 const EMAIL_CHANNEL = "email";
+const PUSH_CHANNEL = "push";
+const IN_APP_CHANNEL = "inApp";
 
 /** Who set a team default. "removed" covers a deleted or anonymised person and a default without author. */
 export type PolicySetter =
@@ -171,6 +173,32 @@ export function entriesOf(
 
 export function hasChannel(category: SettingsCategory, channel: string): boolean {
   return category.channels.includes(channel);
+}
+
+/** State of the phone for one category: "none" when it has no push channel. */
+export type PushState = "off" | "on" | "none";
+
+const CHANNELS_NAMED_IN_HINT: readonly string[] = [EMAIL_CHANNEL, PUSH_CHANNEL, IN_APP_CHANNEL];
+
+/** What choosing Never for the mail means. Only ways this category really uses are named; with one the text does not know (a chat channel) it stays with "No email". */
+export function neverMailHintKey(
+  category: SettingsCategory,
+  pushState: PushState,
+  appHasInbox: boolean,
+): string {
+  if (pushState === "on") return "delivery.settings.modeHint.neverPushOn";
+  if (category.channels.some((channel) => !CHANNELS_NAMED_IN_HINT.includes(channel))) {
+    return "delivery.settings.modeHint.neverMailOnly";
+  }
+  const isInInbox = appHasInbox && hasChannel(category, IN_APP_CHANNEL);
+  if (pushState === "off") {
+    return isInInbox
+      ? "delivery.settings.modeHint.neverPushOff"
+      : "delivery.settings.modeHint.neverPushOffNoInbox";
+  }
+  return isInInbox
+    ? "delivery.settings.modeHint.neverAppOnly"
+    : "delivery.settings.modeHint.neverNowhere";
 }
 
 // Mail-only categories and marketing by mail are plain mail switches; everything with another channel is a row with a switch per channel.
