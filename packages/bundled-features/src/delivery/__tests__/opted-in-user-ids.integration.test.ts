@@ -24,6 +24,8 @@ import { upsertPreference } from "../upsert-preference.ts";
 const DIGEST_TYPE = "app:notify:daily-digest";
 const FORMER_DIGEST_TYPE = "app:notify:digest";
 const INVOICE_TYPE = "app:notify:invoice-ready";
+const BRIEFING_TYPE = "app:notify:briefing";
+const BRIEFING_CATEGORY = "category:daily-briefing";
 
 const tenantA = testTenantId(931);
 const tenantB = testTenantId(932);
@@ -34,6 +36,15 @@ const appFeature = defineFeature("app", (r) => {
   r.requires({ features: ["delivery"] });
   r.notification({ name: "daily-digest", renamedFrom: [FORMER_DIGEST_TYPE] });
   r.notification({ name: "invoice-ready" });
+  r.notification({
+    name: "briefing",
+    catalog: {
+      kind: "alarm",
+      category: "daily-briefing",
+      channels: { email: "off" },
+      timeToLiveMinutes: 60,
+    },
+  });
 });
 
 let stack: TestStack;
@@ -123,6 +134,16 @@ describe("delivery:query:opted-in-user-ids", () => {
     );
 
     expect((await optedIn(INVOICE_TYPE, "webhook")).userIds).toEqual([stayingId]);
+  });
+
+  test("a choice for the whole category counts unless the notification has its own", async () => {
+    await setPreference(tenantA, "cat-on", BRIEFING_CATEGORY, "email", true);
+    await setPreference(tenantA, "cat-off", BRIEFING_CATEGORY, "email", false);
+    await setPreference(tenantA, "cat-on-own-off", BRIEFING_CATEGORY, "email", true);
+    await setPreference(tenantA, "cat-on-own-off", BRIEFING_TYPE, "email", false);
+    await setPreference(tenantA, "cat-off-own-on", BRIEFING_CATEGORY, "email", false);
+    await setPreference(tenantA, "cat-off-own-on", BRIEFING_TYPE, "email", true);
+    expect((await optedIn(BRIEFING_TYPE, "email")).userIds).toEqual(["cat-off-own-on", "cat-on"]);
   });
 
   test("a wildcard row never counts as opt-in and the wildcard is refused as a type", async () => {
