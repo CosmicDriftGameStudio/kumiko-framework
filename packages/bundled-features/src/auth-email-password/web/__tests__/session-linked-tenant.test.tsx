@@ -292,8 +292,11 @@ describe("a link from a mail into another administration asks before it switches
     },
   );
 
-  test("an app without a page for the second factor says the switch failed", async () => {
-    pendingFactor = { mfaRequired: true, challengeToken: "c" };
+  test.each([
+    ["an app without a page for the second factor", { mfaRequired: true, challengeToken: "c" }],
+    ["an answer that asks for a factor but brings no token", { mfaSetupRequired: true }],
+  ])("%s says the switch failed", async (_name, factor) => {
+    pendingFactor = factor;
     await openAndWaitForQuestion();
     fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
     await screen.findByText("The switch did not work. Please try again.");

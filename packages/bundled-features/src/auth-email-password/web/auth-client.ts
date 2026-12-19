@@ -398,6 +398,10 @@ export async function switchTenant(tenantId: string): Promise<void> {
       preauthSetupToken: body["preauthSetupToken"],
     });
   }
+  // Still in the old tenant, and nothing to continue with: not a switch.
+  if (body["mfaRequired"] === true || body["mfaSetupRequired"] === true) {
+    throw new Error("switch-tenant needs a second factor but sent no token");
+  }
 }
 
 // POST /api/query → user:query:user:me. Returns profile data (email,
