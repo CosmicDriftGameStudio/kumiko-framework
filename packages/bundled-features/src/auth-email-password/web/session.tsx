@@ -15,7 +15,7 @@ import {
   hasUnsavedInput,
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
-import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import { readCsrfToken, setActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
 import {
   clearNavCollapseState,
   clearRememberedListState,
@@ -23,6 +23,7 @@ import {
   NotificationTenantSwitchContext,
 } from "@cosmicdrift/kumiko-renderer/web";
 import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import { NOTIFICATION_TENANT_PARAM } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   createContext,
@@ -56,6 +57,12 @@ export type SessionBootstrapFailure = {
   readonly failedAtEpochMs: number;
 };
 
+/** A link from a mail named an administration other than the active one the person belongs to.
+ *  The app waits behind a question until the person chose. */
+export type LinkedTenantPrompt = {
+  readonly tenantId: string;
+};
+
 export type SessionState = {
   readonly status: SessionStatus;
   readonly user: CurrentUserProfile | null;
@@ -84,6 +91,8 @@ export type SessionState = {
   readonly confirmSignInMethod?: SignInMethod | undefined;
   /** The person signed in again, but the new session could not be read; the window says so. */
   readonly confirmSignInFailed?: boolean;
+  /** Set while the page waits for the person to decide about a mail link into another administration. */
+  readonly linkedTenantPrompt?: LinkedTenantPrompt | undefined;
 };
 
 export type SessionApi = SessionState & {
@@ -99,6 +108,11 @@ export type SessionApi = SessionState & {
   /** Asks the person to sign in again over the kept app. Whoever renders the window registers it
    *  with useFreshSignInHandler; without a window nobody could answer. */
   readonly confirmSignIn?: FreshSignInHandler;
+  /** Switches the session to the administration the mail link named, then reloads the page on the link's
+   *  address. Rejects when the server refuses the switch; the question stays open then. */
+  readonly switchToLinkedTenant?: () => Promise<void>;
+  /** Drops the question and shows the page in the administration the person is already in. */
+  readonly stayInActiveTenant?: () => void;
 };
 
 // Exported so screens that render on BOTH authenticated and anonymous public
@@ -231,6 +245,23 @@ async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionStat
   return refresh();
 }
 
+// A link from a mail names the administration its page belongs to. The parameter is removed from the
+// address at once, so a later reload cannot ask again. Switching is the person's decision: the cookie
+// is shared by every tab, and a tab of the other administration would otherwise write into the wrong one.
+function askAboutLinkedTenant(state: SessionState): SessionState {
+  if (state.status !== "authenticated" || typeof location === "undefined") return state;
+  const url = new URL(location.href);
+  const linkedTenantId = url.searchParams.get(NOTIFICATION_TENANT_PARAM);
+  if (linkedTenantId === null) return state;
+  url.searchParams.delete(NOTIFICATION_TENANT_PARAM);
+  window.history.replaceState(window.history.state, "", url.href);
+  const isOtherMembership =
+    linkedTenantId !== state.activeTenantId &&
+    state.tenants.some((tenant) => tenant.tenantId === linkedTenantId);
+  if (!isOtherMembership) return state;
+  return { ...state, linkedTenantPrompt: { tenantId: linkedTenantId } };
+}
+
 export function SessionProvider({
   children,
   postLogoutUrl,
@@ -290,7 +321,7 @@ export function SessionProvider({
     const openPageIdentity = confirmedPageIdentityRef.current;
     if (openPageIdentity !== null) return refreshOpenPage(openPageIdentity);
     try {
-      const next = await refresh();
+      const next = askAboutLinkedTenant(await refresh());
       const kept = keptIdentityRef.current;
       if (kept !== null && next.status === "authenticated") {
         keptIdentityRef.current = null;
@@ -300,7 +331,15 @@ export function SessionProvider({
           return;
         }
       }
-      setState(next);
+      // A later refresh (sign-in, MFA) finds the parameter already removed; the open question stays.
+      setState((prev) =>
+        next.linkedTenantPrompt === undefined &&
+        prev.linkedTenantPrompt !== undefined &&
+        next.status === "authenticated" &&
+        next.activeTenantId === prev.activeTenantId
+          ? { ...next, linkedTenantPrompt: prev.linkedTenantPrompt }
+          : next,
+      );
     } catch (err) {
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
@@ -378,6 +417,7 @@ export function SessionProvider({
 
   const logout = useCallback<SessionApi["logout"]>(async () => {
     await logoutApi();
+    setActiveTenantId(null);
     // The reload below would hide the identity change from the list-state boot.
     clearRememberedListState();
     clearNavCollapseState();
@@ -422,6 +462,22 @@ export function SessionProvider({
     [state.activeTenantId],
   );
 
+  const switchToLinkedTenant = useCallback(async () => {
+    const prompt = latestStateRef.current.linkedTenantPrompt;
+    if (prompt === undefined) return;
+    await switchTenantApi(prompt.tenantId);
+    if (typeof window !== "undefined") window.location.reload();
+  }, []);
+
+  const stayInActiveTenant = useCallback(() => {
+    setState((prev) => ({ ...prev, linkedTenantPrompt: undefined }));
+  }, []);
+
+  // Set while rendering, not in an effect: the app below fires its first requests in effects that
+  // run before any effect of this provider. Idempotent, so a repeated render does no harm. A switch
+  // leaves it alone: until the reload this page still belongs to the administration it was opened in.
+  setActiveTenantId(state.status === "authenticated" ? state.activeTenantId : null);
+
   const api: SessionApi = {
     ...state,
     login,
@@ -430,6 +486,8 @@ export function SessionProvider({
     refresh: doRefresh,
     cancelSignInConfirmation,
     confirmSignIn,
+    switchToLinkedTenant,
+    stayInActiveTenant,
   };
   // Keyed on the primitives, not the profile object: every refresh (tenant
   // switch, session bootstrap retry) builds a new profile object, and a new

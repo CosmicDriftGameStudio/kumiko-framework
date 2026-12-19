@@ -1020,6 +1020,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.cap.exceeded": "Limit reached. Upgrade your plan or wait for the next period.",
     "errors.download.urlMissing": "Download unavailable — please try again.",
     "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
+    "auth.errors.tenantMismatch":
+      "In another tab you switched to a different workspace. Nothing was saved here. Switch back or reload the page.",
     "dispatcher.errors.network": "Network error. Please check your connection and try again.",
     "dispatcher.errors.aborted": "Request was cancelled.",
   },

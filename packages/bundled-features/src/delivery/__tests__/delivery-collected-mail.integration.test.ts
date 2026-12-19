@@ -711,7 +711,9 @@ describe("the link of a line", () => {
     await queueItem(userId, { title: "Case seven", target });
     transport.sent.length = 0;
     await runCollection(AFTER_NINE, tenantId, linkFor);
-    expect(mailsTo(userId)[0]?.html).toContain('href="https://app.test/cases/7"');
+    expect(mailsTo(userId)[0]?.html.replaceAll("&#x3D;", "=")).toContain(
+      `href="https://app.test/cases/7?notificationTenant=${tenantId}"`,
+    );
   });
 
   test("a url of the notification wins over the option", async () => {
@@ -1340,7 +1342,9 @@ describe("a type with its own email template", () => {
     transport.sent.length = 0;
     await runCollection(AFTER_NINE, tenantId, (t) => `https://app.test/${t.screenId}`);
     const html = mailsTo(userId)[0]?.html ?? "";
-    expect(html).toContain('href="https://app.test/contracts:screen:detail"');
+    expect(html.replaceAll("&#x3D;", "=")).toContain(
+      `href="https://app.test/contracts:screen:detail?notificationTenant=${tenantId}"`,
+    );
     expect(html).not.toContain("undefined");
     expect(html).not.toContain("Shown in the list");
     return html;

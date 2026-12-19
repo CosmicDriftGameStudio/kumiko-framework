@@ -375,7 +375,9 @@ function projectScreens(
 ): ScreenDefinition[] {
   return Object.entries(screens).map(([shortId, screen]) => {
     assertValidScreenMultilineRows(featureName, shortId, screen);
-    if (screen.type === "configEdit") return projectConfigEditScreen(screen, encryptedConfigKeyQns);
+    if (screen.type === "configEdit") {
+      return projectConfigEditScreen(screen, encryptedConfigKeyQns, registry);
+    }
     if (screen.type === "projectionList") return projectProjectionListScreen(screen, registry);
     if (screen.type === "entityList") {
       const projected = withoutUndefinedTableExport(
@@ -489,7 +491,9 @@ function collectEncryptedConfigKeyQns(registry: Registry): ReadonlySet<string> {
 function projectConfigEditScreen(
   screen: ConfigEditScreenDefinition,
   encryptedConfigKeyQns: ReadonlySet<string>,
+  registry: Registry,
 ): ConfigEditScreenDefinition {
+  const withoutUnmountedActions = withoutActionsOfUnmountedFeatures(screen, registry);
   let fields: Record<string, FieldDefinition> | undefined;
   for (const [fieldName, field] of Object.entries(screen.fields)) {
     const qualified = screen.configKeys[fieldName];
@@ -499,7 +503,22 @@ function projectConfigEditScreen(
     fields ??= { ...screen.fields };
     fields[fieldName] = { ...field, writeOnly: true };
   }
-  return fields === undefined ? screen : { ...screen, fields };
+  return fields === undefined ? withoutUnmountedActions : { ...withoutUnmountedActions, fields };
+}
+
+// A button whose handler cannot work in this app is not offered at all.
+function withoutActionsOfUnmountedFeatures(
+  screen: ConfigEditScreenDefinition,
+  registry: Registry,
+): ConfigEditScreenDefinition {
+  if (screen.actions === undefined) return screen;
+  const actions = screen.actions
+    .filter(
+      (action) =>
+        action.requiresFeature === undefined || registry.features.has(action.requiresFeature),
+    )
+    .map(({ requiresFeature: _requiresFeature, ...action }) => action);
+  return { ...screen, actions };
 }
 
 function projectProjectionListScreen(

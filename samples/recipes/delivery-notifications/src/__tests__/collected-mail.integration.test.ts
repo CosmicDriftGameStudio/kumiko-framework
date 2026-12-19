@@ -189,7 +189,7 @@ describe("collected mail", () => {
     expect(emailTransport.sent[0]?.html).toContain("Water damage in unit 4");
     // it opens its record in the app, and the log names what it concerns
     expect(emailTransport.sent[0]?.html).toContain(
-      'href="https://app.example.com/deadline?id=d-water"',
+      `href="https://app.example.com/deadline?id=d-water&amp;notificationTenant=${TENANT}"`,
     );
     await waitFor(async () => {
       const log = await stack.http.queryOk<{

@@ -143,6 +143,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "documentDesigner.mail.testMail.hint":
     "Versand über den normalen Zustellweg des Mandanten an Ihre eigene Adresse.",
   "documentDesigner.mail.testMail.sent": "Test-Mail an Ihre Adresse gesendet: {subject}",
+  "auth.errors.tenantMismatch":
+    "In einem anderen Tab haben Sie zu einer anderen Verwaltung gewechselt. Hier wurde nichts gespeichert. Wechseln Sie zurück oder laden Sie die Seite neu.",
+  "auth.linkedTenant.body":
+    "Sie arbeiten gerade in {current}. Zum Öffnen wechseln Sie die Verwaltung.",
+  "auth.linkedTenant.bodyUnnamed": "Zum Öffnen wechseln Sie die Verwaltung.",
+  "auth.linkedTenant.switchFailed":
+    "Der Wechsel hat nicht geklappt. Versuchen Sie es bitte noch einmal.",
   "auth.errors.accountRestricted":
     "Konto nach Art. 18 DSGVO eingeschränkt. Heben Sie die Einschränkung auf, um sich wieder anzumelden.",
   "auth.errors.invalidInviteToken":

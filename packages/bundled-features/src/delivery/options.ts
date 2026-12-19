@@ -20,6 +20,7 @@ export type DeliveryFeatureOptions = {
   // Page of the app for the in-app target of a notification: the link of its line in the collected
   // mail, the "Open in the app" button of a single mail to a person with an account, and the link
   // of the proof page. A `data.url` of the notification wins; only an absolute https address counts.
+  // The framework adds the administration, and the web session switches there when the link is opened.
   readonly notificationLinkFor?: NotificationLinkFor;
   // Short name of the record a notification is about ("Loan Nordstrasse 4"), shown under
   // "Deliveries" and on the proof page. Called at most once per target and page, with a database

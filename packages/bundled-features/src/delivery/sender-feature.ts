@@ -111,6 +111,7 @@ const senderScreen: ConfigEditScreenDefinition = {
     {
       id: "send-test",
       handler: DeliveryHandlers.sendSenderTest,
+      requiresFeature: "template-resolver",
       label: "delivery.sender.test.label",
       description: "delivery.sender.test.description",
       buttonLabel: "delivery.sender.test.button",

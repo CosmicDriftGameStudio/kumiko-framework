@@ -1,0 +1,46 @@
+---
+"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-types": patch
+"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-renderer": patch
+"@cosmicdrift/kumiko-locale-de": patch
+"@cosmicdrift/kumiko-locale-es": patch
+"@cosmicdrift/kumiko-locale-fr": patch
+"@cosmicdrift/kumiko-locale-it": patch
+---
+
+A link from a mail into the app (`notificationLinkFor`) now opens the page in the administration it belongs to, after one question. Before, a person with several administrations landed in the one they were last signed in to and found nothing there.
+
+The browser sends the administration it was opened in (`X-Tenant`) with every request that carries the session cookie. A tab that is out of date after a switch in another tab is refused with a clear message instead of saving into the wrong administration. The sender settings offer the test mail only where mail templates exist, and a broadcast recipient of a deleted administration shows "Deleted workspace" instead of an empty text.
+
+<!-- kumiko-changes
+feature: delivery
+type: fix
+title: A mail's link into the app asks before it opens another administration
+detail: The address an app returns from `notificationLinkFor` gets the query parameter `notificationTenant`. `SessionProvider` reads it when the page loads or after the sign-in and removes it from the address. If it names another administration of the person, the app is not shown yet: a page says "Diese Seite gehört zu {name}", names the administration the person works in, and offers "Zu {name} wechseln" and "In {name} bleiben". Switching signs the session over and loads the address again; staying shows the app as it is. A `data.url` of the call stays as it is.
+migration: None for apps that use `SessionProvider`. Tests that compare the whole address of the button, of a line of the collected mail or of the proof page need the parameter.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Requests with the session cookie name the administration they were opened in
+detail: `SessionProvider` tells the HTTP dispatcher the active administration once the session is loaded. The dispatcher (queries, writes, stream), file upload and download, the xlsx export and the content-tree requests then send `X-Tenant`. The server already refuses a cookie request whose `X-Tenant` differs from the session (`tenant_mismatch`), so a tab that is out of date after a switch in another tab saves nothing into the wrong administration; the message `auth.errors.tenantMismatch` is shown in forms and lists and the input stays. No header is sent when signed out, before the session has loaded, or on public pages.
+migration: Apps with their own dispatcher or their own `fetch` calls that send the CSRF header should add `activeTenantHeader()` from `@cosmicdrift/kumiko-renderer/live` to those requests, or they get `tenant_mismatch` after a switch in another tab. Requests that must work whatever tenant the tab holds (switch-tenant, /auth/tenants, login, logout, session refresh) send none.
+-->
+
+<!-- kumiko-changes
+feature: delivery
+type: fix
+title: No test mail button where the app has no mail templates
+detail: The action "send-test" of the sender settings is left out of the app schema when the app does not mount `template-resolver`. `ConfigEditAction` has the new field `requiresFeature` for this. The handler still answers understandably if it is called.
+migration: None.
+-->
+
+<!-- kumiko-changes
+feature: broadcasts
+type: fix
+title: A recipient of a deleted administration shows "Deleted workspace"
+detail: The recipients list showed an empty text where the administration of a recipient no longer exists. It now shows the new key `broadcasts.recipients.deletedTenant` (de: "Gelöschte Verwaltung"), in every language of the neighbor keys.
+migration: None.
+-->

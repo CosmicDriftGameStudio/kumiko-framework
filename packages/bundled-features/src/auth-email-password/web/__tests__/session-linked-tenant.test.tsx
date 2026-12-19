@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  createStaticLocaleResolver,
+  LocaleProvider,
+  PrimitivesProvider,
+} from "@cosmicdrift/kumiko-renderer";
+import { readActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
+import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ReactNode, useEffect } from "react";
+import { makeSessionAuthGate, type SessionAuthGateOptions } from "../auth-gate.tsx";
+import { defaultTranslations } from "../i18n.ts";
+import { clearCsrfCookie, setCsrfCookie } from "./test-utils.tsx";
+
+const HOME = "t-home";
+const OFFICE = "t-office";
+const HOME_NAME = "Home Ltd";
+const OFFICE_NAME = "Office GmbH";
+
+const originalFetch = globalThis.fetch;
+const originalHref = window.location.href;
+const originalReload = window.location.reload;
+const originalReplace = window.location.replace;
+const reloadMock = mock((): void => {});
+const replaceMock = mock((_url: string | URL): void => {});
+
+// What the app below the gate did: it must do nothing before the person chose.
+const appMounts: (string | null)[] = [];
+const appRequests: string[] = [];
+
+function App(): ReactNode {
+  useEffect(() => {
+    appMounts.push(window.location.search);
+    void fetch("/api/query", { method: "POST", body: JSON.stringify({ type: "app:query:data" }) });
+  }, []);
+  return <div data-testid="app">app</div>;
+}
+
+describe("a link from a mail into another administration asks before it switches", () => {
+  const switches: unknown[] = [];
+  let activeTenantId = HOME;
+  let switchStatus = 200;
+  let tenantNames = true;
+  let membership = [HOME, OFFICE];
+
+  function mockBackend(): void {
+    globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/tenants") {
+        const tenants = membership.map((tenantId) => ({
+          tenantId,
+          roles: [],
+          ...(tenantNames && { name: tenantId === HOME ? HOME_NAME : OFFICE_NAME }),
+        }));
+        return new Response(JSON.stringify({ tenants, activeTenantId }), { status: 200 });
+      }
+      if (url === "/api/auth/switch-tenant") {
+        const { tenantId } = JSON.parse(String(init?.body));
+        switches.push(tenantId);
+        if (switchStatus === 200) activeTenantId = tenantId;
+        return new Response("{}", { status: switchStatus });
+      }
+      if (url === "/api/auth/login") {
+        setCsrfCookie("linked-tenant-after-login");
+        const user = { id: "u1", tenantId: HOME, roles: [] };
+        return new Response(JSON.stringify({ isSuccess: true, token: "t", user }), { status: 200 });
+      }
+      if (url === "/api/query") {
+        const type = JSON.parse(String(init?.body)).type;
+        if (type === "app:query:data") {
+          appRequests.push(type);
+          return new Response(JSON.stringify({ data: {} }), { status: 200 });
+        }
+        const data = { id: "u1", email: "ines@example.com", displayName: "Ines", roles: "[]" };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+  }
+
+  beforeEach(() => {
+    appMounts.length = 0;
+    appRequests.length = 0;
+    switches.length = 0;
+    activeTenantId = HOME;
+    switchStatus = 200;
+    tenantNames = true;
+    membership = [HOME, OFFICE];
+    reloadMock.mockClear();
+    replaceMock.mockClear();
+    window.location.reload = reloadMock as typeof window.location.reload;
+    window.location.replace = replaceMock as typeof window.location.replace;
+    setCsrfCookie("linked-tenant-test-token");
+    mockBackend();
+  });
+
+  afterEach(() => {
+    clearCsrfCookie();
+    globalThis.fetch = originalFetch;
+    window.location.reload = originalReload;
+    window.location.replace = originalReplace;
+    window.history.replaceState(null, "", originalHref);
+  });
+
+  function open(search: string, gateOptions: SessionAuthGateOptions = {}): void {
+    window.history.replaceState({ keep: "state" }, "", `/credit${search}`);
+    const Gate = makeSessionAuthGate(gateOptions);
+    render(
+      <PrimitivesProvider value={defaultPrimitives}>
+        <LocaleProvider
+          resolver={createStaticLocaleResolver({ locale: "en" })}
+          fallbackBundles={[defaultTranslations]}
+        >
+          <Gate>
+            <App />
+          </Gate>
+        </LocaleProvider>
+      </PrimitivesProvider>,
+    );
+  }
+
+  const STAY_BUTTON = /^Stay/;
+
+  async function openAndWaitForQuestion(): Promise<void> {
+    open(`?id=c-1&notificationTenant=${OFFICE}`);
+    await screen.findByRole("button", { name: STAY_BUTTON });
+  }
+
+  test("names both administrations and keeps the app unmounted and silent", async () => {
+    await openAndWaitForQuestion();
+    screen.getByText(`This page belongs to ${OFFICE_NAME}`);
+    screen.getByText(`You are currently working in ${HOME_NAME}. To open it, switch workspaces.`);
+    screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` });
+    screen.getByRole("button", { name: `Stay in ${HOME_NAME}` });
+    expect(appMounts).toEqual([]);
+    expect(appRequests).toEqual([]);
+    expect(switches).toEqual([]);
+    expect(window.location.search).toBe("?id=c-1");
+    expect(window.history.state).toEqual({ keep: "state" });
+  });
+
+  test("switching changes the administration, then loads the link's address", async () => {
+    await openAndWaitForQuestion();
+    fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+    expect(switches).toEqual([OFFICE]);
+    expect(window.location.search).toBe("?id=c-1");
+    expect(appMounts).toEqual([]);
+    expect(appRequests).toEqual([]);
+    // Until the reload the page belongs to the administration it was opened in: the server refuses it.
+    expect(readActiveTenantId()).toBe(HOME);
+  });
+
+  test("staying shows the app in the administration the person is in", async () => {
+    await openAndWaitForQuestion();
+    fireEvent.click(screen.getByRole("button", { name: `Stay in ${HOME_NAME}` }));
+    await screen.findByTestId("app");
+    expect(screen.queryByRole("button", { name: STAY_BUTTON })).toBeNull();
+    expect(switches).toEqual([]);
+    expect(reloadMock).not.toHaveBeenCalled();
+    expect(readActiveTenantId()).toBe(HOME);
+  });
+
+  test("a refused switch says so on the page and leaves both buttons", async () => {
+    switchStatus = 403;
+    await openAndWaitForQuestion();
+    fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+    await screen.findByText("The switch did not work. Please try again.");
+    expect(switches).toEqual([OFFICE]);
+    expect(reloadMock).not.toHaveBeenCalled();
+    expect(appMounts).toEqual([]);
+    screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: `Stay in ${HOME_NAME}` }));
+    await screen.findByTestId("app");
+  });
+
+  test("without names the texts say so and never show an id", async () => {
+    tenantNames = false;
+    await openAndWaitForQuestion();
+    screen.getByText("This page belongs to another workspace");
+    screen.getByRole("button", { name: "Switch workspace" });
+    screen.getByRole("button", { name: "Stay here" });
+    expect(document.body.textContent).not.toContain(OFFICE);
+    expect(document.body.textContent).not.toContain(HOME);
+  });
+
+  test.each([
+    ["the administration is already active", HOME, [HOME, OFFICE]],
+    ["the person does not belong to it", "t-foreign", [HOME, OFFICE]],
+  ])("asks nothing when %s, and still cleans the address", async (_case, linked, members) => {
+    membership = members;
+    open(`?id=c-1&notificationTenant=${linked}`);
+    await screen.findByTestId("app");
+    expect(screen.queryByRole("button", { name: STAY_BUTTON })).toBeNull();
+    expect(switches).toEqual([]);
+    expect(window.location.search).toBe("?id=c-1");
+  });
+
+  test("a person with one administration meets no question", async () => {
+    membership = [HOME];
+    open(`?id=c-1&notificationTenant=${OFFICE}`);
+    await screen.findByTestId("app");
+    expect(switches).toEqual([]);
+  });
+
+  test("a link opened with an ended session keeps its parameter through the sign-in, then asks", async () => {
+    clearCsrfCookie();
+    open(`?id=c-1&notificationTenant=${OFFICE}`);
+    await screen.findByLabelText(/^Email/);
+    expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
+    expect(appMounts).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "ines@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await screen.findByRole("button", { name: STAY_BUTTON });
+    expect(appMounts).toEqual([]);
+    expect(appRequests).toEqual([]);
+    expect(window.location.search).toBe("?id=c-1");
+  });
+
+  test("a gate that sends the visitor to a login page hands the parameter over in next", async () => {
+    clearCsrfCookie();
+    open(`?id=c-1&notificationTenant=${OFFICE}`, { loginUrl: "https://example.com/login" });
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledTimes(1));
+    const target = new URL(String(replaceMock.mock.calls[0]?.[0]));
+    const next = target.searchParams.get("next") ?? "";
+    expect(next).toBe(`/credit?id=c-1&notificationTenant=${OFFICE}`);
+  });
+});

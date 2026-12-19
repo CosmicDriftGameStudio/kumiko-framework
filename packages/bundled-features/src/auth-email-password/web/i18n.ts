@@ -122,6 +122,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.unknownError": "Something went wrong. Please try again.",
     "auth.errors.tooManyRequests": "Too many requests. Please wait briefly.",
     "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
+    "auth.errors.tenantMismatch":
+      "In another tab you switched to a different workspace. Nothing was saved here. Switch back or reload the page.",
     "auth.forgotPassword.title": "Reset password",
     "auth.forgotPassword.intro":
       "Enter your email. If an account exists, we'll send you a reset link.",
@@ -240,6 +242,16 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.sessionBootstrap.retry": "Try again",
     "auth.sessionBootstrap.retrying": "Retrying…",
     "auth.sessionBootstrap.signOut": "Sign out",
+    "auth.linkedTenant.title": "This page belongs to {target}",
+    "auth.linkedTenant.titleUnnamed": "This page belongs to another workspace",
+    "auth.linkedTenant.body":
+      "You are currently working in {current}. To open it, switch workspaces.",
+    "auth.linkedTenant.bodyUnnamed": "To open it, switch workspaces.",
+    "auth.linkedTenant.switch": "Switch to {target}",
+    "auth.linkedTenant.switchUnnamed": "Switch workspace",
+    "auth.linkedTenant.stay": "Stay in {current}",
+    "auth.linkedTenant.stayUnnamed": "Stay here",
+    "auth.linkedTenant.switchFailed": "The switch did not work. Please try again.",
     "auth.user.menu.label": "Account",
     "auth.user.menu.logout": "Sign out",
     "auth.tenant.switcher.label": "Tenant",

@@ -184,6 +184,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.recipients.col.result": { en: "Result" },
   "broadcasts.recipients.empty": { en: "Nobody yet" },
   "broadcasts.recipients.deletedAccount": { en: "Deleted account" },
+  "broadcasts.recipients.deletedTenant": { en: "Deleted workspace" },
   "broadcasts.notify.approval.title": { en: "Approval needed: {subject}" },
   "broadcasts.notify.approval.body": { en: "A broadcast message waits for a second person." },
   "broadcasts.notify.rejected.title": { en: "Rejected: {subject}" },

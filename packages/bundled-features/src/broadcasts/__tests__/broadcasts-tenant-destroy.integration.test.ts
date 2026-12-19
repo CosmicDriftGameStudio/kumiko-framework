@@ -2,7 +2,7 @@
 // but point at no person any more; those of every other tenant are untouched.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
@@ -11,6 +11,7 @@ import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { updateTenantViaEventStore } from "../../tenant/testing.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
 import { runTenantDestructionSweep } from "../../tenant-lifecycle/run-tenant-destroy.ts";
+import { BroadcastQueries } from "../constants.ts";
 import { broadcastRecipientsTable } from "../tables.ts";
 import {
   firstTenantId,
@@ -96,5 +97,19 @@ describe("tenant deletion", () => {
     const after = await detailOf(send, id, reviewer);
     expect(after.sums).toEqual(before.sums);
     expect(after.resultText).toBe(before.resultText);
+
+    // The destroyed tenant keeps its row; a recipient of a tenant without any row is the gone case.
+    await updateMany(
+      stack.db,
+      broadcastRecipientsTable,
+      { tenantId: crypto.randomUUID() },
+      { broadcastId: id, tenantId: firstTenantId },
+    );
+    const listed = await stack.http.queryOk<{ rows: { tenantName: string }[] }>(
+      BroadcastQueries.recipients,
+      { id },
+      reviewer,
+    );
+    expect(listed.rows.map((row) => row.tenantName)).toContain("Deleted workspace");
   });
 });

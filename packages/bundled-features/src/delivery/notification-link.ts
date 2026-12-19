@@ -1,5 +1,8 @@
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import type { InAppNotificationTarget } from "@cosmicdrift/kumiko-types/in-app-notification-types";
+import {
+  type InAppNotificationTarget,
+  NOTIFICATION_TENANT_PARAM,
+} from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import * as z from "zod";
 import type { DeliveryJobContent } from "./job-content-seal.ts";
 
@@ -48,6 +51,19 @@ export function linkSourceOf(content: DeliveryJobContent): {
   };
 }
 
+// A person with several administrations may be signed in to another one than the page belongs to.
+function inTenant(link: string, tenantId: TenantId): string {
+  const url = new URL(link);
+  url.searchParams.set(NOTIFICATION_TENANT_PARAM, tenantId);
+  return url.href;
+}
+
+export function withoutTenant(link: string): string {
+  const url = new URL(link);
+  url.searchParams.delete(NOTIFICATION_TENANT_PARAM);
+  return url.href;
+}
+
 // The address the notification brings wins; otherwise its target, if the app can place it.
 export function notificationLinkOf(
   source: { readonly url: unknown; readonly target: unknown },
@@ -60,7 +76,7 @@ export function notificationLinkOf(
   if (linkFor === undefined || !target.success) return undefined;
   try {
     const link = linkFor(target.data, { tenantId });
-    return isAbsoluteHttps(link) ? link : undefined;
+    return isAbsoluteHttps(link) ? inTenant(link, tenantId) : undefined;
   } catch (error) {
     onMappingError(error);
     return undefined;

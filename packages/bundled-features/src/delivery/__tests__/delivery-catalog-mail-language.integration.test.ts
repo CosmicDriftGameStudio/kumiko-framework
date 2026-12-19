@@ -336,10 +336,13 @@ describe("a catalog mail opens the app with one button", () => {
     return sent[0];
   }
 
+  // The person may be signed in to another administration than the loan belongs to.
+  const loanPage = `https://app.test/loan/7?notificationTenant=${tenantId}`;
+
   test("the target becomes the button, in the person's language", async () => {
     expect((await mailWith(CATALOG, { target: loan }))?.openInApp).toEqual({
       label: "In der App öffnen",
-      url: "https://app.test/loan/7",
+      url: loanPage,
     });
   });
 
@@ -357,12 +360,22 @@ describe("a catalog mail opens the app with one button", () => {
     expect(mail?.openInApp).toBeUndefined();
   });
 
+  test("no second button when a template wrote the address with an entity for the equals sign", async () => {
+    const mail = await mailWith(
+      "mail-language:notify:passthrough",
+      { target: loan, pageLink: "https://app.test/loan?id&#x3D;7" },
+      { linkFor: () => "https://app.test/loan?id=7" },
+    );
+    expect(mail).toBeDefined();
+    expect(mail?.openInApp).toBeUndefined();
+  });
+
   test("a link to another record that starts the same does not cost the button", async () => {
     const mail = await mailWith("mail-language:notify:passthrough", {
       target: loan,
       pageLink: "https://app.test/loan/70",
     });
-    expect(mail?.openInApp).toMatchObject({ url: "https://app.test/loan/7" });
+    expect(mail?.openInApp).toMatchObject({ url: loanPage });
   });
 
   test.each([

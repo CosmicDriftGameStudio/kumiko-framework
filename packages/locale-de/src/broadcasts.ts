@@ -186,4 +186,5 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
   "broadcasts.errors.broadcast_no_address":
     "Die Probe ging nicht raus: Es ist keine E-Mail-Adresse hinterlegt, oder E-Mails sind abgeschaltet",
   "broadcasts.recipients.deletedAccount": "Gelöschtes Konto",
+  "broadcasts.recipients.deletedTenant": "Gelöschte Verwaltung",
 };
