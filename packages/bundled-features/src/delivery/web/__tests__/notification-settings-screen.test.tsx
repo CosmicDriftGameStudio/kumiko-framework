@@ -635,7 +635,7 @@ describe("NotificationSettingsScreen", () => {
       fakeServer({ tenants: [BERGER], seeds: {}, appHasInbox: false, withPush: false }),
     );
     await screen.findByText("Here you decide what comes by email.");
-    await user.click(await screen.findByTestId("combobox-notification-briefing-email"));
+    await user.click(await screen.findByTestId("combobox-notification-action-email"));
     await screen.findByText("No email. You will not get this at all.");
     expect(screen.queryByText(/only see this in the app/)).toBeNull();
   });
