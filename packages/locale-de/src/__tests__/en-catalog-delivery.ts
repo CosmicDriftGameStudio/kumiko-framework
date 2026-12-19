@@ -109,6 +109,9 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.introBefore": "In the app you always see everything, at the top right at",
   "delivery.settings.introAfter":
     ". Here you decide what additionally comes to your phone or by email.",
+  "delivery.settings.introAfterNoPhone": ". Here you decide what additionally comes by email.",
+  "delivery.settings.introNoInbox": "Here you decide what comes to your phone or by email.",
+  "delivery.settings.introMailOnly": "Here you decide what comes by email.",
   "delivery.settings.introIconLabel": "Notifications list",
   "delivery.settings.scopeTitle": "Applies to",
   "delivery.settings.scopeIntroTwo": "You work in two workspaces.",
@@ -118,9 +121,9 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.scopeOnly": "Only {name}",
   "delivery.settings.scopeOtherKeeps": "{names} keeps its own setting.",
   "delivery.settings.scopeOthersKeep": "{names} keep their own settings.",
-  "delivery.settings.headingFor": "Setting for {name}",
+  "delivery.settings.headingFor": "Your settings at {name}",
   "delivery.settings.groupInstant": "As soon as something happens",
-  "delivery.settings.groupDigest": "Regularly by email",
+  "delivery.settings.groupDigest": "Email only",
   "delivery.settings.columnPush": "Phone, tablet",
   "delivery.settings.columnEmail": "Email",
   "delivery.settings.cellLabel": "{category}: {column}",
@@ -150,6 +153,10 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverPushOn": "No email. You still get it on your phone and tablet.",
   "delivery.settings.modeHint.locked": "Locked because it is fixed.",
   "delivery.settings.modeHint.neverAppOnly": "No email. You only see this in the app.",
+  "delivery.settings.modeHint.neverPushOffNoInbox":
+    "No email. Phone and tablet are off too: you will not get this at all.",
+  "delivery.settings.modeHint.neverNowhere": "No email. You will not get this at all.",
+  "delivery.settings.teamHolds": "In the team: {mode}",
   "delivery.settings.differs": "Different",
   "delivery.settings.differLine": "{workspace}: {mode}",
   "delivery.settings.differLineSetBy": "{workspace}: {mode}, set by {person}",
@@ -188,6 +195,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.team.choseMoreMany": "{count} of {total} have chosen more",
   "delivery.team.changedByOne": "{count} of {total} has changed it themselves",
   "delivery.team.changedByMany": "{count} of {total} have changed it themselves",
+  "delivery.team.deviatingInline": "{summary}: {names}",
   "delivery.team.personChoice": "{name} “{mode}”",
   "delivery.team.andMore": "and {count} more",
   "delivery.team.lockedApplies": "Applies to all {count}.",
@@ -233,6 +241,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     'You get this email because you did not open the notice in the app for {minutes} minutes. Your workspace set that "{topic}" then arrives by email. Ask someone with admin rights if you do not want this.',
   "mail.footerNote.settingsLink": "Change notification settings",
+  "mail.footerNote.workspace": "This email comes from {workspace}.",
   "mail.footerNote.settingsLinkLocked": "View notification settings",
   "mail.footerNote.topicLink": "Stop {topic} by email",
   "mail.unsubscribe.confirmTitle": "Unsubscribe",
@@ -256,13 +265,13 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.unsubscribe.failed": "That did not work. Please try again later.",
   "mail.unsubscribe.failedTitle": "Something went wrong",
   "mail.unsubscribe.resubscribeLimitReached": "This address cannot be subscribed again here.",
-  "mail.unsubscribe.scopeWorks":
-    "You will no longer get these emails. You still see everything in the app.",
-  "mail.unsubscribe.scopeWorksDone": "In the app and on your phone everything stays as before.",
-  "mail.unsubscribe.scopeWorksElsewhere":
-    "Everywhere else you will no longer get them. You still see everything in the app.",
-  "mail.unsubscribe.scopeWorksElsewhereDone":
-    "Everywhere else they no longer come. In the app and on your phone everything stays as before.",
+  "mail.unsubscribe.scopeWorks": "You will no longer get these emails.",
+  "mail.unsubscribe.scopeWorksDone": "These emails no longer come.",
+  "mail.unsubscribe.scopeWorksElsewhere": "Everywhere else you will no longer get them.",
+  "mail.unsubscribe.scopeWorksElsewhereDone": "Everywhere else they no longer come.",
+  "mail.unsubscribe.scopeRestAppPhone": "In the app and on your phone everything stays as before.",
+  "mail.unsubscribe.scopeRestApp": "In the app everything stays as before.",
+  "mail.unsubscribe.scopeRestPhone": "On your phone everything stays as before.",
   "mail.unsubscribe.scopeLocked":
     "In another workspace these emails keep coming. That was set there for everyone.",
   "mail.unsubscribe.scopeLockedHere":

@@ -11,13 +11,14 @@ import { collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
+import { collectChannels } from "../delivery-service.ts";
 import {
   readPoliciesByTenant,
   readRecipientTenants,
   resolvePersonNames,
   setterOf,
 } from "../member-settings-data.ts";
-import { isSettingsEntryFor } from "../notification-catalog.ts";
+import { IN_APP_CHANNEL_NAME, isSettingsEntryFor } from "../notification-catalog.ts";
 import {
   catalogCategories,
   categoryTeamDefault,
@@ -134,6 +135,9 @@ export const notificationSettingsQuery = defineQueryHandler({
       tenants: memberships.map(({ tenantId, tenantName }) => ({ tenantId, tenantName })),
       categories,
       always,
+      appHasInbox: collectChannels(ctx.registry).some(
+        (channel) => channel.name === IN_APP_CHANNEL_NAME,
+      ),
       collectedMail: await collectedMailByTenant({
         db: prefDb,
         registry: ctx.registry,

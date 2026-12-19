@@ -640,10 +640,6 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.confirm.subtitle":
     "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
-  "mail.unsubscribe.scopeWorksElsewhere":
-    "Überall sonst kommen sie dann nicht mehr. In der App sehen Sie weiter alles.",
-  "mail.unsubscribe.scopeWorks":
-    "Diese E-Mails kommen dann nicht mehr. In der App sehen Sie weiter alles.",
   "mail.unsubscribe.alwaysOnMessage":
     "Es wurde nichts geändert. Diese E-Mails schützen Ihr Konto und lassen sich deshalb nicht abschalten.",
   "mail.unsubscribe.scopeAddress":
@@ -703,6 +699,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
   "delivery.settings.introAfter":
     ". Hier legen Sie fest, was zusätzlich aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.introAfterNoPhone": ". Hier legen Sie fest, was zusätzlich per E-Mail kommt.",
+  "delivery.settings.introNoInbox": "Hier legen Sie fest, was aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.introMailOnly": "Hier legen Sie fest, was per E-Mail kommt.",
   "delivery.settings.scopeIntroTwo": "Sie arbeiten in zwei Verwaltungen.",
   "delivery.settings.scopeIntroMany": "Sie arbeiten in {count} Verwaltungen.",
   "delivery.settings.modeHint.whenUnread":
@@ -710,6 +709,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverPushOff":
     "Keine E-Mail. Handy und Tablet sind auch aus: Das sehen Sie dann nur, wenn Sie in der App nachsehen.",
   "delivery.settings.modeHint.neverAppOnly": "Keine E-Mail. Das sehen Sie nur in der App.",
+  "delivery.settings.headingFor": "Ihre Einstellungen bei {name}",
+  "delivery.settings.modeHint.neverPushOffNoInbox":
+    "Keine E-Mail. Handy und Tablet sind auch aus: Sie bekommen das dann gar nicht mit.",
+  "delivery.settings.modeHint.neverNowhere": "Keine E-Mail. Sie bekommen das dann gar nicht mit.",
   "delivery.settings.lockedBy":
     "Festgelegt von {person}. Fragen Sie {person}, wenn Sie das nicht möchten.",
   "delivery.settings.lockedRemoved":

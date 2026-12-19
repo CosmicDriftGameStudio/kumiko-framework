@@ -392,14 +392,19 @@ function DeviatingPeople({
         ? "delivery.team.choseMoreMany"
         : "delivery.team.changedByMany";
   const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(listed);
+  const summary = t(countKey, { count: total, total: memberCount });
+  // One or two people fit on the line, so the click to see who is not needed.
+  if (total <= 2 && more === 0) {
+    return (
+      <div className="basis-full">
+        <Text variant="small">{t("delivery.team.deviatingInline", { summary, names })}</Text>
+      </div>
+    );
+  }
   return (
     <>
       <Button variant="link" size="sm" expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {t(countKey, {
-          count: total,
-          total: memberCount,
-        })}{" "}
-        <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+        {summary} <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
       </Button>
       {expanded && (
         <div className="basis-full rounded-md bg-muted/40 px-3 py-2">

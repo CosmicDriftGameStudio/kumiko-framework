@@ -1996,7 +1996,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.document.layoutSourceSystemOnly":
     "Nur System-Layouts dürfen {detail}-Quelltext verwenden; nutze das strukturierte html-Layout.",
   "mail.footer.sentBy": "Gesendet von {sender}",
-  "mail.footer.unsubscribe": "Abmelden",
+  "mail.footer.unsubscribe": "Diese E-Mails abbestellen",
   "mail.footer.imprint": "Impressum",
   "mail.footer.privacy": "Datenschutz",
   "mail.footerNote.reasonImmediate":
@@ -2009,6 +2009,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Deine Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
   "mail.footerNote.settingsLink": "Mitteilungen einstellen",
+  "mail.footerNote.workspace": "Diese E-Mail kommt von {workspace}.",
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Du bekommst diese E-Mail sofort, weil sie dringend ist. Alles andere zu „{topic}“ kommt gesammelt.",
   "mail.footerNote.reasonCollected":
@@ -2026,10 +2027,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.collected.open": "Öffnen",
   "mail.footerNote.settingsLinkLocked": "Mitteilungen ansehen",
   "mail.footerNote.topicLink": "{topic} nicht mehr per E-Mail",
-  "mail.unsubscribe.confirmTitle": "Abmelden",
+  "mail.unsubscribe.confirmTitle": "Abbestellen",
   "mail.unsubscribe.confirmQuestion": "Diese E-Mails nicht mehr erhalten?",
-  "mail.unsubscribe.confirmButton": "Abmelden",
-  "mail.unsubscribe.doneTitle": "Abgemeldet",
+  "mail.unsubscribe.confirmButton": "Abbestellen",
+  "mail.unsubscribe.doneTitle": "Abbestellt",
   "mail.unsubscribe.doneMessage": "Diese E-Mails kommen nicht mehr.",
   "mail.unsubscribe.undoButton": "Rückgängig",
   "mail.unsubscribe.undoHint":
@@ -2049,13 +2050,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.failedTitle": "Etwas ist schiefgelaufen",
   "mail.unsubscribe.resubscribeLimitReached":
     "Diese Adresse kann hier nicht erneut angemeldet werden.",
-  "mail.unsubscribe.scopeWorks":
-    "Diese E-Mails kommen dann nicht mehr. In der App siehst du weiter alles.",
-  "mail.unsubscribe.scopeWorksDone": "In der App und auf dem Handy bleibt alles wie bisher.",
-  "mail.unsubscribe.scopeWorksElsewhere":
-    "Überall sonst kommen sie dann nicht mehr. In der App siehst du weiter alles.",
-  "mail.unsubscribe.scopeWorksElsewhereDone":
-    "Überall sonst kommen sie nicht mehr. In der App und auf dem Handy bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeWorks": "Diese E-Mails kommen dann nicht mehr.",
+  "mail.unsubscribe.scopeWorksDone": "Diese E-Mails kommen nicht mehr.",
+  "mail.unsubscribe.scopeWorksElsewhere": "Überall sonst kommen sie dann nicht mehr.",
+  "mail.unsubscribe.scopeWorksElsewhereDone": "Überall sonst kommen sie nicht mehr.",
+  "mail.unsubscribe.scopeRestAppPhone": "In der App und auf dem Handy bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeRestApp": "In der App bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeRestPhone": "Auf dem Handy bleibt alles wie bisher.",
   "mail.unsubscribe.scopeLocked":
     "In einer anderen Verwaltung kommen diese E-Mails weiter. Das wurde dort für alle festgelegt.",
   "mail.unsubscribe.scopeLockedHere":

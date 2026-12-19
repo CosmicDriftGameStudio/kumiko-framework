@@ -107,6 +107,8 @@ export type NotificationSettingsResult = {
   readonly categories: readonly SettingsCategory[];
   /** Security categories: always sent, shown as their own group "always". */
   readonly always: readonly SecurityCategory[];
+  /** Whether the app has the notifications list (channel inApp). Missing counts as yes, for a server that does not send it yet. */
+  readonly appHasInbox?: boolean;
   /** The fixed times of the collected email; `nextAtByTenant` maps an own tenant to its next send as an ISO instant. */
   readonly collectedMail: {
     /** Hours 0 to 23 in the time zone of the administration. */
@@ -216,6 +218,23 @@ export function viewOfCell(entries: readonly CellEntry[]): CellView {
       }, null)
     : null;
   return { mode, floor };
+}
+
+/** The team default to name beside a control, or null: it needs a saved default that is not fixed, an own choice, and a value that differs from it in the control's own terms. */
+export function teamDefaultBesideOwnChoice(
+  entries: readonly CellEntry[],
+  isSameValue: (a: DeliveryMode, b: DeliveryMode) => boolean = (a, b) => a === b,
+): DeliveryMode | null {
+  const teamDefault = entries[0]?.state.teamDefault ?? null;
+  if (teamDefault === null) return null;
+  const deviates = entries.every(
+    ({ state }) =>
+      !state.locked &&
+      state.hasOwnChoice &&
+      state.teamDefault === teamDefault &&
+      !isSameValue(state.effective, teamDefault),
+  );
+  return deviates ? teamDefault : null;
 }
 
 /** A fixed default below "immediate" still leaves a stronger choice open, so the mask has to say which way is locked. */

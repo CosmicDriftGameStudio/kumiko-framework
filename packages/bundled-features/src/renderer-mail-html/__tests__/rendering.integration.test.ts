@@ -254,12 +254,12 @@ describe("renderer-mail-html :: seeded template", () => {
 
   test("unsubscribeUrl shows a localized footer link only when set", async () => {
     const without = await renderMail(tenantId(1));
-    expect(without.html).not.toContain("Abmelden");
+    expect(without.html).not.toContain("Diese E-Mails abbestellen");
     const withLink = await renderMail(tenantId(1), PLAIN_VARIABLES, {
       unsubscribeUrl: "https://example.com/unsub",
     });
     expect(withLink.html).toContain('href="https://example.com/unsub"');
-    expect(withLink.html).toContain("Abmelden");
+    expect(withLink.html).toContain("Diese E-Mails abbestellen");
   });
 
   test("the in-code layout declares the mail locale as document language", async () => {

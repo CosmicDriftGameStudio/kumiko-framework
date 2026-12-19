@@ -2012,7 +2012,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.document.layoutSourceSystemOnly":
     "Seules les mises en page système peuvent utiliser la source {detail} ; utilisez la mise en page html structurée.",
   "mail.footer.sentBy": "Envoyé par {sender}",
-  "mail.footer.unsubscribe": "Se désabonner",
+  "mail.footer.unsubscribe": "Se désabonner de ces e-mails",
   "mail.footer.imprint": "Mentions légales",
   "mail.footer.privacy": "Politique de confidentialité",
   "mail.footerNote.reasonImmediate":
@@ -2026,6 +2026,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.settingsLink": "Régler les notifications",
+  "mail.footerNote.workspace": "Cet e-mail vient de {workspace}.",
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",
   "mail.footerNote.reasonCollected":
@@ -2064,13 +2065,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.failed": "Cela n'a pas fonctionné. Veuillez réessayer plus tard.",
   "mail.unsubscribe.failedTitle": "Une erreur s'est produite",
   "mail.unsubscribe.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici.",
-  "mail.unsubscribe.scopeWorks":
-    "Vous ne recevrez plus ces messages par e-mail. Dans l'application, vous les voyez toujours.",
-  "mail.unsubscribe.scopeWorksDone": "Dans l’appli et sur le téléphone, rien ne change.",
-  "mail.unsubscribe.scopeWorksElsewhere":
-    "Partout ailleurs, vous ne les recevrez plus par e-mail. Dans l'application, vous les voyez toujours.",
-  "mail.unsubscribe.scopeWorksElsewhereDone":
-    "Partout ailleurs, ils n’arrivent plus. Dans l’appli et sur le téléphone, rien ne change.",
+  "mail.unsubscribe.scopeWorks": "Vous ne recevrez plus ces e-mails.",
+  "mail.unsubscribe.scopeWorksDone": "Ces e-mails n’arrivent plus.",
+  "mail.unsubscribe.scopeWorksElsewhere": "Partout ailleurs, vous ne les recevrez plus.",
+  "mail.unsubscribe.scopeWorksElsewhereDone": "Partout ailleurs, ils n’arrivent plus.",
+  "mail.unsubscribe.scopeRestAppPhone": "Dans l’appli et sur le téléphone, rien ne change.",
+  "mail.unsubscribe.scopeRestApp": "Dans l’appli, rien ne change.",
+  "mail.unsubscribe.scopeRestPhone": "Sur le téléphone, rien ne change.",
   "mail.unsubscribe.scopeLocked":
     "Dans une autre administration, les e-mails continuent d'arriver. Cela y a été fixé pour tous.",
   "mail.unsubscribe.scopeLockedHere":

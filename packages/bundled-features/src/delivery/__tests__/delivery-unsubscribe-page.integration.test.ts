@@ -180,7 +180,7 @@ describe("unsubscribe pages in the tenant's mail look", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('<html lang="de">');
-    expect(html).toContain("<title>Abmelden</title>");
+    expect(html).toContain("<title>Abbestellen</title>");
     expect(html).toContain(`<img src="${LOGO_URL}" alt="">`);
     expect(html).toContain('<span class="name">Muster AG</span>');
     expect(html).toContain('<span class="suffix">Status</span>');
@@ -297,7 +297,7 @@ describe("an app route reading the chrome for its own tenant", () => {
     const branded = await legacyPage("muster.example");
     expect(branded.status).toBe(200);
     const brandedHtml = await branded.text();
-    expect(brandedHtml).toContain("<title>Abgemeldet</title>");
+    expect(brandedHtml).toContain("<title>Abbestellt</title>");
     expect(brandedHtml).toContain('<span class="name">Muster AG</span>');
     expect(brandedHtml).toContain("Versendet über Statusdienst");
 

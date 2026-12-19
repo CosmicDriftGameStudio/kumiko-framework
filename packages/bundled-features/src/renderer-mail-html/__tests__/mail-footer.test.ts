@@ -32,14 +32,14 @@ describe("mail footer", () => {
     const html = build();
     expect(html).toContain("Sent via &lt;b&gt;Demo&lt;/b&gt;");
     expect(html.indexOf("Impressum")).toBeLessThan(html.indexOf("Datenschutz"));
-    expect(html.indexOf("Datenschutz")).toBeLessThan(html.indexOf("Abmelden"));
+    expect(html.indexOf("Datenschutz")).toBeLessThan(html.indexOf("Diese E-Mails abbestellen"));
     expect(html).toContain('href="https://demo.example/unsub?token=a&amp;b=1"');
   });
 
   test("links the layout already carries are not doubled", () => {
     const html = build({ layoutLinksImprint: true, layoutLinksUnsubscribe: true });
     expect(html).not.toContain("Impressum");
-    expect(html).not.toContain("Abmelden");
+    expect(html).not.toContain("Diese E-Mails abbestellen");
     expect(html).toContain("Datenschutz");
   });
 
@@ -57,7 +57,7 @@ describe("mail footer", () => {
   });
 
   test("an unknown language falls back to the English unsubscribe label", () => {
-    expect(build({ footer: null, locale: "nl" })).toContain("Unsubscribe");
+    expect(build({ footer: null, locale: "nl" })).toContain("Unsubscribe from these emails");
   });
 
   test("imprint and privacy without a label use the framework text of the mail language", () => {
@@ -107,7 +107,7 @@ describe("mail band links", () => {
       layoutLinksUnsubscribe: false,
     });
     expect(html).toBe(
-      '<a href="https://status.acme.example/?a=1&amp;b=2" style="color:#4A515E">status.acme.example</a> · <a href="https://demo.example/unsub?token=a&amp;b=1" style="color:#4A515E">Abmelden</a>',
+      '<a href="https://status.acme.example/?a=1&amp;b=2" style="color:#4A515E">status.acme.example</a> · <a href="https://demo.example/unsub?token=a&amp;b=1" style="color:#4A515E">Diese E-Mails abbestellen</a>',
     );
   });
 
@@ -137,14 +137,14 @@ describe("mail footer reason", () => {
       html.indexOf("Fristen nicht mehr per E-Mail"),
     );
     expect(html).toContain('href="https://demo.example/unsub?token=a&amp;b=1"');
-    expect(html).not.toContain(">Abmelden<");
+    expect(html).not.toContain(">Diese E-Mails abbestellen<");
   });
 
   test("a locked default has no unsubscribe link but keeps the reason and the settings link", () => {
     const html = build({ note: { reason: note.reason, settings: note.settings } });
     expect(html).toContain("Mitteilungen einstellen");
     expect(html).not.toContain("unsub?token");
-    expect(html).not.toContain("Abmelden");
+    expect(html).not.toContain("Diese E-Mails abbestellen");
   });
 
   test("without a note the footer stays as it was", () => {
@@ -157,7 +157,9 @@ describe("mail footer reason", () => {
         layoutLinksUnsubscribe: false,
         note: undefined,
       }),
-    ).toBe('<a href="https://demo.example/unsub" style="color:#4A515E">Abmelden</a>');
+    ).toBe(
+      '<a href="https://demo.example/unsub" style="color:#4A515E">Diese E-Mails abbestellen</a>',
+    );
   });
 
   test("the card's band carries the same note", () => {

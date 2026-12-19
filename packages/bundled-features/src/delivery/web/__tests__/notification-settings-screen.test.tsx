@@ -66,6 +66,7 @@ function fakeServer(options: {
   readonly seeds: Seeds;
   readonly failWrites?: boolean;
   readonly withPush?: boolean;
+  readonly appHasInbox?: boolean;
   readonly blockedTenantIds?: readonly string[];
   readonly beforeRead?: () => Promise<void>;
   /** Ids of the categories that may be collected into one email. */
@@ -127,6 +128,7 @@ function fakeServer(options: {
       category("briefing", "notice", ["email"], []),
       category("tips", "marketing", ["email"], []),
     ],
+    ...(options.appHasInbox !== undefined && { appHasInbox: options.appHasInbox }),
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
     collectedMail: {
       hours: [9, 15],
@@ -501,7 +503,7 @@ describe("NotificationSettingsScreen", () => {
     const user = mount(server);
     await screen.findByText("Action needed");
     await pick(user, "notification-scope", "t2");
-    screen.getByText("Setting for North HOA");
+    screen.getByText("Your settings at North HOA");
     screen.getByText("Berger Property keeps its own setting.");
     await pick(user, "notification-action-email", "never");
     await screen.findByText("Saved, only for North HOA");
@@ -614,6 +616,68 @@ describe("NotificationSettingsScreen", () => {
     mount(fakeServer({ tenants: [BERGER], seeds: {} }));
     await screen.findByRole("img", { name: "Notifications list" });
     expect(document.body.textContent?.toLowerCase()).not.toContain("bell");
+  });
+
+  test("without a notifications list the intro names no icon, with a phone it still names the phone", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {}, appHasInbox: false }));
+    await screen.findByText("Here you decide what comes to your phone or by email.");
+    expect(screen.queryByRole("img", { name: "Notifications list" })).toBeNull();
+  });
+
+  test("with a notifications list but no phone the intro names only email", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {}, withPush: false }));
+    await screen.findByText(/Here you decide what additionally comes by email\./);
+    expect(document.body.textContent).not.toContain("phone");
+  });
+
+  test("without list and phone the intro names only email and the Never hint promises no app", async () => {
+    const user = mount(
+      fakeServer({ tenants: [BERGER], seeds: {}, appHasInbox: false, withPush: false }),
+    );
+    await screen.findByText("Here you decide what comes by email.");
+    await user.click(await screen.findByTestId("combobox-notification-briefing-email"));
+    await screen.findByText("No email. You will not get this at all.");
+    expect(screen.queryByText(/only see this in the app/)).toBeNull();
+  });
+
+  test("beside the own choice stands what the team has set, for a switch as On or Off", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": { own: "never", effective: "never", teamDefault: "when-unread" },
+          "t1|action|push": { own: "never", effective: "never", teamDefault: "immediate" },
+          "t1|reminder|email": {
+            own: "immediate",
+            effective: "immediate",
+            teamDefault: "immediate",
+          },
+        },
+      }),
+    );
+    await screen.findByText("In the team: Only if unread");
+    screen.getByText("In the team: On");
+    expect(screen.getAllByText(/^In the team:/)).toHaveLength(2);
+  });
+
+  test("no team note under a fixed default or without an own choice", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            own: "immediate",
+            effective: "immediate",
+            teamDefault: "when-unread",
+            locked: true,
+            lockedBy: THOMAS,
+          },
+          "t1|reminder|email": { effective: "when-unread", teamDefault: "when-unread" },
+        },
+      }),
+    );
+    await screen.findByText("Action needed");
+    expect(screen.queryByText(/^In the team:/)).toBeNull();
   });
 
   test("a blocked own address shows a notice, only for the chosen workspace", async () => {

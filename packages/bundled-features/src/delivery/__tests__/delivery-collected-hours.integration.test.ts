@@ -240,6 +240,36 @@ describe("an app with the collection times 8, 12 and 16", () => {
     );
   });
 
+  test("a person in two administrations is told which one the mail comes from, also as a substitute", async () => {
+    const userId = await newMember(stack);
+    const otherTenant: TenantId = testTenantId(942);
+    await seedTenant(stack.db, { id: otherTenant, key: "hours-beta", name: "Beta" });
+    await seedTenantMembership(stack.db, { userId, tenantId: otherTenant, roles: ["Member"] });
+    const ctx = createDeliveryJobContext({ stack, tenantId, cipher });
+    const { systemDb } = ctx;
+    const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
+    if (systemDb === undefined || entry === undefined) throw new Error("test stack incomplete");
+    const noteFor = (substituteFor?: string) =>
+      mailFooterNoteFor({
+        db: requireTenantScopedDeps(ctx, tenantId).db,
+        systemDb,
+        registry: stack.registry,
+        tenantId,
+        userId,
+        entry,
+        notificationType: NINETEEN_HOURS,
+        channelName: "email",
+        locale: "en",
+        settingsUrl: undefined,
+        hasUnsubscribeLink: false,
+        substituteFor,
+      });
+    expect((await noteFor())?.reason).toEndWith(" This email comes from Acme.");
+    expect((await noteFor("Anna"))?.reason).toBe(
+      "You get this email because you are covering for Anna. This email comes from Acme.",
+    );
+  });
+
   test("the time of the last collected mail comes only for a person who gets collected mail", async () => {
     const collecting = await newMember(stack);
     const other = await newMember(stack);

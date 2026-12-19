@@ -277,8 +277,8 @@ describe("renderer-mail-html :: in-code layout and platform footer", () => {
     expect(html).toContain("weil du &lt;Acme&gt; abonniert hast.");
     expect(html).toContain('href="https://status.muster.example"');
     expect(html).toContain(">status.muster.example</a>");
-    expect(html).toContain(">Abmelden</a>");
-    expect(html.indexOf("Abmelden")).toBeLessThan(html.indexOf("Sent via Demo"));
+    expect(html).toContain(">Diese E-Mails abbestellen</a>");
+    expect(html.indexOf("Diese E-Mails abbestellen")).toBeLessThan(html.indexOf("Sent via Demo"));
   });
 
   test("the footer resolver adds escaped text and safe links, an unsafe link is dropped", async () => {
@@ -316,8 +316,8 @@ describe("renderer-mail-html :: branding logo address and site link fallback", (
   test("without any site URL the card footer keeps only the unsubscribe link", async () => {
     const result = await renderDraftBody(untouchedTenant, "<p>Hallo</p>");
     expect(result.html).not.toContain('href=""');
-    expect(result.html).toContain(">Abmelden</a>");
-    expect(result.html).not.toMatch(/·\s*<a[^>]*>Abmelden/);
+    expect(result.html).toContain(">Diese E-Mails abbestellen</a>");
+    expect(result.html).not.toMatch(/·\s*<a[^>]*>Diese E-Mails abbestellen/);
     expect(result.html).not.toContain("<img");
   });
 });

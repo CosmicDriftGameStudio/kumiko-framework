@@ -6,6 +6,10 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
     "Dans l'application, vous voyez toujours tout, en haut à droite avec",
   "delivery.settings.introAfter":
     ". Ici, vous choisissez ce qui arrive en plus sur votre téléphone ou par e-mail.",
+  "delivery.settings.introAfterNoPhone": ". Ici, vous choisissez ce qui arrive en plus par e-mail.",
+  "delivery.settings.introNoInbox":
+    "Ici, vous choisissez ce qui arrive sur votre téléphone ou par e-mail.",
+  "delivery.settings.introMailOnly": "Ici, vous choisissez ce qui arrive par e-mail.",
   "delivery.settings.introIconLabel": "Liste des notifications",
   "delivery.settings.scopeTitle": "S'applique à",
   "delivery.settings.scopeIntroTwo": "Vous travaillez dans deux administrations.",
@@ -15,9 +19,9 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.scopeOnly": "Seulement {name}",
   "delivery.settings.scopeOtherKeeps": "{names} garde son propre réglage.",
   "delivery.settings.scopeOthersKeep": "{names} gardent leurs propres réglages.",
-  "delivery.settings.headingFor": "Réglage pour {name}",
+  "delivery.settings.headingFor": "Vos réglages chez {name}",
   "delivery.settings.groupInstant": "Dès que quelque chose se passe",
-  "delivery.settings.groupDigest": "Régulièrement par e-mail",
+  "delivery.settings.groupDigest": "Uniquement par e-mail",
   "delivery.settings.columnPush": "Téléphone, tablette",
   "delivery.settings.columnEmail": "E-mail",
   "delivery.settings.cellLabel": "{category} : {column}",
@@ -50,6 +54,10 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.locked": "Verrouillé, car c'est fixé.",
   "delivery.settings.modeHint.neverAppOnly":
     "Pas d'e-mail. Vous ne le voyez que dans l'application.",
+  "delivery.settings.modeHint.neverPushOffNoInbox":
+    "Pas d'e-mail. Téléphone et tablette sont aussi désactivés : vous ne le saurez pas.",
+  "delivery.settings.modeHint.neverNowhere": "Pas d'e-mail. Vous ne le saurez pas.",
+  "delivery.settings.teamHolds": "Dans l'équipe : {mode}",
   "delivery.settings.differs": "Différent",
   "delivery.settings.differLine": "{workspace} : {mode}",
   "delivery.settings.differLineSetBy": "{workspace} : {mode}, fixé par {person}",
@@ -90,6 +98,7 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.team.choseMoreMany": "{count} sur {total} ont choisi plus",
   "delivery.team.changedByOne": "{count} sur {total} l'a modifié soi-même",
   "delivery.team.changedByMany": "{count} sur {total} l'ont modifié eux-mêmes",
+  "delivery.team.deviatingInline": "{summary} : {names}",
   "delivery.team.personChoice": "{name} « {mode} »",
   "delivery.team.andMore": "et {count} autres",
   "delivery.team.lockedApplies": "S'applique aux {count} personnes.",

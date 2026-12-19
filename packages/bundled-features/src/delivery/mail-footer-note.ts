@@ -7,6 +7,7 @@ import type {
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
+import { activeMemberTenantIds } from "../tenant/index.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import {
@@ -18,6 +19,7 @@ import {
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import { loadTenantNames } from "./tenant-names.ts";
 import type { ChannelMessage } from "./types.ts";
 import type { UNSUBSCRIBE_PAGE_EN } from "./unsubscribe-page-strings.ts";
 import "./unsubscribe-page-strings.ts";
@@ -71,16 +73,41 @@ function choiceReasonKey(args: {
   return ownChoice ? "mail.footerNote.reasonImmediate" : "mail.footerNote.reasonDefault";
 }
 
+// Names the administration only for a person who belongs to several, where the mail alone does not
+// say which one it is for. One read for the memberships; the name is read only when it is needed.
+async function workspaceSentenceFor(args: {
+  readonly systemDb: UncheckedSystemDb;
+  readonly tenantId: TenantId;
+  readonly userId: string;
+  readonly lang: ReturnType<typeof resolveMailLocale>;
+}): Promise<string | undefined> {
+  const db = args.systemDb.acknowledgeCrossTenant(
+    "reads the recipient's own active memberships and the name of the administration the mail is for, to say which one it comes from",
+  );
+  const memberOf = await activeMemberTenantIds(db, args.userId);
+  if (memberOf.size < 2) return undefined;
+  const workspace = (await loadTenantNames(db, [args.tenantId])).get(args.tenantId);
+  return workspace === undefined
+    ? undefined
+    : mailT(args.lang, "mail.footerNote.workspace", { workspace });
+}
+
+function withWorkspaceSentence(reason: string, sentence: string | undefined): string {
+  return sentence === undefined ? reason : `${reason} ${sentence}`;
+}
+
 export function substituteFooterNote(
   lang: ReturnType<typeof resolveMailLocale>,
   names: string,
   settingsUrl: string | undefined,
+  workspaceSentence?: string | undefined,
 ): MailFooterNote {
+  const reason =
+    names === ""
+      ? mailT(lang, "mail.footerNote.reasonSubstituteNoName")
+      : mailT(lang, "mail.footerNote.reasonSubstitute", { name: names });
   return {
-    reason:
-      names === ""
-        ? mailT(lang, "mail.footerNote.reasonSubstituteNoName")
-        : mailT(lang, "mail.footerNote.reasonSubstitute", { name: names }),
+    reason: withWorkspaceSentence(reason, workspaceSentence),
     ...(settingsUrl !== undefined && {
       settings: { label: mailT(lang, "mail.footerNote.settingsLink"), url: settingsUrl },
     }),
@@ -109,7 +136,12 @@ export async function mailFooterNoteFor(args: {
   // The substitute's own settings do not explain this mail, and a topic link would switch off her
   // own notifications of this kind.
   if (args.substituteFor !== undefined) {
-    return substituteFooterNote(lang, args.substituteFor, args.settingsUrl);
+    return substituteFooterNote(
+      lang,
+      args.substituteFor,
+      args.settingsUrl,
+      overridesOptOut(entry) ? undefined : await workspaceSentenceFor({ ...args, lang }),
+    );
   }
   if (overridesOptOut(entry)) return undefined;
   const names = notificationTypeNames(registry, notificationType);
@@ -138,7 +170,10 @@ export async function mailFooterNoteFor(args: {
         ? "mail.footerNote.reasonLockedWhenUnread"
         : "mail.footerNote.reasonLocked"
       : choiceReasonKey({ rows, names, mode, entry, channelName });
-  const reason = mailT(lang, reasonKey, params);
+  const reason = withWorkspaceSentence(
+    mailT(lang, reasonKey, params),
+    await workspaceSentenceFor({ ...args, lang }),
+  );
   const settingsLabel = locked
     ? "mail.footerNote.settingsLinkLocked"
     : "mail.footerNote.settingsLink";

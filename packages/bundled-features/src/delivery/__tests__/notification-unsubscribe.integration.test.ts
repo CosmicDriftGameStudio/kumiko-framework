@@ -181,10 +181,10 @@ const prefRows = (userId: string, tenantId: TenantId) =>
 
 const LOCKED_OTHER_SENTENCE =
   "In another workspace these emails keep coming. That was set there for everyone.";
-const WORKS_ELSEWHERE_SENTENCE =
-  "Everywhere else you will no longer get them. You still see everything in the app.";
-const WORKS_ELSEWHERE_DONE_SENTENCE =
-  "Everywhere else they no longer come. In the app and on your phone everything stays as before.";
+const WORKS_ELSEWHERE_SENTENCE = "Everywhere else you will no longer get them.";
+const WORKS_ELSEWHERE_DONE_SENTENCE = "Everywhere else they no longer come.";
+// The probe category has the app but no phone channel, so only the app is promised.
+const APP_ONLY_SENTENCE = "In the app everything stays as before.";
 const LOCKED_HERE_SENTENCE =
   "From this workspace these emails keep coming. That was set here for everyone.";
 
@@ -205,6 +205,8 @@ describe("the page names where the link works and where not", () => {
 
     expect(res.status).toBe(200);
     expect(html).toContain(WORKS_ELSEWHERE_SENTENCE);
+    expect(html).toContain(APP_ONLY_SENTENCE);
+    expect(html).not.toContain("on your phone");
     expect(html.indexOf(LOCKED_HERE_SENTENCE)).toBeLessThan(html.indexOf(WORKS_ELSEWHERE_SENTENCE));
     expect(html).not.toContain("You will no longer get these emails");
     expect(html.split(LOCKED_HERE_SENTENCE)).toHaveLength(2);

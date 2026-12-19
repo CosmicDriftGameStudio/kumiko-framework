@@ -167,6 +167,13 @@ function isWorking(entry: UnsubscribePlan["entries"][number]): boolean {
   return entry.state !== "locked";
 }
 
+// Only the ways the category really has are promised as unchanged.
+function otherWaysKey(plan: UnsubscribePlan): string | null {
+  if (plan.hasInAppChannel && plan.hasPushChannel) return "mail.unsubscribe.scopeRestAppPhone";
+  if (plan.hasInAppChannel) return "mail.unsubscribe.scopeRestApp";
+  return plan.hasPushChannel ? "mail.unsubscribe.scopeRestPhone" : null;
+}
+
 // Where the link takes effect and where it does not; names of workspaces and people stay in the app's settings.
 function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   const lines: string[] = [];
@@ -184,6 +191,8 @@ function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
         ? "mail.unsubscribe.scopeWorksDone"
         : "mail.unsubscribe.scopeWorks";
     lines.push(mailT(lang, worksKey));
+    const restKey = otherWaysKey(plan);
+    if (restKey !== null) lines.push(mailT(lang, restKey));
   }
   if (locked.some((entry) => entry.tenantId !== plan.linkTenantId)) {
     lines.push(mailT(lang, "mail.unsubscribe.scopeLocked"));
