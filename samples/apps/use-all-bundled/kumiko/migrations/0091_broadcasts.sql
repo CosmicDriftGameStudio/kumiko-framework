@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS "read_broadcasts" (
   "approved_at" timestamp with time zone,
   "stopped_by_user_id" text,
   "stopped_at" timestamp with time zone,
+  "resumed_at" timestamp with time zone,
   "rejected_by_user_id" text,
   "rejected_at" timestamp with time zone,
   "approval_withdrawn_by_user_id" text,

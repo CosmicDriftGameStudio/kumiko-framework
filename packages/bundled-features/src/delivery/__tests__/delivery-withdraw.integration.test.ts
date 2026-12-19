@@ -319,5 +319,22 @@ describe("ending a substitution", () => {
     mailsSent.length = 0;
     await deliverySendJob(first, jobContext(tenantId));
     expect(mailsSent).toEqual([`${ben}@mail.test`]);
+
+    queuedJobs.length = 0;
+    await enter(anna, ben, "2026-12-20", "2026-12-31");
+    await notifyAndQueueMail({ to: [anna, carl] });
+    const second = copyFor(ben);
+    setSystemTime(new Date("2026-12-20T14:00:00Z"));
+    for (const absent of [anna, carl]) {
+      const [running] = await selectMany<{ id: string }>(outage.stack.db, deliveryAbsencesTable, {
+        tenantId,
+        userId: absent,
+        cancelledAt: null,
+      });
+      await outage.stack.http.writeOk(DeliveryHandlers.endAbsence, { id: running?.id }, leader());
+    }
+    mailsSent.length = 0;
+    await deliverySendJob(second, jobContext(tenantId));
+    expect(mailsSent).toEqual([]);
   });
 });

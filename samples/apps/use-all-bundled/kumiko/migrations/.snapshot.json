@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T21:29:12.684Z",
+  "generatedAt": "2026-12-19T00:40:57.653Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -344,6 +344,11 @@
         },
         {
           "name": "stopped_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "resumed_at",
           "pgType": "timestamptz",
           "notNull": false
         },
@@ -9389,7 +9394,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "2b972dd97897eff6291930e8acc558ae6cd4fde267227e520de3ae6f61b6cfd0"
+      "fingerprint": "dd60ece12d01d768c6f4cd75a352a2b9876ad0f722c00f98a4436627c7dca3d1"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,
