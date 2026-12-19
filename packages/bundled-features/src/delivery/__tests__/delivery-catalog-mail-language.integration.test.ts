@@ -31,7 +31,8 @@ import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliverySendJob } from "../jobs.ts";
+import { createDeliverySendJob, deliverySendJob } from "../jobs.ts";
+import type { NotificationLinkFor } from "../notification-link.ts";
 import {
   notificationAddressOptOutsTable,
   notificationPoliciesTable,
@@ -50,6 +51,7 @@ type Sent = {
   locale: string | undefined;
   title: string;
   footerReason: unknown;
+  openInApp: unknown;
   data: Readonly<Record<string, unknown>> | undefined;
 };
 const sent: Sent[] = [];
@@ -61,7 +63,11 @@ const mailProbe = defineFeature("mail-language-probe", (r) => {
     entity: "email",
     mode: "queued",
     resolve: async (userId: string) => `${userId}@mail.test`,
-    render: async () => ({ html: "<p>x</p>", subject: "x" }),
+    // A mail that links its own page carries that address in `pageLink`.
+    render: async (message) => ({
+      html: `<p>${String(message.data?.["pageLink"] ?? "x")}</p>`,
+      subject: "x",
+    }),
     send: async (_address: string, message): Promise<ChannelResult> => {
       const note = message.data?.["mailFooterNote"];
       sent.push({
@@ -70,6 +76,10 @@ const mailProbe = defineFeature("mail-language-probe", (r) => {
         data: message.data,
         footerReason:
           typeof note === "object" && note !== null && "reason" in note ? note.reason : undefined,
+        openInApp:
+          typeof note === "object" && note !== null && "openInApp" in note
+            ? note.openInApp
+            : undefined,
       });
       return { status: "sent" };
     },
@@ -96,6 +106,16 @@ const catalogFeature = defineFeature("mail-language", (r) => {
     templates: { email: (data) => ({ title: String(data["title"]) }) },
   });
   r.notification({ name: "untemplated" });
+  r.notification({
+    name: "login",
+    catalog: {
+      kind: "security",
+      category: "logins",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+    templates: { email: (data) => ({ ...data }) },
+  });
   r.notification({
     name: "passthrough",
     catalog: {
@@ -285,4 +305,89 @@ describe("the mail footer takes nothing from the caller's data", () => {
       }
     },
   );
+});
+
+describe("a catalog mail opens the app with one button", () => {
+  const linkFor: NotificationLinkFor = (target) =>
+    target.screenId === "loan" ? `https://app.test/loan/${target.entityId}` : undefined;
+  const loan = { screenId: "loan", entityId: "7" };
+
+  async function mailWith(
+    type: string,
+    data: Record<string, unknown>,
+    options: { linkFor?: NotificationLinkFor | undefined; route?: string } = {},
+  ): Promise<Sent | undefined> {
+    queuedJobs.length = 0;
+    sent.length = 0;
+    const recipient =
+      options.route === undefined
+        ? { to: await annaWithGerman() }
+        : { route: { email: options.route }, recipientId: crypto.randomUUID(), locale: "de" };
+    await service.notify(
+      type,
+      { ...recipient, data: { title: "Frist", ...data } },
+      createSystemUser(tenantId),
+      tenantId,
+    );
+    const job = createDeliverySendJob("linkFor" in options ? options.linkFor : linkFor);
+    for (const queued of queuedJobs.filter((entry) => entry.name === DeliveryJobs.send)) {
+      await job(queued.payload, jobContext());
+    }
+    return sent[0];
+  }
+
+  test("the target becomes the button, in the person's language", async () => {
+    expect((await mailWith(CATALOG, { target: loan }))?.openInApp).toEqual({
+      label: "In der App öffnen",
+      url: "https://app.test/loan/7",
+    });
+  });
+
+  test("the url of the call wins over the target", async () => {
+    const mail = await mailWith(CATALOG, { target: loan, url: "https://app.test/own" });
+    expect(mail?.openInApp).toMatchObject({ url: "https://app.test/own" });
+  });
+
+  test("no second button when the mail already links that address", async () => {
+    const mail = await mailWith("mail-language:notify:passthrough", {
+      target: loan,
+      pageLink: "https://app.test/loan/7",
+    });
+    expect(mail).toBeDefined();
+    expect(mail?.openInApp).toBeUndefined();
+  });
+
+  test.each([
+    ["a target the app has no page for", { target: { screenId: "other" } }, linkFor],
+    ["an app without the option", { target: loan }, undefined],
+  ])("no button for %s", async (_name, data, option) => {
+    const mail = await mailWith(CATALOG, data, { linkFor: option });
+    expect(mail).toBeDefined();
+    expect(mail?.openInApp).toBeUndefined();
+  });
+
+  test("no button on a security mail, nor for an address without an account", async () => {
+    const security = await mailWith("mail-language:notify:login", { target: loan });
+    expect(security).toBeDefined();
+    expect(security?.openInApp).toBeUndefined();
+    const route = await mailWith(CATALOG, { target: loan }, { route: "guest@example.com" });
+    expect(route).toBeDefined();
+    expect(route?.openInApp).toBeUndefined();
+  });
+
+  test("a button in the caller's footer note never reaches the mail", async () => {
+    const mail = await mailWith(
+      "mail-language:notify:passthrough",
+      {
+        mailFooterNote: {
+          reason: "forged",
+          openInApp: { label: "Open", url: "https://evil.test/x" },
+        },
+      },
+      { linkFor: undefined },
+    );
+    expect(mail).toBeDefined();
+    expect(JSON.stringify(mail?.data)).not.toContain("evil.test");
+    expect(mail?.openInApp).toBeUndefined();
+  });
 });

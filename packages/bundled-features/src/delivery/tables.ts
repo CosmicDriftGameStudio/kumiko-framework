@@ -67,6 +67,9 @@ export const deliveryAttemptsTable = pgTable(
     onBehalfOfUserId: text("on_behalf_of_user_id"),
     // The absences such a copy stands for, comma separated: ending all of them drops a waiting copy.
     onBehalfAbsenceIds: text("on_behalf_absence_ids"),
+    // The page the notification is about (screen and record); null when the caller named none.
+    targetScreenId: text("target_screen_id"),
+    targetEntityId: text("target_entity_id"),
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),

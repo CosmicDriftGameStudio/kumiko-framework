@@ -89,7 +89,9 @@ export {
   SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
 } from "./mail-footer-note.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
+export type { NotificationLinkFor } from "./notification-link.ts";
 export { isPlatformNotification } from "./notification-sender.ts";
+export type { NotificationSubjectFor } from "./notification-subject.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";

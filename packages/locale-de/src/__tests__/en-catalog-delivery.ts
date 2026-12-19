@@ -241,6 +241,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     'You get this email because you did not open the notice in the app for {minutes} minutes. Your workspace set that "{topic}" then arrives by email. Ask someone with admin rights if you do not want this.',
   "mail.footerNote.settingsLink": "Change notification settings",
+  "mail.footerNote.openInApp": "Open in the app",
   "mail.footerNote.workspace": "This email comes from {workspace}.",
   "mail.footerNote.settingsLinkLocked": "View notification settings",
   "mail.footerNote.topicLink": "Stop {topic} by email",

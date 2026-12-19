@@ -99,6 +99,8 @@ export type MailFooterNote = {
   readonly reason: string;
   readonly topicLink?: string;
   readonly settings?: { readonly label: string; readonly url: string };
+  /** Button below the text and above the reason: the page of the app this mail is about. */
+  readonly openInApp?: { readonly label: string; readonly url: string };
 };
 
 export const MAIL_FOOTER_NOTE_VARIABLE = "mailFooterNote";

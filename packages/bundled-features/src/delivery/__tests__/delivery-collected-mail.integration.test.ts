@@ -38,7 +38,6 @@ import {
 import { hashUnsubscribeAddress } from "../address-opt-out.ts";
 import { queueCollectedItem } from "../collected-items.ts";
 import {
-  type CollectedMailLinkFor,
   collectedMailJob,
   collectedMailTemplate,
   lastCollectionTime,
@@ -53,6 +52,7 @@ import {
 } from "../constants.ts";
 import { deliverySendJob } from "../jobs.ts";
 import { supportsCollected } from "../notification-catalog.ts";
+import type { NotificationLinkFor } from "../notification-link.ts";
 import { catalogCategories } from "../notification-settings-view.ts";
 import { notificationPolicyTenantDestroyHook } from "../policy-tenant-destroy.ts";
 import {
@@ -213,7 +213,7 @@ async function queueItem(userId: string, item: Item = {}): Promise<void> {
 async function runCollection(
   at: Date = AFTER_NINE,
   inTenant: TenantId = tenantId,
-  linkFor?: CollectedMailLinkFor,
+  linkFor?: NotificationLinkFor,
 ): Promise<void> {
   setSystemTime(at);
   queued.length = 0;
@@ -698,7 +698,7 @@ describe("a mail that is turned down", () => {
 
 describe("the link of a line", () => {
   const target = { screenId: "app:screen:cases", entityId: "7" };
-  const linkFor: CollectedMailLinkFor = (found, args) =>
+  const linkFor: NotificationLinkFor = (found, args) =>
     args.tenantId === tenantId ? `https://app.test/cases/${found.entityId}` : undefined;
 
   test("comes from the app's option when the notification only names a target", async () => {

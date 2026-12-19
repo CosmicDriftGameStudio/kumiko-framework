@@ -90,6 +90,8 @@ type AttemptRow = {
   readonly status: string;
   readonly error: string | null;
   readonly recipientAddress: string | null;
+  readonly targetScreenId: string | null;
+  readonly targetEntityId: string | null;
 };
 
 const dispatched: DispatchedJob[] = [];
@@ -179,7 +181,12 @@ const attemptsOf = (type: string, tenantId: TenantId) =>
 function notifyAddress(
   tenantId: TenantId,
   address: string,
-  extra: { recipientId?: string; idempotencyKey?: string; type?: string } = {},
+  extra: {
+    recipientId?: string;
+    idempotencyKey?: string;
+    type?: string;
+    data?: Record<string, unknown>;
+  } = {},
 ) {
   return service.notify(
     extra.type ?? NOTICE,
@@ -187,7 +194,7 @@ function notifyAddress(
       route: { email: address },
       recipientId: extra.recipientId ?? crypto.randomUUID(),
       locale: "en",
-      data: { title: "Status update", body: "All systems operational" },
+      data: { title: "Status update", body: "All systems operational", ...extra.data },
       ...(extra.idempotencyKey !== undefined && { idempotencyKey: extra.idempotencyKey }),
     },
     createSystemUser(tenantId),
@@ -338,5 +345,25 @@ describe("a message to an address without an account", () => {
       status: "skipped",
       error: "channel_not_allowed",
     });
+  });
+
+  test("keeps the page it is about, never the text or the filter of that page", async () => {
+    const tenant = freshTenant();
+    await notifyAddress(tenant, "reader-8@subscribers.example", {
+      data: {
+        target: {
+          screenId: "guest-list",
+          entityId: "event-1",
+          filter: { field: "name", value: "Anna" },
+          label: "Gäste",
+        },
+      },
+    });
+    await runJobs(tenant);
+
+    const [row] = await attemptsOf(NOTICE, tenant);
+    expect(row).toMatchObject({ targetScreenId: "guest-list", targetEntityId: "event-1" });
+    expect(JSON.stringify(row)).not.toContain("Anna");
+    expect(JSON.stringify(row)).not.toContain("Gäste");
   });
 });

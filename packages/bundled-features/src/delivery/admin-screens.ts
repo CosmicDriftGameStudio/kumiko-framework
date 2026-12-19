@@ -11,6 +11,8 @@ import {
 import { DeliveryHandlers, DeliveryQueries, DeliveryScreens } from "./constants.ts";
 import { createProofDetailQuery } from "./handlers/proof-detail.query.ts";
 import { DELIVERY_HISTORY_COLUMNS, DELIVERY_LOG_COLUMNS } from "./log-columns.ts";
+import type { NotificationLinkFor } from "./notification-link.ts";
+import type { NotificationSubjectFor } from "./notification-subject.ts";
 import {
   PROOF_DETAIL_QUERY,
   PROOF_DETAIL_SCREEN_ID,
@@ -23,6 +25,8 @@ import {
 type AdminScreenOptions = {
   readonly access: readonly string[];
   readonly adminArea: AdminNavArea | undefined;
+  readonly notificationLinkFor: NotificationLinkFor | undefined;
+  readonly notificationSubjectFor: NotificationSubjectFor | undefined;
 };
 
 const LIFT_ACTION = {
@@ -128,6 +132,11 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
               renderer: NOTE_RENDERER,
               visible: { field: "isOnBehalf", eq: true },
             },
+            {
+              field: "subjectNote",
+              renderer: NOTE_RENDERER,
+              visible: { field: "hasSubject", eq: true },
+            },
             "asOfText",
           ],
         },
@@ -168,6 +177,7 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
       whenText: i18nKey("delivery.proof.field.when"),
       asOfText: i18nKey("delivery.proof.field.asOf"),
       onBehalfNote: i18nKey("delivery.proof.field.onBehalf"),
+      subjectNote: i18nKey("delivery.proof.field.subject"),
       stepSent: i18nKey("delivery.proof.field.stepSent"),
       stepAccepted: i18nKey("delivery.proof.field.stepAccepted"),
       stepBounced: i18nKey("delivery.proof.field.stepBounced"),
@@ -476,7 +486,12 @@ export function registerDeliveryAdminScreens(
   r: FeatureRegistrar,
   options: AdminScreenOptions,
 ): void {
-  r.queryHandler(createProofDetailQuery(options.access));
+  r.queryHandler(
+    createProofDetailQuery(options.access, {
+      linkFor: options.notificationLinkFor,
+      subjectFor: options.notificationSubjectFor,
+    }),
+  );
   r.screen(logScreen(options.access));
   r.screen(proofDetailScreen(options.access));
   r.screen(searchScreen(options.access));

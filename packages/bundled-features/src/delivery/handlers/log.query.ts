@@ -20,7 +20,7 @@ import {
 import { UnprocessableError, ValidationError } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { decryptStoredPii } from "../../shared/index.ts";
+import { decryptStoredPii, errorKindOf } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
 import {
   DELIVERY_ATTEMPT_AGGREGATE_TYPE,
@@ -33,6 +33,12 @@ import {
   loadCollectedWaiting,
 } from "../log-collected.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
+import {
+  loadSubjects,
+  type NotificationSubjectFor,
+  type SubjectRow,
+  subjectKeyOf,
+} from "../notification-subject.ts";
 import { notificationTypeNames } from "../notification-type-aliases.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../web/proof-names.ts";
@@ -53,6 +59,8 @@ export type DeliveryLogRow = {
   createdAt: Temporal.Instant;
   collectedIntoAttemptId: string | null;
   onBehalfOfUserId: string | null;
+  targetScreenId: string | null;
+  targetEntityId: string | null;
 };
 
 // What the log says beyond the row: how many notifications a collected mail holds, and when a
@@ -177,6 +185,17 @@ export function onBehalfNoteOf(
   return name === undefined
     ? { key: "delivery.log.onBehalfUnknown" }
     : { key: "delivery.log.onBehalf", params: { name } };
+}
+
+// The line "Betrifft: ..." under the recipient; null when the call named no page or the app knows no name.
+export function subjectNoteOf(
+  row: SubjectRow,
+  subjects: ReadonlyMap<string, string>,
+): ProofNote | null {
+  const subject = subjects.get(subjectKeyOf(row));
+  return subject === undefined
+    ? null
+    : { key: "delivery.log.subject", params: { subject }, muted: true };
 }
 
 // recipientLabel: display name, else the decrypted address, else the id.
@@ -456,103 +475,114 @@ async function pageOfRows(
   return { rows, nextCursor };
 }
 
-export const logQuery = definePagedQueryHandler({
-  name: "log",
-  schema: z.object({
-    cursor: z.string().optional(),
-    limit: z.number().int().min(1).max(MAX_LIST_LIMIT).default(50),
-    sort: z.string().optional(),
-    sortDirection: z.enum(["asc", "desc"]).optional(),
-    addressHash: z.string().min(1).optional(),
-    channel: z.string().min(1).optional(),
-    recipientId: z.string().min(1).optional(),
-    from: z.string().optional(),
-    to: z.string().optional(),
-    filters: z.array(logListFilterSchema).max(4).optional(),
-    search: z.string().trim().max(128).optional(),
-  }),
-  access: { roles: access.admin },
-  liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
-  description:
-    "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; each row says whether its proof page can be opened (own workspace, email only). Use it to investigate whether and why a notification reached someone. A name search over more than 5000 recipients is refused until the period is narrowed.",
-  systemScope: true,
-  handler: async (query, ctx) => {
-    // SystemAdmin acknowledges the cross-tenant read (PII-bearing delivery logs across all
-    // tenants incl. SYSTEM_TENANT_ID); everyone else gets a tenant-filtered db via scopedTo, and
-    // the explicit `where` below still covers the SYSTEM_TENANT_ID rows that filter lets through.
-    const isSystemAdmin = query.user.roles.includes("SystemAdmin");
-    const db = isSystemAdmin
-      ? ctx.systemDb.acknowledgeCrossTenant(
-          "SystemAdmin reads delivery attempts across all tenants including SYSTEM_TENANT_ID",
-        )
-      : ctx.systemDb.scopedTo(query.user.tenantId);
+export function createLogQuery(notificationSubjectFor: NotificationSubjectFor | undefined) {
+  return definePagedQueryHandler({
+    name: "log",
+    schema: z.object({
+      cursor: z.string().optional(),
+      limit: z.number().int().min(1).max(MAX_LIST_LIMIT).default(50),
+      sort: z.string().optional(),
+      sortDirection: z.enum(["asc", "desc"]).optional(),
+      addressHash: z.string().min(1).optional(),
+      channel: z.string().min(1).optional(),
+      recipientId: z.string().min(1).optional(),
+      from: z.string().optional(),
+      to: z.string().optional(),
+      filters: z.array(logListFilterSchema).max(4).optional(),
+      search: z.string().trim().max(128).optional(),
+    }),
+    access: { roles: access.admin },
+    liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
+    description:
+      "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; each row says whether its proof page can be opened (own workspace, email only). Use it to investigate whether and why a notification reached someone. A name search over more than 5000 recipients is refused until the period is narrowed.",
+    systemScope: true,
+    handler: async (query, ctx) => {
+      // SystemAdmin acknowledges the cross-tenant read (PII-bearing delivery logs across all
+      // tenants incl. SYSTEM_TENANT_ID); everyone else gets a tenant-filtered db via scopedTo, and
+      // the explicit `where` below still covers the SYSTEM_TENANT_ID rows that filter lets through.
+      const isSystemAdmin = query.user.roles.includes("SystemAdmin");
+      const db = isSystemAdmin
+        ? ctx.systemDb.acknowledgeCrossTenant(
+            "SystemAdmin reads delivery attempts across all tenants including SYSTEM_TENANT_ID",
+          )
+        : ctx.systemDb.scopedTo(query.user.tenantId);
 
-    const requestedSort = query.payload.sort;
-    const sortField: DeliveryLogSortField =
-      requestedSort !== undefined && isDeliveryLogSortField(requestedSort)
-        ? requestedSort
-        : "createdAt";
-    const sortDirection = query.payload.sortDirection ?? "desc";
-    const requestedColumn = DELIVERY_LOG_SORT_COLUMNS[sortField];
+      const requestedSort = query.payload.sort;
+      const sortField: DeliveryLogSortField =
+        requestedSort !== undefined && isDeliveryLogSortField(requestedSort)
+          ? requestedSort
+          : "createdAt";
+      const sortDirection = query.payload.sortDirection ?? "desc";
+      const requestedColumn = DELIVERY_LOG_SORT_COLUMNS[sortField];
 
-    // TenantAdmin/Admin stay strictly tenant-scoped; SystemAdmin sees every
-    // tenant's attempts (platform waitlist confirmations live on SYSTEM_TENANT_ID).
-    const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
-    const { where: filterWhere, createdAtRange } = logFilters(
-      query.payload,
-      isSystemAdmin ? undefined : query.user.tenantId,
-    );
-    const baseWhere = await searchedWhere(
-      db,
-      ctx.registry,
-      typeLabel,
-      query.payload.search,
-      filterWhere,
-    );
-    if (baseWhere === null) return { rows: [], nextCursor: null };
-    // The keyset bound shares its key with a filter on the sort column, so that sort falls back to time.
-    const sortColumn =
-      requestedColumn !== "createdAt" && requestedColumn in baseWhere
-        ? "createdAt"
-        : requestedColumn;
-    const { rows, nextCursor } = await pageOfRows(db, baseWhere, {
-      column: sortColumn,
-      direction: sortDirection,
-      limit: query.payload.limit,
-      cursorToken: query.payload.cursor,
-      createdAtRange,
-    });
+      // TenantAdmin/Admin stay strictly tenant-scoped; SystemAdmin sees every
+      // tenant's attempts (platform waitlist confirmations live on SYSTEM_TENANT_ID).
+      const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
+      const { where: filterWhere, createdAtRange } = logFilters(
+        query.payload,
+        isSystemAdmin ? undefined : query.user.tenantId,
+      );
+      const baseWhere = await searchedWhere(
+        db,
+        ctx.registry,
+        typeLabel,
+        query.payload.search,
+        filterWhere,
+      );
+      if (baseWhere === null) return { rows: [], nextCursor: null };
+      // The keyset bound shares its key with a filter on the sort column, so that sort falls back to time.
+      const sortColumn =
+        requestedColumn !== "createdAt" && requestedColumn in baseWhere
+          ? "createdAt"
+          : requestedColumn;
+      const { rows, nextCursor } = await pageOfRows(db, baseWhere, {
+        column: sortColumn,
+        direction: sortDirection,
+        limit: query.payload.limit,
+        cursorToken: query.payload.cursor,
+        createdAtRange,
+      });
 
-    // recipientAddress is stored encrypted under the recipient's DEK
-    // — decrypt for the admin log view; forgotten subjects show [[erased]].
-    // The notificationType/recipientAddress → type/recipient rename happens
-    // here, not in the client: a projectionList screen has no entity to
-    // derive a field-mapping from, so the row shape the query returns is the
-    // shape the declarative columns read directly.
-    const displayNames = await loadDisplayNames(db, ctx.registry, rows);
-    const collectedInto = await loadCollectedInto(db, rows);
-    const extras: CollectedExtras = {
-      counts: await loadCollectedCounts(db, rows),
-      waiting: await loadCollectedWaiting(
-        {
-          db,
-          registry: ctx.registry,
-          configResolver: ctx.services.configResolver,
-          userId: query.user.id,
-          now: ctx.tz.now(),
-        },
+      // recipientAddress is stored encrypted under the recipient's DEK
+      // — decrypt for the admin log view; forgotten subjects show [[erased]].
+      // The notificationType/recipientAddress → type/recipient rename happens
+      // here, not in the client: a projectionList screen has no entity to
+      // derive a field-mapping from, so the row shape the query returns is the
+      // shape the declarative columns read directly.
+      const displayNames = await loadDisplayNames(db, ctx.registry, rows);
+      const collectedInto = await loadCollectedInto(db, rows);
+      const extras: CollectedExtras = {
+        counts: await loadCollectedCounts(db, rows),
+        waiting: await loadCollectedWaiting(
+          {
+            db,
+            registry: ctx.registry,
+            configResolver: ctx.services.configResolver,
+            userId: query.user.id,
+            now: ctx.tz.now(),
+          },
+          rows,
+        ),
+      };
+      // Only the caller's own administration is looked up: a SystemAdmin's rows of other ones get no line.
+      const subjects = await loadSubjects(
         rows,
-      ),
-    };
-    return {
-      rows: await Promise.all(
-        rows.map(async (row) => ({
-          ...(await toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
-          canOpenProof: canOpenProofOf(row, query.user.tenantId),
-          onBehalfNote: onBehalfNoteOf(row, displayNames),
-        })),
-      ),
-      nextCursor,
-    };
-  },
-});
+        notificationSubjectFor,
+        (tenantId) =>
+          tenantId === query.user.tenantId ? ctx.systemDb.scopedTo(tenantId) : undefined,
+        (error) => ctx.obs.log.warn(`delivery.log subject lookup failed: ${errorKindOf(error)}`),
+      );
+      return {
+        rows: await Promise.all(
+          rows.map(async (row) => ({
+            ...(await toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
+            canOpenProof: canOpenProofOf(row, query.user.tenantId),
+            onBehalfNote: onBehalfNoteOf(row, displayNames),
+            subjectNote: subjectNoteOf(row, subjects),
+          })),
+        ),
+        nextCursor,
+      };
+    },
+  });
+}

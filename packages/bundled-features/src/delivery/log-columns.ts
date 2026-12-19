@@ -49,6 +49,12 @@ export const DELIVERY_LOG_COLUMNS = [
     renderer: { react: { __component: PROOF_NOTE_CELL_COMPONENT } },
   },
   {
+    field: "subjectNote",
+    label: i18nKey("delivery.log.col.subject"),
+    narrowInline: true,
+    renderer: { react: { __component: PROOF_NOTE_CELL_COMPONENT } },
+  },
+  {
     field: "status",
     label: i18nKey("delivery.log.col.status"),
     renderer: { react: { __component: DELIVERY_STATUS_CELL_COMPONENT } },

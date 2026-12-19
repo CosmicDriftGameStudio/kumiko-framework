@@ -2026,6 +2026,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.settingsLink": "Régler les notifications",
+  "mail.footerNote.openInApp": "Ouvrir dans l'app",
   "mail.footerNote.workspace": "Cet e-mail vient de {workspace}.",
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",

@@ -6,6 +6,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
@@ -186,4 +187,18 @@ export async function mailFooterNoteFor(args: {
 
 export function withMailFooterNote(message: ChannelMessage, note: MailFooterNote): ChannelMessage {
   return { ...message, data: { ...message.data, [FOOTER_NOTE_KEY]: note } };
+}
+
+function isMailFooterNote(value: unknown): value is MailFooterNote {
+  return isPlainObject(value) && typeof value["reason"] === "string";
+}
+
+// Only a message that already carries a note gets the button: a mail without one (a security mail)
+// stays without. The note is built here from stored facts, so no caller data reaches it.
+export function withOpenInApp(
+  message: ChannelMessage,
+  openInApp: NonNullable<MailFooterNote["openInApp"]>,
+): ChannelMessage {
+  const note = message.data?.[FOOTER_NOTE_KEY];
+  return isMailFooterNote(note) ? withMailFooterNote(message, { ...note, openInApp }) : message;
 }

@@ -35,6 +35,13 @@ function onBehalfColumns(p: DeliveryAttemptPayload) {
       };
 }
 
+// The target is stamped on the first event only; a later one must not wipe it.
+function targetColumns(p: DeliveryAttemptPayload) {
+  return p.targetScreenId === undefined
+    ? {}
+    : { targetScreenId: p.targetScreenId, targetEntityId: p.targetEntityId ?? null };
+}
+
 // An async attempt accrues several events on one stream (queued, then sent or failed): the first
 // inserts the row, later ones update it, in version order, so replays stay idempotent.
 // storedError is the error the row already carries, undefined while there is no row yet.
@@ -63,6 +70,7 @@ export function attemptRowWrite(
       addressHash: p.addressHash ?? null,
       collectedIntoAttemptId: p.collectedIntoAttemptId ?? null,
       ...onBehalfColumns(p),
+      ...targetColumns(p),
     },
     update: {
       ...(!keepsStoredFeedback(p, storedError) && outcome),
@@ -76,6 +84,7 @@ export function attemptRowWrite(
         collectedIntoAttemptId: p.collectedIntoAttemptId,
       }),
       ...onBehalfColumns(p),
+      ...targetColumns(p),
     },
   };
 }

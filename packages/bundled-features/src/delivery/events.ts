@@ -42,6 +42,9 @@ export const deliveryAttemptSchema = z.object({
   // The absent person this copy went out for; set on the first event of an attempt only.
   onBehalfOfUserId: z.string().optional(),
   onBehalfAbsenceIds: z.string().optional(),
+  // The page the notification is about (screen and record only, never text or filter); first event only.
+  targetScreenId: z.string().optional(),
+  targetEntityId: z.string().optional(),
 });
 
 export type DeliveryAttemptPayload = z.infer<typeof deliveryAttemptSchema>;

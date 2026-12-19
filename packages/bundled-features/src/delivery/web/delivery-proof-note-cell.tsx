@@ -18,5 +18,14 @@ export function DeliveryProofNoteCell({ value }: ColumnRendererProps): ReactNode
   const translatedParams = Object.fromEntries(
     Object.entries(value.keyParams ?? {}).map(([name, key]) => [name, translateOrRaw(t, key, key)]),
   );
-  return t(value.key, { ...value.params, ...translatedParams });
+  const text = t(value.key, { ...value.params, ...translatedParams });
+  const body =
+    value.href === undefined ? (
+      text
+    ) : (
+      <a href={value.href} className="underline" rel="noopener noreferrer">
+        {text}
+      </a>
+    );
+  return value.muted === true ? <span className="text-muted-foreground">{body}</span> : body;
 }

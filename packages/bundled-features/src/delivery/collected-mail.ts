@@ -27,9 +27,7 @@ import {
   resolveMailLocale,
 } from "@cosmicdrift/kumiko-framework/i18n";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
-import type { InAppNotificationTarget } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
 import { wasSubstitutionEnded } from "./absence-substitutes.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
@@ -54,6 +52,7 @@ import { SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY } from "./mail-footer-note.ts";
 import { hasUserFeature } from "./member-settings-data.ts";
 import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
+import { linkSourceOf, type NotificationLinkFor, notificationLinkOf } from "./notification-link.ts";
 import { readOwnEmail } from "./own-address.ts";
 import { SealedPayloadInvalidError } from "./parse-sealed-payload.ts";
 import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
@@ -287,55 +286,21 @@ async function existingMailAttempt(
   return row?.id;
 }
 
-// An app maps a notification's in-app target to a page of its own; only an absolute https address is used.
-export type CollectedMailLinkFor = (
-  target: InAppNotificationTarget,
-  args: { readonly tenantId: TenantId },
-) => string | undefined;
-
-const targetSchema = z.object({
-  screenId: z.string().min(1),
-  entityId: z.string().min(1).optional(),
-  filter: z
-    .object({
-      field: z.string().min(1),
-      value: z.string().min(1),
-      label: z.string().min(1).optional(),
-    })
-    .optional(),
-});
-
-// Parsed, not just compared: the mail's link variable rejects an address that is no URL, and that
-// would stop every other line of the mail too.
-const isAbsoluteHttps = (value: unknown): value is string =>
-  typeof value === "string" && URL.canParse(value) && new URL(value).protocol === "https:";
-
-// The address the notification brings wins; otherwise its target, if the app can place it.
 function linkOf(
   content: DeliveryJobContent,
   tenantId: TenantId,
-  linkFor: CollectedMailLinkFor | undefined,
+  linkFor: NotificationLinkFor | undefined,
   ctx: JobContext,
 ): string | undefined {
-  // The caller's own data first; content queued before it was kept only has the message data.
-  const data = content.message.data;
-  const url = content.origin?.url ?? data?.["url"];
-  if (isAbsoluteHttps(url)) return url;
-  const target = targetSchema.safeParse(content.origin?.target ?? data?.["target"]);
-  if (linkFor === undefined || !target.success) return undefined;
-  try {
-    const link = linkFor(target.data, { tenantId });
-    return isAbsoluteHttps(link) ? link : undefined;
-  } catch (error) {
+  return notificationLinkOf(linkSourceOf(content), tenantId, linkFor, (error) => {
     // A broken link mapping costs the line its link, never the mail.
     ctx.obs.log.warn("collected mail link mapping failed", { error: errorKindOf(error) });
-    return undefined;
-  }
+  });
 }
 
 type Collection = {
   readonly ctx: JobContext;
-  readonly linkFor: CollectedMailLinkFor | undefined;
+  readonly linkFor: NotificationLinkFor | undefined;
   readonly db: DbConnection;
   readonly registry: Registry;
   readonly tenantId: TenantId;
@@ -719,7 +684,7 @@ async function queueMail(
 export async function collectedMailJob(
   ctx: JobContext,
   hours: readonly number[],
-  linkFor?: CollectedMailLinkFor,
+  linkFor?: NotificationLinkFor,
 ): Promise<void> {
   const tenantId = ctx.systemUser.tenantId;
   // A stopped channel would only refuse every mail after it was built; the items simply wait.
@@ -774,7 +739,7 @@ export function resolveCollectedMailHours(hours: readonly number[] | undefined):
 export function registerCollectedMail(
   r: FeatureRegistrar,
   hours: readonly number[],
-  linkFor: CollectedMailLinkFor | undefined,
+  linkFor: NotificationLinkFor | undefined,
 ): void {
   // Sealed notifications waiting for the next collected mail; written and deleted by delivery jobs only.
   r.extendsRegistrar(DELIVERY_COLLECTED_HOURS_EXTENSION, {});

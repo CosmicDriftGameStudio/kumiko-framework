@@ -43,6 +43,8 @@ type Detail = {
   readonly hasNextStep: boolean;
   readonly isOnBehalf: boolean;
   readonly onBehalfNote: ProofNote | null;
+  readonly hasSubject: boolean;
+  readonly subjectNote: ProofNote | null;
   readonly hasContent: boolean;
   readonly subject: string;
   readonly address?: string;
@@ -115,7 +117,11 @@ beforeAll(async () => {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
-      createDeliveryFeature(),
+      createDeliveryFeature({
+        notificationLinkFor: (target) => `https://app.test/${target.screenId}/${target.entityId}`,
+        notificationSubjectFor: (target) =>
+          target.entityId === "7" ? "Kredit Nordstraße 4" : undefined,
+      }),
       probe,
     ],
   });
@@ -138,7 +144,11 @@ beforeAll(async () => {
     ...over,
   });
   await seedRows(stack.db, deliveryAttemptsTable, [
-    attempt(ids.arrived, { confirmed: true }),
+    attempt(ids.arrived, {
+      confirmed: true,
+      targetScreenId: "loan",
+      targetEntityId: "7",
+    }),
     attempt(ids.bounced, {
       status: "failed",
       error: "undeliverable",
@@ -443,5 +453,23 @@ describe("search in a long log", () => {
     );
 
     expect(rows.map((row) => row.recipientId)).toEqual([oldId]);
+  });
+});
+
+describe("the proof page says what the mail concerns", () => {
+  test("the record is named and linked to the page the app has for it", async () => {
+    const detail = await detailOf(ids.arrived);
+    expect(detail.hasSubject).toBe(true);
+    expect(detail.subjectNote).toEqual({
+      key: "delivery.proof.subject",
+      params: { subject: "Kredit Nordstraße 4" },
+      href: "https://app.test/loan/7",
+    });
+  });
+
+  test("a mail whose call named no page has no such field", async () => {
+    const detail = await detailOf(ids.bounced);
+    expect(detail.hasSubject).toBe(false);
+    expect(detail.subjectNote).toBeNull();
   });
 });

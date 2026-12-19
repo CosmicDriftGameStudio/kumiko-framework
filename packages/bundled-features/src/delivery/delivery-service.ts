@@ -75,6 +75,7 @@ import {
   overridesOptOut,
   preferenceTypeNamesFor,
 } from "./notification-catalog.ts";
+import { targetOf } from "./notification-link.ts";
 import { loadPreferencesByUser, type PreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { sealMailProof } from "./proofs.ts";
@@ -252,6 +253,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       const {
         onBehalfOfUserId: _firstEventOnly,
         onBehalfAbsenceIds: _alsoFirstEventOnly,
+        targetScreenId: _targetFirstEventOnly,
+        targetEntityId: _targetEntityFirstEventOnly,
         ...queuedWithoutOrigin
       } = queuedEntry;
       const failedEntry: DeliveryLogEntry = {
@@ -1116,6 +1119,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         idempotencyKey,
         callId: crypto.randomUUID(),
         subjectKey,
+        ...targetOf(options.data),
         filesForTenant:
           fileProviderResolver === undefined
             ? filesForTenant
