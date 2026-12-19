@@ -10,6 +10,8 @@ import {
   type SetPreferenceResult,
   type SettingsCategory,
   savedText,
+  type TenantRef,
+  tenantsReceivingCategory,
   writeOutcomeText,
   writeStatusOf,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -87,10 +89,11 @@ export function useSettingsSave({
   const announce = (
     results: SetPreferenceResult["results"],
     before: readonly CellEntry[],
+    affected: readonly TenantRef[],
     category: SettingsCategory,
     channel: string,
   ): void => {
-    const status = writeStatusOf(results, tenants);
+    const status = writeStatusOf(results, affected);
     const written = new Set(
       status.filter((entry) => entry.status === "written").map((entry) => entry.tenantId),
     );
@@ -106,7 +109,7 @@ export function useSettingsSave({
     if (written.size === status.length) {
       toast({
         intent: "success",
-        title: savedText(tenants, t),
+        title: savedText(affected, t),
         ...(action !== undefined && { action }),
       });
       return;
@@ -127,9 +130,13 @@ export function useSettingsSave({
     mode: DeliveryMode,
   ): Promise<void> => {
     const key = cellKey(category.category, channel);
-    const before = entriesOf(category, tenants, channel);
+    const affected = tenantsReceivingCategory(category, tenants);
+    if (affected.length === 0) return;
+    const targets =
+      affected.length === tenants.length ? null : affected.map((tenant) => tenant.tenantId);
+    const before = entriesOf(category, affected, channel);
     setPending((current) => ({ ...current, [key]: mode }));
-    const result = await write(category.category, channel, mode, null);
+    const result = await write(category.category, channel, mode, targets);
     // An error leaves the server value in place; the refetch below puts the switch back.
     await refetch();
     setPending(({ [key]: _done, ...rest }) => rest);
@@ -141,7 +148,7 @@ export function useSettingsSave({
       });
       return;
     }
-    announce(result.data.results, before, category, channel);
+    announce(result.data.results, before, affected, category, channel);
   };
 
   return save;

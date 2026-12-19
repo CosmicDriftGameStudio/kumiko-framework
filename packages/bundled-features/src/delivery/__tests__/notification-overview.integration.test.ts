@@ -682,6 +682,11 @@ describe("categories limited to some roles", () => {
     expect(names).toContain("alerts");
   });
 
+  test("the answer carries the list of administrations with a blocked address, empty when none", async () => {
+    const result = await overview(asUser(await person("Bea Blocker", [tenantD]), tenantD));
+    expect(result.emailBlockedTenantIds).toEqual([]);
+  });
+
   test("the roles of the current session do not count for another administration", async () => {
     const { id } = await seedUser(stack.db, {
       email: "roles-session@example.com",

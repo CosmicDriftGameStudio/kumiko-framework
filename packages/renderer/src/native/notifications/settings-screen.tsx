@@ -1,6 +1,7 @@
 import {
   type CellEntry,
   type CellView,
+  categoriesReceivedIn,
   collectedWhenText,
   type DeliveryMode,
   type DevicesData,
@@ -498,10 +499,11 @@ function MainPage({
     : lockScreenNote === undefined
       ? undefined
       : t(lockScreenNote);
-  const instant = data.categories.filter(isInstantCategory);
+  const shownCategories = categoriesReceivedIn(data.categories, tenants);
+  const instant = shownCategories.filter(isInstantCategory);
   const pushCategories = instant.filter((category) => hasChannel(category, CHANNEL_PUSH));
   const mailChoices = instant.filter((category) => hasChannel(category, CHANNEL_EMAIL));
-  const switches = data.categories.filter((category) => !isInstantCategory(category));
+  const switches = shownCategories.filter((category) => !isInstantCategory(category));
   return (
     <ScrollView testID="notification-settings-page" contentInsetAdjustmentBehavior="automatic">
       {introLines.length > 0 ? (
@@ -531,6 +533,9 @@ function MainPage({
             openChoice={openChoice}
           />
         </Group>
+      ) : null}
+      {shownCategories.length === 0 ? (
+        <Note testID="notification-nothing-to-set">{t("delivery.settings.nothingToSet")}</Note>
       ) : null}
       <MailBlockedNote data={data} />
       {data.always.length > 0 ? (

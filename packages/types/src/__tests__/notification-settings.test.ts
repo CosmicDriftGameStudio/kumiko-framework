@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   agoText,
   type CellEntry,
+  categoriesReceivedIn,
   collectedTimesText,
   collectedWhenText,
   earliestCollectedAt,
@@ -14,6 +15,7 @@ import {
   type SettingsChannelState,
   strongerMode,
   tenantsReceivingCategory,
+  tenantsWithBlockedMail,
   viewOfCell,
   withOptimisticMode,
 } from "../notification-settings.ts";
@@ -185,6 +187,44 @@ describe("tenantsReceivingCategory", () => {
       nord,
     ]);
     expect(tenantsReceivingCategory(category(["t1"]), [nord])).toEqual([]);
+  });
+});
+
+describe("tenantsWithBlockedMail", () => {
+  const berger = { tenantId: "t1", tenantName: "Berger" };
+  const nord = { tenantId: "t2", tenantName: "Nord" };
+  const result = (over: Partial<NotificationSettingsResult>): NotificationSettingsResult => ({
+    currentTenantId: "t1",
+    tenants: [berger, nord],
+    categories: [],
+    always: [],
+    collectedMail: { hours: [], lastAtByTenant: {}, nextAtByTenant: {}, timeZoneByTenant: {} },
+    ...over,
+  });
+
+  test("reads the own list, so an administration without a row is still named", () => {
+    expect(
+      tenantsWithBlockedMail(result({ emailBlockedTenantIds: ["t2"] }), [berger, nord]),
+    ).toEqual([nord]);
+  });
+
+  test("falls back to the rows for a server that does not send the list", () => {
+    const category = {
+      category: "alarms",
+      kind: "alarm" as const,
+      labelKey: "l",
+      hintKey: "h",
+      channels: ["email"],
+      whenUnreadChannels: [],
+      collectedChannels: [],
+      rings: false,
+      perTenant: [{ tenantId: "t1", channels: [], emailBlocked: true }],
+    };
+    expect(tenantsWithBlockedMail(result({ categories: [category] }), [berger, nord])).toEqual([
+      berger,
+    ]);
+    expect(categoriesReceivedIn([category], [nord])).toEqual([]);
+    expect(categoriesReceivedIn([category], [berger, nord])).toEqual([category]);
   });
 });
 

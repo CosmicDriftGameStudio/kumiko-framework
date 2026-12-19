@@ -223,6 +223,49 @@ describe("r.notification catalog entry", () => {
       );
     });
 
+    test("SystemAdmin is refused and points to audience operator", () => {
+      expect(register({ catalog: { ...notice, recipientRoles: ["SystemAdmin"] } })).toThrow(
+        /cannot name SystemAdmin.*audience "operator"/,
+      );
+    });
+
+    test("entries of one category must have the same roles, in any order", () => {
+      const twoEntries =
+        (first: readonly string[] | undefined, second: readonly string[] | undefined) => () =>
+          createRegistry([
+            defineFeature("shop", (r) => {
+              r.notification({
+                name: "one",
+                catalog: { ...notice, ...(first && { recipientRoles: first }) },
+              });
+              r.notification({
+                name: "two",
+                catalog: { ...notice, ...(second && { recipientRoles: second }) },
+              });
+            }),
+          ]);
+      expect(twoEntries(["TenantAdmin", "Member"], ["Member", "TenantAdmin"])).not.toThrow();
+      expect(twoEntries(undefined, undefined)).not.toThrow();
+      expect(twoEntries(undefined, ["TenantAdmin"])).toThrow(
+        /"shop:notify:two" has recipientRoles \[TenantAdmin\].*"shop:notify:one" has no recipientRoles.*category of its own/,
+      );
+      expect(twoEntries(["TenantAdmin"], ["Member"])).toThrow(/same recipientRoles/);
+    });
+
+    test("an address entry of the category is not compared", () => {
+      expect(() =>
+        createRegistry([
+          defineFeature("shop", (r) => {
+            r.notification({
+              name: "one",
+              catalog: { ...notice, recipientRoles: ["TenantAdmin"] },
+            });
+            r.notification({ name: "two", catalog: { ...notice, audience: "address" } });
+          }),
+        ]),
+      ).not.toThrow();
+    });
+
     test("it is refused for kind security", () => {
       expect(register({ catalog: { ...security, recipientRoles: ["TenantAdmin"] } })).toThrow(
         /recipientRoles has no effect for kind "security"/,

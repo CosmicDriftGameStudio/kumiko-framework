@@ -158,7 +158,7 @@ export const notificationsNativeEs: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.alarmNote.android":
     "Para que una alarma te despierte de noche: no pongas el dispositivo en silencio y permite excepciones en «No molestar».",
   "kumiko.native.notifications.intro":
-    "En {app} siempre ves todo. Aquí decides qué te llega además.",
+    "En {app} siempre ves todo. Aquí decides, solo para ti, qué te llega además.",
   "kumiko.native.notifications.plan.alarm.title": "En {seconds} segundos sonará.",
   "kumiko.native.notifications.plan.alarm.lead":
     "Bloquea ahora el móvil y déjalo como lo dejas de noche.",

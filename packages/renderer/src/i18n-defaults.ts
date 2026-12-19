@@ -552,7 +552,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
       "Lock your phone now and put it down the way you do at night.",
     "kumiko.native.notifications.plan.alarm.title": "In {seconds} seconds it rings.",
     "kumiko.native.notifications.intro":
-      "In {app} you always see everything. Here you choose what else reaches you.",
+      "In {app} you always see everything. Here you choose, just for yourself, what else reaches you.",
     "kumiko.native.notifications.alarmNote.android":
       "So an alarm wakes you at night: do not put the device on silent, and allow exceptions in “Do not disturb”.",
     "kumiko.native.notifications.alarmNote.ios":

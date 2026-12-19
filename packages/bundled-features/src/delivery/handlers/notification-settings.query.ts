@@ -144,6 +144,7 @@ export const notificationSettingsQuery = defineQueryHandler({
       tenants: memberships.map(({ tenantId, tenantName }) => ({ tenantId, tenantName })),
       categories,
       always,
+      emailBlockedTenantIds: [...blockedTenants],
       appHasInbox: appHasInbox(ctx.registry),
       collectedMail: await collectedMailByTenant({
         db: prefDb,

@@ -790,7 +790,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.alarmNote.android":
     "Damit Sie ein Alarm nachts weckt: Gerät nicht lautlos stellen und bei „Nicht stören“ Ausnahmen erlauben.",
   "kumiko.native.notifications.intro":
-    "In {app} sehen Sie immer alles. Hier legen Sie fest, was zusätzlich kommt.",
+    "In {app} sehen Sie immer alles. Hier legen Sie nur für sich fest, was zusätzlich kommt.",
   "kumiko.native.notifications.silent.ios.step1.text":
     "Am iPhone links, oder im Kontrollzentrum die Glocke. Und stellen Sie die Lautstärke hoch.",
   "kumiko.native.notifications.scopeTwo":

@@ -1,6 +1,7 @@
 import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
 import {
+  categoriesReceivedIn,
   collectedTimesText,
   collectedWhenText,
   earliestCollectedAt,
@@ -8,19 +9,20 @@ import {
   isInstantCategory,
   latestCollectedAt,
   type NotificationSettingsResult,
+  type SettingsCategory,
   type TenantRef,
-  tenantsReceivingCategory,
   tenantsWithBlockedMail,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Bell } from "lucide-react";
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
 import { DeliveryChannels, DeliveryQueries } from "./public-names.ts";
 import {
   ALL_SCOPE,
   AlwaysSection,
   DigestSection,
   InstantSection,
+  type SaveChoice,
   ScopeSection,
 } from "./settings-sections.tsx";
 import { useNotificationPreferenceSave } from "./use-notification-preference-save.ts";
@@ -141,6 +143,39 @@ function IntroText({
   );
 }
 
+function SettingsRows({
+  categories,
+  context,
+  collectedTimes,
+  onSave,
+}: {
+  readonly categories: readonly SettingsCategory[];
+  readonly context: ComponentProps<typeof InstantSection>["context"];
+  readonly collectedTimes: string;
+  readonly onSave: SaveChoice;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text } = usePrimitives();
+  if (categories.length === 0) {
+    return <Text variant="muted">{t("delivery.settings.nothingToSet")}</Text>;
+  }
+  const instant = categories.filter(isInstantCategory);
+  const digest = categories.filter((category) => !isInstantCategory(category));
+  return (
+    <>
+      {instant.length > 0 && (
+        <InstantSection
+          categories={instant}
+          context={context}
+          collectedTimes={collectedTimes}
+          onSave={onSave}
+        />
+      )}
+      {digest.length > 0 && <DigestSection categories={digest} context={context} onSave={onSave} />}
+    </>
+  );
+}
+
 function SettingsBody({
   data,
   refetch,
@@ -152,7 +187,7 @@ function SettingsBody({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Heading, Banner, Text } = usePrimitives();
+  const { Heading, Banner } = usePrimitives();
   const [scope, setScope] = useState(ALL_SCOPE);
 
   const { tenants } = data;
@@ -168,12 +203,6 @@ function SettingsBody({
     refetch,
   });
   const context = { tenants, selected, pending, takingBack };
-  const shown = data.categories.filter(
-    (category) =>
-      category.kind === "marketing" || tenantsReceivingCategory(category, selected).length > 0,
-  );
-  const instant = shown.filter(isInstantCategory);
-  const digest = shown.filter((category) => !isInstantCategory(category));
 
   const appHasInbox = data.appHasInbox !== false;
   const appHasPush = data.categories.some((category) =>
@@ -208,17 +237,12 @@ function SettingsBody({
 
       <NextCollectedLine data={data} tenants={selected} />
 
-      {shown.length === 0 && <Text variant="muted">{t("delivery.settings.nothingToSet")}</Text>}
-
-      {instant.length > 0 && (
-        <InstantSection
-          categories={instant}
-          context={context}
-          collectedTimes={collectedTimes}
-          onSave={save}
-        />
-      )}
-      {digest.length > 0 && <DigestSection categories={digest} context={context} onSave={save} />}
+      <SettingsRows
+        categories={categoriesReceivedIn(data.categories, selected)}
+        context={context}
+        collectedTimes={collectedTimes}
+        onSave={save}
+      />
       {data.always.length > 0 && <AlwaysSection always={data.always} />}
       {DevicesSummary !== undefined && <DevicesSummary />}
     </div>
