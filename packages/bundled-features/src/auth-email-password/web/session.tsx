@@ -226,6 +226,16 @@ function isSameIdentity(state: SessionState, identity: SessionIdentity): boolean
   return state.user?.id === identity.userId && state.activeTenantId === identity.activeTenantId;
 }
 
+// A page without a tenant yet, e.g. before the first one was created, takes whatever comes.
+function belongsToAnotherPage(loaded: SessionState, shown: SessionState): boolean {
+  return (
+    shown.status === "authenticated" &&
+    shown.activeTenantId !== null &&
+    loaded.status === "authenticated" &&
+    !isSameIdentity(loaded, identityOf(shown))
+  );
+}
+
 // A login picks the tenant itself, so the same person can come back in another one, e.g. the
 // tenant last used on a second device. The open page belongs to the tenant it was opened in.
 async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionState> {
@@ -336,12 +346,19 @@ export function SessionProvider({
     if (openPageIdentity !== null) return refreshOpenPage(openPageIdentity);
     try {
       const loaded = await refresh();
-      const { linkedTenantId } = latestStateRef.current;
+      const shown = latestStateRef.current;
+      const { linkedTenantId } = shown;
       // A second factor under the question signed the session over. Loading the page again keeps the
       // app from mounting beside what still belongs to the old tenant.
       if (linkedTenantId !== undefined && loaded.activeTenantId === linkedTenantId) {
         removeLinkedTenantFromAddress();
         window.location.reload();
+        return;
+      }
+      if (linkedTenantId === undefined && belongsToAnotherPage(loaded, shown)) {
+        // Same person, switched in another tab: the page keeps its tenant, so the server refuses its
+        // writes and the input stays. Another person must not see it at all.
+        if (loaded.user?.id !== shown.user?.id) window.location.reload();
         return;
       }
       const next = askAboutLinkedTenant(loaded);

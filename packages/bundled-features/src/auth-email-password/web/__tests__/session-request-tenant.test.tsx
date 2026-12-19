@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createLiveDispatcher } from "@cosmicdrift/kumiko-renderer/live";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
 import { SessionProvider, useSession } from "../session.tsx";
 import { clearCsrfCookie, setCsrfCookie } from "./test-utils.tsx";
 
 const HOME = "t-home";
+const OTHER = "t-other";
+
+let activeTenantId = HOME;
+let userId = "u1";
 
 const originalFetch = globalThis.fetch;
 const originalReload = window.location.reload;
@@ -24,14 +28,16 @@ function recordingDispatcherFetch(): {
 }
 
 let signOut: () => Promise<void> = async () => {};
+let refreshSession: () => Promise<void> = async () => {};
 let switchTo: (tenantId: string) => Promise<void> = async () => {};
 
 function Page(): ReactNode {
-  const { logout, status, switchTenant } = useSession();
+  const { logout, refresh, status, switchTenant } = useSession();
   useEffect(() => {
     signOut = logout;
+    refreshSession = refresh;
     switchTo = switchTenant;
-  }, [logout, switchTenant]);
+  }, [logout, refresh, switchTenant]);
   if (status !== "authenticated") return null;
   return <div data-testid="page">page</div>;
 }
@@ -43,6 +49,8 @@ describe("the session tells the dispatcher which administration the page belongs
   beforeEach(() => {
     dispatcherCalls.requestHeaders.length = 0;
     reloadMock.mockClear();
+    activeTenantId = HOME;
+    userId = "u1";
     const dispatcher = createLiveDispatcher({ fetch: dispatcherCalls.fetch });
     sendFromPage = async () => {
       await dispatcher.write("app:write:x:create", {});
@@ -52,11 +60,11 @@ describe("the session tells the dispatcher which administration the page belongs
     globalThis.fetch = mock(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/api/auth/tenants") {
-        const tenants = [{ tenantId: HOME, roles: [] }];
-        return new Response(JSON.stringify({ tenants, activeTenantId: HOME }), { status: 200 });
+        const tenants = [HOME, OTHER].map((tenantId) => ({ tenantId, roles: [] }));
+        return new Response(JSON.stringify({ tenants, activeTenantId }), { status: 200 });
       }
       if (url === "/api/query") {
-        const data = { id: "u1", email: "ines@example.com", displayName: "Ines", roles: "[]" };
+        const data = { id: userId, email: "ines@example.com", displayName: "Ines", roles: "[]" };
         return new Response(JSON.stringify({ data }), { status: 200 });
       }
       return new Response("{}", { status: 200 });
@@ -84,6 +92,36 @@ describe("the session tells the dispatcher which administration the page belongs
 
     expect(dispatcherCalls.requestHeaders[0]?.["X-Tenant"]).toBe(HOME);
     expect("X-Tenant" in (dispatcherCalls.requestHeaders[1] ?? {})).toBe(false);
+  });
+
+  test("a switch in another tab does not move an open page along when its session is read again", async () => {
+    render(
+      <SessionProvider>
+        <Page />
+      </SessionProvider>,
+    );
+    await screen.findByTestId("page");
+
+    activeTenantId = OTHER;
+    await act(() => refreshSession());
+    await sendFromPage();
+
+    expect(reloadMock).not.toHaveBeenCalled();
+    expect(dispatcherCalls.requestHeaders[0]?.["X-Tenant"]).toBe(HOME);
+  });
+
+  test("another person's session loads the page again", async () => {
+    render(
+      <SessionProvider>
+        <Page />
+      </SessionProvider>,
+    );
+    await screen.findByTestId("page");
+
+    userId = "u2";
+    await act(() => refreshSession());
+
+    expect(reloadMock).toHaveBeenCalledTimes(1);
   });
 
   test("a public page reached without a page load names none", async () => {
