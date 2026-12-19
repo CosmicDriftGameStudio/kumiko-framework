@@ -76,17 +76,14 @@ function choiceReasonKey(args: {
 // Names the administration only for a person who belongs to several, where the mail alone does not
 // say which one it is for. One read for the memberships; the name is read only when it is needed.
 async function workspaceSentenceFor(args: {
-  readonly systemDb: UncheckedSystemDb;
+  readonly db: DbConnection;
   readonly tenantId: TenantId;
   readonly userId: string;
   readonly lang: ReturnType<typeof resolveMailLocale>;
 }): Promise<string | undefined> {
-  const db = args.systemDb.acknowledgeCrossTenant(
-    "reads the recipient's own active memberships and the name of the administration the mail is for, to say which one it comes from",
-  );
-  const memberOf = await activeMemberTenantIds(db, args.userId);
+  const memberOf = await activeMemberTenantIds(args.db, args.userId);
   if (memberOf.size < 2) return undefined;
-  const workspace = (await loadTenantNames(db, [args.tenantId])).get(args.tenantId);
+  const workspace = (await loadTenantNames(args.db, [args.tenantId])).get(args.tenantId);
   return workspace === undefined
     ? undefined
     : mailT(args.lang, "mail.footerNote.workspace", { workspace });
