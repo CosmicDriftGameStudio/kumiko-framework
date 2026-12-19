@@ -48,8 +48,8 @@ migration: None.
 <!-- kumiko-changes
 feature: delivery
 type: fix
-title: opted-in-user-ids counts a choice made on the notification settings page
-detail: The settings page stores a choice per category. The query `delivery:query:opted-in-user-ids` only read rows of the single notification, so a person who switched a digest on there was missing from the job's recipients. A choice for the single notification still wins.
+title: opted-in-user-ids follows the notification settings page and the team default
+detail: The settings page stores a choice per category. The query `delivery:query:opted-in-user-ids` only read rows of the single notification, so a person who switched a digest on there was missing from the job's recipients. A choice for the single notification still wins. A team default counts as well for whoever chose nothing, as it does at delivery.
 migration: None.
 -->
 
