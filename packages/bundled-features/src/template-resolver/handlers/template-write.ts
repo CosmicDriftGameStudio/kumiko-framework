@@ -28,7 +28,7 @@ import { refuseReservedSystemLayoutSlug } from "../template-edit-policy.ts";
 import { isSystemOnlyTemplate } from "../template-system-only.ts";
 import { resolveTemplateVariables, type TemplateValidation } from "../template-validation.ts";
 import { readVariantOf, VARIANT_KIND, variantOfMatchesSlug } from "../template-variants.ts";
-import { type ContentFormat, FALLBACK_LOCALE, type TemplateKind } from "../web/constants.ts";
+import { type ContentFormat, type TemplateKind, templateLocaleChain } from "../web/constants.ts";
 import { TemplateResolverErrors } from "../web/qualified-names.ts";
 import { executor } from "./shared.ts";
 import {
@@ -222,8 +222,7 @@ export async function baseVariableSchemaOf(
   locale: string,
   view: BaseSchemaView,
 ): Promise<unknown> {
-  const locales = locale === FALLBACK_LOCALE ? [locale] : [locale, FALLBACK_LOCALE];
-  for (const candidateLocale of locales) {
+  for (const candidateLocale of templateLocaleChain(locale)) {
     const where = { slug: baseSlug, kind: VARIANT_KIND, locale: candidateLocale };
     const own = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
       ...where,

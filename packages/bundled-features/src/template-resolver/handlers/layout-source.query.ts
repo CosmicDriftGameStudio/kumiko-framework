@@ -19,7 +19,7 @@ import {
   readMailLayoutMeta,
   readPdfLayoutMeta,
 } from "../template-meta.ts";
-import { FALLBACK_LOCALE } from "../web/constants.ts";
+import { FALLBACK_LOCALE, templateLocaleChain } from "../web/constants.ts";
 import { TemplateResolverErrors } from "../web/qualified-names.ts";
 import { localeSchema, templateSlugSchema } from "./shared.ts";
 import { parseStoredJson } from "./template-gates.ts";
@@ -51,12 +51,11 @@ function pickByLocale(
 ): TemplateResourceRow | null {
   const live = rows.filter((row) => row.status !== "archived");
   const candidates = live.length > 0 ? live : rows;
-  return (
-    candidates.find((row) => row.locale === requested) ??
-    candidates.find((row) => row.locale === FALLBACK_LOCALE) ??
-    candidates[0] ??
-    null
-  );
+  for (const locale of templateLocaleChain(requested ?? FALLBACK_LOCALE)) {
+    const row = candidates.find((candidate) => candidate.locale === locale);
+    if (row !== undefined) return row;
+  }
+  return candidates[0] ?? null;
 }
 
 function toSourceRow(row: WorkingRow): LayoutSourceRow {
