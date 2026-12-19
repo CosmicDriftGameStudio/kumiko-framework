@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Agent tool labels cache only the last-used registry",
+    "migration": "None."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "The list op containsIgnoreCase is documented and accepted by agent tools"

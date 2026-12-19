@@ -1,5 +1,61 @@
 # create-kumiko-app
 
+## 0.430.0
+
+### Patch Changes
+
+- Updated dependencies [db591c5]
+- Updated dependencies [dd2d8cc]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [04b0add]
+- Updated dependencies [511aaef]
+- Updated dependencies [14e4a79]
+- Updated dependencies [2811b0a]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [48948de]
+- Updated dependencies [4178b8e]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [247c8c7]
+- Updated dependencies [8b8346c]
+- Updated dependencies [20977d4]
+- Updated dependencies [2b402bc]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [48948de]
+- Updated dependencies [3860f06]
+- Updated dependencies [5626c68]
+- Updated dependencies [dc09dee]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [5bdefda]
+- Updated dependencies [b7b577c]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [3860f06]
+- Updated dependencies [88b4241]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+  - @cosmicdrift/kumiko-server-runtime@0.430.0
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-dev-server@0.430.0
+  - @cosmicdrift/kumiko-testing@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

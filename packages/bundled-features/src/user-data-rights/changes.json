@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "my-audit-log masks foreign system-tenant aggregates"
+  },
+  {
     "version": "0.429.0",
     "type": "fix",
     "title": "a soft-deleted account with a due deletion request reaches Deleted"

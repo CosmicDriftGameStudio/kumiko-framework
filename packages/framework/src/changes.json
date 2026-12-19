@@ -1,5 +1,94 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Cross-tenant parity tests fail when a rebuild writes nothing"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "discardQueuedJobs empties lane queues between tests",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Concurrent job runners no longer collide on scheduler start"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "One key lookup per subject and list page",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Projections, store tables and public pages update live"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Live frames can stand for several events and several rows",
+    "detail": "One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.",
+    "migration": "An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as \"anything may have changed\", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.",
+    "affects": ["useLiveEvents", "/api/sse", "useQuery data reference"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "meilisearch peer raised to ^0.64.0",
+    "detail": "The Meilisearch search adapter (`@cosmicdrift/kumiko-framework/search/meilisearch`) is built and tested against meilisearch 0.64; the optional peer range moved from `^0.63.0` to ^0.64.0.",
+    "migration": "Apps with Meilisearch search raise `meilisearch` to `^0.64.0` in their package.json and run `bun install`. Apps without Meilisearch search change nothing.",
+    "affects": ["createMeilisearchAdapter"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Concurrent reads survive a column added by a rolling deploy",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "New boot rules and a stricter unsafeProjectionDelete refuse configurations that used to boot",
+    "detail": "Boot errors now name nav/collapsible-not-top-level (remove collapsible or parent), timeline/filter-option-value-invalid (use a declared option value) and the above-tabs stepList rules (set layout.mode \"tabs\" and do not point a navigate or metric tab at it). unsafeProjectionDelete in tenant mode throws AccessDeniedError for a where clause with a foreign tenantId.",
+    "migration": "Remove `collapsible` from nav entries that have a parent, give timeline filters only declared option values, set `layout.mode \"tabs\"` on a form with an above-tabs stepList and point no navigate or metric tab at it. Calls of `unsafeProjectionDelete` in tenant mode filter by the handle's own tenant id only.",
+    "affects": [
+      "nav/collapsible-not-top-level",
+      "timeline/filter-option-value-invalid",
+      "collapsible",
+      "stepList",
+      "unsafeProjectionDelete"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native action and nav behavior, cross-tenant read reports and schema-cli warnings"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Forget-subject snapshot sweep, projection progress, stream uploads, token audit and two guards corrected"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "One locale-independent string comparator for every sort"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Linear-time patterns for email shape, heading ids and guard scans",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Token sessions stay tenant-bound for projection reads and hook raw access"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Multi-stream projections can span tenants with an explicit grant",

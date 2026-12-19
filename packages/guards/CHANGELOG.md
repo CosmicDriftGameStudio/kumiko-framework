@@ -1,5 +1,99 @@
 # @cosmicdrift/kumiko-guards
 
+## 0.430.0
+
+### Patch Changes
+
+- 2af3cc9: The daily MCP row counter is always seeded from the access log when it is created, even if it expires between the check and the reservation. The token access query marks a name search that stopped after 20 token pages with `searchTruncated`. String sorts that fed serialized output use `compareByCodepoint`.
+  
+  <!-- kumiko-changes
+  feature: mcp-server
+  type: fix
+  title: Token read budget survives an expired counter, token search reports truncation
+  detail: The MCP token read budget seeds a recreated counter from the access log, so an expiring key no longer opens a short window above the budget. Token access search returns `searchTruncated: true` when it stopped after its page limit.
+  -->
+- 5bdefda: The retention cleanup job now removes the search documents of the rows it hard-deletes, as the tenant destroy path already did; pass `searchAdapter` to `runRetentionCleanup` when you call it directly. The i18n key guard follows re-export chains of any depth and ends cycles, no longer follows `export * as ns` or the default export through `export *`. The MCP guide keeps the dev secrets across restarts.
+  
+  <!-- kumiko-changes
+  feature: data-retention
+  type: fix
+  title: Retention hard deletes remove the search documents of the deleted rows
+  detail: runRetentionCleanup accepts searchAdapter and the cleanup job passes the app's search adapter, so a row hard-deleted by retention no longer stays searchable.
+  -->
+- b7b577c: <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Forget-subject snapshot sweep, projection progress, stream uploads, token audit and two guards corrected
+  detail: The snapshot sweep of forget-subject only reads events of streams that have a snapshot instead of scanning the whole event log. `ctx.dispatch.projectionProgress` answers a caller from a foreign tenant with `access_denied` (403) instead of `internal_error`, and its timestamp is documented as a lower bound (`created_at` is the transaction start). An MP4-family stream whose track directory lies behind the first bytes is refused as `stream_unverifiable` instead of "unrecognized", and a cut-off track directory no longer counts as sound-only. The MCP daily row budget seeds and reserves in one Redis step, sums the seed in SQL, and the token search stops after 20 pages. A PAT used on the wrong route or of the wrong kind is logged as `wrong_route` or `wrong_kind` instead of `scope`. The Migration-DML guard also flags `COPY ... FROM` into read_* and kumiko_* tables, and its upgrade entry stays open for a baseline with headroom. The Direct-Entity-Writes guard excludes `packages/*/src/testing` only in the framework repo, and an upgrade entry with a detector is decided by the detector alone.
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- 3860f06: Pattern matches that could take quadratic time on long input now run in linear time; what they match is unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Linear-time patterns for email shape, heading ids and guard scans
+  detail: The email shape check, the handbook heading ids, the native web address and the source scans of the native-parity and raw-SQL guards no longer backtrack on long input. Accepted and rejected values are the same as before.
+  migration: None.
+  -->
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [04b0add]
+- Updated dependencies [14e4a79]
+- Updated dependencies [511aaef]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [48948de]
+- Updated dependencies [4178b8e]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [247c8c7]
+- Updated dependencies [8b8346c]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [48948de]
+- Updated dependencies [3860f06]
+- Updated dependencies [5626c68]
+- Updated dependencies [dc09dee]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [5bdefda]
+- Updated dependencies [b7b577c]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [3860f06]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-types@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

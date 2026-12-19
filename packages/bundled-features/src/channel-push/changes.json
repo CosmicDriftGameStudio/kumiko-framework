@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Release a device token for users without a push role and fix native notification texts",
+    "migration": "Custom translations of kumiko.native.notifications.device.unconfirmedHint and kumiko.native.notifications.testTitle move to the alarm and notice variants."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Device list, test alarm and sign-out per device",
+    "migration": "Apps that store devices add a migration for `read_push_devices` (`kumiko-schema generate`): new nullable columns, `token` and `token_hash` become nullable, two new indexes. The former indexes on (tenant_id, token_hash) and (tenant_id, user_id) stay and can be dropped by hand. Installed app versions that send only platform and token keep working."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "pushDeviceUserIds lists the members of a tenant who have a push device",
+    "migration": "None."
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Audible push alerts, direct APNs and FCM transports, retry on transient failure"

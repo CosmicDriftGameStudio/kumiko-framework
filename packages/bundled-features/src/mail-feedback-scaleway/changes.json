@@ -1,0 +1,8 @@
+[
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Scaleway mail delivery events reach the delivery log",
+    "migration": "None. To use it, pass the route list as `extraRoutes` and register the topic, subscription and webhook at Scaleway as described in docs/guides/mail-feedback.md."
+  }
+]

@@ -2,7 +2,7 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-18
+verified: 2026-12-19
 ---
 
 # Migration Guide
@@ -14,6 +14,7 @@ Use `kumiko upgrade` to check what's new since your current version.
 
 | Version | Breaking entries |
 | --- | --- |
+| 0.430.0 | 19 |
 | 0.429.0 | 11 |
 | 0.428.0 | 22 |
 | 0.427.0 | 4 |
@@ -23,7 +24,144 @@ Use `kumiko upgrade` to check what's new since your current version.
 | 0.425.0 | 153 |
 | 0.424.1 | 0 |
 | 0.424.0 | 2 |
-| 0.423.0 | 4 |
+
+## 0.430.0
+
+### @cosmicdrift/kumiko-renderer
+
+**Drawer opens with focus on the panel**
+
+The Drawer used to focus the first focusable element on open. When that was a consequential action, a reflexive Enter ran it. Focus now starts on the panel container, as the WAI-ARIA dialog pattern advises; the focus trap is unchanged. The new `initialFocus` option (`"container"` default, `"first"`) restores the old behaviour.
+
+**Migration:** Drawers that relied on the first control being focused on open add `initialFocus="first"`.
+
+### auth-email-password
+
+**loginLink next to auth-mfa needs an mfaStatusChecker, and mintSessionAndRespond no longer carries signedInAt**
+
+Booting `auth-email-password` with `loginLink` next to `auth-mfa` now fails unless an `mfaStatusChecker` is wired. `mintSessionAndRespond` drops `signedInAt` unless `signedInNow` or the new `carrySignInFrom` option is given.
+
+**Migration:** Apps that mount `loginLink` together with `auth-mfa` pass an `mfaStatusChecker` to `auth-email-password`. Callers of `mintSessionAndRespond` that relied on a carried `signedInAt` pass `carrySignInFrom` with the session whose sign-in time should carry over, or `signedInNow` for a fresh sign-in.
+
+### auth-mfa
+
+**An admin-reset cleanup provider's remove handler must return { removed: number }**
+
+The mail and the answer of the admin reset name passkeys as removed only when the provider's remove handler reports a removal with `{ removed: number }`.
+
+**Migration:** A cleanup provider registered for the admin reset makes its remove handler return `{ removed: number }` with the number of passkeys it removed.
+
+### cap-overview
+
+**Tier restrictions without a tier binding fail boot**
+
+When tier-engine has tenant restrictions, cap-overview now refuses to boot without `tierBinding`, because the shown limits would ignore the tier. tier-engine exports tierTenantRestrictionsFromFeature for this check.
+
+**Migration:** An app that mounts `cap-overview` next to a `tier-engine` with tenant restrictions passes `tierBinding` to `cap-overview`.
+
+### channel-whatsapp
+
+**WhatsApp sender and recipient may have no phone number**
+
+When a WhatsApp user hides the phone number, Meta sends only a business-scoped user id (`from_user_id`, `recipient_user_id`). Such messages and statuses are now stored instead of skipped. `from` of `message-received` and `throttled` and `recipient` of `status-updated` are nullable in the payload types, in `ReceiveMessageInput` and `RecordStatusInput`, and in the results of `readWhatsappMessagePii`, `readWhatsappThrottledPii` and `readWhatsappStatusPii`, which also return the new `fromUserId`, `sharedPhone` and `recipientUserId`. The new payload fields are encrypted like the phone number and default to null when parsing events stored earlier; stored events are not rewritten.
+
+**Migration:** Handle `from === null` (and `recipient === null`) in code that reads these events or payload types and use `fromUserId` (or `recipientUserId`) to identify the sender, for example as the key of a conversation. Answer such a sender with `toUserId` instead of `to`. Code that only compiles against `from: string` needs a null check. A closed list of message types needs the new `contact_shared`. An app that records event schemas in its migrations runs `kumiko schema generate <name> --accept-event-schemas`; events stored earlier stay readable.
+
+### delivery
+
+**Mail feedback, address block, address search and delivery hold**
+
+Mails carry an X-Kumiko-Attempt header; a provider report (delivered, undeliverable, mailbox full, spam) is recorded on the attempt via delivery:write:record-mail-feedback. Undeliverable addresses are blocked per tenant (security mails still go out, at most 3 per day). The log filters by address hash, channel, recipient and time; delivery:write:look-up-address turns an address into its hash. SystemAdmins can hold queued sending per tenant, channel or notification type and release it with send or discard. The notification settings on the web and in the native app tell a person when mails to their own address came back (emailBlocked per tenant in delivery:query:notification-settings).
+
+**Migration:** Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the nullable column `address_hash` to `store_delivery_attempts` and the new tables `read_notification_address_blocks` and `read_delivery_holds`. Nothing else to change; provider feedback stays off until a route such as mail-feedback-scaleway is mounted.
+
+**Withdraw notifications whose occasion fell away**
+
+notify() takes an optional subjectKey (1 to 200 characters, no personal data). delivery:write:withdraw (system role only, call it with dispatch.writeAs from a job) records the withdrawal per tenant; waiting sends, also the mail only if unread, end as skipped with the reason withdrawn (shown as Zurückgezogen in the log). The in-app message counts as read and carries resolvedAt, the bell shows a Resolved badge instead of an unread dot. Push sends a collapse key derived from the subjectKey (APNs apns-collapse-id, FCM tag), so the next push replaces the old one; Expo has no such field.
+
+**Migration:** Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the table `read_delivery_withdrawals` and the nullable columns `subject_key` and `resolved_at` (plus an index on tenant and subject key) to `in_app_messages`. InAppInboxRow gains `resolvedAt: string | null`; code that builds such rows by hand adds it.
+
+### framework-core
+
+**Live frames can stand for several events and several rows**
+
+One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.
+
+**Migration:** An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as "anything may have changed", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.
+
+**meilisearch peer raised to ^0.64.0**
+
+The Meilisearch search adapter (`@cosmicdrift/kumiko-framework/search/meilisearch`) is built and tested against meilisearch 0.64; the optional peer range moved from `^0.63.0` to ^0.64.0.
+
+**Migration:** Apps with Meilisearch search raise `meilisearch` to `^0.64.0` in their package.json and run `bun install`. Apps without Meilisearch search change nothing.
+
+**New boot rules and a stricter unsafeProjectionDelete refuse configurations that used to boot**
+
+Boot errors now name nav/collapsible-not-top-level (remove collapsible or parent), timeline/filter-option-value-invalid (use a declared option value) and the above-tabs stepList rules (set layout.mode "tabs" and do not point a navigate or metric tab at it). unsafeProjectionDelete in tenant mode throws AccessDeniedError for a where clause with a foreign tenantId.
+
+**Migration:** Remove `collapsible` from nav entries that have a parent, give timeline filters only declared option values, set `layout.mode "tabs"` on a form with an above-tabs stepList and point no navigate or metric tab at it. Calls of `unsafeProjectionDelete` in tenant mode filter by the handle's own tenant id only.
+
+### lifecycle-mails
+
+**An announcement type with unsubscribe fails boot**
+
+Announcements are notices that unsubscribes must not hold back. A notification type with unsubscribe: true is now refused at boot like one with requiresOptIn (lifecycle-mails/announcement-unsubscribable).
+
+**Migration:** Remove `unsubscribe: true` from the notification type of every announcement, or use another notification type for it.
+
+**tenantHasPushDevices takes only the tenant db handle, and step ids may not start with announcement:**
+
+`tenantHasPushDevices(db)` answers for the tenant of the given handle; the former `tenantId` argument was ignored by tenant-scoped reads and is gone. A lifecycle step id that starts with `announcement:` is refused, because that prefix is reserved for announcements.
+
+**Migration:** Calls of `tenantHasPushDevices(db, tenantId)` become `tenantHasPushDevices(db)` with a db handle bound to the tenant to ask about. Rename lifecycle steps whose id starts with `announcement:`.
+
+### personal-access-tokens
+
+**In-process API for MCP tokens and deps.dispatch for HTTP routes**
+
+`deps.dispatch.write` and `deps.dispatch.query` run a handler through the normal pipeline as the tenant's system user (`{ as: "system", tenantId }`, only on a route with `systemDispatch` and only for the handlers in its `allow` list) or as the signed-in user (`{ as: "session" }`, only on `anonymous: false` routes). `PatSystemApi` (issue, rekey, revoke, isActive, findByRawToken) is built on it; the handlers are dispatchOnly and reachable only by the system role. `issue` appends `pat-issued`, `rekey` appends `pat-rekeyed` (running SSE connections end like after `pat-revoked`), and `revoke` touches MCP tokens only. `rekey`, `revoke` and `isActive` take the owning `userId` and treat a token of another user like an unknown one; `findByRawToken` answers `{ tokenId, userId }` or null.
+
+**Migration:** Hand-built `HttpRouteHandlerDeps` in tests need a `dispatch` stub.
+
+**MCP tokens are offered only in apps that mount mcp-server**
+
+`kinds` defaulted to both token kinds, so an app without `mcp-server` offered an MCP token that worked nowhere. The default is now `["api"]`. Boot fails with `personal-access-tokens/mcp-kind-without-server` when `kinds` contains "mcp" but `mcp-server` is not mounted, and with `personal-access-tokens/mcp-server-without-kind` when it is mounted but `kinds` leaves "mcp" out.
+
+**Migration:** An app that mounts `createMcpServerFeature` passes `kinds: ["api", "mcp"]` (or `["mcp"]`) to `createPersonalAccessTokensFeature`. Without `mcp-server` remove "mcp" from `kinds`; MCP tokens created there never worked and no longer resolve.
+
+**PatHandlers no longer carries revokeForUser**
+
+The key `PatHandlers.revokeForUser` was dropped from the exported `PatHandlers` map in 0.429.0 without a note. The handler `personal-access-tokens:write:revoke-for-user` itself is unchanged.
+
+**Migration:** Build the name with `qn(PAT_FEATURE, QnTypes.write, "revoke-for-user")` where `PatHandlers.revokeForUser` was used.
+
+**Creating a token needs a sign-in from the last five minutes, no password or code**
+
+`personal-access-tokens:write:create` takes no `currentPassword`, `mfaCode`, `emailRequestId` or `emailCode` any more. A caller whose sign-in is older than five minutes, or has no sign-in time, is refused with `fresh_sign_in_required` and no token is created; a token cannot create a token. The `mfaVerifier` option of `createPersonalAccessTokensFeature` and the boot check `personal-access-tokens/mfa-verifier-missing` are gone.
+
+**Migration:** Delete `mfaVerifier` from `createPersonalAccessTokensFeature`; the type `PatMfaVerifyResult` is gone with it. Callers of `create` (clients, scripts, tests) drop `currentPassword` and `mfaCode`; they sign in again when the server answers `fresh_sign_in_required`, tests set `signedInAt` to the current time on the actor.
+
+### sessions
+
+**Native apps renew their token with a device secret**
+
+`POST /api/auth/session/device` (bearer token only, a sign-in from the last five minutes, a live session) answers `{ isSuccess: true, deviceSecret, expiresAt }` once per session; a second call gets 409 `device_secret_exists`, a cookie session 403 `bearer_transport_required`, an older sign-in 422 `fresh_sign_in_required`. `POST /api/auth/session/renew` takes `{ sessionId, deviceSecret }` without a token and answers `{ isSuccess: true, token, deviceSecret, user: { id, tenantId, roles } }` with a token for the same session, roles read fresh from the database and the original sign-in time, so a renewal never counts as a fresh sign-in. Every renewal rotates the secret; the previous one stays valid until the new one has been used, so a lost response does not lock the app out. A secret that was already replaced and comes back ends the session, because two holders then use it. A renewal also runs the gate for the second factor: if the current role or policy demands one that the person has not set up, the renewal is refused and the next sign-in leads through the setup; an enrolled person is not asked again, and a passkey sign-in counts as both factors. Any rejection is 401 `device_session_invalid`. The session's 30-day end is never extended, no cookie is set, and only a SHA-256 of the secret is stored. The renew route shares the login rate limit per client IP unless `auth.sessionRenewRateLimit` is set. Apps with the sessions feature get both routes without configuration; `SessionStore`, `AuthRoutesConfig` and `SessionCallbacks` gained `deviceSecretIssuer` and `sessionRenewer`.
+
+**Migration:** Apps that mount sessions run `kumiko-schema generate` and ship the migration that adds the nullable columns `device_secret_family_hash`, `device_secret_hash`, `device_secret_previous_hash`, `signed_in_at` and `sign_in_method` to `store_user_sessions`. Code that builds a `SessionCallbacks` object by hand adds the two new callbacks. `mfaStatusChecker` and `MfaStatusChecker` take all six arguments now, `signInMethod` as `SignInMethod | undefined` and `purpose` as `"sign-in"` or `"session-renewal"`; an own wrapper passes both through, otherwise it no longer typechecks. If `purpose` got lost, an enrolled person cannot renew, and with the e-mail factor every renewal sends a code.
+
+### user-profile
+
+**A new email address applies only after the link mailed to it is opened**
+
+`user-profile:write:change-email` no longer writes the address. It mails a one-time link to the new address (`auth-email-password:write:request-email-change`, system-only) and answers `{ kind: "email-change-requested" }`. Opening the link on the existing `/verify-email` page while signed in to the same account sets the address (`auth-email-password:write:confirm-email-change`), marks it confirmed and tells the old address by mail; a signed-out visitor is sent to the login and back. Before, the address changed at once, so whoever owned a mistyped address could sign in to the account by email link or code, which also removed its password, authenticator and passkeys. The link is void when a newer change is requested, the password or another sign-in factor changes, the address changes another way, somebody else takes the new address, or it expires (`tokenTtlMinutes`, default 24 hours). An app with neither the `emailVerification` nor the new `emailChange` option of `auth-email-password` hides the section and refuses the write with `email_change_unavailable`.
+
+**Migration:** To keep offering the change, an app that already passes `emailVerification` (or `auth.mail`) does nothing; any other passes `emailChange: { appUrl }` with the URL of its `/verify-email` page, which `emailPasswordClient` serves. An own login page must follow `next` back to that page. Reword own translations of `profile.email.success`: the address has not changed yet at that point. Tests that read the new address right after `change-email` open the mailed link first.
+
+**Changing the email address needs a sign-in from the last five minutes, no password**
+
+`user-profile:write:change-email` takes only `newEmail`. A caller whose sign-in is older than five minutes, or has no sign-in time, is refused with `fresh_sign_in_required` and nothing is mailed. Before, an account with a second factor could change its address with the password alone, and a user without a password could not change it at all. The password field `#profile-email-password` and the text `profile.email.currentPassword` are gone. The handler takes at most ten calls per user and hour.
+
+**Migration:** Callers of `change-email` (clients, scripts, tests) drop `currentPassword`; they sign in again when the server answers `fresh_sign_in_required`, tests set `signedInAt` to the current time on the actor. Delete own translations of `profile.email.currentPassword`.
 
 ## 0.429.0
 

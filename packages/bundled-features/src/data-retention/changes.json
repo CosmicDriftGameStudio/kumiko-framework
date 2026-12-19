@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Retention hard deletes remove the search documents of the deleted rows"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Retention hard delete survives a failing search index or key store"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "A hardDelete also clears the snapshots of the row",

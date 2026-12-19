@@ -1,0 +1,14 @@
+[
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Broadcast messages with second approval and stop",
+    "migration": "None. The table `store_broadcast_recipients` and the entity `broadcast` come with the next migration of the app."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A recipient of a deleted administration shows \"Deleted workspace\"",
+    "migration": "None."
+  }
+]

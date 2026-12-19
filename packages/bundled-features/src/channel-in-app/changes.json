@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "One inbox for every membership",
+    "migration": "None. With the option the feature requires `tenant`."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "In-app message title, body and data are encrypted and expire after 12 months",

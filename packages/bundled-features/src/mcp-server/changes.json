@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Tool descriptions state facts, the server instructions carry the rule",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "MCP without a token answers 401, and workers boot with MCP OAuth",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "MCP can be restricted to the allowlists, and no MCP token is created where MCP is off"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "MCP route announces its authorization server, tools carry title and destructiveHint"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Token read budget survives an expired counter, token search reports truncation"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Every Kumiko app can be an MCP server at `/api/mcp`"

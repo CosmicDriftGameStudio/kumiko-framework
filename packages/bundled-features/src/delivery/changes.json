@@ -1,5 +1,173 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Proof of sent mails, substitutes, workspace sender and defaults per role",
+    "migration": "Apps that mount delivery run `kumiko-schema generate <name> --accept-event-schemas` (the event `delivery:event:attempt` has new optional fields, stored events still fit) and ship the migration that adds the tables store_delivery_proofs and read_delivery_absences, the columns on_behalf_of_user_id, on_behalf_absence_ids and role, the index store_delivery_attempts_tenant_id_recipient_id_created_at_idx and recreates the unique index of read_notification_policies with role. Existing defaults get the role empty and keep applying to everyone."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "No switch for mails that ignore settings, hourly delivery limit, notify in jobs",
+    "migration": "None. Apps that mark their own address-only notifications with `audience: \"address\"` lose the switch for them."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Delivery send, unsubscribe and feedback edge cases",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Collected email for notices",
+    "migration": "Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the table `store_delivery_collected_items`, the column `collected` to `read_notification_preferences` and `collected_into_attempt_id` to `store_delivery_attempts`, plus the index `store_delivery_attempts_tenant_id_collected_into_idx`. Code that builds NotificationPreferenceRow or SettingsCategory by hand adds `collected` and `collectedChannels`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Mail feedback, address block, address search and delivery hold",
+    "detail": "Mails carry an X-Kumiko-Attempt header; a provider report (delivered, undeliverable, mailbox full, spam) is recorded on the attempt via delivery:write:record-mail-feedback. Undeliverable addresses are blocked per tenant (security mails still go out, at most 3 per day). The log filters by address hash, channel, recipient and time; delivery:write:look-up-address turns an address into its hash. SystemAdmins can hold queued sending per tenant, channel or notification type and release it with send or discard. The notification settings on the web and in the native app tell a person when mails to their own address came back (emailBlocked per tenant in delivery:query:notification-settings).",
+    "migration": "Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the nullable column `address_hash` to `store_delivery_attempts` and the new tables `read_notification_address_blocks` and `read_delivery_holds`. Nothing else to change; provider feedback stays off until a route such as mail-feedback-scaleway is mounted.",
+    "affects": ["createDeliveryFeature"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Emergency stop per delivery channel through an environment variable",
+    "migration": "None. Unset means no stop."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A rebuild of the delivery log keeps the date of every attempt",
+    "migration": "Nothing to change in code. A log that was rebuilt before this version shows the rebuild time; rebuild `delivery:projection:delivery-log` once more to restore the real dates."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Open in the app from a mail, what a mail concerns in the delivery log",
+    "migration": "Rename the option `collectedMailLinkFor` to `notificationLinkFor` and the type `CollectedMailLinkFor` to `NotificationLinkFor`. Run `kumiko schema generate <name> --accept-event-schemas`: it adds the columns `target_screen_id` and `target_entity_id` of `store_delivery_attempts` and records the new optional fields of the event `delivery:event:attempt` (stored events still fit); without the flag `kumiko schema validate` reports event schema drift."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Notification mails and the unsubscribe page name no workspace and no person",
+    "migration": "Add own translations of `mail.unsubscribe.scopeLockedHere`, `mail.unsubscribe.scopeWorksElsewhere` and `mail.unsubscribe.scopeWorksElsewhereDone`. Delete own translations of the four removed keys and drop the `{workspace}`, `{workspaces}` and `{person}` placeholders from own translations of the other four."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Consistent tenant and topic handling in settings, push test and unsubscribe",
+    "migration": "none"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Delivery feedback race, hold audit trail and address index",
+    "migration": "Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the nullable column `released_by_user_id` to `read_delivery_holds` and replaces the index `store_delivery_attempts_tenant_id_address_hash_idx`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Platform notifications reach SystemAdmins without a system-tenant membership"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Withdraw notifications whose occasion fell away",
+    "detail": "notify() takes an optional subjectKey (1 to 200 characters, no personal data). delivery:write:withdraw (system role only, call it with dispatch.writeAs from a job) records the withdrawal per tenant; waiting sends, also the mail only if unread, end as skipped with the reason withdrawn (shown as Zurückgezogen in the log). The in-app message counts as read and carries resolvedAt, the bell shows a Resolved badge instead of an unread dot. Push sends a collapse key derived from the subjectKey (APNs apns-collapse-id, FCM tag), so the next push replaces the old one; Expo has no such field.",
+    "migration": "Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the table `read_delivery_withdrawals` and the nullable columns `subject_key` and `resolved_at` (plus an index on tenant and subject key) to `in_app_messages`. InAppInboxRow gains `resolvedAt: string | null`; code that builds such rows by hand adds it.",
+    "affects": [
+      "createDeliveryFeature",
+      "createChannelInAppFeature",
+      "createChannelPushFeature"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Clearer unsubscribe link, honest unsubscribe page, administration named in the mail footer",
+    "migration": "None. Apps that override the changed `mail.*` texts or build an `UnsubscribePlan` themselves add the two new flags."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A mail's link into the app asks before it opens another administration",
+    "migration": "None for apps that use `makeSessionAuthGate` or `makeAuthGate`. Apps with their own gate around `SessionProvider` must ask while `useSession().linkedTenantId` is set and then call `switchToLinkedTenant` or `stayInActiveTenant`. Tests that compare the whole address of the button, of a line of the collected mail or of the proof page need the parameter."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "No test mail button where the app has no mail templates",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "opted-in-user-ids follows the notification settings page and the team default",
+    "migration": "For a notification with a catalog entry the query now returns everyone whose effective choice on the channel is not \"never\". If the catalog says `email: \"on\"`, that is every member without an opt-out, no longer only those with an explicit row. With `recipientRoles` only members holding one of the roles are listed. A channel missing in `channels` returns nobody. Keep `email: \"off\"` for an opt-in digest. Notifications without a catalog entry behave as before."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The footer of a mail-only notification matches the choice the settings page offers",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Bundled notifications carry a catalog entry",
+    "migration": "Bundled notifications now go out only over the channels in their entry. admin-reset and the data-rights mails were sent with `to` and no channel list and could reach other channels as well; they are email only now. An app that sent a bundled notification over another channel adds its own notification."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Push tone, expiry and lean data from the notification catalog",
+    "migration": "A catalog notification that allows push needs `templates.push`, otherwise the app does not boot. `data` other than `target` no longer reaches the push provider for catalog notifications; a client that read it from the push payload must read it from the in-app entry."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Notification catalog entry enforced at delivery",
+    "migration": "None for notifications without `catalog`. Locale packages add `delivery.error.channel_not_allowed`, `.expired`, `.not_a_member` and `.recipient_deleted`; DELIVERY_SKIP_REASONS gains the same four values, so an exhaustive switch over it needs four more cases. Direct sends with a disabled channel are now skipped."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Notification settings overviews, all memberships, unsubscribe that tells where it applied",
+    "migration": "Add the migration that creates `read_notification_policies` and adds `only_unread` and `follows_default` to `read_notification_preferences` and `notify_call_id` to `in_app_messages`. `kumiko-schema generate` reports a changed payload of `delivery:event:attempt`: only new skip reasons were added and stored events still fit, so run it with `--accept-event-schemas`. Every app whose features declare a catalog category must define `delivery.category.<id>.label` and `.hint` through `r.translations`; the bundled categories already have them in en, de, es, fr and it."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Notification settings show only what the person receives",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Notification settings name only what exists, show the team value, name few deviating people",
+    "migration": "None. Apps that translate these keys themselves get the new keys `delivery.settings.introAfterNoPhone`, `introNoInbox`, `introMailOnly`, `modeHint.neverPushOffNoInbox`, `modeHint.neverNowhere`, `teamHolds` and `delivery.team.deviatingInline`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A job can read delivery attempts by key in its own tenant",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Delivery locale, retention failures, own audit log, tenant destruction and batch docs corrected"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "recipientRoles also for kind \"security\"",
+    "migration": "None."
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "notification templates render in the recipient's language"

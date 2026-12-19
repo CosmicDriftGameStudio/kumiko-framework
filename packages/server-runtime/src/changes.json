@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Boot waits for Redis before serving",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The dev server follows KUMIKO_MAINTENANCE_WINDOW",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "runWorkerApp takes defaultLocale",
+    "migration": "Apps with a worker process pass the same `defaultLocale` to `runWorkerApp` as to `runProdApp`."
+  },
+  {
     "version": "0.429.0",
     "type": "breaking",
     "title": "resolveBillingOption is imported from its own path",
