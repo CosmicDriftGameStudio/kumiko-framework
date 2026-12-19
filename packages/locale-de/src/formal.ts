@@ -146,7 +146,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.errors.tenantMismatch":
     "In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung. Deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zurück, dann geht es hier weiter. Beim Neuladen öffnet sich die andere Verwaltung, und ungespeicherte Eingaben gehen verloren.",
   "auth.errors.tenantMismatchNamed":
-    "Dieser Tab gehört zu {current}. In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung, deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zu {current} zurück, dann geht es hier weiter. Beim Neuladen gehen ungespeicherte Eingaben verloren.",
+    "Dieser Tab gehört zu {current}. In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung, deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zu {current} zurück, dann geht es hier mit Ihren Eingaben weiter. Beim Neuladen gehen sie verloren.",
   "auth.linkedTenant.body":
     "Sie arbeiten gerade in {current}. Zum Öffnen wechseln Sie die Verwaltung.",
   "auth.linkedTenant.bodyUnnamed": "Zum Öffnen wechseln Sie die Verwaltung.",

@@ -130,7 +130,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.errors.tenantMismatch":
     "En otra pestaña ahora trabajas en otra organización, por eso aquí no se ha cargado ni guardado nada. Vuelve a cambiar allí y podrás continuar aquí. Si recargas la página, se abre la otra organización y se pierden los datos sin guardar.",
   "auth.errors.tenantMismatchNamed":
-    "Esta pestaña pertenece a {current}. En otra pestaña ahora trabajas en otra organización, por eso aquí no se ha cargado ni guardado nada. Vuelve allí a {current} y podrás continuar aquí. Si recargas la página, se pierden los datos sin guardar.",
+    "Esta pestaña pertenece a {current}. En otra pestaña ahora trabajas en otra organización, por eso aquí no se ha cargado ni guardado nada. Vuelve allí a {current} y podrás continuar aquí con los datos que has introducido. Si recargas la página, se pierden.",
   "auth.errors.rateLimited": "Demasiados intentos de inicio de sesión. Espera un momento.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Ya existe una cuenta con este correo electrónico. Inicia sesión o restablece tu contraseña.",

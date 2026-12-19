@@ -129,7 +129,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.errors.tenantMismatch":
     "In un'altra scheda ora lavori in un'altra organizzazione, quindi qui non è stato caricato né salvato nulla. Torna lì all'organizzazione precedente e potrai continuare qui. Se ricarichi la pagina, si apre l'altra organizzazione e i dati non salvati vanno persi.",
   "auth.errors.tenantMismatchNamed":
-    "Questa scheda appartiene a {current}. In un'altra scheda ora lavori in un'altra organizzazione, quindi qui non è stato caricato né salvato nulla. Torna lì a {current} e potrai continuare qui. Se ricarichi la pagina, i dati non salvati vanno persi.",
+    "Questa scheda appartiene a {current}. In un'altra scheda ora lavori in un'altra organizzazione, quindi qui non è stato caricato né salvato nulla. Torna lì a {current} e potrai continuare qui con i dati inseriti. Se ricarichi la pagina, vanno persi.",
   "auth.errors.rateLimited": "Troppi tentativi di accesso. Attendi un momento.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Esiste già un account con questa e-mail. Accedi oppure reimposta la password.",

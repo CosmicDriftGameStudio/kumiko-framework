@@ -47,6 +47,7 @@ import {
   switchTenant as switchTenantApi,
   type TenantSummary,
 } from "./auth-client.ts";
+import { tenantDisplayName } from "./tenant-label.ts";
 
 export type SessionStatus = "loading" | "unauthenticated" | "authenticated" | "error";
 
@@ -460,7 +461,12 @@ export function SessionProvider({
       await switchTenantApi(linkedTenantId);
     } catch (error) {
       // Another tab may have switched there already; the server refuses a second switch.
-      const current = await fetchTenants().catch(() => null);
+      const current = await fetchTenants().catch(() => undefined);
+      if (current === null) {
+        // The session ended meanwhile. The address keeps the link: after the sign-in the page asks again.
+        window.location.reload();
+        return;
+      }
       if (current?.activeTenantId !== linkedTenantId) throw error;
     }
     removeLinkedTenantFromAddress();
@@ -477,10 +483,7 @@ export function SessionProvider({
   // leaves it alone: until the reload this page still belongs to the administration it was opened in.
   // An ended session that keeps the app for its unsaved input keeps its administration too: another
   // tab may sign in to a different one meanwhile.
-  setActiveTenant(
-    state.activeTenantId,
-    state.tenants.find((tenant) => tenant.tenantId === state.activeTenantId)?.name,
-  );
+  setActiveTenant(state.activeTenantId, tenantDisplayName(state.tenants, state.activeTenantId));
 
   const api: SessionApi = {
     ...state,

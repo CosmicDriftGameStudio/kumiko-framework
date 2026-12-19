@@ -23,6 +23,7 @@ import {
 import { ChevronDown, ChevronsUpDown, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSession } from "./session.tsx";
+import { tenantDisplayName } from "./tenant-label.ts";
 
 export type UserMenuVariant = "pill" | "sidebar";
 
@@ -61,9 +62,7 @@ export function UserMenu({ children, variant = "pill" }: UserMenuProps): ReactNo
   const avatarText = initials(displayName);
   // Whoever works in several administrations has to see which one is open; the address stays in the menu.
   const activeTenantName =
-    tenants.length > 1
-      ? tenants.find((tenant) => tenant.tenantId === activeTenantId)?.name?.trim() || undefined
-      : undefined;
+    tenants.length > 1 ? tenantDisplayName(tenants, activeTenantId) : undefined;
   const sidebarSubtitle = activeTenantName ?? (hasName ? user.email : undefined);
 
   const content = (

@@ -675,28 +675,28 @@ type TenantlessExemption = {
 };
 
 // The header wins over the cookie. A page kept open after its session ended still names that
-// session's tenant; its sign-in window must load all the same, so for a stale credential a flagged
-// query is answered as if the header were not there.
+// session's tenant; its sign-in window must load all the same, even when that tenant is gone, so for
+// a stale credential a flagged query is answered as if the header were not there.
 async function resolveClientTenants(
   c: Context,
   config: AnonymousAccessResolved,
   named: { readonly header: TenantId | null; readonly cookie: TenantId | null },
   tenantless: TenantlessExemption,
 ): Promise<ResolvedTenant | ResolveError> {
-  const cookieTenant: ClientTenant | null =
-    named.cookie !== null ? { id: named.cookie, source: "cookie" } : null;
-  if (named.header === null) {
-    return resolveTenantOrTenantless(c, config, cookieTenant, tenantless);
-  }
-  const headerTenant: ClientTenant = { id: named.header, source: "header" };
-  const resolved = await resolveTenantOrTenantless(c, config, headerTenant, tenantless);
   const { staleCredential, isTenantlessAnonymousHandler } = tenantless;
-  if (!("error" in resolved) || !staleCredential || isTenantlessAnonymousHandler === undefined) {
-    return resolved;
-  }
-  return (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential))
-    ? resolveTenantOrTenantless(c, config, cookieTenant, tenantless)
-    : resolved;
+  const ignoresHeader =
+    named.header !== null &&
+    staleCredential &&
+    isTenantlessAnonymousHandler !== undefined &&
+    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential));
+  const header = ignoresHeader ? null : named.header;
+  const clientTenant: ClientTenant | null =
+    header !== null
+      ? { id: header, source: "header" }
+      : named.cookie !== null
+        ? { id: named.cookie, source: "cookie" }
+        : null;
+  return resolveTenantOrTenantless(c, config, clientTenant, tenantless);
 }
 
 // Queries have no route gate like assertWriteEntryAllowed: apps booted with

@@ -1023,7 +1023,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "auth.errors.tenantMismatch":
       "In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back there and you can continue here. Reloading opens the other workspace and discards unsaved input.",
     "auth.errors.tenantMismatchNamed":
-      "This tab belongs to {current}. In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back to {current} there and you can continue here. Reloading discards unsaved input.",
+      "This tab belongs to {current}. In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back to {current} there and you can continue here with what you entered. Reloading this page discards it.",
     "dispatcher.errors.network": "Network error. Please check your connection and try again.",
     "dispatcher.errors.aborted": "Request was cancelled.",
   },

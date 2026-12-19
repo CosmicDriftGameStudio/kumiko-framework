@@ -129,9 +129,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.errors.noMembership": "Ce compte n'a accès à aucune organisation.",
   "auth.errors.originNotAllowed": "Les requêtes provenant de cette origine ne sont pas autorisées.",
   "auth.errors.tenantMismatch":
-    "Dans un autre onglet, vous travaillez maintenant dans une autre organisation. Rien n'a donc été chargé ni enregistré ici. Revenez à l'organisation précédente dans cet onglet pour continuer ici. Si vous rechargez la page, l'autre organisation s'ouvre et les saisies non enregistrées sont perdues.",
+    "Dans un autre onglet, vous travaillez maintenant dans une autre organisation. Rien n'a donc été chargé ni enregistré ici. Revenez à l'organisation précédente dans cet autre onglet pour continuer ici. Si vous rechargez la page, l'autre organisation s'ouvre et les saisies non enregistrées sont perdues.",
   "auth.errors.tenantMismatchNamed":
-    "Cet onglet appartient à {current}. Dans un autre onglet, vous travaillez maintenant dans une autre organisation. Rien n'a donc été chargé ni enregistré ici. Revenez à {current} dans cet autre onglet pour continuer ici. Si vous rechargez la page, les saisies non enregistrées sont perdues.",
+    "Cet onglet appartient à {current}. Dans un autre onglet, vous travaillez maintenant dans une autre organisation. Rien n'a donc été chargé ni enregistré ici. Revenez à {current} dans cet autre onglet pour continuer ici avec vos saisies. Si vous rechargez la page, elles sont perdues.",
   "auth.errors.rateLimited": "Trop de tentatives de connexion. Patientez un instant.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Un compte existe déjà avec cette adresse e-mail. Connectez-vous ou réinitialisez votre mot de passe.",

@@ -85,6 +85,7 @@ const gatesFeature = defineFeature("entry-gates", (r) => {
 const user = createTestUser({ id: 2, roles: ["User"] });
 let stack: TestStack;
 let noTenantStack: TestStack;
+let goneTenantStack: TestStack;
 let ipCounter = 0;
 
 beforeAll(async () => {
@@ -93,11 +94,16 @@ beforeAll(async () => {
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   });
   noTenantStack = await setupTestStack({ features: [gatesFeature], anonymousAccess: {} });
+  goneTenantStack = await setupTestStack({
+    features: [gatesFeature],
+    anonymousAccess: { tenantExists: async () => false },
+  });
 });
 
 afterAll(async () => {
   await stack.cleanup();
   await noTenantStack.cleanup();
+  await goneTenantStack.cleanup();
 });
 
 function nextClientIp(): string {
@@ -261,6 +267,7 @@ describe("anonymous queries on a host that resolves no tenant", () => {
     test.each([
       ["a host that resolves no tenant", () => noTenantStack],
       ["an app anchored at another tenant", () => stack],
+      ["a host whose tenant is gone", () => goneTenantStack],
     ])(
       "the tenant of the dead session does not stop a flagged query on %s",
       async (_name, target) => {

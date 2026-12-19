@@ -40,6 +40,7 @@ describe("a link from a mail into another administration asks before it switches
   const switches: unknown[] = [];
   let activeTenantId = HOME;
   let switchStatus = 200;
+  let sessionEnded = false;
   let tenantNames = true;
   let membership = [HOME, OFFICE];
 
@@ -47,6 +48,7 @@ describe("a link from a mail into another administration asks before it switches
     globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/api/auth/tenants") {
+        if (sessionEnded) return new Response(null, { status: 401 });
         const tenants = membership.map((tenantId) => ({
           tenantId,
           roles: [],
@@ -84,6 +86,7 @@ describe("a link from a mail into another administration asks before it switches
     switches.length = 0;
     activeTenantId = HOME;
     switchStatus = 200;
+    sessionEnded = false;
     tenantNames = true;
     membership = [HOME, OFFICE];
     reloadMock.mockClear();
@@ -182,6 +185,16 @@ describe("a link from a mail into another administration asks before it switches
     switchStatus = 400;
     fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
     await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("The switch did not work. Please try again.")).toBeNull();
+  });
+
+  test("a session that ended under the question leads to the sign-in and keeps the link", async () => {
+    await openAndWaitForQuestion();
+    sessionEnded = true;
+    switchStatus = 401;
+    fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+    expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
     expect(screen.queryByText("The switch did not work. Please try again.")).toBeNull();
   });
 

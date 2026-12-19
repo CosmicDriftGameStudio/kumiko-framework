@@ -3,15 +3,9 @@
 
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useState } from "react";
-import type { TenantSummary } from "./auth-client.ts";
 import { AuthCard } from "./auth-form-primitives.tsx";
 import { useSession } from "./session.tsx";
-
-// Never the id: a person cannot tell which administration an identifier belongs to.
-function nameOf(tenants: readonly TenantSummary[], tenantId: string | null): string | undefined {
-  const name = tenants.find((tenant) => tenant.tenantId === tenantId)?.name?.trim();
-  return name === undefined || name === "" ? undefined : name;
-}
+import { tenantDisplayName } from "./tenant-label.ts";
 
 export function LinkedTenantScreen({
   linkedTenantId,
@@ -23,8 +17,8 @@ export function LinkedTenantScreen({
   const { tenants, activeTenantId, switchToLinkedTenant, stayInActiveTenant } = useSession();
   const [switching, setSwitching] = useState(false);
   const [failed, setFailed] = useState(false);
-  const target = nameOf(tenants, linkedTenantId);
-  const current = nameOf(tenants, activeTenantId);
+  const target = tenantDisplayName(tenants, linkedTenantId);
+  const current = tenantDisplayName(tenants, activeTenantId);
 
   const handleSwitch = (): void => {
     setSwitching(true);
