@@ -5,7 +5,10 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
-import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
+import {
+  isInstantCategory,
+  WHEN_UNREAD_WAIT_MINUTES,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
@@ -15,6 +18,7 @@ import { appHasInbox } from "./delivery-channels.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
+  isSettingsEntryFor,
   overridesOptOut,
   preferenceTypeNamesFor,
   teamDefaultFor,
@@ -63,10 +67,13 @@ function choiceReasonKey(args: {
   readonly mode: string;
   readonly entry: NotificationCatalogEntry;
   readonly channelName: string;
+  readonly isPlainSwitch: boolean;
 }): NoteReason {
   if (args.mode === "when-unread") return "mail.footerNote.reasonWhenUnread";
   // Only a critical mail reaches this branch in collected mode: it is the one that skips the wait.
   if (args.mode === "collected") return "mail.footerNote.reasonUrgentDespiteCollected";
+  // The settings page offers a plain switch here, no "right away" to point to.
+  if (args.isPlainSwitch) return "mail.footerNote.reasonDefault";
   const ownChoice = args.rows.some(
     (row) =>
       row.channel === args.channelName &&
@@ -175,6 +182,10 @@ export async function mailFooterNoteFor(args: {
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);
   const locked = teamDefault?.locked === true && teamDefault.mode === mode;
+  // The category as the recipient's settings page builds it, without entries only the operator sees.
+  const info = catalogCategories(registry, (candidate) =>
+    isSettingsEntryFor(candidate, entry.audience === "operator"),
+  ).find((candidate) => candidate.category === entry.category);
   const params = { topic, minutes: String(WHEN_UNREAD_WAIT_MINUTES) };
 
   // A locked "collected" default reaches a mail only when it is urgent: say why it came at once.
@@ -183,7 +194,14 @@ export async function mailFooterNoteFor(args: {
       ? mode === "when-unread"
         ? "mail.footerNote.reasonLockedWhenUnread"
         : "mail.footerNote.reasonLocked"
-      : choiceReasonKey({ rows, names, mode, entry, channelName });
+      : choiceReasonKey({
+          rows,
+          names,
+          mode,
+          entry,
+          channelName,
+          isPlainSwitch: info !== undefined && !isInstantCategory(info),
+        });
   const reason = withWorkspaceSentence(
     mailT(lang, reasonKey, params),
     await workspaceSentenceFor({ ...args, lang }),

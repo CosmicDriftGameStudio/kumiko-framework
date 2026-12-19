@@ -195,7 +195,7 @@ export function entriesOf(
   });
 }
 
-export function hasChannel(category: SettingsCategory, channel: string): boolean {
+export function hasChannel(category: Pick<SettingsCategory, "channels">, channel: string): boolean {
   return category.channels.includes(channel);
 }
 
@@ -222,7 +222,11 @@ export function neverMailHintKey(category: SettingsCategory, pushState: PushStat
 }
 
 // Mail-only categories and marketing by mail are plain mail switches; everything with another channel, or a mail that can be collected, is a row with a choice per channel.
-export function isInstantCategory(category: SettingsCategory): boolean {
+export function isInstantCategory(
+  category: Pick<SettingsCategory, "channels" | "collectedChannels"> & {
+    readonly kind: SettingsCategory["kind"] | "security";
+  },
+): boolean {
   return (
     (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL)) &&
     (category.channels.some((channel) => channel !== EMAIL_CHANNEL) ||
