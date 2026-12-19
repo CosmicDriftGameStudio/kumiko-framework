@@ -11,7 +11,8 @@ export const TENANT_HEADER_NAME = "X-Tenant";
 
 let activeTenantId: string | undefined;
 
-// SessionProvider sets it from the loaded session and clears it on sign-out.
+// SessionProvider sets it from the loaded session. It stays while an ended session keeps the app
+// and its unsaved input on the screen, and is cleared on sign-out.
 export function setActiveTenantId(tenantId: string | null): void {
   activeTenantId = tenantId === null || tenantId === "" ? undefined : tenantId;
 }
@@ -20,6 +21,10 @@ export function readActiveTenantId(): string | undefined {
   return activeTenantId;
 }
 
-export function activeTenantHeader(): Record<string, string> {
-  return activeTenantId === undefined ? {} : { [TENANT_HEADER_NAME]: activeTenantId };
+// The CSRF cookie lives and dies with the session cookie. Without one the request is anonymous: a
+// tenant named there could answer tenant_mismatch and hide the 401 that tells the page to sign in.
+export function activeTenantHeader(csrfToken: string | undefined): Record<string, string> {
+  return activeTenantId === undefined || csrfToken === undefined
+    ? {}
+    : { [TENANT_HEADER_NAME]: activeTenantId };
 }

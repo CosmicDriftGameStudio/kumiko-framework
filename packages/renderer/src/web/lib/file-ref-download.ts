@@ -31,7 +31,10 @@ export async function fetchFileRefBlob(
 ): Promise<{ blob: Blob; fileName: string | undefined }> {
   const csrf = readCsrfToken();
   const res = await fetch(`/api/files/${encodeURIComponent(fileRefId)}`, {
-    headers: { ...(csrf !== undefined && { [CSRF_HEADER_NAME]: csrf }), ...activeTenantHeader() },
+    headers: {
+      ...(csrf !== undefined && { [CSRF_HEADER_NAME]: csrf }),
+      ...activeTenantHeader(csrf),
+    },
   });
   if (!res.ok) throw new FileDownloadFailedError(res.status);
   return {

@@ -45,14 +45,16 @@ describe("the dispatcher names the administration of its page", () => {
     expect(headersOfCall(2)["X-Tenant"]).toBe("t-home");
   });
 
-  test("the header is gone once the session ended, and never sent without one", async () => {
+  test("without a session or its cookie the request stays anonymous and names none", async () => {
+    let csrf: string | undefined = "csrf";
     const { fetch, headersOfCall } = recordingFetch();
-    const dispatcher = createLiveDispatcher({ fetch, readCsrf: () => undefined });
+    const dispatcher = createLiveDispatcher({ fetch, readCsrf: () => csrf });
 
     await dispatcher.query("app:query:x:list", {});
     setActiveTenantId("t-home");
     await dispatcher.query("app:query:x:list", {});
-    setActiveTenantId(null);
+    // Expired, or signed out in another tab: this page still believes in its session.
+    csrf = undefined;
     await dispatcher.query("app:query:x:list", {});
 
     expect("X-Tenant" in headersOfCall(0)).toBe(false);

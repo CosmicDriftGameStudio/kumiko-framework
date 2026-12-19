@@ -159,7 +159,7 @@ async function postBlockList(
   const headers: Record<string, string> = { "content-type": "application/json" };
   const csrf = readCsrfToken();
   if (csrf !== undefined) headers[CSRF_HEADER_NAME] = csrf;
-  Object.assign(headers, activeTenantHeader());
+  Object.assign(headers, activeTenantHeader(csrf));
   const response = await fetch("/api/query", {
     method: "POST",
     headers,

@@ -174,6 +174,15 @@ describe("a link from a mail into another administration asks before it switches
     await screen.findByTestId("app");
   });
 
+  test("another tab switched there first: the page loads instead of reporting a failure", async () => {
+    await openAndWaitForQuestion();
+    activeTenantId = OFFICE;
+    switchStatus = 400;
+    fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("The switch did not work. Please try again.")).toBeNull();
+  });
+
   test("without names the texts say so and never show an id", async () => {
     tenantNames = false;
     await openAndWaitForQuestion();

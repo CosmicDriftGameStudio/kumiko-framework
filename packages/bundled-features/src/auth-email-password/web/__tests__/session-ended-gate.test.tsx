@@ -7,6 +7,7 @@ import {
   SessionEndedSignalProvider,
   useUnsavedInputSource,
 } from "@cosmicdrift/kumiko-renderer";
+import { readActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
@@ -173,6 +174,8 @@ describe("session-ended signal through SessionProvider and auth gate", () => {
     await waitFor(() => screen.getByText(SESSION_ENDED_TEXT));
     screen.getByRole("dialog");
     expect(draftValue()).toBe("half typed");
+    // Another tab may sign in to a different administration; this page must keep naming its own.
+    expect(readActiveTenantId()).toBe("t1");
   });
 
   test("re-login as the same user closes the dialog and keeps the input usable", async () => {

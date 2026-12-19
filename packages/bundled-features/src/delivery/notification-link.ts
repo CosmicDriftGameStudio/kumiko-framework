@@ -52,16 +52,17 @@ export function linkSourceOf(content: DeliveryJobContent): {
 }
 
 // A person with several administrations may be signed in to another one than the page belongs to.
+// Added as text: URLSearchParams would rewrite the app's own query, and withoutTenant could no longer
+// give back the address a mail template links.
 function inTenant(link: string, tenantId: TenantId): string {
-  const url = new URL(link);
-  url.searchParams.set(NOTIFICATION_TENANT_PARAM, tenantId);
-  return url.href;
+  const hashAt = link.indexOf("#");
+  const page = hashAt === -1 ? link : link.slice(0, hashAt);
+  const hash = hashAt === -1 ? "" : link.slice(hashAt);
+  return `${page}${page.includes("?") ? "&" : "?"}${NOTIFICATION_TENANT_PARAM}=${tenantId}${hash}`;
 }
 
 export function withoutTenant(link: string): string {
-  const url = new URL(link);
-  url.searchParams.delete(NOTIFICATION_TENANT_PARAM);
-  return url.href;
+  return link.replace(new RegExp(`[?&]${NOTIFICATION_TENANT_PARAM}=[^&#]*`), "");
 }
 
 // The address the notification brings wins; otherwise its target, if the app can place it.

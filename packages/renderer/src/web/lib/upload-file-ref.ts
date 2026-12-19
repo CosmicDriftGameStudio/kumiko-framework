@@ -14,7 +14,10 @@ export async function uploadFileRef(file: Blob, target?: FileRefTarget): Promise
   const res = await fetch("/api/files", {
     method: "POST",
     body: buildFileUploadFormData({ file, ...target }),
-    headers: { ...(csrf !== undefined && { [CSRF_HEADER_NAME]: csrf }), ...activeTenantHeader() },
+    headers: {
+      ...(csrf !== undefined && { [CSRF_HEADER_NAME]: csrf }),
+      ...activeTenantHeader(csrf),
+    },
   });
   return fileRefIdFromUploadResponse(res);
 }

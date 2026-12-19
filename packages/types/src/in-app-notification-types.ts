@@ -20,7 +20,7 @@ export const IN_APP_NOTIFICATION_DELIVERED_EVENT = "channel-in-app:event:deliver
 export const IN_APP_NOTIFICATION_RESOLVED_EVENT = "channel-in-app:event:resolved" as const;
 
 /** Query parameter of a mail's link into the app: the administration the page belongs to. The web
- *  session switches there before it shows the page and removes the parameter. */
+ *  session asks before it switches there and removes the parameter from the address. */
 export const NOTIFICATION_TENANT_PARAM = "notificationTenant" as const;
 
 /** Initial list filter on the target screen: a facet or `param` facet of that screen and the value to select. The user can remove it. */

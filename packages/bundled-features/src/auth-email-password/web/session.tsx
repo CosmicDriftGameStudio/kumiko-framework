@@ -465,7 +465,13 @@ export function SessionProvider({
   const switchToLinkedTenant = useCallback(async () => {
     const prompt = latestStateRef.current.linkedTenantPrompt;
     if (prompt === undefined) return;
-    await switchTenantApi(prompt.tenantId);
+    try {
+      await switchTenantApi(prompt.tenantId);
+    } catch (error) {
+      // Another tab may have switched there already; the server refuses a second switch.
+      const current = await fetchTenants().catch(() => null);
+      if (current?.activeTenantId !== prompt.tenantId) throw error;
+    }
     if (typeof window !== "undefined") window.location.reload();
   }, []);
 
@@ -476,7 +482,9 @@ export function SessionProvider({
   // Set while rendering, not in an effect: the app below fires its first requests in effects that
   // run before any effect of this provider. Idempotent, so a repeated render does no harm. A switch
   // leaves it alone: until the reload this page still belongs to the administration it was opened in.
-  setActiveTenantId(state.status === "authenticated" ? state.activeTenantId : null);
+  // An ended session that keeps the app for its unsaved input keeps its administration too: another
+  // tab may sign in to a different one meanwhile.
+  setActiveTenantId(state.activeTenantId);
 
   const api: SessionApi = {
     ...state,

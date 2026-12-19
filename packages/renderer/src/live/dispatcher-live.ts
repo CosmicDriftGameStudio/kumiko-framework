@@ -128,7 +128,7 @@ export function createLiveDispatcher(options: LiveDispatcherOptions = {}): Dispa
     if (csrf !== undefined) headers[CSRF_HEADER_NAME] = csrf;
     const locale = readActiveLocale();
     if (locale !== undefined) headers[LOCALE_HEADER_NAME] = locale;
-    Object.assign(headers, activeTenantHeader());
+    Object.assign(headers, activeTenantHeader(csrf));
     // If no CSRF token, still send the request — public / pre-login
     // routes like /auth/login don't require CSRF, and POST /write/query/
     // batch against a logged-out client returns 401 via auth-middleware
@@ -286,7 +286,7 @@ export function createLiveDispatcher(options: LiveDispatcherOptions = {}): Dispa
       if (csrf !== undefined) headers[CSRF_HEADER_NAME] = csrf;
       const locale = readActiveLocale();
       if (locale !== undefined) headers[LOCALE_HEADER_NAME] = locale;
-      Object.assign(headers, activeTenantHeader());
+      Object.assign(headers, activeTenantHeader(csrf));
 
       let response: Response;
       try {

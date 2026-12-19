@@ -370,6 +370,21 @@ describe("a catalog mail opens the app with one button", () => {
     expect(mail?.openInApp).toBeUndefined();
   });
 
+  test("the app's own query and anchor stay as written, so the mail's own link is still found", async () => {
+    const page = "https://app.test/loan?name=a%20b&open#plan";
+    const linkToPage = { linkFor: () => page };
+    const withButton = await mailWith(CATALOG, { target: loan }, linkToPage);
+    expect(withButton?.openInApp).toMatchObject({
+      url: `https://app.test/loan?name=a%20b&open&notificationTenant=${tenantId}#plan`,
+    });
+    sent.length = 0;
+    queuedJobs.length = 0;
+    const passthrough = { target: loan, pageLink: page };
+    const linked = await mailWith("mail-language:notify:passthrough", passthrough, linkToPage);
+    expect(linked).toBeDefined();
+    expect(linked?.openInApp).toBeUndefined();
+  });
+
   test("a link to another record that starts the same does not cost the button", async () => {
     const mail = await mailWith("mail-language:notify:passthrough", {
       target: loan,

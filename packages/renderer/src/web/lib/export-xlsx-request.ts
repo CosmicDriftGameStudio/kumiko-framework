@@ -33,7 +33,7 @@ export async function requestXlsxExport(source: DataTableExport): Promise<XlsxEx
   if (csrf !== undefined) headers[CSRF_HEADER_NAME] = csrf;
   const locale = readActiveLocale();
   if (locale !== undefined) headers[LOCALE_HEADER_NAME] = locale;
-  Object.assign(headers, activeTenantHeader());
+  Object.assign(headers, activeTenantHeader(csrf));
   try {
     const res = await fetch("/api/export/xlsx", {
       method: "POST",
