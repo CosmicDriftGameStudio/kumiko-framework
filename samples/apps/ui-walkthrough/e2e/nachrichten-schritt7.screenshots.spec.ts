@@ -121,6 +121,11 @@ test("proof of a mail without a kept text", async ({ page }) => {
 test("proof of a mail that came back", async ({ page }) => {
   await signInAtSeeblick(page);
   await openProofOf(page, "Unzustellbar");
+  await page.goto("/delivery-log");
+  await page.getByRole("button", { name: "Nicht angekommen" }).click();
+  await expect(page.getByText("Betrifft: Wohnung 12, Lindenstraße 4").first()).toBeVisible();
+  await shot(page, "protokoll-betrifft", true);
+  await openProofOf(page, "Unzustellbar");
   await shot(page, "nachweis-zurueck");
 });
 
