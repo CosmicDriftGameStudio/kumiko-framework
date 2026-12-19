@@ -5,6 +5,8 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
+import { isStaleCachedPlanError } from "../../closed-connection.ts";
+import { extractPgError } from "../../pg-error.ts";
 import { unsafeReadRetrying } from "../../query.ts";
 import { uniqueTableName } from "./_helpers.ts";
 
@@ -61,5 +63,14 @@ describe("cached statement after DDL on the same connection", () => {
       await migrator.unsafe(`DROP TABLE IF EXISTS ${table}`);
       await migrator.close({ timeout: 5 });
     }
+  });
+
+  test("another unsupported-feature error is not taken for a stale plan", async () => {
+    const unsupported = await pool
+      .unsafe("SELECT count(*) FROM pg_class FOR UPDATE")
+      .catch((error: unknown) => error);
+
+    expect(extractPgError(unsupported)?.code).toBe("0A000");
+    expect(isStaleCachedPlanError(unsupported)).toBe(false);
   });
 });
