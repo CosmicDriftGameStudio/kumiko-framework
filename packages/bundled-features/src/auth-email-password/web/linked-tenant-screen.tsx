@@ -44,6 +44,7 @@ export function LinkedTenantScreen({
   const secondFactorProps = {
     onSuccess: () => window.location.reload(),
     onCancel: () => setSecondFactor(null),
+    cancelLabel: t("kumiko.actions.back"),
   };
   if (secondFactor?.kind === "mfa-challenge" && MfaVerifyComponent) {
     return (

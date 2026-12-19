@@ -36,6 +36,8 @@ export type MfaVerifyComponentProps = {
   readonly challengeToken: string;
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
+  /** Where onCancel leads when it is not the sign-in. */
+  readonly cancelLabel?: string;
 };
 
 // Same coupling reasoning as MfaVerifyComponentProps above — generic, not
@@ -46,6 +48,8 @@ export type MfaSetupComponentProps = {
   readonly accountLabel: string;
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
+  /** Where onCancel leads when it is not the sign-in. */
+  readonly cancelLabel?: string;
 };
 
 export type LoginRouteProps = {

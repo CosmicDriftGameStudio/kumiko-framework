@@ -13,22 +13,14 @@ import {
   usePrimitives,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useState } from "react";
 import {
   AuthHandlers,
   isPasswordlessApp,
   WithLoginOptions,
 } from "../../auth-email-password/web/index.ts";
-import { type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
+import { failureStatus, type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
 import { UserProfileHandlers } from "./constants.ts";
-
-// Dispatcher failures carry an i18nKey only when the handler sets one —
-// boundary read with a generic fallback.
-function failureKey(error: unknown): string {
-  const key = propertyOf(error, "i18nKey");
-  return typeof key === "string" ? key : "profile.errors.generic";
-}
 
 // Mounted by the renderer's ExtensionSectionMount (already wrapped in
 // <Section title={...} testId="section-extension-...">) — takes no props of
@@ -59,7 +51,7 @@ function ChangePasswordForm(): ReactNode {
         newPassword,
       });
       if (!res.isSuccess) {
-        setStatus({ kind: "error", messageKey: failureKey(res.error) });
+        setStatus(failureStatus(res.error, "profile.errors.generic"));
         return;
       }
       setOldPassword("");
@@ -165,7 +157,7 @@ function ChangeEmailForm({ values }: Pick<ExtensionSectionProps, "values">): Rea
       setStatus({ kind: "submitting" });
       const res = await dispatcher.write(UserProfileHandlers.changeEmail, { newEmail });
       if (!res.isSuccess) {
-        setStatus({ kind: "error", messageKey: failureKey(res.error) });
+        setStatus(failureStatus(res.error, "profile.errors.generic"));
         return;
       }
       // The typed address stays in the field, so a typo is visible next to the message.

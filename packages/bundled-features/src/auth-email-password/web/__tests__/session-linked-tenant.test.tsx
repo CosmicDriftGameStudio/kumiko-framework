@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   createStaticLocaleResolver,
+  kumikoDefaultTranslations,
   LocaleProvider,
   PrimitivesProvider,
 } from "@cosmicdrift/kumiko-renderer";
@@ -45,7 +46,12 @@ function App(): ReactNode {
 let acceptFactor = (): void => {};
 
 // Like the real pages: the code page reads the session again before onSuccess, the setup page does not.
-function CodePage({ challengeToken, onSuccess, onCancel }: MfaVerifyComponentProps): ReactNode {
+function CodePage({
+  challengeToken,
+  onSuccess,
+  onCancel,
+  cancelLabel,
+}: MfaVerifyComponentProps): ReactNode {
   const { refresh } = useSession();
   const confirm = async (): Promise<void> => {
     acceptFactor();
@@ -59,12 +65,17 @@ function CodePage({ challengeToken, onSuccess, onCancel }: MfaVerifyComponentPro
         Confirm
       </button>
       <button type="button" onClick={() => onCancel?.()}>
-        Back
+        {cancelLabel}
       </button>
     </>
   );
 }
-function SetupPage({ preauthSetupToken, onSuccess, onCancel }: MfaSetupComponentProps): ReactNode {
+function SetupPage({
+  preauthSetupToken,
+  onSuccess,
+  onCancel,
+  cancelLabel,
+}: MfaSetupComponentProps): ReactNode {
   return (
     <>
       <p>{`setup ${preauthSetupToken}`}</p>
@@ -72,7 +83,7 @@ function SetupPage({ preauthSetupToken, onSuccess, onCancel }: MfaSetupComponent
         Confirm
       </button>
       <button type="button" onClick={() => onCancel?.()}>
-        Back
+        {cancelLabel}
       </button>
     </>
   );
@@ -168,7 +179,7 @@ describe("a link from a mail into another administration asks before it switches
       <PrimitivesProvider value={defaultPrimitives}>
         <LocaleProvider
           resolver={createStaticLocaleResolver({ locale: "en" })}
-          fallbackBundles={[defaultTranslations]}
+          fallbackBundles={[defaultTranslations, kumikoDefaultTranslations]}
         >
           <Gate>
             <App />

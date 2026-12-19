@@ -12,9 +12,8 @@ import {
   type DispatcherError,
   EMPTY_VALUE_PLACEHOLDER,
 } from "@cosmicdrift/kumiko-renderer/headless";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useState } from "react";
-import { type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
+import { failureStatus, type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
 import {
   EXPORT_JOB_STATUS,
   type ExportJobStatus,
@@ -35,13 +34,6 @@ type ExportJob = {
 };
 type ExportStatusResult =
   { readonly hasJob: false } | { readonly hasJob: true; readonly job: ExportJob };
-
-// Dispatcher failures include i18nKey only when the handler sets one; read it
-// at the boundary with a generic fallback.
-function failureKey(error: unknown): string {
-  const key = propertyOf(error, "i18nKey");
-  return typeof key === "string" ? key : "userDataRights.privacyCenter.errors.generic";
-}
 
 // Only the date portion of the raw ISO instant is relevant; use a string slice
 // instead of the Date API (no-date-api-Guard) for universal support. Empty/null
@@ -79,7 +71,7 @@ export function ExportSectionBody({
     setStatus({ kind: "submitting" });
     const res = await dispatcher.write(UserDataRightsHandlers.requestExport, {});
     if (!res.isSuccess) {
-      setStatus({ kind: "error", messageKey: failureKey(res.error) });
+      setStatus(failureStatus(res.error, "userDataRights.privacyCenter.errors.generic"));
       return;
     }
     setStatus({ kind: "idle" });
@@ -92,7 +84,7 @@ export function ExportSectionBody({
   // attachment → triggers a download).
   const downloadExport = async (jobId: string): Promise<void> => {
     const err = await startDownload(dispatcher, UserDataRightsQueries.downloadByJob, { jobId });
-    if (err) setStatus({ kind: "error", messageKey: failureKey(err) });
+    if (err) setStatus(failureStatus(err, "userDataRights.privacyCenter.errors.generic"));
   };
 
   const result = statusQuery.data;
