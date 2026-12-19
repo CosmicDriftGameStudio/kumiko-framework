@@ -15,6 +15,20 @@ export function isClosedConnectionError(err: unknown): boolean {
   return code !== undefined && CLOSED_CONNECTION_CODES.has(code);
 }
 
+// DDL from a rolling deploy invalidates the plans other connections cached. Bun.SQL replans a lone
+// statement by itself but surfaces the error when several run on the connection at once.
+const STALE_CACHED_PLAN_SQLSTATE = "0A000";
+
+export function isStaleCachedPlanError(err: unknown): boolean {
+  if (extractPgError(err)?.code !== STALE_CACHED_PLAN_SQLSTATE) return false;
+  const message = errorProp(err, "message");
+  return typeof message === "string" && message.includes("cached plan");
+}
+
+export function isRetryableReadError(err: unknown): boolean {
+  return isClosedConnectionError(err) || isStaleCachedPlanError(err);
+}
+
 // Tx/reserved handles are pinned to one physical connection — a retry there
 // would run on the same dead connection, not swap in a fresh one.
 export function isPooledClient(raw: unknown): boolean {

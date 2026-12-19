@@ -5,6 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeReadRetrying } from "../../query.ts";
 import { uniqueTableName } from "./_helpers.ts";
 
 let pool: InstanceType<typeof Bun.SQL>;
@@ -33,6 +34,32 @@ describe("cached statement after DDL on the same connection", () => {
     } finally {
       await connection.unsafe(`DROP TABLE IF EXISTS ${table}`);
       connection.release();
+    }
+  });
+
+  test("concurrent reads survive a column another connection added, as during a rolling deploy", async () => {
+    const table = uniqueTableName("cached_plan");
+    const migrator = new Bun.SQL(testDatabaseUrl(), { max: 1 });
+    const readConcurrently = () =>
+      Promise.all(
+        Array.from({ length: 5 }, () =>
+          unsafeReadRetrying(pool, `SELECT * FROM ${table} WHERE id = $1`, [1]),
+        ),
+      );
+    try {
+      await migrator.unsafe(`CREATE TABLE ${table} (id integer PRIMARY KEY)`);
+      await migrator.unsafe(`INSERT INTO ${table} (id) VALUES (1)`);
+      await readConcurrently();
+      await migrator.unsafe(`ALTER TABLE ${table} ADD COLUMN label text NOT NULL DEFAULT 'x'`);
+
+      const rows = await readConcurrently();
+
+      expect(rows.map((result) => [...result])).toEqual(
+        Array.from({ length: 5 }, () => [{ id: 1, label: "x" }]),
+      );
+    } finally {
+      await migrator.unsafe(`DROP TABLE IF EXISTS ${table}`);
+      await migrator.close({ timeout: 5 });
     }
   });
 });
