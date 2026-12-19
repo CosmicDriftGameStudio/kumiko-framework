@@ -31,7 +31,7 @@ describe("SessionProvider offers the notification list a tenant switch", () => {
       }
       if (url === "/api/auth/switch-tenant") {
         events.push("server-switch");
-        return new Response(null, { status: switchStatus });
+        return new Response(switchAnswer, { status: switchStatus });
       }
       return new Response(null, { status: 401 });
     }) as unknown as typeof fetch;
@@ -45,9 +45,11 @@ describe("SessionProvider offers the notification list a tenant switch", () => {
     globalThis.fetch = originalFetch;
     window.location.assign = originalAssign;
     switchStatus = 200;
+    switchAnswer = null;
   });
 
   let switchStatus = 200;
+  let switchAnswer: string | null = null;
 
   async function mountSwitch(): Promise<{ current: Switch | null }> {
     const into: { current: Switch | null } = { current: null };
@@ -72,6 +74,14 @@ describe("SessionProvider offers the notification list a tenant switch", () => {
     const into = await mountSwitch();
     await expect(into.current?.switchTo("t2", "/reminders/r-1")).rejects.toThrow();
     expect(events).toEqual(["server-switch"]);
+  });
+
+  test("a tenant that asks for a second factor is opened with the question, not silently skipped", async () => {
+    switchAnswer = JSON.stringify({ isSuccess: true, mfaRequired: true, challengeToken: "c" });
+    const into = await mountSwitch();
+    await into.current?.switchTo("t2", "/reminders/r-1");
+    const target = `${window.location.origin}/reminders/r-1?notificationTenant=t2`;
+    expect(events).toEqual(["server-switch", `load:${target}`]);
   });
 
   test("unsaved input stops the switch before the server is touched", async () => {

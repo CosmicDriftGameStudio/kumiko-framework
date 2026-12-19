@@ -44,6 +44,7 @@ import {
   type LoginResult,
   login as loginApi,
   logout as logoutApi,
+  SecondFactorPendingError,
   switchTenant as switchTenantApi,
   type TenantSummary,
 } from "./auth-client.ts";
@@ -241,6 +242,13 @@ async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionStat
   return refresh();
 }
 
+// The gate then asks on a page of its own, where the second factor can be entered.
+function askToSwitchOnLoad(tenantId: string, href: string): void {
+  const url = new URL(href, location.href);
+  url.searchParams.set(NOTIFICATION_TENANT_PARAM, tenantId);
+  window.location.assign(url.href);
+}
+
 function removeLinkedTenantFromAddress(): void {
   const url = new URL(location.href);
   url.searchParams.delete(NOTIFICATION_TENANT_PARAM);
@@ -428,7 +436,13 @@ export function SessionProvider({
   }, [postLogoutUrl]);
 
   const switchTenant = useCallback<SessionApi["switchTenant"]>(async (tenantId) => {
-    await switchTenantApi(tenantId);
+    try {
+      await switchTenantApi(tenantId);
+    } catch (error) {
+      if (!(error instanceof SecondFactorPendingError)) throw error;
+      askToSwitchOnLoad(tenantId, window.location.href);
+      return;
+    }
     // Tenant switching rotates the JWT + cookies. The React tree contains
     // tenant-bound caches (queries, live events), so a simple reload is
     // consistent with the logout path and avoids partial state transitions.
@@ -446,7 +460,13 @@ export function SessionProvider({
       activeTenantId: state.activeTenantId,
       switchTo: async (tenantId, targetHref) => {
         if (hasUnsavedInput()) return "unsaved-input";
-        await switchTenantApi(tenantId);
+        try {
+          await switchTenantApi(tenantId);
+        } catch (error) {
+          if (!(error instanceof SecondFactorPendingError)) throw error;
+          askToSwitchOnLoad(tenantId, targetHref);
+          return "switched";
+        }
         if (typeof window !== "undefined") window.location.assign(targetHref);
         return "switched";
       },
@@ -460,6 +480,7 @@ export function SessionProvider({
     try {
       await switchTenantApi(linkedTenantId);
     } catch (error) {
+      if (error instanceof SecondFactorPendingError) throw error;
       // Another tab may have switched there already; the server refuses a second switch.
       const current = await fetchTenants().catch(() => undefined);
       if (current === null) {

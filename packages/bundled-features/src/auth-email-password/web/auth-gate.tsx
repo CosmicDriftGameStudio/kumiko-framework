@@ -302,7 +302,13 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
     }, [redirectUrl]);
     // Before the app: it must not mount, and so must not query or save, until the person chose.
     if (status === "authenticated" && linkedTenantId !== undefined) {
-      return <LinkedTenantScreen linkedTenantId={linkedTenantId} />;
+      return (
+        <LinkedTenantScreen
+          linkedTenantId={linkedTenantId}
+          mfaVerifyScreen={opts.mfaVerifyScreen}
+          mfaSetupScreen={opts.mfaSetupScreen}
+        />
+      );
     }
     // One element shape for both cases, so the kept children never remount.
     if (status === "authenticated" || loginOverApp) {

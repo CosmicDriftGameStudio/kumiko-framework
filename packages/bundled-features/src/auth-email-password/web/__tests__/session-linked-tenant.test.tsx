@@ -8,7 +8,11 @@ import { readActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
-import { makeSessionAuthGate, type SessionAuthGateOptions } from "../auth-gate.tsx";
+import {
+  type MfaVerifyComponentProps,
+  makeSessionAuthGate,
+  type SessionAuthGateOptions,
+} from "../auth-gate.tsx";
 import { defaultTranslations } from "../i18n.ts";
 import { clearCsrfCookie, setCsrfCookie } from "./test-utils.tsx";
 
@@ -41,6 +45,7 @@ describe("a link from a mail into another administration asks before it switches
   let activeTenantId = HOME;
   let switchStatus = 200;
   let sessionEnded = false;
+  let pendingFactor: Record<string, unknown> | null = null;
   let tenantNames = true;
   let membership = [HOME, OFFICE];
 
@@ -59,6 +64,11 @@ describe("a link from a mail into another administration asks before it switches
       if (url === "/api/auth/switch-tenant") {
         const { tenantId } = JSON.parse(String(init?.body));
         switches.push(tenantId);
+        if (pendingFactor !== null) {
+          return new Response(JSON.stringify({ isSuccess: true, ...pendingFactor }), {
+            status: 200,
+          });
+        }
         if (switchStatus === 200) activeTenantId = tenantId;
         return new Response("{}", { status: switchStatus });
       }
@@ -87,6 +97,7 @@ describe("a link from a mail into another administration asks before it switches
     activeTenantId = HOME;
     switchStatus = 200;
     sessionEnded = false;
+    pendingFactor = null;
     tenantNames = true;
     membership = [HOME, OFFICE];
     reloadMock.mockClear();
@@ -124,8 +135,8 @@ describe("a link from a mail into another administration asks before it switches
 
   const STAY_BUTTON = /^Stay/;
 
-  async function openAndWaitForQuestion(): Promise<void> {
-    open(`?id=c-1&notificationTenant=${OFFICE}`);
+  async function openAndWaitForQuestion(options: SessionAuthGateOptions = {}): Promise<void> {
+    open(`?id=c-1&notificationTenant=${OFFICE}`, options);
     await screen.findByRole("button", { name: STAY_BUTTON });
   }
 
@@ -196,6 +207,56 @@ describe("a link from a mail into another administration asks before it switches
     await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
     expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
     expect(screen.queryByText("The switch did not work. Please try again.")).toBeNull();
+  });
+
+  const factorStep = (
+    token: string,
+    props: Pick<MfaVerifyComponentProps, "onSuccess" | "onCancel">,
+  ) => (
+    <>
+      <p>{token}</p>
+      <button type="button" onClick={() => props.onSuccess?.()}>
+        Confirm
+      </button>
+      <button type="button" onClick={() => props.onCancel?.()}>
+        Back
+      </button>
+    </>
+  );
+  const factorScreens: SessionAuthGateOptions = {
+    mfaVerifyScreen: ({ challengeToken, ...props }) => factorStep(`code ${challengeToken}`, props),
+    mfaSetupScreen: ({ preauthSetupToken, ...props }) =>
+      factorStep(`setup ${preauthSetupToken}`, props),
+  };
+
+  test.each([
+    ["a code", { mfaRequired: true, challengeToken: "c" }, "code c"],
+    ["a factor to set up", { mfaSetupRequired: true, preauthSetupToken: "p" }, "setup p"],
+  ])(
+    "an administration that asks for %s gets it before the page opens",
+    async (_case, factor, step) => {
+      pendingFactor = factor;
+      await openAndWaitForQuestion(factorScreens);
+      fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+      await screen.findByText(step);
+      expect(reloadMock).not.toHaveBeenCalled();
+      expect(appMounts).toEqual([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+      await screen.findByText(step);
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      expect(reloadMock).toHaveBeenCalledTimes(1);
+      expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
+    },
+  );
+
+  test("an app without a page for the second factor says the switch failed", async () => {
+    pendingFactor = { mfaRequired: true, challengeToken: "c" };
+    await openAndWaitForQuestion();
+    fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
+    await screen.findByText("The switch did not work. Please try again.");
+    expect(reloadMock).not.toHaveBeenCalled();
   });
 
   test("without names the texts say so and never show an id", async () => {

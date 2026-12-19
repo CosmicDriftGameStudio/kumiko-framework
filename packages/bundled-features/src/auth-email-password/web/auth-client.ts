@@ -9,6 +9,7 @@
 
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { type LoginResponse, toLoginResponse } from "../../auth-foundation/web/index.ts";
 import { AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "./constants.ts";
@@ -356,9 +357,22 @@ export async function fetchTenants(): Promise<{
   };
 }
 
+export type PendingSecondFactor =
+  | { readonly kind: "mfa-challenge"; readonly challengeToken: string }
+  | { readonly kind: "mfa-setup-required"; readonly preauthSetupToken: string };
+
+// The target tenant asks for a second factor first: nothing has been switched yet.
+export class SecondFactorPendingError extends Error {
+  constructor(readonly step: PendingSecondFactor) {
+    super(`switch-tenant needs a second factor: ${step.kind}`);
+    this.name = "SecondFactorPendingError";
+  }
+}
+
 // POST /api/auth/switch-tenant. Mints a new JWT for the target tenant and
 // rotates both cookies. Returns 400 for already_in_tenant or
-// tenant_switch_not_available, and 403 for not_a_member.
+// tenant_switch_not_available, and 403 for not_a_member. A pending second factor answers 200
+// without a new session and throws SecondFactorPendingError here.
 export async function switchTenant(tenantId: string): Promise<void> {
   const res = await fetch("/api/auth/switch-tenant", {
     method: "POST",
@@ -369,6 +383,20 @@ export async function switchTenant(tenantId: string): Promise<void> {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(`switch-tenant failed: ${res.status} ${JSON.stringify(body)}`);
+  }
+  const body: unknown = await res.json().catch(() => undefined);
+  if (!isPlainObject(body)) return;
+  if (body["mfaRequired"] === true && typeof body["challengeToken"] === "string") {
+    throw new SecondFactorPendingError({
+      kind: "mfa-challenge",
+      challengeToken: body["challengeToken"],
+    });
+  }
+  if (body["mfaSetupRequired"] === true && typeof body["preauthSetupToken"] === "string") {
+    throw new SecondFactorPendingError({
+      kind: "mfa-setup-required",
+      preauthSetupToken: body["preauthSetupToken"],
+    });
   }
 }
 
