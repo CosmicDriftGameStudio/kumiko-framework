@@ -27,14 +27,23 @@ function useOnOffLabel(): (mode: DeliveryMode) => string {
   return (mode) => t(isOn(mode) ? "delivery.settings.mode.on" : "delivery.settings.mode.off");
 }
 
+/** The value a team default is written back with: a plain switch knows only On and Off, and the server refuses an older stored value such as "collected" for it. */
+export function writableTeamMode(
+  category: { readonly plainSwitch?: boolean },
+  mode: DeliveryMode,
+): DeliveryMode {
+  if (category.plainSwitch !== true) return mode;
+  return isOn(mode) ? "immediate" : "never";
+}
+
 /** The words a category's choice is shown in: On/Off for a plain switch, the four mode names otherwise. */
 export function useCategoryModeLabel(): (
-  category: { readonly plainSwitch: boolean },
+  category: { readonly plainSwitch?: boolean },
   mode: DeliveryMode,
 ) => string {
   const modeLabel = useModeLabel();
   const onOffLabel = useOnOffLabel();
-  return (category, mode) => (category.plainSwitch ? onOffLabel(mode) : modeLabel(mode));
+  return (category, mode) => (category.plainSwitch === true ? onOffLabel(mode) : modeLabel(mode));
 }
 
 /** One line per workspace with its value and, for a fixed default, who set it. */

@@ -2,7 +2,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
-import { isInstantCategory } from "@cosmicdrift/kumiko-types/notification-settings";
+import { isInstantCategory, isOn } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { collectionScheduleOf } from "../collected-mail-hours.ts";
@@ -62,14 +62,18 @@ function deviatingPeopleOf(args: {
 }): Omit<TeamSettingsPerson, "displayName">[] {
   const { registry, info, teamMode, rowsByMember, view, isFixed } = args;
   const deviating: Omit<TeamSettingsPerson, "displayName">[] = [];
+  // On a plain switch every value but "never" is the same "On", also an older stored one.
+  const plainSwitch = !isInstantCategory(info);
+  const isTeamMode = (mode: TeamSettingsCategory["defaultMode"]): boolean =>
+    mode === teamMode || (plainSwitch && isOn(mode) === isOn(teamMode));
   for (const userId of [...rowsByMember.keys()].sort(compareByCodepoint)) {
     const userRows = rowsByMember.get(userId) ?? [];
     if (!hasOwnCategoryChoice(registry, info, userRows, EMAIL_CHANNEL_NAME)) continue;
     const effectiveMode = effectiveCategoryMode({ ...view, rows: userRows });
     const own = ownCategoryMode(userRows, info.category, EMAIL_CHANNEL_NAME);
-    if ((own ?? effectiveMode) === teamMode) continue;
+    if (isTeamMode(own ?? effectiveMode)) continue;
     // A fixed default lifts weaker choices to itself; the page says "chosen more", so only stronger ones count.
-    if (isFixed && effectiveMode === teamMode) continue;
+    if (isFixed && isTeamMode(effectiveMode)) continue;
     deviating.push({ userId, ownMode: own ?? effectiveMode, effectiveMode });
   }
   return deviating;

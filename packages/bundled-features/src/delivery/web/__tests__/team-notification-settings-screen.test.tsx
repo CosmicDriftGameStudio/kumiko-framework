@@ -241,7 +241,6 @@ describe("TeamNotificationSettingsScreen", () => {
         plainSwitch: true,
         whenUnreadPossible: false,
         policy: { mode: "collected", locked: true, setBy: { kind: "removed" } },
-        deviating: { total: 1, people: [person(0)] },
       }),
     ]);
     await screen.findByText("Weekly summary");
@@ -249,7 +248,6 @@ describe("TeamNotificationSettingsScreen", () => {
     const toggle = screen.getByRole("switch", { name: "Weekly summary: Email" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/Whoever chose “On” keeps it\./)).toBeTruthy();
-    expect(screen.getByText("1 of 8 has chosen more: Person 0 “Off”")).toBeTruthy();
 
     await user.click(toggle);
     await waitFor(() => expect(writes).toHaveLength(1));
@@ -262,9 +260,33 @@ describe("TeamNotificationSettingsScreen", () => {
     });
     await screen.findByText(/as “Off”, and nobody can choose less/);
 
-    await user.click(screen.getByRole("switch", { name: "Weekly summary: Email" }));
+    // The server refuses "collected" for a plain switch, so undo writes the same "On" it can store.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]?.payload).toMatchObject({ mode: "immediate", locked: true });
+
+    await user.click(
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2]?.payload).toMatchObject({ mode: "immediate", locked: false });
+  });
+
+  test("on a switch row an older stored value is written back as On when only the lock changes", async () => {
+    const { writes, user } = mount([
+      category("digest", {
+        plainSwitch: true,
+        policy: { mode: "collected", locked: false, setBy: { kind: "removed" } },
+        deviating: { total: 1, people: [person(0)] },
+      }),
+    ]);
+    await screen.findByText("Weekly summary");
+    screen.getByText(/Person 0 “Off”/);
+    await user.click(
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toMatchObject({ mode: "immediate", locked: true });
   });
 
   test("a category with a choice of four stays a list and says Immediately", async () => {
@@ -501,7 +523,7 @@ describe("TeamNotificationSettingsScreen", () => {
       const { writes, user } = mount([category("digest", { collectedPossible: true })]);
       await screen.findByText("Weekly summary");
       expect(screen.getByText(/is the same for everyone in the team/).textContent).toMatch(
-        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. In the app every notification still shows up right away\. Then only notifications marked as urgent still arrive by email right away\. With “Never” no email arrives at all\.$/,
+        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. In the app every notification still shows up right away\. With this choice, only notifications marked as urgent still arrive by email right away\. With “Never” no email arrives at all\.$/,
       );
       expect(screen.getByText(/^Next combined email: /).textContent).toMatch(
         /^Next combined email: today, 3:00\sPM$/,

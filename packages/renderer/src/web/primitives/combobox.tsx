@@ -234,9 +234,11 @@ export function ComboboxInput(props: ComboboxInputProps): ReactNode {
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content className={popoverContentClass} align="start" sideOffset={4}>
-          <Command shouldFilter={!isRemote} filter={substringFilter}>
+          <Command shouldFilter={!isRemote && hasSearchField} filter={substringFilter}>
             <div className={cn("relative", !hasSearchField && "sr-only")}>
+              {/* Without a visible field it only carries focus and arrow keys; typing must not change the list. */}
               <Command.Input
+                readOnly={!hasSearchField}
                 placeholder={effectiveSearchPlaceholder}
                 value={isRemote ? searchTerm : undefined}
                 onValueChange={isRemote ? setSearchTerm : undefined}

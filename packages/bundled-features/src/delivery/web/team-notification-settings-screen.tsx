@@ -8,7 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
 import { DeliveryQueries } from "./public-names.ts";
-import { useCategoryModeLabel, useModeLabel } from "./settings-controls.tsx";
+import { useCategoryModeLabel, useModeLabel, writableTeamMode } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";
 import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
 import { TeamCollectedExplainer, TeamExplainerSection } from "./team-explainer.tsx";
@@ -308,9 +308,10 @@ function TeamRow({
   const modeLabel = useModeLabel();
   const label = t(category.labelKey);
   const lockedForAll = category.lockedForAll;
-  const mode = lockedForAll
-    ? category.effectiveMode
-    : (category.policy?.mode ?? category.defaultMode);
+  const mode = writableTeamMode(
+    category,
+    lockedForAll ? category.effectiveMode : (category.policy?.mode ?? category.defaultMode),
+  );
   const locked = lockedForAll || (category.policy?.locked ?? false);
   const modes = DELIVERY_MODES.filter(
     (candidate) =>

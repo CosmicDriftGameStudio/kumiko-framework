@@ -151,7 +151,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "yesterday, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Then only notifications marked as urgent still arrive by email right away. With “Never” no email arrives at all.",
+    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. With this choice, only notifications marked as urgent still arrive by email right away. With “Never” no email arrives at all.",
   "delivery.settings.modeHint.whenUnread": "If you have not opened it for {minutes} minutes.",
   "delivery.settings.modeHint.neverPushOff":
     "No email. Phone and tablet are off too: you only see this when you check the app.",
