@@ -169,10 +169,15 @@ describe("template-resolver :: send-test through the notification's transport", 
 
 describe("template-resolver :: send-test leaves an audit trail", () => {
   const attemptsOf = async () =>
-    (await selectMany(stack.db, deliveryAttemptsTable, {
-      notificationType: TEST_MAIL_NOTIFICATION_TYPE,
-      recipientId: adminWithProvider.id,
-    })) as Array<{
+    (await selectMany(
+      stack.db,
+      deliveryAttemptsTable,
+      {
+        notificationType: TEST_MAIL_NOTIFICATION_TYPE,
+        recipientId: adminWithProvider.id,
+      },
+      { orderBy: { col: "createdAt", direction: "asc" } },
+    )) as Array<{
       channel: string;
       status: string;
       error: string | null;

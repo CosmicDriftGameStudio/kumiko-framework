@@ -234,7 +234,12 @@ const attemptsOf = (userId: string, notificationType: string) =>
     error: string | null;
     channel: string;
     collectedIntoAttemptId: string | null;
-  }>(stack.db, deliveryAttemptsTable, { recipientId: userId, notificationType, channel: "email" });
+  }>(
+    stack.db,
+    deliveryAttemptsTable,
+    { recipientId: userId, notificationType, channel: "email" },
+    { orderBy: { col: "createdAt", direction: "asc" } },
+  );
 
 describe("the collection time", () => {
   test("is the last of the hours that has passed, in the tenant's zone", () => {

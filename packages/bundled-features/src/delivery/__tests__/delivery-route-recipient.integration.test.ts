@@ -176,7 +176,12 @@ function freshTenant(): TenantId {
 const mailsTo = (address: string) => transport.sent.filter((mail) => mail.to === address);
 
 const attemptsOf = (type: string, tenantId: TenantId) =>
-  selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, { notificationType: type, tenantId });
+  selectMany<AttemptRow>(
+    stack.db,
+    deliveryAttemptsTable,
+    { notificationType: type, tenantId },
+    { orderBy: { col: "createdAt", direction: "asc" } },
+  );
 
 function notifyAddress(
   tenantId: TenantId,
