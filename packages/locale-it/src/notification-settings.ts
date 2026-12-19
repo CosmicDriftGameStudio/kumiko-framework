@@ -45,7 +45,7 @@ export const notificationSettingsIt: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "ieri, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "«Tutto insieme in una e-mail» vale per tutto il team allo stesso modo: l'e-mail arriva alle {times}. Nell'app ogni avviso compare comunque subito. Gli avvisi contrassegnati come urgenti arrivano subito anche per e-mail.",
+    "«Tutto insieme in una e-mail» vale per tutto il team allo stesso modo: l'e-mail arriva alle {times}. Nell'app ogni avviso compare comunque subito. In questo caso solo gli avvisi contrassegnati come urgenti arrivano comunque subito per e-mail. Con «Mai» non arriva nessuna e-mail.",
   "delivery.settings.modeHint.whenUnread": "Se non l'hai aperto per {minutes} minuti.",
   "delivery.settings.modeHint.neverPushOff":
     "Nessuna e-mail. Anche telefono e tablet sono disattivati: lo vedi solo quando guardi nell'app.",

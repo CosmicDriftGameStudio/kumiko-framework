@@ -45,7 +45,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "gestern, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "„Gesammelt“ gilt für alle im Team gleich: Die E-Mail kommt um {times} Uhr. In der App steht jede Mitteilung weiter sofort. Als dringend gekennzeichnete Mitteilungen kommen auch per E-Mail sofort.",
+    "„Gesammelt“ gilt für alle im Team gleich: Die E-Mail kommt um {times} Uhr. In der App steht jede Mitteilung weiter sofort. Nur als dringend gekennzeichnete Mitteilungen kommen dann trotzdem sofort per E-Mail. Bei „Nie“ kommt gar keine E-Mail.",
   "delivery.settings.modeHint.whenUnread":
     "Wenn du ihn {minutes} Minuten lang nicht geöffnet hast.",
   "delivery.settings.modeHint.neverPushOff":

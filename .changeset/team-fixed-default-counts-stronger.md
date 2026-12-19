@@ -1,8 +1,12 @@
 ---
 "@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-locale-de": patch
+"@cosmicdrift/kumiko-locale-es": patch
+"@cosmicdrift/kumiko-locale-fr": patch
+"@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Team notification settings: under a fixed default the page counts only people who chose more than the default. Until now it also listed people whose weaker choice the default had lifted, under "has chosen more".
+Team notification settings: under a fixed default the page counts only people who chose more than the default. Until now it also listed people whose weaker choice the default had lifted, under "has chosen more". The note about the combined email now says that with "Never" no email arrives, urgent or not.
 
 <!-- kumiko-changes
 feature: delivery

@@ -298,7 +298,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Recommendation: send “{category}” to everyone by email once it has been unread for {minutes} minutes. Nobody can switch this off then. Whoever chose “{mode}” keeps it.",
   },
   "delivery.team.collectedExplain": {
-    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
+    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Then only notifications marked as urgent still arrive by email right away. With “Never” no email arrives at all.",
   },
   "delivery.team.recommendButton": { en: "Apply recommendation" },
   "delivery.team.resultTitle": { en: "“{category}” now arrives for everyone by email" },
