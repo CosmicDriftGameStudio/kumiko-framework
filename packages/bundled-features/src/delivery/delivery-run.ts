@@ -9,6 +9,7 @@ import type {
 import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
 import type { SubstituteCopy } from "./absence-substitutes.ts";
 import type { CollectedOrigin } from "./collected-origin.ts";
+import type { NotificationTargetRef } from "./notification-link.ts";
 import type { ChannelContext, ChannelMessage, DeliveryChannel, DeliveryLogEntry } from "./types.ts";
 
 // State of one notify() call: collects the per-channel outcome returned to
@@ -35,6 +36,8 @@ export type NotifyRun = {
   readonly templateContexts: Map<string, Promise<NotificationTemplateContext>>;
   // Set on the derived run of a substitute's copy; every attempt of that copy names the absent person.
   readonly onBehalf?: SubstituteCopy;
+  // The page the call is about; stamped on the first event of every attempt.
+  readonly target?: NotificationTargetRef;
 };
 
 export function recordDelivery(
@@ -62,6 +65,10 @@ export function withIdempotencyKey(run: NotifyRun, entry: DeliveryLogEntry): Del
     ...(run.onBehalf !== undefined && {
       onBehalfOfUserId: run.onBehalf.onBehalfOfUserId,
       onBehalfAbsenceIds: run.onBehalf.absenceIds.join(","),
+    }),
+    ...(run.target !== undefined && {
+      targetScreenId: run.target.screenId,
+      ...(run.target.entityId !== undefined && { targetEntityId: run.target.entityId }),
     }),
   };
 }

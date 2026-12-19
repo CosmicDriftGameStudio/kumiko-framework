@@ -867,7 +867,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "templateResolver.errors.document.layoutSourceSystemOnly":
     "Only system layouts may use {detail} source; use the structured html layout.",
   "mail.footer.sentBy": "Sent by {sender}",
-  "mail.footer.unsubscribe": "Unsubscribe",
+  "mail.footer.unsubscribe": "Unsubscribe from these emails",
   "mail.footer.imprint": "Imprint",
   "mail.footer.privacy": "Privacy policy",
   "templateResolver.errors.systemOnlyTemplate":

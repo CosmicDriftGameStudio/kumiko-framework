@@ -20,6 +20,8 @@ const planSchema: z.ZodType<UnsubscribePlan | null> = z
     maskedAddress: z.string().nullable(),
     linkTenantId: z.string(),
     topic: z.string(),
+    hasInAppChannel: z.boolean(),
+    hasPushChannel: z.boolean(),
   })
   .nullable();
 

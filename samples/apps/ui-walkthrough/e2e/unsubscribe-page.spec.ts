@@ -21,8 +21,8 @@ type PageCopy = {
 
 const COPY: Readonly<Record<"de" | "es", PageCopy>> = {
   de: {
-    confirm: "Abmelden",
-    unsubscribed: "Abgemeldet",
+    confirm: "Abbestellen",
+    unsubscribed: "Abbestellt",
     undo: "Rückgängig",
     resubscribed: "Wieder angemeldet",
     invalid: "Link nicht mehr gültig",

@@ -4,6 +4,7 @@ import {
   collectedTimesText,
   collectedWhenText,
   earliestCollectedAt,
+  hasChannel,
   isInstantCategory,
   latestCollectedAt,
   type NotificationSettingsResult,
@@ -13,7 +14,7 @@ import {
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Bell } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
-import { DeliveryQueries } from "./public-names.ts";
+import { DeliveryChannels, DeliveryQueries } from "./public-names.ts";
 import {
   ALL_SCOPE,
   AlwaysSection,
@@ -109,6 +110,36 @@ function NextCollectedLine({
   );
 }
 
+/** Names the notifications list and the phone only when the app has them. */
+function IntroText({
+  appHasInbox,
+  appHasPush,
+}: {
+  readonly appHasInbox: boolean;
+  readonly appHasPush: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text } = usePrimitives();
+  if (!appHasInbox) {
+    return (
+      <Text variant="muted">
+        {t(appHasPush ? "delivery.settings.introNoInbox" : "delivery.settings.introMailOnly")}
+      </Text>
+    );
+  }
+  return (
+    <Text variant="muted">
+      {t("delivery.settings.introBefore")}{" "}
+      <Bell
+        className="inline size-4 align-text-bottom"
+        role="img"
+        aria-label={t("delivery.settings.introIconLabel")}
+      />
+      {t(appHasPush ? "delivery.settings.introAfter" : "delivery.settings.introAfterNoPhone")}
+    </Text>
+  );
+}
+
 function SettingsBody({
   data,
   refetch,
@@ -120,7 +151,7 @@ function SettingsBody({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Text, Heading, Banner } = usePrimitives();
+  const { Heading, Banner } = usePrimitives();
   const [scope, setScope] = useState(ALL_SCOPE);
 
   const { tenants } = data;
@@ -139,20 +170,16 @@ function SettingsBody({
   const instant = data.categories.filter(isInstantCategory);
   const digest = data.categories.filter((category) => !isInstantCategory(category));
 
+  const appHasInbox = data.appHasInbox !== false;
+  const appHasPush = data.categories.some((category) =>
+    hasChannel(category, DeliveryChannels.push),
+  );
   const emailBlockedText = blockedNoticeText(data, selected, multi, t, names);
   const collectedTimes = collectedTimesText(data.collectedMail.hours, locale, t);
 
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
-      <Text variant="muted">
-        {t("delivery.settings.introBefore")}{" "}
-        <Bell
-          className="inline size-4 align-text-bottom"
-          role="img"
-          aria-label={t("delivery.settings.introIconLabel")}
-        />
-        {t("delivery.settings.introAfter")}
-      </Text>
+      <IntroText appHasInbox={appHasInbox} appHasPush={appHasPush} />
 
       {multi && (
         <ScopeSection

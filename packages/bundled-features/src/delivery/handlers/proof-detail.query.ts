@@ -3,17 +3,26 @@ import {
   defineQueryHandler,
   type HandlerContext,
   isUuid,
+  parseTenantId,
   type Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError } from "@cosmicdrift/kumiko-framework/errors";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { errorKindOf } from "../../shared/index.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { hasUserFeature } from "../member-settings-data.ts";
 import { catalogEntryOf, proofKeepDaysOf } from "../notification-catalog.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
+import { type NotificationLinkFor, notificationLinkOf } from "../notification-link.ts";
+import {
+  loadSubjects,
+  type NotificationSubjectFor,
+  subjectKeyOf,
+  targetRefOfRow,
+} from "../notification-subject.ts";
 import { proofPlainText, proofStages } from "../proof-view.ts";
 import { openProofContent } from "../proofs.ts";
 import { deliveryAttemptsTable, deliveryProofsTable } from "../tables.ts";
@@ -108,7 +117,40 @@ async function loadAttempt(db: TenantDb, tenantId: string, id: string): Promise<
   return row;
 }
 
-export function createProofDetailQuery(roles: readonly string[]) {
+type ProofSubjectOptions = {
+  readonly linkFor: NotificationLinkFor | undefined;
+  readonly subjectFor: NotificationSubjectFor | undefined;
+};
+
+// "Betrifft": the record the mail is about, linked when the app has a page for it.
+async function subjectNoteOf(
+  ctx: HandlerContext,
+  db: TenantDb,
+  row: AttemptRow,
+  options: ProofSubjectOptions,
+): Promise<ProofNote | null> {
+  const target = targetRefOfRow(row);
+  if (target === undefined) return null;
+  const subjects = await loadSubjects(
+    [row],
+    options.subjectFor,
+    () => db,
+    (error) => ctx.obs.log.warn(`delivery.proof subject lookup failed: ${errorKindOf(error)}`),
+  );
+  const subject = subjects.get(subjectKeyOf(row));
+  const tenantId = parseTenantId(row.tenantId);
+  if (subject === undefined || tenantId === null) return null;
+  const href = notificationLinkOf({ url: undefined, target }, tenantId, options.linkFor, (error) =>
+    ctx.obs.log.warn(`delivery.proof link mapping failed: ${errorKindOf(error)}`),
+  );
+  return {
+    key: "delivery.proof.subject",
+    params: { subject },
+    ...(href !== undefined && { href }),
+  };
+}
+
+export function createProofDetailQuery(roles: readonly string[], options: ProofSubjectOptions) {
   return defineQueryHandler({
     name: "proof-detail",
     schema: z.object({ id: z.string().min(1).max(64) }),
@@ -146,6 +188,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
       );
       const stages = proofStages({ ...row, error: toClientError(row.error) });
       const onBehalfNote = onBehalfNoteOf(row, displayNames);
+      const subjectNote = await subjectNoteOf(ctx, db, row, options);
       const tenantNames = await loadTenantNames(db, [tenantId]);
       const times = timesOf(ctx, row);
       const address = content?.address ?? shown.recipient;
@@ -171,6 +214,8 @@ export function createProofDetailQuery(roles: readonly string[]) {
         ...times,
         onBehalfNote,
         isOnBehalf: onBehalfNote !== null,
+        subjectNote,
+        hasSubject: subjectNote !== null,
         hasContent: content !== null,
         subject: content?.subject ?? "",
         text: content === null ? "" : proofPlainText(content),

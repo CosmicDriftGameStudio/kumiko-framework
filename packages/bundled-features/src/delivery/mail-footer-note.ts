@@ -6,9 +6,12 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
+import { activeMemberTenantIds } from "../tenant/index.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
-import { selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { type NotificationPolicyRow, selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { appHasInbox } from "./delivery-channels.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
@@ -17,7 +20,9 @@ import {
   teamDefaultFor,
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
+import { catalogCategories, categoryTeamDefault } from "./notification-settings-view.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import { loadTenantNames } from "./tenant-names.ts";
 import type { ChannelMessage } from "./types.ts";
 import type { UNSUBSCRIBE_PAGE_EN } from "./unsubscribe-page-strings.ts";
 import "./unsubscribe-page-strings.ts";
@@ -71,20 +76,55 @@ function choiceReasonKey(args: {
   return ownChoice ? "mail.footerNote.reasonImmediate" : "mail.footerNote.reasonDefault";
 }
 
+// Names the administration only for a person who belongs to several, where the mail alone does not
+// say which one it is for. One read for the memberships; the name is read only when it is needed.
+async function workspaceSentenceFor(args: {
+  readonly db: DbConnection;
+  readonly tenantId: TenantId;
+  readonly userId: string;
+  readonly lang: ReturnType<typeof resolveMailLocale>;
+}): Promise<string | undefined> {
+  const memberOf = await activeMemberTenantIds(args.db, args.userId);
+  if (memberOf.size < 2) return undefined;
+  const workspace = (await loadTenantNames(args.db, [args.tenantId])).get(args.tenantId);
+  return workspace === undefined
+    ? undefined
+    : mailT(args.lang, "mail.footerNote.workspace", { workspace });
+}
+
+function withWorkspaceSentence(reason: string, sentence: string | undefined): string {
+  return sentence === undefined ? reason : `${reason} ${sentence}`;
+}
+
 export function substituteFooterNote(
   lang: ReturnType<typeof resolveMailLocale>,
   names: string,
   settingsUrl: string | undefined,
+  workspaceSentence?: string | undefined,
 ): MailFooterNote {
+  const reason =
+    names === ""
+      ? mailT(lang, "mail.footerNote.reasonSubstituteNoName")
+      : mailT(lang, "mail.footerNote.reasonSubstitute", { name: names });
   return {
-    reason:
-      names === ""
-        ? mailT(lang, "mail.footerNote.reasonSubstituteNoName")
-        : mailT(lang, "mail.footerNote.reasonSubstitute", { name: names }),
+    reason: withWorkspaceSentence(reason, workspaceSentence),
     ...(settingsUrl !== undefined && {
       settings: { label: mailT(lang, "mail.footerNote.settingsLink"), url: settingsUrl },
     }),
   };
+}
+
+// The topic link acts on the whole category, and its page refuses where the team holds it on.
+function isTopicHeldOnByTeam(
+  registry: Registry,
+  category: string,
+  channelName: string,
+  policies: readonly NotificationPolicyRow[],
+): boolean {
+  const info = catalogCategories(registry).find((candidate) => candidate.category === category);
+  if (info === undefined) return false;
+  const teamDefault = categoryTeamDefault(info, channelName, policies);
+  return teamDefault?.locked === true && teamDefault.mode !== "never";
 }
 
 // The same reading of the stored choices as the send gate, so the sentence never contradicts what
@@ -109,7 +149,12 @@ export async function mailFooterNoteFor(args: {
   // The substitute's own settings do not explain this mail, and a topic link would switch off her
   // own notifications of this kind.
   if (args.substituteFor !== undefined) {
-    return substituteFooterNote(lang, args.substituteFor, args.settingsUrl);
+    return substituteFooterNote(
+      lang,
+      args.substituteFor,
+      args.settingsUrl,
+      overridesOptOut(entry) ? undefined : await workspaceSentenceFor({ ...args, lang }),
+    );
   }
   if (overridesOptOut(entry)) return undefined;
   const names = notificationTypeNames(registry, notificationType);
@@ -125,6 +170,7 @@ export async function mailFooterNoteFor(args: {
     names,
     channelName,
     collectedHours: collectedMailHoursOf(registry),
+    hasInbox: appHasInbox(registry),
   });
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);
@@ -138,7 +184,10 @@ export async function mailFooterNoteFor(args: {
         ? "mail.footerNote.reasonLockedWhenUnread"
         : "mail.footerNote.reasonLocked"
       : choiceReasonKey({ rows, names, mode, entry, channelName });
-  const reason = mailT(lang, reasonKey, params);
+  const reason = withWorkspaceSentence(
+    mailT(lang, reasonKey, params),
+    await workspaceSentenceFor({ ...args, lang }),
+  );
   const settingsLabel = locked
     ? "mail.footerNote.settingsLinkLocked"
     : "mail.footerNote.settingsLink";
@@ -147,11 +196,27 @@ export async function mailFooterNoteFor(args: {
     ...(args.settingsUrl !== undefined && {
       settings: { label: mailT(lang, settingsLabel), url: args.settingsUrl },
     }),
-    ...(!locked &&
-      args.hasUnsubscribeLink && { topicLink: mailT(lang, "mail.footerNote.topicLink", params) }),
+    ...(args.hasUnsubscribeLink &&
+      !isTopicHeldOnByTeam(registry, entry.category, channelName, policies) && {
+        topicLink: mailT(lang, "mail.footerNote.topicLink", params),
+      }),
   };
 }
 
 export function withMailFooterNote(message: ChannelMessage, note: MailFooterNote): ChannelMessage {
   return { ...message, data: { ...message.data, [FOOTER_NOTE_KEY]: note } };
+}
+
+function isMailFooterNote(value: unknown): value is MailFooterNote {
+  return isPlainObject(value) && typeof value["reason"] === "string";
+}
+
+// Only a message that already carries a note gets the button: a mail without one (a security mail)
+// stays without. The note is built here from stored facts, so no caller data reaches it.
+export function withOpenInApp(
+  message: ChannelMessage,
+  openInApp: NonNullable<MailFooterNote["openInApp"]>,
+): ChannelMessage {
+  const note = message.data?.[FOOTER_NOTE_KEY];
+  return isMailFooterNote(note) ? withMailFooterNote(message, { ...note, openInApp }) : message;
 }

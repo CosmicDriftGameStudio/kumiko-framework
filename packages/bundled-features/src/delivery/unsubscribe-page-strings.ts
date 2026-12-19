@@ -30,6 +30,8 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.footerNote.reasonLockedWhenUnread":
     'You get this email because you did not open the notice in the app for {minutes} minutes. Your workspace set that "{topic}" then arrives by email. Ask someone with admin rights if you do not want this.',
   "mail.footerNote.settingsLink": "Change notification settings",
+  "mail.footerNote.openInApp": "Open in the app",
+  "mail.footerNote.workspace": "This email comes from {workspace}.",
   "mail.footerNote.settingsLinkLocked": "View notification settings",
   "mail.footerNote.topicLink": "Stop {topic} by email",
 
@@ -47,20 +49,20 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.unsubscribe.keptMessage": "You changed nothing. The emails keep coming as before.",
   "mail.unsubscribe.topicDoneTitle": "Done. {topic} no longer comes by email.",
   "mail.unsubscribe.undoButtonImmediate": "Switch back on",
-  "mail.unsubscribe.undoButtonWhenUnread": "Switch back on, only if unread",
+  "mail.unsubscribe.undoButtonWhenUnread": "Switch back on as before: only if unread",
   "mail.unsubscribe.undoButtonPrevious": "Switch back on as before",
   "mail.unsubscribe.resubscribedTitle": "Subscribed again",
   "mail.unsubscribe.resubscribedMessage": "You have been subscribed again.",
   "mail.unsubscribe.failed": "That did not work. Please try again later.",
   "mail.unsubscribe.failedTitle": "Something went wrong",
   "mail.unsubscribe.resubscribeLimitReached": "This address cannot be subscribed again here.",
-  "mail.unsubscribe.scopeWorks":
-    "You will no longer get these emails. You still see everything in the app.",
-  "mail.unsubscribe.scopeWorksDone": "In the app and on your phone everything stays as before.",
-  "mail.unsubscribe.scopeWorksElsewhere":
-    "Everywhere else you will no longer get them. You still see everything in the app.",
-  "mail.unsubscribe.scopeWorksElsewhereDone":
-    "Everywhere else they no longer come. In the app and on your phone everything stays as before.",
+  "mail.unsubscribe.scopeWorks": "You will no longer get these emails.",
+  "mail.unsubscribe.scopeWorksDone": "These emails no longer come.",
+  "mail.unsubscribe.scopeWorksElsewhere": "From your other workspaces you will no longer get them.",
+  "mail.unsubscribe.scopeWorksElsewhereDone": "From your other workspaces they no longer come.",
+  "mail.unsubscribe.scopeRestAppPhone": "In the app and on your phone everything stays as before.",
+  "mail.unsubscribe.scopeRestApp": "In the app everything stays as before.",
+  "mail.unsubscribe.scopeRestPhone": "On your phone everything stays as before.",
   "mail.unsubscribe.scopeLocked":
     "In another workspace these emails keep coming. That was set there for everyone.",
   "mail.unsubscribe.scopeLockedHere":

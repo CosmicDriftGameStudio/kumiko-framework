@@ -46,6 +46,8 @@ export function preferenceTypeOfCategory(category: string): string {
 }
 
 const EMAIL_CHANNEL = "email";
+const PUSH_CHANNEL = "push";
+const IN_APP_CHANNEL = "inApp";
 
 /** Who set a team default. "removed" covers a deleted or anonymised person and a default without author. */
 export type PolicySetter =
@@ -107,6 +109,8 @@ export type NotificationSettingsResult = {
   readonly categories: readonly SettingsCategory[];
   /** Security categories: always sent, shown as their own group "always". */
   readonly always: readonly SecurityCategory[];
+  /** Whether the app has the notifications list (channel inApp). Missing counts as yes, for a server that does not send it yet. */
+  readonly appHasInbox?: boolean;
   /** The fixed times of the collected email; `nextAtByTenant` maps an own tenant to its next send as an ISO instant. */
   readonly collectedMail: {
     /** Hours 0 to 23 in the time zone of the administration. */
@@ -171,11 +175,34 @@ export function hasChannel(category: SettingsCategory, channel: string): boolean
   return category.channels.includes(channel);
 }
 
-// Mail-only categories and marketing by mail are plain mail switches; everything with another channel is a row with a switch per channel.
+/** State of the phone for one category: "none" when it has no push channel. */
+export type PushState = "off" | "on" | "none";
+
+const CHANNELS_NAMED_IN_HINT: readonly string[] = [EMAIL_CHANNEL, PUSH_CHANNEL, IN_APP_CHANNEL];
+
+/** What choosing Never for the mail means. Only ways this category really uses are named; with one the text does not know (a chat channel) it stays with "No email". */
+export function neverMailHintKey(category: SettingsCategory, pushState: PushState): string {
+  if (pushState === "on") return "delivery.settings.modeHint.neverPushOn";
+  if (category.channels.some((channel) => !CHANNELS_NAMED_IN_HINT.includes(channel))) {
+    return "delivery.settings.modeHint.neverMailOnly";
+  }
+  const isInInbox = hasChannel(category, IN_APP_CHANNEL);
+  if (pushState === "off") {
+    return isInInbox
+      ? "delivery.settings.modeHint.neverPushOff"
+      : "delivery.settings.modeHint.neverPushOffNoInbox";
+  }
+  return isInInbox
+    ? "delivery.settings.modeHint.neverAppOnly"
+    : "delivery.settings.modeHint.neverNowhere";
+}
+
+// Mail-only categories and marketing by mail are plain mail switches; everything with another channel, or a mail that can be collected, is a row with a choice per channel.
 export function isInstantCategory(category: SettingsCategory): boolean {
   return (
-    category.channels.some((channel) => channel !== EMAIL_CHANNEL) &&
-    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL))
+    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL)) &&
+    (category.channels.some((channel) => channel !== EMAIL_CHANNEL) ||
+      category.collectedChannels.includes(EMAIL_CHANNEL))
   );
 }
 
@@ -216,6 +243,23 @@ export function viewOfCell(entries: readonly CellEntry[]): CellView {
       }, null)
     : null;
   return { mode, floor };
+}
+
+/** The team default to name beside a control, or null: it needs a saved default that is not fixed, an own choice, and a value that differs from it in the control's own terms. */
+export function teamDefaultBesideOwnChoice(
+  entries: readonly CellEntry[],
+  isSameValue: (a: DeliveryMode, b: DeliveryMode) => boolean = (a, b) => a === b,
+): DeliveryMode | null {
+  const teamDefault = entries[0]?.state.teamDefault ?? null;
+  if (teamDefault === null) return null;
+  const deviates = entries.every(
+    ({ state }) =>
+      !state.locked &&
+      state.hasOwnChoice &&
+      state.teamDefault === teamDefault &&
+      !isSameValue(state.effective, teamDefault),
+  );
+  return deviates ? teamDefault : null;
 }
 
 /** A fixed default below "immediate" still leaves a stronger choice open, so the mask has to say which way is locked. */

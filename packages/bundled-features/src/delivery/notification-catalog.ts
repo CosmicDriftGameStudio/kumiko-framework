@@ -59,6 +59,15 @@ export function entriesOfCategory(
   return entries;
 }
 
+// An "address" entry never asks a setting; an "operator" entry matters only to a SystemAdmin.
+export function isMemberEntry(entry: NotificationCatalogEntry): boolean {
+  return entry.audience === undefined;
+}
+
+export function isSettingsEntryFor(entry: NotificationCatalogEntry, isOperator: boolean): boolean {
+  return isMemberEntry(entry) || (entry.audience === "operator" && isOperator);
+}
+
 export function isChannelAllowedByCatalog(
   entry: NotificationCatalogEntry,
   channel: string,
@@ -198,13 +207,18 @@ export function supportsCollected(
   );
 }
 
-// Team defaults exist for the mail channel of notices and alarms only.
+// Team defaults exist for the mail channel of notices and alarms to members only: for other mails
+// nobody can set or lift one, so a default stored earlier must not act on them.
 export function teamDefaultFor(
   entry: NotificationCatalogEntry,
   channelName: string,
   policies: readonly NotificationPolicyRow[],
 ): TeamDefault | undefined {
-  if (channelName !== EMAIL_CHANNEL_NAME || (entry.kind !== "notice" && entry.kind !== "alarm")) {
+  if (
+    channelName !== EMAIL_CHANNEL_NAME ||
+    (entry.kind !== "notice" && entry.kind !== "alarm") ||
+    !isMemberEntry(entry)
+  ) {
     return undefined;
   }
   const policy = resolveDefaultForRoles(policies, entry.category, channelName, []);
@@ -221,6 +235,8 @@ export function catalogDeliveryMode(args: {
   readonly channelName: string;
   // The hours the app collects at: they decide whether the notification can wait for a mail at all.
   readonly collectedHours: readonly number[];
+  // Without a list in the app nothing can be read there, so a mail never waits for it.
+  readonly hasInbox: boolean;
   // A critical mail goes out at once, whatever collected mode its category is in.
   readonly priority?: NotifyPriority;
 }): DeliveryMode {
@@ -240,7 +256,9 @@ export function catalogDeliveryMode(args: {
     teamDefault: teamDefaultFor(entry, channelName, policies),
     catalog: catalogDefaultMode(entry, channelName),
   });
-  if (mode === "when-unread" && !supportsWhenUnread(entry, channelName)) return "immediate";
+  if (mode === "when-unread" && !(args.hasInbox && supportsWhenUnread(entry, channelName))) {
+    return "immediate";
+  }
   if (
     mode === "collected" &&
     (!supportsCollected(entry, channelName, args.collectedHours) || args.priority === "critical")
@@ -257,6 +275,7 @@ export function catalogPreferenceVerdict(args: {
   readonly names: readonly string[];
   readonly channelName: string;
   readonly collectedHours: readonly number[];
+  readonly hasInbox: boolean;
 }): CatalogPreferenceVerdict {
   return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
 }

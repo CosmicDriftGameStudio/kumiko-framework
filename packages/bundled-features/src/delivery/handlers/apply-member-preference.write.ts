@@ -20,6 +20,8 @@ export const applyMemberPreferenceWrite = defineWriteHandler({
     notificationType: z.string().min(1),
     channel: z.string().min(1),
     mode: z.enum([...DELIVERY_MODES, FOLLOW_DEFAULT]),
+    // Whether the person is a SystemAdmin: the actor here is the system, so its roles do not say.
+    isOperator: z.boolean(),
   }),
   access: { roles: [SYSTEM_ROLE] },
   // Only reachable from setPreference with scope "all-memberships", which takes the userId
@@ -28,7 +30,7 @@ export const applyMemberPreferenceWrite = defineWriteHandler({
   description:
     "Writes one notification choice of a person into the tenant it runs in, after checking that tenant's own locked default; dispatched by setPreference for several memberships at once, not meant for UI callers.",
   handler: async (event, ctx) => {
-    const prepared = prepareMemberPreference(ctx.registry, event.payload);
+    const prepared = prepareMemberPreference(ctx.registry, event.payload, event.payload.isOperator);
     if (!isPreparedPreference(prepared)) return prepared;
     if (!ctx.systemDb) {
       throw new InternalError({

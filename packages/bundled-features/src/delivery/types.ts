@@ -160,6 +160,9 @@ export type DeliveryLogEntry = {
   readonly onBehalfOfUserId?: string;
   // The absences behind that copy, comma separated.
   readonly onBehalfAbsenceIds?: string;
+  // The page the notification is about, as given by the caller's data.target.
+  readonly targetScreenId?: string;
+  readonly targetEntityId?: string;
 };
 
 // --- Delivery Service ---

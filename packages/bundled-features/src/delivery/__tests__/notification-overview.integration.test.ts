@@ -20,9 +20,15 @@ import type {
   NotificationSettingsResult,
   SetPreferenceResult,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
+import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
+import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
+import { createChannelPushFeature, createInMemoryPushTransport } from "../../channel-push/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { createJobsFeature } from "../../jobs/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
@@ -45,6 +51,7 @@ const tenantD: TenantId = testTenantId(754);
 const tenantE: TenantId = testTenantId(755);
 const tenantF: TenantId = testTenantId(756);
 const tenantG: TenantId = testTenantId(757);
+const tenantH: TenantId = testTenantId(758);
 
 const probe = defineFeature("ovw", (r) => {
   r.requires({ features: ["delivery"] });
@@ -60,6 +67,22 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.appalerts.hint": { en: "Only in the app." },
       "delivery.category.account.label": { en: "Account" },
       "delivery.category.account.hint": { en: "Sign-in and security." },
+      "delivery.category.mailed.label": { en: "Mailed" },
+      "delivery.category.mailed.hint": { en: "Goes to an address." },
+      "delivery.category.mixed.label": { en: "Mixed" },
+      "delivery.category.mixed.hint": { en: "To members and to an address." },
+      "delivery.category.ops.label": { en: "Operations" },
+      "delivery.category.ops.hint": { en: "For the operator." },
+    },
+  });
+  r.notification({
+    name: "updates-operator",
+    catalog: {
+      kind: "notice",
+      category: "updates",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
+      audience: "operator",
     },
   });
   r.notification({
@@ -100,6 +123,45 @@ const probe = defineFeature("ovw", (r) => {
     },
   });
   r.notification({
+    name: "address-a",
+    catalog: {
+      kind: "notice",
+      category: "mailed",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      audience: "address",
+    },
+  });
+  r.notification({
+    name: "mixed-member-a",
+    catalog: {
+      kind: "notice",
+      category: "mixed",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+  });
+  r.notification({
+    name: "mixed-address-a",
+    catalog: {
+      kind: "notice",
+      category: "mixed",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      audience: "address",
+    },
+  });
+  r.notification({
+    name: "operator-a",
+    catalog: {
+      kind: "notice",
+      category: "ops",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      audience: "operator",
+    },
+  });
+  r.notification({
     name: "security-a",
     catalog: {
       kind: "security",
@@ -120,6 +182,15 @@ beforeAll(async () => {
       createUserFeature(),
       createTenantFeature(),
       createDeliveryFeature(),
+      createChannelInAppFeature(),
+      createChannelEmailFeature({
+        transport: createInMemoryTransport(),
+        resolveEmail: async () => null,
+      }),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createJobsFeature(),
+      createChannelPushFeature({ transport: createInMemoryPushTransport() }),
       probe,
     ],
   });
@@ -141,6 +212,7 @@ beforeAll(async () => {
     [tenantE, "gross", "Grosse Verwaltung"],
     [tenantF, "geist", "Geister GmbH"],
     [tenantG, "alt", "Alte Verwaltung"],
+    [tenantH, "folge", "Verwaltung Folge"],
   ] as const) {
     await seedTenant(stack.db, { id, key, name });
   }
@@ -299,6 +371,16 @@ describe("own overview across administrations", () => {
 });
 
 describe("setPreference for all memberships", () => {
+  test("a mode offered for a topic that also mails an address can be saved, in each administration", async () => {
+    const anna = asUser(await person("Anna Gemischt", [tenantA, tenantB]), tenantA);
+    const mixed = (await overview(anna)).categories.find((c) => c.category === "mixed");
+    expect(mixed?.whenUnreadChannels).toContain("email");
+    const result = await setOwn(anna, "category:mixed", "when-unread", {
+      scope: "all-memberships",
+    });
+    expect(result.results?.map((entry) => entry.status)).toEqual(["written", "written"]);
+  });
+
   test("writes each own tenant on its own, skips the one with a stronger locked default and names who set it", async () => {
     const thomas = await person("Thomas Berger 2", [tenantA], ["TenantAdmin"]);
     const anna = await person("Anna Vier", [tenantA, tenantB]);
@@ -420,6 +502,51 @@ describe("setPreference for all memberships", () => {
     expect(await categoryRowsOf(id, SYSTEM_TENANT_ID)).toHaveLength(1);
   });
 
+  test("a category for an address has no switch, an operator category only for a SystemAdmin", async () => {
+    const anna = await person("Anna Adresse", [tenantA]);
+    const member = await overview(asUser(anna, tenantA));
+    expect(member.categories.map((c) => c.category)).not.toContain("mailed");
+    expect(member.categories.map((c) => c.category)).not.toContain("ops");
+    const operator = await overview(asUser(anna, tenantA, ["Member", "SystemAdmin"]));
+    expect(operator.categories.map((c) => c.category)).toContain("ops");
+    expect(operator.categories.map((c) => c.category)).not.toContain("mailed");
+  });
+
+  test("a SystemAdmin sees the team's lock although the topic's first notification is for operators", async () => {
+    const thomas = await person("Thomas Reihenfolge", [tenantH], ["TenantAdmin"]);
+    const olga = await person("Olga Reihenfolge", [tenantH]);
+    await setPolicy(asUser(thomas, tenantH, ["TenantAdmin"]), "updates", "when-unread", true);
+    const seen = await overview(asUser(olga, tenantH, ["Member", "SystemAdmin"]));
+    const email = seen.categories
+      .find((c) => c.category === "updates")
+      ?.perTenant[0]?.channels.find((c) => c.channel === "email");
+    expect(email).toMatchObject({ locked: true, teamDefault: "when-unread" });
+    expect(seen.appHasInbox).toBe(true);
+  });
+
+  test("writing a choice for a category without a switch is refused like an unknown one", async () => {
+    const anna = await person("Anna Ohne Schalter", [tenantA]);
+    const body = (category: string) => ({
+      notificationType: `category:${category}`,
+      channel: "email",
+      mode: "never",
+    });
+    for (const category of ["mailed", "ops"]) {
+      const refused = await stack.http.write(
+        "delivery:write:set-preference",
+        body(category),
+        asUser(anna, tenantA),
+      );
+      expect(refused.ok).toBe(false);
+    }
+    const allowed = await stack.http.write(
+      "delivery:write:set-preference",
+      body("ops"),
+      asUser(anna, tenantA, ["Member", "SystemAdmin"]),
+    );
+    expect(allowed.ok).toBe(true);
+  });
+
   test("the default scope writes the current tenant only", async () => {
     const anna = await person("Anna Sechs", [tenantA, tenantB]);
     const result = await setOwn(asUser(anna, tenantB), "category:alerts", "when-unread");
@@ -430,6 +557,19 @@ describe("setPreference for all memberships", () => {
 });
 
 describe("team overview", () => {
+  test("lists neither an address category nor an operator category", async () => {
+    const owner = await person("Olga Ohne Adresse", [tenantA], ["TenantAdmin"]);
+    const result = await teamOverview(asUser(owner, tenantA, ["TenantAdmin"]));
+    expect(result.categories.map((c) => c.category)).not.toContain("mailed");
+    expect(result.categories.map((c) => c.category)).not.toContain("ops");
+    const refused = await stack.http.write(
+      "delivery:write:set-policy",
+      { category: "mailed", channel: "email", mode: "never", locked: false },
+      asUser(owner, tenantA, ["TenantAdmin"]),
+    );
+    expect(refused.ok).toBe(false);
+  });
+
   test("a member is refused", async () => {
     const member = await person("Mitglied", [tenantA]);
     const error = await stack.http.queryErr(

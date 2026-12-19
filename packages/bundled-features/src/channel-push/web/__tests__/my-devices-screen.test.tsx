@@ -287,3 +287,48 @@ describe("device summary", () => {
     await screen.findByText("Notifications are on on all of them.");
   });
 });
+
+test("a list that cannot be read again after signing out says so instead of looking current", async () => {
+  let reads = 0;
+  const dispatcher = createMockDispatcher({
+    query: () => {
+      reads += 1;
+      return reads === 1
+        ? { isSuccess: true, data: { rows: [own, tablet], administrationCount: 1 } }
+        : {
+            isSuccess: false,
+            error: {
+              code: "internal_error",
+              httpStatus: 500,
+              i18nKey: "errors.internal",
+              message: "boom",
+            },
+          };
+    },
+    write: () => ({ isSuccess: true, data: { signedOut: 1 } }),
+  });
+  render(
+    <LocaleProvider
+      resolver={createStaticLocaleResolver()}
+      fallbackBundles={[translationsByLocaleFromKeys(MY_DEVICES_I18N)]}
+    >
+      <PrimitivesProvider value={defaultPrimitives}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <LiveEventsProvider value={() => () => {}}>
+            <ToastProvider>
+              <MyDevicesScreen />
+            </ToastProvider>
+          </LiveEventsProvider>
+        </DispatcherProvider>
+      </PrimitivesProvider>
+    </LocaleProvider>,
+  );
+  await screen.findByText("Galaxy Tab A9");
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(within(rowOf("Galaxy Tab A9")).getByRole("button"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    MY_DEVICES_I18N["channel-push.devices.loadFailed"]?.en ?? "",
+  );
+});

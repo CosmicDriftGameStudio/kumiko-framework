@@ -9,14 +9,13 @@ import {
   isWeaker,
   leavesStrongerChoice,
   MODE_LABEL_KEYS,
+  teamDefaultBesideOwnChoice,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
 import { setterIsPerson } from "./settings-model.ts";
 
 const MIXED_VALUE = "mixed";
-
-export type PushState = "off" | "on" | "none";
 
 export function useModeLabel(): (mode: DeliveryMode) => string {
   const t = useTranslation();
@@ -113,6 +112,25 @@ function LockNotes({
   );
 }
 
+/** Says what the team default is when the person's own choice differs; nothing for a fixed default, which has its own note. */
+function TeamDefaultNote({
+  entries,
+  label,
+  isSameValue,
+}: {
+  readonly entries: readonly CellEntry[];
+  readonly label: (mode: DeliveryMode) => string;
+  readonly isSameValue?: (a: DeliveryMode, b: DeliveryMode) => boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text } = usePrimitives();
+  const teamDefault = teamDefaultBesideOwnChoice(entries, isSameValue);
+  if (teamDefault === null) return null;
+  return (
+    <Text variant="muted">{t("delivery.settings.teamHolds", { mode: label(teamDefault) })}</Text>
+  );
+}
+
 /** Below `md` there is no column header: the label stands left of the control, which the screen reader already knows from the hidden field label. */
 function ControlRow({
   mobileLabel,
@@ -133,13 +151,6 @@ function ControlRow({
   );
 }
 
-function neverHintKey(pushState: PushState): string {
-  if (pushState === "off") return "delivery.settings.modeHint.neverPushOff";
-  return pushState === "on"
-    ? "delivery.settings.modeHint.neverPushOn"
-    : "delivery.settings.modeHint.neverAppOnly";
-}
-
 /** The mail choice: Immediately, Only if unread or Together in one email (where the category can wait) or Never, each with its consequence. */
 export function EmailChoice({
   id,
@@ -150,7 +161,7 @@ export function EmailChoice({
   whenUnreadPossible,
   collectedPossible,
   collectedTimes,
-  pushState,
+  neverHintKey,
   busy,
   onChange,
 }: {
@@ -163,7 +174,7 @@ export function EmailChoice({
   readonly collectedPossible: boolean;
   /** The fixed send times as text for one sentence ("9:00 und 15:00"). */
   readonly collectedTimes: string;
-  readonly pushState: PushState;
+  readonly neverHintKey: string;
   readonly busy: boolean;
   readonly onChange: (mode: DeliveryMode) => void;
 }): ReactNode {
@@ -180,7 +191,7 @@ export function EmailChoice({
     }
     if (mode === "collected")
       return t("delivery.settings.modeHint.collectedList", { times: collectedTimes });
-    return t(neverHintKey(pushState));
+    return t(neverHintKey);
   };
   const options = [
     ...(view.mode === null
@@ -232,7 +243,10 @@ export function EmailChoice({
       {view.mode === null ? (
         <DifferenceLines entries={entries} label={modeLabel} />
       ) : (
-        <LockNotes entries={entries} label={modeLabel} />
+        <>
+          <LockNotes entries={entries} label={modeLabel} />
+          <TeamDefaultNote entries={entries} label={modeLabel} />
+        </>
       )}
     </div>
   );
@@ -286,7 +300,14 @@ export function SwitchChoice({
           <DifferenceLines entries={entries} label={onOffLabel} />
         </>
       ) : (
-        <LockNotes entries={entries} label={onOffLabel} />
+        <>
+          <LockNotes entries={entries} label={onOffLabel} />
+          <TeamDefaultNote
+            entries={entries}
+            label={onOffLabel}
+            isSameValue={(a, b) => isOn(a) === isOn(b)}
+          />
+        </>
       )}
     </div>
   );

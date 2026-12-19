@@ -131,6 +131,7 @@ function outsideRowLevelSecurityScope<T>(fn: () => T): T;
 function outsideTransactionPoolOptionsFromEnv(env?: Readonly<Record<string, string | undefined>>): DbConnectionOptions;
 function patchProjectedEntityRow<E extends EntityDefinition>(tx: ExecutorManagedRunner, target: ProjectedEntityTarget<E>, event: StoredEvent, rowId: string, set: ProjectedEntityValues<E>): Promise<void>;
 function physicalColumnName(table: SchemaTable, field: string): string;
+function plainDate(name: string): ColumnBuilder<Temporal.PlainDate>;
 function primaryKey(opts: { columns: ColumnHandle[]; name?: string; }): PrimaryKeyDescriptor;
 function queryDatabaseNow(runner: AnyDb): Promise<Date>;
 function readDatabaseNow(db: TenantDb): Promise<Date>; // Postgres clock; inside a transaction `now()` is the transaction start, so repeated reads agree.

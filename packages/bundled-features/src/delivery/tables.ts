@@ -67,6 +67,9 @@ export const deliveryAttemptsTable = pgTable(
     onBehalfOfUserId: text("on_behalf_of_user_id"),
     // The absences such a copy stands for, comma separated: ending all of them drops a waiting copy.
     onBehalfAbsenceIds: text("on_behalf_absence_ids"),
+    // The page the notification is about (screen and record); null when the caller named none.
+    targetScreenId: text("target_screen_id"),
+    targetEntityId: text("target_entity_id"),
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),
@@ -363,7 +366,7 @@ export const deliveryWithdrawalsTable = pgTable(
 
 // A person is away from startsOn to endsOn and the notifications marked `substitute` also go to the
 // substitute. Whether someone is absent today is computed from these days, never stored. The days are
-// ISO text (YYYY-MM-DD) because the framework db entry does not export a calendar-day column.
+// ISO text (YYYY-MM-DD); they only ever compare with each other and with today's day as text.
 export const deliveryAbsenceEntity = createEntity({
   name: "delivery-absence",
   table: "read_delivery_absences",

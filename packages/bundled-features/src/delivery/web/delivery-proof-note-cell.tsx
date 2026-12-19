@@ -12,11 +12,34 @@ function isProofNote(value: unknown): value is ProofNote {
   );
 }
 
-export function DeliveryProofNoteCell({ value }: ColumnRendererProps): ReactNode {
+function NoteText({ note }: { readonly note: ProofNote }): ReactNode {
   const t = useTranslation();
-  if (!isProofNote(value)) return null;
   const translatedParams = Object.fromEntries(
-    Object.entries(value.keyParams ?? {}).map(([name, key]) => [name, translateOrRaw(t, key, key)]),
+    Object.entries(note.keyParams ?? {}).map(([name, key]) => [name, translateOrRaw(t, key, key)]),
   );
-  return t(value.key, { ...value.params, ...translatedParams });
+  const text = t(note.key, { ...note.params, ...translatedParams });
+  const body =
+    note.href === undefined ? (
+      text
+    ) : (
+      <a href={note.href} className="underline" rel="noopener noreferrer">
+        {text}
+      </a>
+    );
+  return note.muted === true ? <span className="text-muted-foreground">{body}</span> : body;
+}
+
+/** One note, or the list of notes of a log row, each on its own line. */
+export function DeliveryProofNoteCell({ value }: ColumnRendererProps): ReactNode {
+  if (isProofNote(value)) return <NoteText note={value} />;
+  if (!Array.isArray(value)) return null;
+  return (
+    <span className="flex flex-col">
+      {value.filter(isProofNote).map((note) => (
+        <span key={note.key}>
+          <NoteText note={note} />
+        </span>
+      ))}
+    </span>
+  );
 }

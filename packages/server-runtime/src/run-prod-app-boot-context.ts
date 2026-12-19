@@ -112,6 +112,25 @@ function resolveChannelKillSwitch(
   return killSwitchOf(killed);
 }
 
+function deliveryRateLimitOf(opts: {
+  readonly deliveryMaxPerHour: number | undefined;
+  readonly redis?: Redis;
+}): { readonly rateLimit?: { readonly redis: Redis; readonly maxPerHour: number } } {
+  const { deliveryMaxPerHour, redis } = opts;
+  if (deliveryMaxPerHour === undefined) return {};
+  if (!Number.isInteger(deliveryMaxPerHour) || deliveryMaxPerHour <= 0) {
+    throw new Error(
+      `deliveryMaxPerHour must be a positive whole number (got ${String(deliveryMaxPerHour)}); leave it out for no limit`,
+    );
+  }
+  if (redis === undefined) {
+    throw new Error(
+      "deliveryMaxPerHour needs Redis to count the sends; the process has none, so remove the option or provide Redis",
+    );
+  }
+  return { rateLimit: { redis, maxPerHour: deliveryMaxPerHour } };
+}
+
 function warnWhenQueuedChannelsSendInline(opts: {
   readonly addressCipher?: EnvelopeCipher;
   readonly deliverQueuedInline: boolean | undefined;
@@ -161,6 +180,7 @@ function buildDeliveryContextFactories(opts: {
   readonly escapeHatchAuditSink?: EscapeHatchAuditSink;
   readonly log?: Logger;
   readonly redis?: Redis;
+  readonly deliveryMaxPerHour: number | undefined;
   readonly tenantUserIdsQuery?: string;
   readonly killedChannelsEnv: string | undefined;
   readonly configResolver: ConfigResolver | undefined;
@@ -183,6 +203,7 @@ function buildDeliveryContextFactories(opts: {
     channels,
     ...(isChannelKilled && { isChannelKilled }),
     ...(opts.redis && { idempotencyRedis: opts.redis }),
+    ...deliveryRateLimitOf(opts),
     ...(opts.secrets && { secrets: opts.secrets }),
     ...(opts.addressCipher && { addressCipher: opts.addressCipher }),
     ...(opts.sseBroker && { sseBroker: opts.sseBroker }),
@@ -328,6 +349,8 @@ type BootExtraContextOptions = {
   readonly appOverrides?: ConfigOverridesInput;
   /** Language of notification templates for recipients without a stored locale, when no tenant setting applies. */
   readonly defaultLocale?: string;
+  /** Most sends per hour for each channel and administration; without it there is no limit. */
+  readonly deliveryMaxPerHour?: number;
 };
 
 function bootDeliveryContext(
@@ -339,7 +362,14 @@ function bootDeliveryContext(
     readonly configResolver: ConfigResolver | undefined;
   },
 ): Record<string, unknown> {
-  if (!opts.features.some((f) => f.name === DELIVERY_FEATURE)) return {};
+  if (!opts.features.some((f) => f.name === DELIVERY_FEATURE)) {
+    if (opts.deliveryMaxPerHour !== undefined) {
+      throw new Error(
+        "deliveryMaxPerHour needs the delivery feature: without it nothing is sent and the limit would be ignored",
+      );
+    }
+    return {};
+  }
   const hasTenantFeature = opts.features.some((f) => f.name === TENANT_FEATURE);
   const { crypto, secrets, escapeHatchAuditSink } = parts;
   return {
@@ -350,6 +380,7 @@ function bootDeliveryContext(
       ...(crypto.configCipher && { addressCipher: crypto.configCipher }),
       ...(opts.sseBroker && { sseBroker: opts.sseBroker }),
       ...(opts.redis && { redis: opts.redis }),
+      deliveryMaxPerHour: opts.deliveryMaxPerHour,
       ...(escapeHatchAuditSink && { escapeHatchAuditSink }),
       ...(opts.log && { log: opts.log }),
       ...(hasTenantFeature && { tenantUserIdsQuery: TenantQueries.resolveUserIds }),

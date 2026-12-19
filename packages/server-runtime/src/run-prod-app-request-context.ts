@@ -60,6 +60,9 @@ function buildProdExtraContext(
     ...(bootKms.kms && { kms: bootKms.kms }),
     ...(bootLogger && { log: bootLogger }),
     ...(unsubscribeLinks && { unsubscribeLinks }),
+    ...(options.deliveryMaxPerHour !== undefined && {
+      deliveryMaxPerHour: options.deliveryMaxPerHour,
+    }),
     ...(options.appOverrides && { appOverrides: options.appOverrides }),
     ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
   });

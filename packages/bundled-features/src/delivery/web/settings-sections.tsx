@@ -5,6 +5,8 @@ import {
   entriesOf,
   hasChannel,
   type NotificationSettingsResult,
+  neverMailHintKey,
+  type PushState,
   type SettingsCategory,
   type TenantRef,
   viewOfCell,
@@ -12,7 +14,7 @@ import {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
 import { DeliveryChannels } from "./public-names.ts";
-import { EmailChoice, type PushState, SwitchChoice } from "./settings-controls.tsx";
+import { EmailChoice, SwitchChoice } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";
 import { cellKey } from "./use-notification-preference-save.ts";
 
@@ -176,7 +178,7 @@ export function InstantSection({
                   whenUnreadPossible={category.whenUnreadChannels.includes(DeliveryChannels.email)}
                   collectedPossible={category.collectedChannels.includes(DeliveryChannels.email)}
                   collectedTimes={collectedTimes}
-                  pushState={pushState}
+                  neverHintKey={neverMailHintKey(category, pushState)}
                   busy={mail.busy}
                   onChange={(mode) => void onSave(category, DeliveryChannels.email, mode)}
                 />

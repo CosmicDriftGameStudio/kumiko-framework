@@ -83,7 +83,18 @@ function inAppWords(
   );
 }
 
-// Only a mail that can wait for the collected mail needs the origin; others skip the work.
+// A mail that cannot wait still needs the call's link: its button "open in the app" reads it, and
+// a mail template replaces the data it would otherwise read.
+function linkOriginOf(
+  data: Readonly<Record<string, unknown>> | undefined,
+): CollectedOrigin | undefined {
+  const url = nonEmptyString(data?.["url"]);
+  const target = data?.["target"];
+  if (url === undefined && target === undefined) return undefined;
+  return { ...(url !== undefined && { url }), ...(target !== undefined && { target }) };
+}
+
+// A mail that can wait for the collected mail needs the whole origin; another one only its link.
 export function collectedOriginFor(
   registry: Registry,
   channelName: string,
@@ -93,11 +104,9 @@ export function collectedOriginFor(
 ): CollectedOrigin | undefined {
   const { notificationType } = message;
   const entry = catalogEntryOf(registry, notificationType);
-  if (
-    entry === undefined ||
-    !supportsCollected(entry, channelName, collectedMailHoursOf(registry))
-  ) {
-    return undefined;
+  if (entry === undefined) return undefined;
+  if (!supportsCollected(entry, channelName, collectedMailHoursOf(registry))) {
+    return channelName === EMAIL_CHANNEL_NAME ? linkOriginOf(data) : undefined;
   }
   return collectedOriginOf(registry, notificationType, data, message, context);
 }

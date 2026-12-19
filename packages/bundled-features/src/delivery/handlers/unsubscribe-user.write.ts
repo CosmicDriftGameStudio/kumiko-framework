@@ -45,14 +45,18 @@ export const unsubscribeUserWrite = defineWriteHandler({
     // The link was approved for the whole topic, so a notification of the catalog switches its
     // category off; the rest keeps the single-notification row.
     const topic = entry !== undefined && !overridesOptOut(entry) ? entry : undefined;
-    const prepared = prepareMemberPreference(ctx.registry, {
-      ...event.payload,
-      notificationType:
-        topic === undefined
-          ? event.payload.notificationType
-          : categoryPreferenceType(topic.category),
-      mode: "never",
-    });
+    const prepared = prepareMemberPreference(
+      ctx.registry,
+      {
+        ...event.payload,
+        notificationType:
+          topic === undefined
+            ? event.payload.notificationType
+            : categoryPreferenceType(topic.category),
+        mode: "never",
+      },
+      false,
+    );
     if (!isPreparedPreference(prepared)) return prepared;
     const db = ctx.systemDb.scopedTo(tenantId);
     // A locked default is a floor: writing "never" would only store a choice the gate ignores.

@@ -1,5 +1,10 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import type { Registry, SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import type {
+  NotificationCatalogEntry,
+  Registry,
+  SessionUser,
+  TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
   FOLLOW_DEFAULT,
@@ -15,11 +20,12 @@ import {
   categoryOfPreferenceType,
   entriesOfCategory,
   IN_APP_CHANNEL_NAME,
+  isSettingsEntryFor,
   kindOfCategory,
   supportsCollected,
-  supportsWhenUnread,
   teamDefaultFor,
 } from "./notification-catalog.ts";
+import { canWaitForRead } from "./notification-settings-view.ts";
 import { currentNotificationType } from "./notification-type-aliases.ts";
 import { notificationPreferencesTable } from "./tables.ts";
 import { namesInCategory, writeChoices } from "./unsubscribe-category.ts";
@@ -54,26 +60,18 @@ export function catalogEntriesOf(registry: Registry, notificationType: string) {
   return entry === undefined ? [] : [entry];
 }
 
-function whenUnreadAllowedFor(
-  registry: Registry,
-  notificationType: string,
-  channel: string,
-): boolean {
+// The settings page offers a mode by the entries that ask this person's setting, so the same ones decide here.
+function entriesDecidingMode(registry: Registry, notificationType: string, isOperator: boolean) {
   const entries = catalogEntriesOf(registry, notificationType);
-  return entries.length > 0 && entries.every((entry) => supportsWhenUnread(entry, channel));
+  return categoryOfPreferenceType(notificationType) === undefined
+    ? entries
+    : entries.filter((entry) => isSettingsEntryFor(entry, isOperator));
 }
 
-function collectedAllowedFor(
-  registry: Registry,
-  notificationType: string,
-  channel: string,
-): boolean {
-  const entries = catalogEntriesOf(registry, notificationType);
-  return (
-    entries.length > 0 &&
-    entries.every((entry) => supportsCollected(entry, channel, collectedMailHoursOf(registry)))
-  );
-}
+const allSupport = (
+  entries: readonly NotificationCatalogEntry[],
+  supports: (entry: NotificationCatalogEntry) => boolean,
+): boolean => entries.length > 0 && entries.every(supports);
 
 function kindOfType(registry: Registry, notificationType: string) {
   const category = categoryOfPreferenceType(notificationType);
@@ -82,10 +80,29 @@ function kindOfType(registry: Registry, notificationType: string) {
     : kindOfCategory(registry, category);
 }
 
+// A category whose entries never ask a setting for this person has no switch, so it is refused like an
+// unknown one. Unsubscribe links do not come through here: they act on a single notification.
+function categoryWithoutSettings(
+  registry: Registry,
+  notificationType: string,
+  isOperator: boolean,
+): WriteFailure | undefined {
+  const category = categoryOfPreferenceType(notificationType);
+  if (category === undefined) return undefined;
+  const entries = entriesOfCategory(registry, category);
+  if (entries.length === 0 || entries.some((entry) => isSettingsEntryFor(entry, isOperator))) {
+    return undefined;
+  }
+  return unprocessable(DeliveryErrors.unknownCategory, "delivery.errors.unknownCategory", {
+    category,
+  });
+}
+
 // Checks that do not depend on the tenant: the same catalog applies in every tenant.
 export function prepareMemberPreference(
   registry: Registry,
   choice: PreferenceChoice,
+  isOperator: boolean,
 ): PreparedPreference | WriteFailure {
   const requested = requestedModeOf(choice);
   if (requested === undefined) {
@@ -109,19 +126,40 @@ export function prepareMemberPreference(
   if (kind === "notice" && channel === IN_APP_CHANNEL_NAME && requested === "never") {
     return unprocessable(DeliveryErrors.inAppNoticeStays, "delivery.errors.inAppNoticeStays");
   }
-  if (requested === "when-unread" && !whenUnreadAllowedFor(registry, notificationType, channel)) {
+  const entries = entriesDecidingMode(registry, notificationType, isOperator);
+  if (
+    requested === "when-unread" &&
+    !allSupport(entries, (entry) => canWaitForRead(registry, entry, channel))
+  ) {
     return unprocessable(
       DeliveryErrors.whenUnreadNotPossible,
       "delivery.errors.whenUnreadNotPossible",
     );
   }
-  if (requested === "collected" && !collectedAllowedFor(registry, notificationType, channel)) {
+  if (
+    requested === "collected" &&
+    !allSupport(entries, (entry) =>
+      supportsCollected(entry, channel, collectedMailHoursOf(registry)),
+    )
+  ) {
     return unprocessable(
       DeliveryErrors.collectedNotPossible,
       "delivery.errors.collectedNotPossible",
     );
   }
   return { notificationType, channel, mode: requested };
+}
+
+// A choice the person makes on their own settings page; an unsubscribe link skips the first check.
+export function prepareOwnChoice(
+  registry: Registry,
+  choice: PreferenceChoice,
+  isOperator: boolean,
+): PreparedPreference | WriteFailure {
+  return (
+    categoryWithoutSettings(registry, choice.notificationType, isOperator) ??
+    prepareMemberPreference(registry, choice, isOperator)
+  );
 }
 
 export function isPreparedPreference(

@@ -19,4 +19,7 @@ export type ProofNote = {
   readonly key: string;
   readonly params?: Readonly<Record<string, string>>;
   readonly keyParams?: Readonly<Record<string, string>>;
+  // An https address the sentence links to, and whether it is shown as a quiet side note.
+  readonly href?: string;
+  readonly muted?: boolean;
 };

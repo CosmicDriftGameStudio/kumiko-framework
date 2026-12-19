@@ -777,6 +777,7 @@ const mailFooterNoteSchema = z.object({
   reason: z.string().min(1),
   topicLink: z.string().min(1).optional(),
   settings: z.object({ label: z.string().min(1), url: z.string().min(1) }).optional(),
+  openInApp: z.object({ label: z.string().min(1), url: z.string().min(1) }).optional(),
 });
 
 function mailFooterNoteOf(

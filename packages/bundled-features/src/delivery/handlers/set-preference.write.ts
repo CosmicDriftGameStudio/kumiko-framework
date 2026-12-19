@@ -15,7 +15,7 @@ import { preferenceFieldsOfMode } from "../effective-delivery-mode.ts";
 import {
   isPreparedPreference,
   type PreparedPreference,
-  prepareMemberPreference,
+  prepareOwnChoice,
   writeMemberPreference,
 } from "../member-preference-write.ts";
 import {
@@ -43,13 +43,14 @@ async function writeInOtherTenant(
   membership: OwnMembership,
   userId: string,
   prepared: PreparedPreference,
+  isOperator: boolean,
 ): Promise<PreferenceTenantResult> {
   const base = { tenantId: membership.tenantId, tenantName: membership.tenantName };
   try {
     const result = await ctx.dispatch.writeAs(
       createSystemUser(membership.tenantId),
       DeliveryHandlers.applyMemberPreference,
-      { userId, ...prepared },
+      { userId, ...prepared, isOperator },
     );
     const applied = result.isSuccess ? appliedSchema.safeParse(result.data) : undefined;
     if (applied?.success !== true) {
@@ -100,7 +101,8 @@ export const setPreferenceWrite = defineWriteHandler({
     "Sets one notification type and channel combination for the calling user, either in the current tenant or in all their tenants at once, where either side may be the wildcard * as a catch-all; use it when a user changes their own notification settings.",
   systemScope: true,
   handler: async (event, ctx) => {
-    const prepared = prepareMemberPreference(ctx.registry, event.payload);
+    const isOperator = event.user.roles.includes("SystemAdmin");
+    const prepared = prepareOwnChoice(ctx.registry, event.payload, isOperator);
     if (!isPreparedPreference(prepared)) return prepared;
     const { id: userId, tenantId } = event.user;
     const { scope, tenantIds } = event.payload;
@@ -148,7 +150,7 @@ export const setPreferenceWrite = defineWriteHandler({
     const results: PreferenceTenantResult[] = [];
     for (const membership of memberships) {
       if (membership.tenantId !== tenantId) {
-        results.push(await writeInOtherTenant(ctx, membership, userId, prepared));
+        results.push(await writeInOtherTenant(ctx, membership, userId, prepared, isOperator));
         continue;
       }
       const base = { tenantId, tenantName: membership.tenantName };

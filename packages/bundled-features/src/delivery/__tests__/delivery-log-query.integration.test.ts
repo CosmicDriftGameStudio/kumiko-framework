@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { encodeCursor } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
+import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -28,6 +28,7 @@ type LogRow = {
 };
 
 let stack: TestStack;
+const subjectCalls: { readonly entityId: string | undefined; readonly tenantId: TenantId }[] = [];
 const tenantId = testTenantId(701);
 const otherTenantId = testTenantId(702);
 const admin = createTestUser({ id: 701, roles: ["TenantAdmin"], tenantId });
@@ -35,7 +36,17 @@ const systemAdmin = createTestUser({ id: 709, roles: ["SystemAdmin"], tenantId }
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
+    features: [
+      createConfigFeature(),
+      createTenantFeature(),
+      createDeliveryFeature({
+        notificationSubjectFor: (target, args) => {
+          subjectCalls.push({ entityId: target.entityId, tenantId: args.tenantId });
+          if (target.entityId === "8") throw new Error("the loan list is down");
+          return `Kredit Nordstraße ${target.entityId}`;
+        },
+      }),
+    ],
   });
   await unsafePushTables(stack.db, { deliveryAttemptsTable, notificationPreferencesTable });
   await seedRows(stack.db, deliveryAttemptsTable, [
@@ -43,6 +54,8 @@ beforeAll(async () => {
       id: crypto.randomUUID(),
       tenantId,
       notificationType: "logtest:alpha",
+      targetScreenId: "loan",
+      targetEntityId: "7",
       channel: "email",
       recipientAddress: "alpha@example.com",
       status: "sent",
@@ -51,6 +64,8 @@ beforeAll(async () => {
       id: crypto.randomUUID(),
       tenantId,
       notificationType: "logtest:beta",
+      targetScreenId: "loan",
+      targetEntityId: "7",
       channel: "push",
       recipientAddress: "beta@example.com",
       status: "failed",
@@ -59,6 +74,8 @@ beforeAll(async () => {
       id: crypto.randomUUID(),
       tenantId,
       notificationType: "logtest:gamma",
+      targetScreenId: "loan",
+      targetEntityId: "8",
       channel: "inApp",
       recipientAddress: null,
       status: "queued",
@@ -67,6 +84,8 @@ beforeAll(async () => {
       id: crypto.randomUUID(),
       tenantId: otherTenantId,
       notificationType: "logtest:other",
+      targetScreenId: "loan",
+      targetEntityId: "7",
       channel: "email",
       recipientAddress: "other@example.com",
       status: "sent",
@@ -294,5 +313,40 @@ describe("delivery:query:log — canOpenProof", () => {
     const flags = await proofFlags(systemAdmin);
     expect(flags.get("logtest:alpha")).toBe(true);
     expect(flags.get("logtest:other")).toBe(false);
+  });
+});
+
+describe("delivery:query:log — what a mail concerns", () => {
+  type SubjectRow = LogRow & { readonly notes: readonly unknown[] | null };
+  const subjectNotes = async (user: typeof admin) => {
+    subjectCalls.length = 0;
+    const page = await stack.http.queryOk<{ rows: readonly SubjectRow[] }>(
+      DeliveryQueries.log,
+      { limit: 50 },
+      user,
+    );
+    return new Map(page.rows.map((row) => [row.type, row.notes]));
+  };
+
+  test("the app's name for the record is shown, looked up once per record, and a failing lookup costs only its row", async () => {
+    const notes = await subjectNotes(admin);
+
+    const named = {
+      key: "delivery.log.subject",
+      params: { subject: "Kredit Nordstraße 7" },
+      muted: true,
+    };
+    expect(notes.get("logtest:alpha")).toEqual([named]);
+    expect(notes.get("logtest:beta")).toEqual([named]);
+    expect(notes.get("logtest:gamma")).toBeNull();
+    expect(subjectCalls.map((call) => call.entityId).sort()).toEqual(["7", "8"]);
+  });
+
+  test("another administration is never looked up, not even for a SystemAdmin", async () => {
+    const notes = await subjectNotes(systemAdmin);
+
+    expect(notes.get("logtest:other")).toBeNull();
+    expect(notes.get("logtest:alpha")).not.toBeNull();
+    expect(subjectCalls.every((call) => call.tenantId === tenantId)).toBe(true);
   });
 });

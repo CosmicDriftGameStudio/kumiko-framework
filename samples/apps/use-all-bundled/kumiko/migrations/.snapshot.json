@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-19T00:40:57.653Z",
+  "generatedAt": "2026-12-19T00:31:39.585Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -6864,6 +6864,16 @@
           "name": "on_behalf_absence_ids",
           "pgType": "text",
           "notNull": false
+        },
+        {
+          "name": "target_screen_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "target_entity_id",
+          "pgType": "text",
+          "notNull": false
         }
       ],
       "indexes": [
@@ -9394,7 +9404,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "dd60ece12d01d768c6f4cd75a352a2b9876ad0f722c00f98a4436627c7dca3d1"
+      "fingerprint": "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,

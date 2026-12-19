@@ -1,3 +1,3 @@
 export { noticesFeature } from "./feature";
-export { NoticeKinds } from "./handlers/notice-send.write";
+export { NOTICE_FLATS, NoticeKinds } from "./handlers/notice-send.write";
 export { noticesClient } from "./web";

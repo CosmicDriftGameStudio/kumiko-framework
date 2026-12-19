@@ -1,7 +1,7 @@
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
 import { IN_APP_NOTIFICATION_RESOLVED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import * as z from "zod";
-import { collectChannels } from "../delivery-service.ts";
+import { collectChannels } from "../delivery-channels.ts";
 import {
   assertNotBroadcastSubjectKey,
   recordWithdrawal,

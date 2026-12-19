@@ -118,14 +118,28 @@ function buildJobServices(
   parts: {
     readonly files: ContextServices["files"];
     readonly derivatives: ContextServices["derivatives"];
-    readonly selfRunner: ContextServices["jobRunner"];
+    readonly selfRunner: ReturnType<JobRunnerScope["getSelfRunner"]>;
     readonly tenantId: string;
   },
 ): ContextServices {
   const { files, derivatives, selfRunner, tenantId } = parts;
   const { sseBroker } = scope.options;
+  const notifyFactory = scope.context._notifyFactory;
   return buildContextServices(scope.context, {
     ...(files && { files }),
+    // Without a runner the notification is stored but never handed to a delivery job, so a job that
+    // builds its own notify gets this runner unless it names another.
+    ...(notifyFactory !== undefined &&
+      selfRunner !== undefined && {
+        _notifyFactory: (user, notifyTenantId, jobDispatcher, deliveryDb, fileProviderResolver) =>
+          notifyFactory(
+            user,
+            notifyTenantId,
+            jobDispatcher ?? selfRunner,
+            deliveryDb,
+            fileProviderResolver,
+          ),
+      }),
     ...(derivatives && { derivatives }),
     // Expose the runner so handlers can chain a follow-up job. Symmetric with
     // how the command-dispatcher hands write-handlers their jobRunner.

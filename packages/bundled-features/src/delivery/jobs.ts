@@ -49,8 +49,8 @@ import {
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { appHasInbox, collectChannels } from "./delivery-channels.ts";
 import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
-import { collectChannels } from "./delivery-service.ts";
 import { subjectKeySchema, wasWithdrawn } from "./delivery-withdrawal.ts";
 import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
 import {
@@ -60,6 +60,7 @@ import {
   openJobContent,
 } from "./job-content-seal.ts";
 import { isDeliveryChannelStopped } from "./kill-switch.ts";
+import { appPageOf, renderWithAppButton } from "./mail-app-button.ts";
 import {
   MAIL_SETTINGS_URL_DATA_KEY,
   mailFooterNoteFor,
@@ -75,6 +76,7 @@ import {
   overridesOptOut,
   preferenceTypeNamesFor,
 } from "./notification-catalog.ts";
+import type { NotificationLinkFor } from "./notification-link.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { sealMailProof } from "./proofs.ts";
@@ -340,10 +342,14 @@ async function failAttempt(
 
 // Render (if the channel has a render step) and deliver. On failure: record the terminal
 // failed event and rethrow so BullMQ retries the whole job, which renders again.
-export const deliverySendJob: JobHandlerFn = async (payload, ctx) => {
-  const p = sendJobPayloadSchema.parse(payload);
-  return releasingKeyOnTerminalFailure(ctx, p, () => sendStep(p, ctx));
-};
+export function createDeliverySendJob(linkFor: NotificationLinkFor | undefined): JobHandlerFn {
+  return async (payload, ctx) => {
+    const p = sendJobPayloadSchema.parse(payload);
+    return releasingKeyOnTerminalFailure(ctx, p, () => sendStep(p, ctx, linkFor));
+  };
+}
+
+export const deliverySendJob: JobHandlerFn = createDeliverySendJob(undefined);
 
 // Legacy payloads carry address and message as separate fields, and a send step may already hold
 // the rendered message; current payloads carry one content field.
@@ -457,6 +463,7 @@ export async function deliveryModeNow(
     channelName: p.channelName,
     priority: p.priority,
     collectedHours: collectedMailHoursOf(registry),
+    hasInbox: appHasInbox(registry),
   });
 }
 
@@ -688,6 +695,7 @@ function sendChannelContext(
 async function sendStep(
   p: z.infer<typeof sendJobPayloadSchema>,
   ctx: JobContext,
+  linkFor: NotificationLinkFor | undefined,
 ): Promise<JobDeferral | undefined> {
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
@@ -713,12 +721,26 @@ async function sendStep(
   }
   const { content } = opened;
   if (await skipBlockedAddress(p, db, registry, tenantId, content.address)) return undefined;
-  const message = await withCatalogFooterNoteOrPlain(toMessage(content.message), p, ctx, tenantId);
+  let message = await withCatalogFooterNoteOrPlain(toMessage(content.message), p, ctx, tenantId);
 
   let rendered: RenderedMessage | undefined = opened.rendered;
-  if (rendered === undefined && channel.render) {
+  const render = channel.render?.bind(channel);
+  if (rendered === undefined && render) {
     try {
-      rendered = await channel.render(message, channelCtx);
+      const appPage = appPageOf({
+        job: p,
+        content,
+        registry,
+        tenantId,
+        linkFor,
+        onMappingError: (error) =>
+          ctx.obs.log.warn("mail link mapping failed", { error: errorKindOf(error) }),
+      });
+      ({ message, rendered } = await renderWithAppButton(
+        (toRender) => render(toRender, channelCtx),
+        message,
+        appPage,
+      ));
     } catch (err) {
       return failAttempt(ctx, db, registry, p, content.address, "render_failed", err);
     }

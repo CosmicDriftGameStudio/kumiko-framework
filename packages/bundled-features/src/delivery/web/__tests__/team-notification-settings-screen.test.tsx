@@ -329,7 +329,22 @@ describe("TeamNotificationSettingsScreen", () => {
         deviating: { total: 2, people: [person(0), person(1)] },
       }),
     ]);
-    await screen.findByRole("button", { name: "2 of 8 have chosen more" });
+    await screen.findByText("2 of 8 have chosen more: Person 0 “Never” and Person 1 “Never”");
+    expect(screen.queryByRole("button", { name: /have chosen more/ })).toBeNull();
+  });
+
+  test("one person who changed it is named at once, without a button", async () => {
+    mount([category("digest", { deviating: { total: 1, people: [person(0)] } })], undefined, 2);
+    await screen.findByText("1 of 2 has changed it themselves: Person 0 “Never”");
+    expect(screen.queryByRole("button", { name: /changed it themselves/ })).toBeNull();
+  });
+
+  test("three people still sit behind the button", async () => {
+    mount([
+      category("digest", { deviating: { total: 3, people: [person(0), person(1), person(2)] } }),
+    ]);
+    await screen.findByRole("button", { name: "3 of 8 have changed it themselves" });
+    expect(screen.queryByText(/Person 0/)).toBeNull();
   });
 
   test("lists who chose themselves, with 'and N more' beyond the shown people", async () => {

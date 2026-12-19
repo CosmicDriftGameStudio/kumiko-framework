@@ -4,7 +4,6 @@ import type {
   NotifyDispatched,
   NotifyOptions,
   NotifyPriority,
-  Registry,
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -17,7 +16,7 @@ import { assertNotifyTargetsOwnTenant } from "@cosmicdrift/kumiko-framework/pipe
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { fileContextFromResolver } from "../file-foundation/index.ts";
-import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
+import { errorKindOf } from "../shared/index.ts";
 import {
   resolveSubstituteCopies,
   type SubstituteCopy,
@@ -35,13 +34,13 @@ import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { collectedOriginFor } from "./collected-origin.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
-  DELIVERY_CHANNEL_EXTENSION,
   DeliveryJobs,
   deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectPoliciesForMembers } from "./db/queries/policies.ts";
+import { appHasInbox } from "./delivery-channels.ts";
 import {
   type ChannelGate,
   onBehalfMessage,
@@ -70,29 +69,27 @@ import { createMailLinks } from "./mail-links.ts";
 import {
   catalogEntryOf,
   catalogPreferenceVerdict,
+  IN_APP_CHANNEL_NAME,
   isChannelAllowedByCatalog,
   overridesOptOut,
   preferenceTypeNamesFor,
 } from "./notification-catalog.ts";
+import { targetOf } from "./notification-link.ts";
 import { loadPreferencesByUser, type PreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { sealMailProof } from "./proofs.ts";
 import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { resolveUserIdsForTenant } from "./tenant-recipients.ts";
-import {
-  type ChannelResult,
-  type DeliveryChannel,
-  type DeliveryLogEntry,
-  type DeliveryService,
-  isDeliveryChannelPlugin,
-  type RenderedMessage,
+import type {
+  ChannelResult,
+  DeliveryChannel,
+  DeliveryLogEntry,
+  DeliveryService,
+  RenderedMessage,
 } from "./types.ts";
 
-// Build channel list from registry extension usages
-export function collectChannels(registry: Registry): DeliveryChannel[] {
-  return collectExtensionOptions(registry, DELIVERY_CHANNEL_EXTENSION, isDeliveryChannelPlugin);
-}
+export { collectChannels } from "./delivery-channels.ts";
 
 export function createDeliveryService(options: DeliveryServiceOptions): DeliveryService {
   const {
@@ -120,6 +117,19 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   const withMailLinks = createMailLinks({ registry, links: unsubscribeLinks, log: logError });
 
   if (rateLimit) registerDeliveryRateLimitScript(rateLimit.redis);
+
+  // The limit caps what leaves the app. The app entry always shows, and a sign-in code must arrive
+  // even when other mails used up the hour.
+  async function withinRateLimit(
+    tenantId: TenantId,
+    channelName: string,
+    notificationType: string,
+    priority: NotifyPriority,
+  ): Promise<boolean> {
+    if (rateLimit === undefined || channelName === IN_APP_CHANNEL_NAME) return true;
+    if (isSecurityMail(registry, notificationType, priority)) return true;
+    return checkDeliveryRateLimit(rateLimit, tenantId, channelName);
+  }
 
   const tenantRecipientDeps = { registry, tenantUserIdsQuery, escapeHatchAuditSink, log: logError };
 
@@ -238,6 +248,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       const {
         onBehalfOfUserId: _firstEventOnly,
         onBehalfAbsenceIds: _alsoFirstEventOnly,
+        targetScreenId: _targetFirstEventOnly,
+        targetEntityId: _targetEntityFirstEventOnly,
         ...queuedWithoutOrigin
       } = queuedEntry;
       const failedEntry: DeliveryLogEntry = {
@@ -464,6 +476,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             names: notificationTypeNames(registry, notificationType),
             channelName,
             collectedHours: collectedMailHoursOf(registry),
+            hasInbox: appHasInbox(registry),
           })
         : notificationType === COLLECTED_MAIL_NOTIFICATION
           ? // Its items were each judged against the person's own choices already; an old
@@ -478,7 +491,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             );
     if (verdict !== "open") return verdict;
     // Per recipient and channel on purpose: every call consumes a rate-limit token.
-    if (rateLimit && !(await checkDeliveryRateLimit(rateLimit, tenantId, channelName))) {
+    if (!(await withinRateLimit(tenantId, channelName, notificationType, priority))) {
       return "rate_limited";
     }
     return "open";
@@ -891,21 +904,18 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         continue;
       }
 
-      if (rateLimit) {
-        const allowed = await checkDeliveryRateLimit(rateLimit, tenantId, channel.name);
-        if (!allowed) {
-          await logDelivery(run, {
-            tenantId,
-            notificationType,
-            channel: channel.name,
-            recipientId,
-            recipientAddress: address,
-            status: "skipped",
-            error: "rate_limited",
-            priority,
-          });
-          continue;
-        }
+      if (!(await withinRateLimit(tenantId, channel.name, notificationType, priority))) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: address,
+          status: "skipped",
+          error: "rate_limited",
+          priority,
+        });
+        continue;
       }
 
       try {
@@ -1105,6 +1115,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         idempotencyKey,
         callId: crypto.randomUUID(),
         subjectKey,
+        ...targetOf(options.data),
         filesForTenant:
           fileProviderResolver === undefined
             ? filesForTenant

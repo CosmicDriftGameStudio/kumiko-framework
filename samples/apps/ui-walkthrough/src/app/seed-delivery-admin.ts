@@ -105,10 +105,11 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     kind: (typeof NoticeKinds)[keyof typeof NoticeKinds],
     title: string,
     detail = "",
+    flatId?: string,
   ) =>
     stack.http.writeOk(
       "notices:write:notice:send",
-      { to: id, kind, title, detail, firstName: "A." },
+      { to: id, kind, title, detail, firstName: "A.", ...(flatId !== undefined && { flatId }) },
       recipient,
     );
   // The send job runs in the background: wait until the new mail left, then report on it.
@@ -182,7 +183,12 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     await keepFromSendDay(first.id, DELIVERED_DAYS_AGO);
     await report(first.id, "delivered", "seed-delivered-1");
     await daysAgo(BOUNCED_DAYS_AGO, () =>
-      notice(NoticeKinds.reminder, "Erinnerung: Betriebskostenabrechnung liegt bereit"),
+      notice(
+        NoticeKinds.reminder,
+        "Erinnerung: Betriebskostenabrechnung liegt bereit",
+        "",
+        "flat-12",
+      ),
     );
     const second = await sentMail(new Set([first.id]));
     await keepFromSendDay(second.id, BOUNCED_DAYS_AGO);
@@ -195,7 +201,7 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     await notice(NoticeKinds.actionRequired, "Bitte Abrechnung prüfen");
     await report(second.id, "undeliverable", "seed-bounce-1");
     await daysAgo(SKIPPED_DAYS_AGO, () =>
-      notice(NoticeKinds.reminder, "Erinnerung: Eigentümerversammlung am 20.01."),
+      notice(NoticeKinds.reminder, "Erinnerung: Eigentümerversammlung am 20.01.", "", "flat-12"),
     );
   };
   void tell().catch((error: unknown) => {

@@ -53,6 +53,7 @@ const modeWith = (collectedHours: readonly number[]) =>
     names: [TYPE],
     channelName: EMAIL_CHANNEL_NAME,
     collectedHours,
+    hasInbox: true,
   });
 
 describe("the collected choice in an app without a mail renderer", () => {

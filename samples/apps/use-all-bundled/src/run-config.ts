@@ -208,7 +208,7 @@ export const APP_FEATURES = [
   createDeliveryFeature({
     // The collected mail needs an absolute https address per line; the app maps a notification's
     // target screen to its own page.
-    collectedMailLinkFor: (target) => `${SAMPLE_APP_ORIGIN}/${target.screenId}`,
+    notificationLinkFor: (target) => `${SAMPLE_APP_ORIGIN}/${target.screenId}`,
   }),
   createChannelInAppFeature(),
   createBroadcastsFeature(),

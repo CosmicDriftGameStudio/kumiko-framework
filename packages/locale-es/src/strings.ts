@@ -1989,7 +1989,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.document.layoutSourceSystemOnly":
     "Solo los diseños del sistema pueden usar código {detail}; usa el diseño html estructurado.",
   "mail.footer.sentBy": "Enviado por {sender}",
-  "mail.footer.unsubscribe": "Darse de baja",
+  "mail.footer.unsubscribe": "Dejar de recibir estos correos",
   "mail.footer.imprint": "Aviso legal",
   "mail.footer.privacy": "Política de privacidad",
   "mail.footerNote.reasonImmediate":
@@ -2002,6 +2002,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. Tu administración ha establecido que «{topic}» llegue entonces por correo. Pregunta a alguien con derechos de administración si no lo quieres.",
   "mail.footerNote.settingsLink": "Ajustar notificaciones",
+  "mail.footerNote.openInApp": "Abrir en la app",
+  "mail.footerNote.workspace": "Este correo procede de {workspace}.",
   "mail.footerNote.reasonUrgentDespiteCollected":
     "Recibes este correo al instante porque es urgente. Todo lo demás sobre «{topic}» llega reunido.",
   "mail.footerNote.reasonCollected":
@@ -2034,20 +2036,20 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "No has cambiado nada. Los correos siguen llegando como hasta ahora.",
   "mail.unsubscribe.topicDoneTitle": "Listo. {topic} ya no llega por correo.",
   "mail.unsubscribe.undoButtonImmediate": "Volver a activar",
-  "mail.unsubscribe.undoButtonWhenUnread": "Volver a activar, solo si no se ha leído",
+  "mail.unsubscribe.undoButtonWhenUnread": "Volver a activar como antes: solo si no se ha leído",
   "mail.unsubscribe.undoButtonPrevious": "Volver a activar como antes",
   "mail.unsubscribe.resubscribedTitle": "Suscripción restablecida",
   "mail.unsubscribe.resubscribedMessage": "Volverás a recibir estos correos.",
   "mail.unsubscribe.failed": "No ha funcionado. Inténtalo de nuevo más tarde.",
   "mail.unsubscribe.failedTitle": "Algo ha salido mal",
   "mail.unsubscribe.resubscribeLimitReached": "Esta dirección no puede volver a suscribirse aquí.",
-  "mail.unsubscribe.scopeWorks":
-    "Ya no recibirás estos mensajes por correo. En la aplicación los sigues viendo.",
-  "mail.unsubscribe.scopeWorksDone": "En la app y en el móvil todo sigue como antes.",
-  "mail.unsubscribe.scopeWorksElsewhere":
-    "En todos los demás sitios ya no los recibirás por correo. En la aplicación los sigues viendo.",
-  "mail.unsubscribe.scopeWorksElsewhereDone":
-    "En todos los demás sitios ya no llegan. En la app y en el móvil todo sigue como antes.",
+  "mail.unsubscribe.scopeWorks": "Ya no recibirás estos correos.",
+  "mail.unsubscribe.scopeWorksDone": "Estos correos ya no llegan.",
+  "mail.unsubscribe.scopeWorksElsewhere": "Desde tus otras administraciones ya no los recibirás.",
+  "mail.unsubscribe.scopeWorksElsewhereDone": "Desde tus otras administraciones ya no llegan.",
+  "mail.unsubscribe.scopeRestAppPhone": "En la app y en el móvil todo sigue como antes.",
+  "mail.unsubscribe.scopeRestApp": "En la app todo sigue como antes.",
+  "mail.unsubscribe.scopeRestPhone": "En el móvil todo sigue como antes.",
   "mail.unsubscribe.scopeLocked":
     "En otra administración los correos siguen llegando. Allí se fijó así para todos.",
   "mail.unsubscribe.scopeLockedHere":
@@ -4062,6 +4064,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery:write:apply-member-preference:field:notificationType": "Tipo de notificación",
   "delivery:write:apply-member-preference:field:channel": "Canal",
   "delivery:write:apply-member-preference:field:mode": "Entrega",
+  "delivery:write:apply-member-preference:field:isOperator": "Operador de la plataforma",
   "delivery.category.sign-in.label": "Códigos y enlaces de acceso",
   "delivery.category.sign-in.hint":
     "Para iniciar sesión, confirmar algo o crear una contraseña nueva.",

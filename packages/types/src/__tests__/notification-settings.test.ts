@@ -10,6 +10,7 @@ import {
   isWeaker,
   latestCollectedAt,
   type NotificationSettingsResult,
+  neverMailHintKey,
   type SettingsChannelState,
   strongerMode,
   viewOfCell,
@@ -131,8 +132,42 @@ describe("agoText", () => {
   });
 });
 
+describe("neverMailHintKey", () => {
+  const hintOf = (channels: readonly string[], push: "on" | "off" | "none") =>
+    neverMailHintKey(
+      {
+        category: "requests",
+        kind: "notice",
+        labelKey: "requests.label",
+        hintKey: "requests.hint",
+        channels,
+        whenUnreadChannels: [],
+        collectedChannels: [],
+        rings: false,
+        perTenant: [],
+      },
+      push,
+    ).replace("delivery.settings.modeHint.", "");
+
+  test("names the app only for a category that shows there", () => {
+    expect(hintOf(["inApp", "email"], "none")).toBe("neverAppOnly");
+    expect(hintOf(["inApp", "push", "email"], "off")).toBe("neverPushOff");
+    expect(hintOf(["push", "email"], "off")).toBe("neverPushOffNoInbox");
+    expect(hintOf(["email"], "none")).toBe("neverNowhere");
+  });
+
+  test("promises neither silence nor the app when a chat channel still delivers", () => {
+    expect(hintOf(["email", "telegram"], "none")).toBe("neverMailOnly");
+    expect(hintOf(["push", "email", "telegram"], "off")).toBe("neverMailOnly");
+  });
+});
+
 describe("isInstantCategory", () => {
-  const of = (kind: "marketing" | "notice", channels: readonly string[]) =>
+  const of = (
+    kind: "marketing" | "notice",
+    channels: readonly string[],
+    collectedChannels: readonly string[] = [],
+  ) =>
     isInstantCategory({
       category: "offers",
       kind,
@@ -140,7 +175,7 @@ describe("isInstantCategory", () => {
       hintKey: "offers.hint",
       channels,
       whenUnreadChannels: [],
-      collectedChannels: [],
+      collectedChannels,
       rings: false,
       perTenant: [],
     });
@@ -150,6 +185,11 @@ describe("isInstantCategory", () => {
     expect(of("marketing", ["push", "email"])).toBe(false);
     expect(of("notice", ["push", "email"])).toBe(true);
     expect(of("notice", ["email"])).toBe(false);
+  });
+
+  test("a mail that can be collected keeps its choice when the app has no other channel", () => {
+    expect(of("notice", ["email"], ["email"])).toBe(true);
+    expect(of("marketing", ["email"], ["email"])).toBe(false);
   });
 });
 

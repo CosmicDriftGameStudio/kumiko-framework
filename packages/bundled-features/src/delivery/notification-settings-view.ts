@@ -4,6 +4,7 @@ import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import { appHasChannel, appHasInbox } from "./delivery-channels.ts";
 import { modeOfPreference, weakestMode } from "./effective-delivery-mode.ts";
 import {
   catalogDeliveryMode,
@@ -22,18 +23,31 @@ export type CatalogCategoryInfo = {
     readonly name: string;
     readonly entry: NotificationCatalogEntry;
   }[];
+  /** Only channels the app has mounted: a switch for any other would do nothing. */
   readonly channels: readonly string[];
   readonly whenUnreadChannels: readonly string[];
   readonly collectedChannels: readonly string[];
   readonly rings: boolean;
 };
 
+// "Only if unread" needs a list in the app where the message can be read.
+export function canWaitForRead(
+  registry: Registry,
+  entry: NotificationCatalogEntry,
+  channel: string,
+): boolean {
+  return supportsWhenUnread(entry, channel) && appHasInbox(registry);
+}
+
 // Categories in the order the catalog registered them; one category belongs to one kind.
-export function catalogCategories(registry: Registry): readonly CatalogCategoryInfo[] {
+export function catalogCategories(
+  registry: Registry,
+  includeEntry: (entry: NotificationCatalogEntry) => boolean = () => true,
+): readonly CatalogCategoryInfo[] {
   const collectedHours = collectedMailHoursOf(registry);
   const byCategory = new Map<string, { name: string; entry: NotificationCatalogEntry }[]>();
   for (const [name, definition] of registry.getAllNotifications()) {
-    if (definition.catalog === undefined) continue;
+    if (definition.catalog === undefined || !includeEntry(definition.catalog)) continue;
     const list = byCategory.get(definition.catalog.category) ?? [];
     list.push({ name, entry: definition.catalog });
     byCategory.set(definition.catalog.category, list);
@@ -43,7 +57,7 @@ export function catalogCategories(registry: Registry): readonly CatalogCategoryI
     if (first === undefined) return [];
     const channels = [
       ...new Set(notifications.flatMap(({ entry }) => Object.keys(entry.channels))),
-    ];
+    ].filter((channel) => appHasChannel(registry, channel));
     return [
       {
         category,
@@ -51,7 +65,7 @@ export function catalogCategories(registry: Registry): readonly CatalogCategoryI
         notifications,
         channels,
         whenUnreadChannels: channels.filter((channel) =>
-          notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
+          notifications.every(({ entry }) => canWaitForRead(registry, entry, channel)),
         ),
         collectedChannels: channels.filter((channel) =>
           notifications.every(({ entry }) => supportsCollected(entry, channel, collectedHours)),
@@ -119,6 +133,7 @@ export function effectiveCategoryMode(args: {
         names: notificationTypeNames(registry, name),
         channelName: channel,
         collectedHours,
+        hasInbox: appHasInbox(registry),
       }),
     );
   return weakestMode(modes) ?? "never";
@@ -129,9 +144,12 @@ export function categoryTeamDefault(
   channel: string,
   policies: readonly NotificationPolicyRow[],
 ): NotificationPolicyRow | undefined {
-  const first = info.notifications[0];
-  if (first === undefined || teamDefaultFor(first.entry, channel, policies) === undefined) {
-    return undefined;
-  }
-  return policies.find((row) => row.category === info.category && row.channel === channel);
+  const isBoundByTeam = info.notifications.some(
+    ({ entry }) => teamDefaultFor(entry, channel, policies) !== undefined,
+  );
+  if (!isBoundByTeam) return undefined;
+  const policy = policies.find((row) => row.category === info.category && row.channel === channel);
+  // Stored before the app lost its list, or before this was refused: it sends at once, so say so.
+  const cannotWait = policy?.mode === "when-unread" && !info.channels.includes(IN_APP_CHANNEL_NAME);
+  return policy !== undefined && cannotWait ? { ...policy, mode: "immediate" } : policy;
 }

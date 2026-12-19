@@ -3747,6 +3747,7 @@ type MaxPerTenantOptions = {
   onLimit: "skip" | "defer";
   deferMs?: number | undefined;
 };
+type NotificationAudience = "address" | "operator";
 type NotificationChannelDefault = "on" | "off";
 type NotificationDataFn = (result: SaveContext) => Record<string, unknown>;
 type NotificationRecipientFn = (result: SaveContext) => string | string[] | { tenant: string; } | null;
@@ -6146,6 +6147,7 @@ type StepNamespace = { // The collection of step factory functions.
 
 ```ts
 type Instant = globalThis.Temporal.Instant;
+type PlainDate = globalThis.Temporal.PlainDate;
 ```
 
 ## packages/types/src/tenancy-brand.ts

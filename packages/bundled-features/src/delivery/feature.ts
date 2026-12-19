@@ -38,7 +38,7 @@ import { holdDeliveryWrite } from "./handlers/hold-delivery.write.ts";
 import { holdOptionsQuery } from "./handlers/hold-options.query.ts";
 import { holdsQuery } from "./handlers/holds.query.ts";
 import { liftAddressBlockWrite } from "./handlers/lift-address-block.write.ts";
-import { logQuery } from "./handlers/log.query.ts";
+import { createLogQuery } from "./handlers/log.query.ts";
 import { createLookUpAddressWrite } from "./handlers/look-up-address.write.ts";
 import { notificationSettingsQuery } from "./handlers/notification-settings.query.ts";
 import { optedInUserIdsQuery } from "./handlers/opted-in-user-ids.query.ts";
@@ -59,7 +59,7 @@ import { unsubscribePlanQuery } from "./handlers/unsubscribe-plan.query.ts";
 import { unsubscribeUserWrite } from "./handlers/unsubscribe-user.write.ts";
 import { withdrawWrite } from "./handlers/withdraw.write.ts";
 import { DELIVERY_I18N } from "./i18n.ts";
-import { deliveryRenderJob, deliverySendJob } from "./jobs.ts";
+import { createDeliverySendJob, deliveryRenderJob } from "./jobs.ts";
 import type { DeliveryFeatureOptions } from "./options.ts";
 import { notificationSettingsScreen, teamNotificationSettingsScreen } from "./screens.ts";
 import { registerSenderSettings } from "./sender-feature.ts";
@@ -88,7 +88,6 @@ const ATTEMPT_LOG_RETENTION_ESCAPE_HATCH_REASON =
 
 export function createDeliveryFeature(options?: DeliveryFeatureOptions): FeatureDefinition {
   const resolvedAccess = options?.access ?? access.admin;
-  const deliveryLogAdminArea = options?.adminArea;
   const attemptLogRetentionDays = resolveAttemptLogRetentionDays(options?.attemptLogRetentionDays);
   const collectedMailHours = resolveCollectedMailHours(options?.collectedMailHours);
   return defineFeature("delivery", (r) => {
@@ -125,7 +124,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       reason: "read_side.delivery_proof_sealed_text_without_event_stream",
     });
     r.entity({ ...deliveryAbsenceEntity, backingTable: deliveryAbsencesTable });
-    registerCollectedMail(r, collectedMailHours, options?.collectedMailLinkFor);
+    registerCollectedMail(r, collectedMailHours, options?.notificationLinkFor);
 
     // Events-only projection source: "deliveryAttempt" is the aggregate-
     // type on the events-table, but there's no r.entity for it — each
@@ -237,7 +236,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       maxDefers: 1100,
       retries: 3,
       backoff: "exponential",
-      handler: deliverySendJob,
+      handler: createDeliverySendJob(options?.notificationLinkFor),
     });
 
     // Also registered with the attempt log kept for good: the sealed texts of proofs still expire.
@@ -267,7 +266,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       endAbsence: r.writeHandler(endAbsenceWrite),
     };
     const queries = {
-      log: r.queryHandler({ ...logQuery, access: { roles: resolvedAccess } }),
+      log: r.queryHandler(createLogQuery(resolvedAccess, options?.notificationSubjectFor)),
       preferences: r.queryHandler(preferencesQuery),
       notificationSettings: r.queryHandler(notificationSettingsQuery),
       teamNotificationSettings: r.queryHandler(teamNotificationSettingsQuery),
@@ -288,7 +287,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.screen(teamNotificationSettingsScreen);
     registerSenderSettings(r);
     registerAbsenceScreens(r);
-    registerDeliveryAdminScreens(r, { access: resolvedAccess, adminArea: deliveryLogAdminArea });
+    registerDeliveryAdminScreens(r, resolvedAccess, options ?? {});
 
     r.translations({ keys: DELIVERY_I18N });
 

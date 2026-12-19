@@ -6,17 +6,23 @@ import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
+import { appHasInbox } from "../delivery-channels.ts";
 import { readPoliciesByTenant, readRecipientTenants } from "../member-settings-data.ts";
 import {
   catalogDeliveryMode,
   catalogEntryOf,
+  IN_APP_CHANNEL_NAME,
   isInAppNotice,
   overridesOptOut,
-  teamDefaultFor,
 } from "../notification-catalog.ts";
-import { catalogCategories } from "../notification-settings-view.ts";
+import {
+  type CatalogCategoryInfo,
+  catalogCategories,
+  categoryTeamDefault,
+} from "../notification-settings-view.ts";
 import { currentNotificationType, notificationTypeNames } from "../notification-type-aliases.ts";
 import { notificationPreferencesTable } from "../tables.ts";
+import { DeliveryChannels } from "../web/public-names.ts";
 import type { UnsubscribePlan, UnsubscribePlanEntry } from "../web/settings-types.ts";
 
 const MASK_DOTS = "\u2022\u2022\u2022";
@@ -26,6 +32,14 @@ export function maskAddressForPage(address: string): string | null {
   const [local, domain, ...rest] = address.split("@");
   if (!local || !domain || rest.length > 0) return null;
   return `${Array.from(local)[0]}${MASK_DOTS}@${domain}`;
+}
+
+function otherWaysOf(info: CatalogCategoryInfo | undefined) {
+  const channels = info?.channels ?? [];
+  return {
+    hasInAppChannel: channels.includes(IN_APP_CHANNEL_NAME),
+    hasPushChannel: channels.includes(DeliveryChannels.push),
+  };
 }
 
 export const unsubscribePlanQuery = defineQueryHandler({
@@ -56,7 +70,14 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // Nobody can switch these off. Links in mails from before the notification became a security
     // one still exist: without an entry that works, the page says the mails keep coming.
     if (overridesOptOut(entry) || isInAppNotice(entry, channel)) {
-      return { entries: [], maskedAddress: null, linkTenantId: query.user.tenantId, topic };
+      return {
+        entries: [],
+        maskedAddress: null,
+        linkTenantId: query.user.tenantId,
+        topic,
+        hasInAppChannel: false,
+        hasPushChannel: false,
+      };
     }
 
     const collectedHours = collectedMailHoursOf(ctx.registry);
@@ -81,11 +102,13 @@ export const unsubscribePlanQuery = defineQueryHandler({
 
     // The unsubscribe switches off the whole category, so "already off" needs every notification of
     // it that may use the channel to be off, not just the one in the token.
+    const categoryInfo = catalogCategories(ctx.registry).find(
+      (info) => info.category === entry.category,
+    );
     const categoryNotifications =
-      catalogCategories(ctx.registry)
-        .find((info) => info.category === entry.category)
-        ?.notifications.filter(({ entry: sibling }) => Object.hasOwn(sibling.channels, channel)) ??
-      [];
+      categoryInfo?.notifications.filter(({ entry: sibling }) =>
+        Object.hasOwn(sibling.channels, channel),
+      ) ?? [];
     const entries = memberships.map(({ tenantId }): UnsubscribePlanEntry => {
       const policies = policiesByTenant.get(tenantId) ?? [];
       const tenantRows = rows.filter((row) => row.tenantId === tenantId);
@@ -97,13 +120,18 @@ export const unsubscribePlanQuery = defineQueryHandler({
           names: notificationTypeNames(ctx.registry, name),
           channelName: channel,
           collectedHours,
+          hasInbox: appHasInbox(ctx.registry),
         });
       const modes =
         categoryNotifications.length === 0
           ? [modeOf(entry, notificationType)]
           : categoryNotifications.map(({ name, entry: sibling }) => modeOf(sibling, name));
       const mode = modes.every((candidate) => candidate === "never") ? "never" : "immediate";
-      const teamDefault = teamDefaultFor(entry, channel, policies);
+      // Over the whole category like the write check, so the page never promises what it refuses.
+      const teamDefault =
+        categoryInfo === undefined
+          ? undefined
+          : categoryTeamDefault(categoryInfo, channel, policies);
       if (teamDefault?.locked === true && teamDefault.mode !== "never") {
         return { tenantId, state: "locked" };
       }
@@ -124,6 +152,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
       maskedAddress: address === null ? null : maskAddressForPage(address),
       linkTenantId: query.user.tenantId,
       topic,
+      ...otherWaysOf(categoryInfo),
     };
   },
 });

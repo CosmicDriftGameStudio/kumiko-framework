@@ -72,4 +72,8 @@ export type UnsubscribePlan = {
   readonly linkTenantId: string;
   /** The topic the link switches off, named in the language of the mail ("Handlungsbedarf"). */
   readonly topic: string;
+  /** The category also reaches the in-app list, so a switched-off mail still shows there. */
+  readonly hasInAppChannel: boolean;
+  /** The category also reaches the phone as a push. */
+  readonly hasPushChannel: boolean;
 };

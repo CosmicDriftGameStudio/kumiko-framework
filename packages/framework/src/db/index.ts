@@ -36,6 +36,7 @@ export {
   instant,
   integer,
   jsonb,
+  plainDate,
   primaryKey,
   serial,
   sql,

@@ -13,6 +13,7 @@ import {
 } from "../db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { readOwnMemberships, resolvePersonNames, setterOf } from "../member-settings-data.ts";
+import { isMemberEntry } from "../notification-catalog.ts";
 import {
   catalogCategories,
   categoryTeamDefault,
@@ -132,7 +133,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       teamMode: TeamSettingsCategory["defaultMode"];
       deviating: Omit<TeamSettingsPerson, "displayName">[];
     }[] = [];
-    for (const info of catalogCategories(ctx.registry)) {
+    for (const info of catalogCategories(ctx.registry, isMemberEntry)) {
       if (info.kind !== "notice" && info.kind !== "alarm") continue;
       if (!hasEmailChannel(info)) continue;
       const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, ownPolicies);

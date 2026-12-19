@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { localeEs } from "@cosmicdrift/kumiko-locale-es";
 import { renderUnsubscribeResultPage } from "../unsubscribe.ts";
+import { renderUnsubscribePage } from "../unsubscribe-page.ts";
 import { DELIVERY_RESUBSCRIBE_PATH } from "../web/public-names.ts";
+import type { UnsubscribePlan } from "../web/settings-types.ts";
 
 beforeAll(() => {
   localeEs();
@@ -55,5 +57,39 @@ describe("renderUnsubscribeResultPage", () => {
     expect(
       renderUnsubscribeResultPage({ kind: "invalid", locale: "es", chrome: chromeWith(svg) }),
     ).not.toContain("<img");
+  });
+});
+
+describe("the confirmation page promises only the ways the category has", () => {
+  const confirmHtml = (ways: Pick<UnsubscribePlan, "hasInAppChannel" | "hasPushChannel">) =>
+    renderUnsubscribePage({
+      state: {
+        kind: "confirm",
+        token: "tok",
+        plan: {
+          entries: [{ tenantId: "t1", state: "will-unsubscribe" }],
+          maskedAddress: null,
+          linkTenantId: "t1",
+          topic: "Deadlines",
+          ...ways,
+        },
+      },
+      locale: "en",
+    }).html;
+
+  test.each([
+    [{ hasInAppChannel: true, hasPushChannel: true }, "In the app and on your phone everything"],
+    [{ hasInAppChannel: true, hasPushChannel: false }, "In the app everything stays as before."],
+    [{ hasInAppChannel: false, hasPushChannel: true }, "On your phone everything stays as before."],
+  ])("names %o", (ways, sentence) => {
+    const html = confirmHtml(ways);
+    expect(html).toContain("You will no longer get these emails.");
+    expect(html).toContain(sentence);
+  });
+
+  test("a category without app or phone says only that the emails stop", () => {
+    const html = confirmHtml({ hasInAppChannel: false, hasPushChannel: false });
+    expect(html).toContain("You will no longer get these emails.");
+    expect(html).not.toContain("stays as before");
   });
 });

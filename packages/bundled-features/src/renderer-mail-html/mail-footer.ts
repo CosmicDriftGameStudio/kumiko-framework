@@ -22,6 +22,7 @@ export type MailFooterResolver = (input: {
 
 const SAFE_FOOTER_URL = /^(https?:|mailto:)/i;
 const BAND_LINK_COLOR = "#4A515E";
+const BUTTON_COLOR = "#2B3140";
 
 type LabeledLink = { readonly label: string; readonly url: string };
 
@@ -46,16 +47,30 @@ function unsubscribeLinkOf(
   return note.topicLink === undefined ? null : { label: note.topicLink, url: input.unsubscribeUrl };
 }
 
-// Reason first, then the settings link and the topic link: one block for the card or the footer.
+// The page of the app the mail is about, as a button; empty when the note brings none.
+function openInAppLines(note: MailFooterNote): readonly string[] {
+  const url = note.openInApp?.url.trim() ?? "";
+  const label = note.openInApp?.label.trim() ?? "";
+  if (!SAFE_FOOTER_URL.test(url) || label === "") return [];
+  return [
+    `<a href="${escapeHtmlAttr(url)}" style="display:inline-block;margin:4px 0 12px;padding:10px 18px;border-radius:6px;background:${BUTTON_COLOR};color:#ffffff;font-weight:600;text-decoration:none">${escapeHtml(label)}</a>`,
+  ];
+}
+
+// Button first, then the reason, then the settings link and the topic link: one block for the card or the footer.
 function noteHtml(
   note: MailFooterNote,
   unsubscribe: LabeledLink | null,
   color?: string,
-): { readonly reasonHtml: string; readonly links: readonly string[] } {
+): {
+  readonly buttonLines: readonly string[];
+  readonly reasonHtml: string;
+  readonly links: readonly string[];
+} {
   const links = [note.settings, unsubscribe ?? undefined]
     .map((link) => (link === undefined ? null : linkHtml(link, color)))
     .filter((html) => html !== null);
-  return { reasonHtml: escapeHtml(note.reason), links };
+  return { buttonLines: openInAppLines(note), reasonHtml: escapeHtml(note.reason), links };
 }
 
 // The card's own footer line: the tenant's site and the unsubscribe link.
@@ -67,14 +82,16 @@ export function buildMailBandLinksHtml(input: {
   readonly note?: MailFooterNote | undefined;
 }): string {
   if (input.note !== undefined) {
-    const { reasonHtml, links } = noteHtml(
+    const { buttonLines, reasonHtml, links } = noteHtml(
       input.note,
       input.unsubscribeUrl === "" || input.layoutLinksUnsubscribe
         ? null
         : unsubscribeLinkOf(input, input.note),
       BAND_LINK_COLOR,
     );
-    return [reasonHtml, ...(links.length === 0 ? [] : [links.join(" · ")])].join("<br>");
+    return [...buttonLines, reasonHtml, ...(links.length === 0 ? [] : [links.join(" · ")])].join(
+      "<br>",
+    );
   }
   const host = input.siteUrl === undefined ? null : webHost(input.siteUrl);
   const links = [
@@ -167,7 +184,7 @@ export function buildMailFooterHtml(input: FooterInput): string {
   const links = [...(reason?.links ?? []), ...legalLinks(input), ...plainUnsubscribeLinks(input)];
   const text = input.footer?.text?.trim() ?? "";
   const lines = [
-    ...(reason === null ? [] : [reason.reasonHtml]),
+    ...(reason === null ? [] : [...reason.buttonLines, reason.reasonHtml]),
     ...(text === "" ? [] : [escapeHtml(text)]),
     ...(links.length === 0 ? [] : [links.join(" · ")]),
   ];

@@ -1,6 +1,5 @@
 import {
   type ActionFormScreenDefinition,
-  type AdminNavArea,
   access,
   type FeatureRegistrar,
   i18nKey,
@@ -11,6 +10,7 @@ import {
 import { DeliveryHandlers, DeliveryQueries, DeliveryScreens } from "./constants.ts";
 import { createProofDetailQuery } from "./handlers/proof-detail.query.ts";
 import { DELIVERY_HISTORY_COLUMNS, DELIVERY_LOG_COLUMNS } from "./log-columns.ts";
+import type { DeliveryFeatureOptions } from "./options.ts";
 import {
   PROOF_DETAIL_QUERY,
   PROOF_DETAIL_SCREEN_ID,
@@ -19,11 +19,6 @@ import {
   PROOF_STATUS_FILTER_NOT_ARRIVED,
   PROOF_TEXT_CELL_COMPONENT,
 } from "./web/proof-names.ts";
-
-type AdminScreenOptions = {
-  readonly access: readonly string[];
-  readonly adminArea: AdminNavArea | undefined;
-};
 
 const LIFT_ACTION = {
   kind: "writeHandler",
@@ -128,6 +123,11 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
               renderer: NOTE_RENDERER,
               visible: { field: "isOnBehalf", eq: true },
             },
+            {
+              field: "subjectNote",
+              renderer: NOTE_RENDERER,
+              visible: { field: "hasSubject", eq: true },
+            },
             "asOfText",
           ],
         },
@@ -168,6 +168,7 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
       whenText: i18nKey("delivery.proof.field.when"),
       asOfText: i18nKey("delivery.proof.field.asOf"),
       onBehalfNote: i18nKey("delivery.proof.field.onBehalf"),
+      subjectNote: i18nKey("delivery.proof.field.subject"),
       stepSent: i18nKey("delivery.proof.field.stepSent"),
       stepAccepted: i18nKey("delivery.proof.field.stepAccepted"),
       stepBounced: i18nKey("delivery.proof.field.stepBounced"),
@@ -474,14 +475,20 @@ function holdFormScreen(): ActionFormScreenDefinition {
 
 export function registerDeliveryAdminScreens(
   r: FeatureRegistrar,
-  options: AdminScreenOptions,
+  access: readonly string[],
+  options: DeliveryFeatureOptions,
 ): void {
-  r.queryHandler(createProofDetailQuery(options.access));
-  r.screen(logScreen(options.access));
-  r.screen(proofDetailScreen(options.access));
-  r.screen(searchScreen(options.access));
-  r.screen(historyScreen(options.access));
-  r.screen(blockedScreen(options.access));
+  r.queryHandler(
+    createProofDetailQuery(access, {
+      linkFor: options.notificationLinkFor,
+      subjectFor: options.notificationSubjectFor,
+    }),
+  );
+  r.screen(logScreen(access));
+  r.screen(proofDetailScreen(access));
+  r.screen(searchScreen(access));
+  r.screen(historyScreen(access));
+  r.screen(blockedScreen(access));
   r.screen(holdsScreen());
   r.screen(holdFormScreen());
   r.nav({

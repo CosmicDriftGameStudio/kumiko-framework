@@ -1,5 +1,6 @@
 import type { AdminNavArea } from "@cosmicdrift/kumiko-framework/engine";
-import type { CollectedMailLinkFor } from "./collected-mail.ts";
+import type { NotificationLinkFor } from "./notification-link.ts";
+import type { NotificationSubjectFor } from "./notification-subject.ts";
 
 export type DeliveryFeatureOptions = {
   // Admin area of the delivery-log nav; unset leaves it to the app's workspace lists.
@@ -16,7 +17,12 @@ export type DeliveryFeatureOptions = {
   readonly attemptLogRetentionDays?: number | false;
   // Local hours (0 to 23, tenant time zone) at which the collected mail goes out. Default 9 and 15.
   readonly collectedMailHours?: readonly number[];
-  // Page of the app for the in-app target of a notification, shown as the link of its line in the
-  // collected mail. A `data.url` of the notification wins; only an absolute https address counts.
-  readonly collectedMailLinkFor?: CollectedMailLinkFor;
+  // Page of the app for the in-app target of a notification: the link of its line in the collected
+  // mail, the "Open in the app" button of a single mail to a person with an account, and the link
+  // of the proof page. A `data.url` of the notification wins; only an absolute https address counts.
+  readonly notificationLinkFor?: NotificationLinkFor;
+  // Short name of the record a notification is about ("Loan Nordstrasse 4"), shown under
+  // "Deliveries" and on the proof page. Called at most once per target and page, with a database
+  // limited to that row's administration; a failure or no answer leaves the line out.
+  readonly notificationSubjectFor?: NotificationSubjectFor;
 };
