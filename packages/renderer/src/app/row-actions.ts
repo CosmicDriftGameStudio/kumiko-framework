@@ -859,6 +859,7 @@ function buildWriteHandlerRecordAction(
     readonly submitWithIds: ReadonlySet<string> | undefined;
     readonly dirtyWriteForms: ReadonlySet<string> | undefined;
     readonly footerActionIds: ReadonlySet<string> | undefined;
+    readonly notify: ActionNotifier | undefined;
   },
 ): RenderEditAction {
   const {
@@ -866,6 +867,7 @@ function buildWriteHandlerRecordAction(
     translate,
     actionIcon,
     dispatcher,
+    notify,
     onWriteSuccess,
     defaultWritePayloadId,
     onRecordLeft,
@@ -910,6 +912,12 @@ function buildWriteHandlerRecordAction(
       const result = await dispatcher.write(action.handler, payload);
       if (!result.isSuccess) {
         throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
+      }
+      if (action.successMessage !== undefined) {
+        notify?.({
+          tone: "success",
+          text: resolveRowText(action.successMessage, translate, record),
+        });
       }
       form?.rebase();
       const deletedShownRecord = deletesShownRecord(action, payload, shownRecordId);
@@ -1086,6 +1094,7 @@ export function buildRecordActions(options: {
         submitWithIds,
         dirtyWriteForms,
         footerActionIds,
+        notify: clientActions?.notify,
       }),
     );
   }

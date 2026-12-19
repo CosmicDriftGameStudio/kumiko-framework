@@ -20,6 +20,10 @@
     "export": "subscriptionsProjectionTable"
   },
   {
+    "module": "broadcasts/tables",
+    "export": "broadcastsTable"
+  },
+  {
     "module": "channel-push/executor",
     "export": "pushDeviceTable"
   },
@@ -50,6 +54,10 @@
   {
     "module": "data-retention/schema/tenant-retention-override",
     "export": "tenantRetentionOverrideTable"
+  },
+  {
+    "module": "delivery/tables",
+    "export": "deliveryAbsencesTable"
   },
   {
     "module": "delivery/tables",

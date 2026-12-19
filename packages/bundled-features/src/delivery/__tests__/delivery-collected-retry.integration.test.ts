@@ -28,6 +28,7 @@ import { deliverySendJob } from "../jobs.ts";
 import { deliveryAttemptsTable, deliveryCollectedItemsTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 import {
+  type CollectedMailStack,
   collectedMailJobContext,
   DEADLINES_CATEGORY_TEXTS,
   setupCollectedMailStack,
@@ -63,10 +64,11 @@ const probe = defineFeature("retry-probe", (r) => {
 
 let stack: TestStack;
 let service: DeliveryService;
+let configFor: CollectedMailStack["configFor"];
 let counter = 0;
 
 beforeAll(async () => {
-  ({ stack, service } = await setupCollectedMailStack({
+  ({ stack, service, configFor } = await setupCollectedMailStack({
     probe,
     transport,
     queued,
@@ -83,7 +85,7 @@ afterAll(async () => {
 afterEach(() => setSystemTime());
 
 const jobContext = (jobCipher: EnvelopeCipher = cipher): JobContext =>
-  collectedMailJobContext({ stack, service }, { tenantId, cipher: jobCipher });
+  collectedMailJobContext({ stack, service, configFor }, { tenantId, cipher: jobCipher });
 
 async function member(mode: "collected" | "immediate" = "collected"): Promise<string> {
   counter += 1;
@@ -192,7 +194,8 @@ describe("a send job that runs twice", () => {
     transport.failNext = { message: "smtp down" };
     for (const job of jobs)
       await expect(deliverySendJob(job.payload, jobContext())).rejects.toThrow();
-    expect(await attemptOf(userId)).toMatchObject({ status: "failed", error: "send_failed" });
+    // The runner still retries: on its way with the reason, not failed.
+    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "send_failed" });
 
     await chooseCollected(userId);
     for (const job of jobs) await deliverySendJob(job.payload, jobContext());

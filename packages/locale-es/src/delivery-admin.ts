@@ -12,7 +12,7 @@ export const deliveryAdminEs: Readonly<Record<string, string>> = {
   "screen:delivery-hold-form.title": "Retener envíos",
   "delivery:nav.blockedAddresses": "Direcciones bloqueadas",
   "delivery:nav.holds": "Envíos retenidos",
-  "delivery.log.searchByAddress": "Buscar por dirección",
+  "delivery.log.searchByAddress": "Buscar dirección",
   "delivery.search.field.address": "Dirección de correo",
   "delivery.search.field.reason": "Motivo",
   "delivery.search.help.reason":

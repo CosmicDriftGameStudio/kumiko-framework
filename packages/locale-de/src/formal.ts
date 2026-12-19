@@ -4,6 +4,8 @@ import { localeDeBundle } from "./strings";
 export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
+  "broadcasts.action.probe.done":
+    "Probe an Sie abgeschickt. Der Betreff beginnt mit „Probe:“, sie zählt nicht als Versand.",
   "auth.mail.loginLink.subject": "Ihr Anmeldelink",
   "auth.loginLink.reason": "Sie haben den Anmeldelink aus Ihrer E-Mail geöffnet.",
   "auth.loginLink.signingInAs": "Sie melden sich an als {name}",
@@ -659,6 +661,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{count} neue Mitteilungen in {workspace}. Was Sie schon gelesen haben oder was erledigt ist, steht hier nicht mehr.",
   "mail.footerNote.reasonCollected":
     "Sie bekommen diese E-Mail, weil Mitteilungen für Sie gesammelt zu festen Uhrzeiten kommen. In der App steht jede Mitteilung weiter sofort.",
+  "mail.footerNote.reasonSubstitute": "Sie bekommen diese E-Mail, weil Sie {name} vertreten.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "Sie bekommen diese E-Mail, weil Sie jemanden vertreten.",
   "mail.footerNote.reasonWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Er gehört zu „{topic}“.",
   "mail.footerNote.reasonDefault": "Sie bekommen diese E-Mail, weil „{topic}“ per E-Mail kommt.",
@@ -666,6 +671,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Sie bekommen diese E-Mail, weil Ihre Verwaltung festgelegt hat, dass „{topic}“ per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
   "mail.footerNote.reasonLockedWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Ihre Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+  "delivery.errors.absenceOnlyOwn": "Sie können nur für sich selbst eine Vertretung eintragen.",
+  "delivery.errors.absenceOverlap":
+    "{name} hat von {from} bis {to} schon eine Vertretung. Beenden Sie sie zuerst oder wählen Sie andere Tage.",
+  "delivery.absence.empty.hint":
+    "Tragen Sie ein, wer einspringt, wenn jemand weg ist. Am letzten Tag endet sie von selbst.",
   "delivery.errors.modeOrEnabled":
     "Geben Sie entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
   "delivery.errors.lockedByPolicy":
@@ -680,6 +690,16 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Bestätigungen und Antworten zu Anfragen, die Sie geschickt haben.",
   "delivery.category.waitlist.hint":
     "Die Bestätigung, nachdem Sie sich auf eine Warteliste eingetragen haben.",
+  "delivery.sender.intro":
+    "Ihre Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Login- und Sicherheitsmails kommen weiter unter dem Namen der App. Nichts ändert sich, bis Sie speichern.",
+  "delivery.sender.test.description":
+    "Schickt eine Mail nur an Ihre eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
+  "delivery.sender.test.sent": "Abgeschickt an Ihre Adresse.",
+  "delivery.sender.test.sentReply":
+    "Abgeschickt an Ihre Adresse. Antworten Sie darauf: Die Antwort muss bei {value} ankommen.",
+  "mail.senderTest.subject": "Test-Mail: So kommen Ihre Mails an",
+  "mail.senderTest.intro":
+    "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",
   "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
   "delivery.settings.introAfter":
     ". Hier legen Sie fest, was zusätzlich aufs Handy oder per E-Mail kommt.",

@@ -7,6 +7,7 @@ import {
   seedUserWithPassword,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import { InAppHandlers, InAppQueries } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { SenderConfigKeys } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { NoticeKinds } from "../features/notices";
@@ -53,8 +54,8 @@ export const seedNotices: SeedFn = async (stack) => {
     inTenant(nord, ["User"]),
   ]);
   const thomas = await account(NOTICES_PEOPLE.thomas, [inTenant(berger, ["TenantAdmin"])]);
-  const jonas = await account(NOTICES_PEOPLE.jonas, [inTenant(berger, ["User"])]);
-  const petra = await account(NOTICES_PEOPLE.petra, [inTenant(berger, ["User"])]);
+  const jonas = await account(NOTICES_PEOPLE.jonas, [inTenant(berger, ["User", "Praktikum"])]);
+  const petra = await account(NOTICES_PEOPLE.petra, [inTenant(berger, ["User", "Praktikum"])]);
   const sabine = await account(NOTICES_PEOPLE.sabine, [inTenant(berger, ["User"])]);
   // Eight people work in the first administration; the others keep every default.
   for (const colleague of [NOTICES_PEOPLE.markus, NOTICES_PEOPLE.lena, NOTICES_PEOPLE.stefan]) {
@@ -127,5 +128,73 @@ export const seedNotices: SeedFn = async (stack) => {
     "delivery:write:set-policy",
     { category: "action-required", channel: "email", mode: "when-unread", locked: true },
     asMember(thomas.id, berger, ["TenantAdmin"]),
+  );
+  // Interns get a quieter default for reminders than everyone else.
+  await stack.http.writeOk(
+    "delivery:write:set-policy",
+    {
+      category: "reminders",
+      channel: "email",
+      mode: "when-unread",
+      locked: false,
+      role: "Praktikum",
+    },
+    asMember(thomas.id, berger, ["TenantAdmin"]),
+  );
+  // The Verwaltung writes to its tenants under its own name; replies reach the office.
+  const thomasInBerger = asMember(thomas.id, berger, ["TenantAdmin"]);
+  await stack.http.writeOk(
+    "config:write:set",
+    { key: SenderConfigKeys.senderName, value: "Hausverwaltung Berger", scope: "tenant" },
+    thomasInBerger,
+  );
+  await stack.http.writeOk(
+    "config:write:set",
+    { key: SenderConfigKeys.replyTo, value: "verwaltung@hv-berger.example", scope: "tenant" },
+    thomasInBerger,
+  );
+
+  // Substitutes: Jonas stands in for Anna today, an older one has ended, a later one has not begun.
+  // A start on an existing database keeps the absences it already has.
+  const absences = await stack.http.queryOk<{
+    rows: readonly { readonly userId: string; readonly state: string }[];
+  }>("delivery:query:absences", {}, thomasInBerger);
+  const annaIsAbsent = absences.rows.some((row) => row.userId === anna.id && row.state !== "ended");
+  if (!annaIsAbsent) {
+    const today = Temporal.Now.plainDateISO();
+    const enter = async (
+      userId: string,
+      substituteUserId: string,
+      from: number,
+      to: number,
+    ): Promise<string> => {
+      const entered = await stack.dispatcher.write(
+        "delivery:write:create-absence",
+        {
+          userId,
+          substituteUserId,
+          startsOn: today.add({ days: from }).toString(),
+          endsOn: today.add({ days: to }).toString(),
+        },
+        thomasInBerger,
+      );
+      if (!entered.isSuccess)
+        throw new Error(`seed-notices: absence failed ${JSON.stringify(entered)}`);
+      const data: unknown = entered.data;
+      if (typeof data === "object" && data !== null && "id" in data && typeof data.id === "string")
+        return data.id;
+      throw new Error("seed-notices: absence came back without an id");
+    };
+    await enter(anna.id, jonas.id, 0, 14);
+    const endedId = await enter(petra.id, sabine.id, 0, 3);
+    await stack.http.writeOk("delivery:write:end-absence", { id: endedId }, thomasInBerger);
+    await enter(jonas.id, sabine.id, 20, 30);
+  }
+  // A reminder for Anna now also reaches Jonas, and its title names her.
+  await send(
+    annaInBerger,
+    NoticeKinds.reminder,
+    "Erinnerung: Aufzug Lindenstraße 8 prüfen lassen",
+    "Die jährliche Prüfung des Aufzugs in der Lindenstraße 8 ist bis Ende Januar fällig. Bitte vereinbare einen Termin mit dem Prüfdienst.",
   );
 };

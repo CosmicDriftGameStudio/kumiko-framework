@@ -3,8 +3,14 @@
 // send job like the app does, so the log shows what a support person would see.
 
 import { seedAdmin } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
-import { DeliveryHandlers, DeliveryQueries } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import {
+  DEFAULT_PROOF_KEEP_DAYS,
+  DeliveryHandlers,
+  DeliveryQueries,
+  deliveryProofsTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
+import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   type SessionUser,
@@ -59,6 +65,13 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     memberships: [{ ...DELIVERY_ADMIN_TENANT, roles: ["Admin"] }],
   });
   const recipient: SessionUser = { id: id as SessionUser["id"], tenantId, roles: ["Admin"] };
+  // The template seed created this account without a language; the mails read in the person's own.
+  const me = await stack.http.queryOk<{ version: number }>("user:query:user:me", {}, recipient);
+  await stack.http.writeOk(
+    "user:write:user:update",
+    { id, version: me.version, changes: { locale: "de" } },
+    recipient,
+  );
   const operator = createSystemUser(SYSTEM_TENANT_ID);
   // A real account, so the hold list can show who set it; the system user has no name to resolve.
   const platformAdmin = await seedAdmin(stack.db, {
@@ -88,10 +101,14 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     );
     return rows.filter((row) => row.channel === "email");
   };
-  const notice = (kind: (typeof NoticeKinds)[keyof typeof NoticeKinds], title: string) =>
+  const notice = (
+    kind: (typeof NoticeKinds)[keyof typeof NoticeKinds],
+    title: string,
+    detail = "",
+  ) =>
     stack.http.writeOk(
       "notices:write:notice:send",
-      { to: id, kind, title, detail: "", firstName: "A." },
+      { to: id, kind, title, detail, firstName: "A." },
       recipient,
     );
   // The send job runs in the background: wait until the new mail left, then report on it.
@@ -102,6 +119,18 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
       await new Promise((resolve) => setTimeout(resolve, WAIT_STEP_MS));
     }
     throw new Error("seed-delivery-admin: the mail was not sent in time");
+  };
+  // The job that seals the text runs at the real time, so a back-dated mail would keep its text
+  // three years from today; the deadline has to count from the day the mail was sent.
+  const keepFromSendDay = async (attemptId: string, days: number): Promise<void> => {
+    if (!isSeedModeEnabled()) return;
+    const sentAt = Temporal.Now.instant().subtract({ hours: days * 24 });
+    await updateMany(
+      stack.db,
+      deliveryProofsTable,
+      { keepUntil: sentAt.add({ hours: DEFAULT_PROOF_KEEP_DAYS * 24 }) },
+      { deliveryAttemptId: attemptId },
+    );
   };
   const report = (
     attemptId: string,
@@ -143,14 +172,20 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     }
 
     await daysAgo(DELIVERED_DAYS_AGO, () =>
-      notice(NoticeKinds.reminder, "Erinnerung: Wartung der Heizung am 12.01."),
+      notice(
+        NoticeKinds.reminder,
+        "Erinnerung: Wartung der Heizung am 12.01.",
+        "Am 12.01. wird zwischen 8 und 10 Uhr die Heizung in Ihrer Wohnung gewartet. Bitte ermöglichen Sie den Zugang.",
+      ),
     );
     const first = await sentMail(new Set());
+    await keepFromSendDay(first.id, DELIVERED_DAYS_AGO);
     await report(first.id, "delivered", "seed-delivered-1");
     await daysAgo(BOUNCED_DAYS_AGO, () =>
       notice(NoticeKinds.reminder, "Erinnerung: Betriebskostenabrechnung liegt bereit"),
     );
     const second = await sentMail(new Set([first.id]));
+    await keepFromSendDay(second.id, BOUNCED_DAYS_AGO);
 
     // The active hold catches a mail before the bounce blocks the address, so one mail waits.
     const active = await hold(ACTION_QN, ACTIVE_HOLD_NOTE);

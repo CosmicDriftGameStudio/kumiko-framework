@@ -236,5 +236,10 @@
     "primarySample": "recipes-notes-history-basic",
     "whenToUse": "You want dated, attributed notes on a record that nobody can edit or delete afterwards.",
     "sampleBlurb": "A task keeps its note history without a notes column; the entries live in the bundled feature."
+  },
+  "broadcasts": {
+    "primarySample": "recipes-broadcasts",
+    "whenToUse": "The operator of your software sends one message to the people of many tenants and a second operator has to approve it before anything goes out.",
+    "sampleBlurb": "A message is written, submitted and refused to its own author; a second operator approves it, then one press on stop catches everything still queued."
   }
 }

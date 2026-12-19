@@ -7,6 +7,7 @@ import {
   DELIVERY_TIME_CELL_COMPONENT,
   DELIVERY_TYPE_CELL_COMPONENT,
 } from "./constants.ts";
+import { PROOF_NOTE_CELL_COMPONENT } from "./web/proof-names.ts";
 
 export const DELIVERY_LOG_COLUMNS = [
   {
@@ -20,6 +21,8 @@ export const DELIVERY_LOG_COLUMNS = [
     refEntity: "tenant:tenant",
     refLabelField: "name",
     hideOnNarrow: true,
+    // Starts hidden: one workspace sees only its own name; the column picker brings it back.
+    hidden: true,
   },
   {
     field: "type",
@@ -39,6 +42,13 @@ export const DELIVERY_LOG_COLUMNS = [
     narrowInline: true,
   },
   {
+    field: "onBehalfNote",
+    label: i18nKey("delivery.log.col.note"),
+    // Shares the recipient's line on the phone: a fourth meta line would be cut off.
+    narrowInline: true,
+    renderer: { react: { __component: PROOF_NOTE_CELL_COMPONENT } },
+  },
+  {
     field: "status",
     label: i18nKey("delivery.log.col.status"),
     renderer: { react: { __component: DELIVERY_STATUS_CELL_COMPONENT } },
@@ -47,10 +57,11 @@ export const DELIVERY_LOG_COLUMNS = [
     field: "error",
     label: i18nKey("delivery.log.col.error"),
     renderer: { react: { __component: DELIVERY_ERROR_CELL_COMPONENT } },
+    multiline: true,
   },
 ] as const satisfies readonly ListColumnSpec[];
 
 // Address history: the header names the person, so the recipient stays out.
 export const DELIVERY_HISTORY_COLUMNS: readonly ListColumnSpec[] = DELIVERY_LOG_COLUMNS.filter(
   (column) => column.field !== "recipientLabel",
-).map((column) => (column.field === "error" ? { ...column, multiline: true } : column));
+).map((column) => ("hidden" in column ? { ...column, hidden: false } : column));

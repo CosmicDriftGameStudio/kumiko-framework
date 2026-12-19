@@ -2,7 +2,11 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
+import { broadcastsFr } from "./broadcasts";
+import { deliveryAbsenceFr } from "./delivery-absence";
 import { deliveryAdminFr } from "./delivery-admin";
+import { deliveryProofFr } from "./delivery-proof";
+import { deliverySenderFr } from "./delivery-sender";
 import { deviceListFr } from "./device-list";
 import { notificationSettingsFr } from "./notification-settings";
 import { notificationsNativeFr } from "./notifications-native";
@@ -10,7 +14,11 @@ import { notificationsNativeFr } from "./notifications-native";
 export const localeFrBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeFr,
   ...deviceListFr,
+  ...deliverySenderFr,
   ...deliveryAdminFr,
+  ...broadcastsFr,
+  ...deliveryAbsenceFr,
+  ...deliveryProofFr,
   ...notificationSettingsFr,
   "account-security:nav.accountSecurity": "Compte et sécurité",
   "branding:entity:__config-edit__:field:accentColor": "Couleur d'accentuation",
@@ -2022,6 +2030,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",
   "mail.footerNote.reasonCollected":
     "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes. Dans l'application, chaque notification reste affichée tout de suite.",
+  "mail.footerNote.reasonSubstitute": "Vous recevez cet e-mail parce que vous remplacez {name}.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "Vous recevez cet e-mail parce que vous remplacez quelqu'un.",
   "mail.collected.subjectOne": "1 nouvelle notification dans {workspace}",
   "mail.collected.subjectMany": "{count} nouvelles notifications dans {workspace}",
   "mail.collected.introOne":
@@ -4089,6 +4100,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-policy:field:channel": "Canal",
   "delivery:write:set-policy:field:mode": "Remise",
   "delivery:write:set-policy:field:locked": "Verrouillé pour tous",
+  "delivery:write:set-policy:field:role": "Rôle",
+  "delivery:write:end-absence:title": "Terminer un remplacement",
+  "delivery:write:end-absence:field:id": "Remplacement",
   "delivery:write:apply-member-preference:title":
     "Appliquer une préférence de notification à un membre",
   "delivery:write:apply-member-preference:field:userId": "Personne",

@@ -2,7 +2,11 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
+import { broadcastsIt } from "./broadcasts";
+import { deliveryAbsenceIt } from "./delivery-absence";
 import { deliveryAdminIt } from "./delivery-admin";
+import { deliveryProofIt } from "./delivery-proof";
+import { deliverySenderIt } from "./delivery-sender";
 import { deviceListIt } from "./device-list";
 import { notificationSettingsIt } from "./notification-settings";
 import { notificationsNativeIt } from "./notifications-native";
@@ -10,7 +14,11 @@ import { notificationsNativeIt } from "./notifications-native";
 export const localeItBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeIt,
   ...deviceListIt,
+  ...deliverySenderIt,
   ...deliveryAdminIt,
+  ...broadcastsIt,
+  ...deliveryAbsenceIt,
+  ...deliveryProofIt,
   ...notificationSettingsIt,
   "account-security:nav.accountSecurity": "Account e sicurezza",
   "branding:entity:__config-edit__:field:accentColor": "Colore principale",
@@ -1999,6 +2007,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Ricevi questa e-mail subito perché è urgente. Tutto il resto su «{topic}» arriva riepilogato.",
   "mail.footerNote.reasonCollected":
     "Ricevi questa e-mail perché le tue notifiche arrivano riunite in una sola e-mail a orari fissi. Nell'app, ogni notifica resta visibile subito.",
+  "mail.footerNote.reasonSubstitute": "Ricevi questa e-mail perché sostituisci {name}.",
+  "mail.footerNote.reasonSubstituteNoName": "Ricevi questa e-mail perché sostituisci qualcuno.",
   "mail.collected.subjectOne": "1 nuova notifica in {workspace}",
   "mail.collected.subjectMany": "{count} nuove notifiche in {workspace}",
   "mail.collected.introOne":
@@ -4054,6 +4064,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-policy:field:channel": "Canale",
   "delivery:write:set-policy:field:mode": "Consegna",
   "delivery:write:set-policy:field:locked": "Bloccato per tutti",
+  "delivery:write:set-policy:field:role": "Ruolo",
+  "delivery:write:end-absence:title": "Terminare una sostituzione",
+  "delivery:write:end-absence:field:id": "Sostituzione",
   "delivery:write:apply-member-preference:title": "Applica una preferenza di notifica a un membro",
   "delivery:write:apply-member-preference:field:userId": "Persona",
   "delivery:write:apply-member-preference:field:notificationType": "Tipo di notifica",

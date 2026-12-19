@@ -27,6 +27,8 @@ export const TENANT_ADMIN_EMAIL = "a.berger@nordlicht-immobilien.de";
 export const TENANT_ADMIN_PASSWORD = "nordlicht-berger";
 export const PLATFORM_ADMIN_EMAIL = "plattform@kumiko.dev";
 export const PLATFORM_ADMIN_PASSWORD = "kumiko-plattform";
+export const SECOND_OPERATOR_EMAIL = "betrieb2@kumiko.dev";
+export const SECOND_OPERATOR_PASSWORD = "kumiko-betrieb-zwei";
 
 // Tenants of the print-editor e2e specs. Specs may share a tenant they only read; whatever a test
 // writes lives in a tenant no parallel test reads, so no test sees a layout, template or setting
@@ -133,3 +135,18 @@ export const DELIVERY_ADMIN_TENANT = {
   tenantKey: "seeblick",
   tenantName: "Seeblick Hausverwaltung",
 } as const;
+
+// A switched-off administration with two people: a message to every administration lists it under "Nicht dabei".
+export const PAUSED_TENANT = {
+  tenantId: "00000000-0000-4000-8000-000000000051",
+  tenantKey: "hv-sonnental",
+  tenantName: "Hausverwaltung Sonnental",
+} as const;
+export const PAUSED_PEOPLE = [
+  { email: "karin@hv-sonnental.example", displayName: "Karin Sommer" },
+  { email: "tobias@hv-sonnental.example", displayName: "Tobias Wirth" },
+] as const;
+
+// The broadcast mail that really went through the send job and the mail renderer: the seed writes
+// it here, the screenshot spec opens it. Both resolve the name against the temp directory.
+export const BROADCAST_MAIL_FILE_NAME = "kumiko-walkthrough-broadcast-mail.html";

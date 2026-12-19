@@ -158,7 +158,7 @@ export function FocusRail({
     <div
       data-kumiko-layout="focus-rail"
       data-focus-rail=""
-      className="group/focus-rail flex h-full flex-col items-center px-2 py-3"
+      className="group/focus-rail print:hidden flex h-full flex-col items-center px-2 py-3"
     >
       {brand}
       <nav className="flex flex-col items-center gap-1">

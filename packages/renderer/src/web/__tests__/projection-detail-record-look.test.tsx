@@ -22,6 +22,7 @@ const record = {
   model: "Golf",
   secret: "hidden-value",
   line: "Short phone line",
+  body: "Hello,\n\nfirst paragraph.\nsecond line.",
   notice: { title: "Heads up", text: "Check" },
   steps: [{ id: "s1", title: "Review the request" }],
 };
@@ -189,6 +190,15 @@ describe("narrow order before the steps", () => {
     expect(
       screen.getByText("Review the request").closest("[class*='max-md:order-2']"),
     ).not.toBeNull();
+  });
+});
+
+describe("multi-line text values", () => {
+  test("a text value keeps its line breaks, as the mail shows them", async () => {
+    renderScreen({}, [{ title: "Data", fields: ["body"] }]);
+    const value = await screen.findByTestId("field-value-body");
+    expect(value.className).toContain("whitespace-pre-line");
+    expect(value.textContent).toBe("Hello,\n\nfirst paragraph.\nsecond line.");
   });
 });
 

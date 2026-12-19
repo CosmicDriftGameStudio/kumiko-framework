@@ -6,7 +6,10 @@ import {
   handlerFieldLabelKey,
   handlerTitleKey,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { DELIVERY_ABSENCE_I18N } from "./absence-i18n.ts";
 import { DELIVERY_ADMIN_I18N } from "./admin-i18n.ts";
+import { DELIVERY_PROOF_I18N } from "./proof-i18n.ts";
+import { DELIVERY_SENDER_I18N } from "./sender-i18n.ts";
 import {
   DeliveryStatus,
   type DeliveryStatusValue,
@@ -89,6 +92,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   [handlerFieldLabelKey(H.setPolicy, "channel")]: { en: "Channel" },
   [handlerFieldLabelKey(H.setPolicy, "mode")]: { en: "Delivery" },
   [handlerFieldLabelKey(H.setPolicy, "locked")]: { en: "Locked for everyone" },
+  [handlerFieldLabelKey(H.setPolicy, "role")]: { en: "Role" },
+  [handlerTitleKey(H.endAbsence)]: { en: "End a substitution" },
+  [handlerFieldLabelKey(H.endAbsence, "id")]: { en: "Substitution" },
   "delivery.errors.modeOrEnabled": { en: "Send either enabled or mode, not both and not neither" },
   "delivery.errors.whenUnreadNotPossible": {
     en: "Only if unread is possible for email on messages that also reach the app",
@@ -151,6 +157,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   ),
   "delivery.error.http": { en: "HTTP {status}" },
   ...DELIVERY_ADMIN_I18N,
+  ...DELIVERY_ABSENCE_I18N,
+  ...DELIVERY_PROOF_I18N,
+  ...DELIVERY_SENDER_I18N,
   "delivery.settings.introBefore": {
     en: "In the app you always see everything, at the top right at",
   },

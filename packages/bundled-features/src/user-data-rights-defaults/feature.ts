@@ -1,13 +1,22 @@
 import {
   defineFeature,
   EXT_USER_DATA,
+  EXT_USER_DATA_ORDER,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { apiTokenDeleteHook, apiTokenExportHook } from "./hooks/api-token.userdata-hook.ts";
 import {
+  broadcastRecipientDeleteHook,
+  broadcastRecipientExportHook,
+} from "./hooks/broadcast-recipient.userdata-hook.ts";
+import {
   configValueDeleteHook,
   configValueExportHook,
 } from "./hooks/config-value.userdata-hook.ts";
+import {
+  deliveryAbsenceDeleteHook,
+  deliveryAbsenceExportHook,
+} from "./hooks/delivery-absence.userdata-hook.ts";
 import {
   deliveryAttemptDeleteHook,
   deliveryAttemptExportHook,
@@ -16,6 +25,10 @@ import {
   deliveryCollectedItemDeleteHook,
   deliveryCollectedItemExportHook,
 } from "./hooks/delivery-collected-item.userdata-hook.ts";
+import {
+  deliveryProofDeleteHook,
+  deliveryProofExportHook,
+} from "./hooks/delivery-proof.userdata-hook.ts";
 import {
   downloadAttemptDeleteHook,
   downloadAttemptExportHook,
@@ -71,7 +84,7 @@ import {
 export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
   return defineFeature("user-data-rights-defaults", (r) => {
     r.describe(
-      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
+      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted), `delivery-proof` (the stored text of mails sent to the person is deleted, the log line stays) and `delivery-absence` (absences of the person, or naming them as substitute, are forgotten; the name of who entered one is removed), `broadcast-recipient` (the row stays with its outcome, the person's id is replaced) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
     );
     r.uiHints({
       displayLabel: "User Data Rights · Default Hooks",
@@ -90,6 +103,7 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
         "channel-in-app",
         "tenant",
         "delivery",
+        "broadcasts",
         "config",
         "jobs",
       ],
@@ -135,6 +149,28 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "delivery-collected-item",
       export: deliveryCollectedItemExportHook,
       delete: deliveryCollectedItemDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "delivery-proof",
+      export: deliveryProofExportHook,
+      delete: deliveryProofDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "broadcast-recipient",
+      export: broadcastRecipientExportHook,
+      delete: broadcastRecipientDeleteHook,
+      order: EXT_USER_DATA_ORDER.REDACT_BEFORE_OWNER,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "delivery-absence",
+      export: deliveryAbsenceExportHook,
+      delete: deliveryAbsenceDeleteHook,
     });
 
     r.applyExtension({

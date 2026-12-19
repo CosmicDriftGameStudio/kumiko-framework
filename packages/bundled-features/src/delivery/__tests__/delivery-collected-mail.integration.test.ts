@@ -9,8 +9,6 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
-  defineFeature,
-  defineWriteHandler,
   type JobContext,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -26,7 +24,6 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { InAppHandlers } from "../../channel-in-app/constants.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
@@ -59,18 +56,31 @@ import { supportsCollected } from "../notification-catalog.ts";
 import { catalogCategories } from "../notification-settings-view.ts";
 import { notificationPolicyTenantDestroyHook } from "../policy-tenant-destroy.ts";
 import {
+  deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
+  notificationPoliciesTable,
   notificationPreferencesTable,
 } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 import {
+  type CollectedMailStack,
   collectedMailJobContext,
-  DEADLINES_CATEGORY_TEXTS,
   setupCollectedMailStack,
 } from "./collected-mail-harness.ts";
+import {
+  DEADLINE,
+  FIRE,
+  LOGIN,
+  MAIL_ONLY,
+  NO_TITLE,
+  OWN_TEMPLATES,
+  PROMO,
+  probe,
+  REPORT,
+} from "./collected-probe-feature.ts";
 import type { DispatchedJob } from "./delivery-job-context.ts";
 
 const tenantId: TenantId = testTenantId(931);
@@ -80,146 +90,19 @@ const transport = createInMemoryTransport();
 const queued: DispatchedJob[] = [];
 let settingsUrlForMails: string | undefined = "https://app.test/settings/notifications";
 
-const DEADLINE = "collected-probe:notify:deadline";
-const REPORT = "collected-probe:notify:report";
-const LOGIN = "collected-probe:notify:login";
-const FIRE = "collected-probe:notify:fire";
-const PROMO = "collected-probe:notify:promo";
-const MAIL_ONLY = "collected-probe:notify:mailonly";
-const OWN_TEMPLATES = "collected-probe:notify:owntemplates";
-const NO_TITLE = "collected-probe:notify:notitle";
-
 // 06:00 in Berlin (summer time); the first collection time after it is 09:00 = 07:00Z.
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
 const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
 
-const probe = defineFeature("collected-probe", (r) => {
-  r.systemScope();
-  r.requires({ features: ["delivery"] });
-  r.translations({
-    keys: {
-      ...DEADLINES_CATEGORY_TEXTS,
-      "delivery.category.reports.label": { en: "Reports" },
-      "delivery.category.reports.hint": { en: "Finished reports." },
-      "delivery.category.logins.label": { en: "Sign-ins" },
-      "delivery.category.logins.hint": { en: "New sign-ins." },
-      "delivery.category.fires.label": { en: "Fires" },
-      "delivery.category.fires.hint": { en: "Fires." },
-      "delivery.category.promos.label": { en: "Offers" },
-      "delivery.category.promos.hint": { en: "Offers." },
-      "delivery.category.mailonly.label": { en: "Mail only" },
-      "delivery.category.mailonly.hint": { en: "Only by mail." },
-    },
-  });
-  r.writeHandler(
-    defineWriteHandler({
-      name: "resolve",
-      schema: z.object({ subjectKey: z.string() }),
-      access: { roles: ["User"] },
-      systemScope: true,
-      handler: async (event, ctx) => {
-        await ctx.dispatch.writeAs(
-          createSystemUser(event.user.tenantId),
-          DeliveryHandlers.withdraw,
-          { subjectKey: event.payload.subjectKey },
-        );
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-  r.notification({
-    name: "deadline",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-  r.notification({
-    name: "report",
-    catalog: {
-      kind: "notice",
-      category: "reports",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 7 * 24 * 60,
-    },
-  });
-  r.notification({
-    name: "login",
-    catalog: {
-      kind: "security",
-      category: "logins",
-      channels: { email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-  r.notification({
-    name: "promo",
-    requiresOptIn: true,
-    unsubscribe: true,
-    catalog: {
-      kind: "marketing",
-      category: "promos",
-      channels: { inApp: "off", email: "off" },
-      timeToLiveMinutes: 7 * 24 * 60,
-    },
-  });
-  r.notification({
-    name: "mailonly",
-    catalog: {
-      kind: "notice",
-      category: "mailonly",
-      channels: { email: "on" },
-      timeToLiveMinutes: 7 * 24 * 60,
-    },
-  });
-  // The own email template is deliberately terse; the in-app list says more than the mail may.
-  r.notification({
-    name: "owntemplates",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-    templates: {
-      email: () => ({ title: "Something new, please sign in" }),
-      inApp: () => ({ title: "Shown in the list", body: "In-app text with 4,200 EUR" }),
-    },
-  });
-  r.notification({
-    name: "notitle",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-    templates: {
-      email: () => ({}),
-      inApp: () => ({ title: "Shown in the list", body: "In-app text" }),
-    },
-  });
-  r.notification({
-    name: "fire",
-    catalog: {
-      kind: "alarm",
-      category: "fires",
-      channels: { email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-});
-
 let stack: TestStack;
 let service: DeliveryService;
+let configFor: CollectedMailStack["configFor"];
 let counter = 0;
 let mailJobsRun = 0;
 let emailChannelStopped = false;
 
 beforeAll(async () => {
-  ({ stack, service } = await setupCollectedMailStack({
+  ({ stack, service, configFor } = await setupCollectedMailStack({
     probe,
     transport,
     queued,
@@ -253,7 +136,7 @@ afterEach(() => {
 
 const jobContext = (tenant: TenantId = tenantId): JobContext =>
   collectedMailJobContext(
-    { stack, service },
+    { stack, service, configFor },
     {
       tenantId: tenant,
       cipher,
@@ -515,6 +398,51 @@ describe("what is not collected", () => {
       createTestUser({ id: 9002, roles: ["TenantAdmin"], tenantId }),
     );
     expect(refused.ok).toBe(false);
+  });
+
+  test("a default for a role collects only the people with that role", async () => {
+    await deleteRows(
+      stack.db,
+      notificationPoliciesTable,
+      {},
+      { projectionOnly: "test starts without earlier team defaults" },
+    );
+    // No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
+    const withRoles = async (roles: string[]): Promise<string> => {
+      counter += 1;
+      const { id } = await seedUser(stack.db, {
+        email: `collected-${counter}@example.com`,
+        displayName: `Person ${counter}`,
+        passwordHash: "x",
+        emailVerified: true,
+      });
+      await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
+      return id;
+    };
+    const intern = await withRoles(["Member", "Praktikum"]);
+    const clerk = await withRoles(["Member"]);
+    const set = await stack.http.write(
+      "delivery:write:set-policy",
+      {
+        category: "deadlines",
+        channel: "email",
+        mode: "collected",
+        locked: false,
+        role: "Praktikum",
+      },
+      createTestUser({ id: 9007, roles: ["TenantAdmin"], tenantId }),
+    );
+    expect(set.ok).toBe(true);
+    transport.sent.length = 0;
+    await queueItem(intern, { title: "For the intern" });
+    await queueItem(clerk, { title: "For the clerk" });
+    expect(await waiting(intern)).toHaveLength(1);
+    expect(mailsTo(intern)).toHaveLength(0);
+    expect(await waiting(clerk)).toHaveLength(0);
+    expect(mailsTo(clerk)).toHaveLength(1);
+    // Flush the waiting item so later tests count only their own mails.
+    await runCollection();
+    expect(mailsTo(intern)).toHaveLength(1);
   });
 });
 
@@ -1291,9 +1219,7 @@ describe("what can be collected", () => {
     return entry;
   };
   const collectedChannelsOf = (category: string) =>
-    catalogCategories(stack.registry, DEFAULT_COLLECTED_MAIL_HOURS).find(
-      (info) => info.category === category,
-    )?.collectedChannels;
+    catalogCategories(stack.registry).find((info) => info.category === category)?.collectedChannels;
 
   test("marketing and mail-only kinds are not offered, normal notices are", () => {
     expect(collectedChannelsOf("deadlines")).toEqual(["email"]);
@@ -1350,6 +1276,30 @@ describe("a zone with a half-hour offset", () => {
   });
 });
 
+describe("the sender of the collected mail", () => {
+  test("carries the name and reply address the Verwaltung saved", async () => {
+    const lead = createTestUser({ id: 9008, roles: ["TenantAdmin"], tenantId });
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: "delivery:config:sender-name", value: "Hausverwaltung Berger", scope: "tenant" },
+      lead,
+    );
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: "delivery:config:reply-to", value: "post@berger.example", scope: "tenant" },
+      lead,
+    );
+    const userId = await member();
+    await queueItem(userId);
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)[0]).toMatchObject({
+      fromName: "Hausverwaltung Berger",
+      replyTo: "post@berger.example",
+    });
+  });
+});
+
 describe("the footer of the collected mail", () => {
   const reason = "arrive together at fixed times of the day";
 
@@ -1401,6 +1351,54 @@ describe("a type with its own email template", () => {
     const html = await mailOf(NO_TITLE, "Contract 8", "Secret 99 EUR");
     expect(html).toContain("Deadlines");
     expect(html).not.toContain("Secret 99 EUR");
+  });
+});
+
+describe("a substitution while the copy waits", () => {
+  const leader = () => createTestUser({ id: 9100, tenantId, roles: ["TenantAdmin"] });
+
+  async function substituteOf(): Promise<{ readonly anna: string; readonly ben: string }> {
+    const anna = await member();
+    const ben = await member();
+    setSystemTime(QUEUED_AT);
+    await stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: anna, substituteUserId: ben, startsOn: "2026-06-10", endsOn: "2026-06-30" },
+      leader(),
+    );
+    return { anna, ben };
+  }
+
+  test("ending it drops the copy that already waits, not the original", async () => {
+    const { anna, ben } = await substituteOf();
+    await queueItem(anna, { title: "Approve the budget" });
+    expect(await waiting(ben)).toHaveLength(1);
+
+    setSystemTime(new Date(QUEUED_AT.getTime() + 60 * 60_000));
+    const [absence] = await selectMany<{ id: string }>(stack.db, deliveryAbsencesTable, {
+      tenantId,
+      userId: anna,
+    });
+    await stack.http.writeOk(DeliveryHandlers.endAbsence, { id: absence?.id }, leader());
+    transport.sent.length = 0;
+    await runCollection();
+
+    expect(mailsTo(ben)).toHaveLength(0);
+    expect(await waiting(ben)).toHaveLength(0);
+    const [row] = await attemptsOf(ben, DEADLINE);
+    expect(`${row?.status}:${row?.error}`).toBe("skipped:withdrawn");
+    expect(mailsTo(anna)).toHaveLength(1);
+  });
+
+  test("a mail template without a title still tells the substitute who the copy is for", async () => {
+    const { anna, ben } = await substituteOf();
+    await queueItem(anna, { type: NO_TITLE });
+    transport.sent.length = 0;
+    await runCollection();
+
+    const html = mailsTo(ben)[0]?.html ?? "";
+    expect(html).toContain("Substitute for Collected");
+    expect(html).toContain(": Deadlines");
   });
 });
 

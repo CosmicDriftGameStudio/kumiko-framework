@@ -7,7 +7,8 @@ import type {
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
-import { selectNotificationPolicies } from "./db/queries/policies.ts";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
+import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
@@ -24,6 +25,11 @@ import "./unsubscribe-page-strings.ts";
 // Data key the app's settings address travels under; set at queueing from the link config.
 export const MAIL_SETTINGS_URL_DATA_KEY = "mailSettingsUrl";
 
+// Substitute copies: the spoken prefix for the subject ("substitute for Anna") and the bare names for
+// the footer sentence, both said in the substitute's language when the copy is queued.
+export const SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY = "substituteSubjectPrefix";
+export const SUBSTITUTE_NAMES_DATA_KEY = "substituteNames";
+
 type NoteReason = Extract<keyof typeof UNSUBSCRIBE_PAGE_EN, `mail.footerNote.reason${string}`>;
 
 // Typed against the foundation constant so the two sides cannot drift; a value import would close
@@ -36,7 +42,13 @@ export function withoutFooterKeys(
   data: Readonly<Record<string, unknown>> | undefined,
 ): Readonly<Record<string, unknown>> | undefined {
   if (data === undefined) return undefined;
-  const { [MAIL_SETTINGS_URL_DATA_KEY]: _settingsUrl, [FOOTER_NOTE_KEY]: _note, ...rest } = data;
+  const {
+    [MAIL_SETTINGS_URL_DATA_KEY]: _settingsUrl,
+    [FOOTER_NOTE_KEY]: _note,
+    [SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY]: _prefix,
+    [SUBSTITUTE_NAMES_DATA_KEY]: _names,
+    ...rest
+  } = data;
   return rest;
 }
 
@@ -59,6 +71,22 @@ function choiceReasonKey(args: {
   return ownChoice ? "mail.footerNote.reasonImmediate" : "mail.footerNote.reasonDefault";
 }
 
+export function substituteFooterNote(
+  lang: ReturnType<typeof resolveMailLocale>,
+  names: string,
+  settingsUrl: string | undefined,
+): MailFooterNote {
+  return {
+    reason:
+      names === ""
+        ? mailT(lang, "mail.footerNote.reasonSubstituteNoName")
+        : mailT(lang, "mail.footerNote.reasonSubstitute", { name: names }),
+    ...(settingsUrl !== undefined && {
+      settings: { label: mailT(lang, "mail.footerNote.settingsLink"), url: settingsUrl },
+    }),
+  };
+}
+
 // The same reading of the stored choices as the send gate, so the sentence never contradicts what
 // the gate just decided.
 export async function mailFooterNoteFor(args: {
@@ -73,24 +101,30 @@ export async function mailFooterNoteFor(args: {
   readonly locale: string;
   readonly settingsUrl: string | undefined;
   readonly hasUnsubscribeLink: boolean;
-  readonly collectedHours: readonly number[];
+  // Names of the absent people when the mail is a substitute copy ("" if unknown).
+  readonly substituteFor?: string | undefined;
 }): Promise<MailFooterNote | undefined> {
   const { db, registry, tenantId, userId, entry, notificationType, channelName } = args;
-  if (overridesOptOut(entry)) return undefined;
   const lang = resolveMailLocale(args.locale);
+  // The substitute's own settings do not explain this mail, and a topic link would switch off her
+  // own notifications of this kind.
+  if (args.substituteFor !== undefined) {
+    return substituteFooterNote(lang, args.substituteFor, args.settingsUrl);
+  }
+  if (overridesOptOut(entry)) return undefined;
   const names = notificationTypeNames(registry, notificationType);
   const rows =
     (await loadPreferencesByUser(db, tenantId, [userId], preferenceTypeNamesFor(names, entry))).get(
       userId,
     ) ?? [];
-  const policies = await selectNotificationPolicies(db, tenantId);
+  const policies = await selectPoliciesOfMember(db, tenantId, userId);
   const mode = catalogDeliveryMode({
     entry,
     rows,
     policies,
     names,
     channelName,
-    collectedHours: args.collectedHours,
+    collectedHours: collectedMailHoursOf(registry),
   });
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);

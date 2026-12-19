@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement, ReactNode } from "react";
 import { ExtensionSectionFallbackContext } from "../../app/extension-sections.tsx";
@@ -61,6 +61,8 @@ const NETWORK_ERROR: DispatcherError = {
   message: "offline",
 };
 
+const ANSWERED_AT_MS = Date.UTC(2026, 11, 18, 8, 12);
+
 function offlineBanner(theme: NativeTheme): ReactElement {
   return inApp(
     theme,
@@ -69,13 +71,21 @@ function offlineBanner(theme: NativeTheme): ReactElement {
         error={NETWORK_ERROR}
         translate={(key) => key}
         onRetry={() => {}}
-        answeredAt={Date.UTC(2026, 11, 18, 8, 12)}
+        answeredAt={ANSWERED_AT_MS}
       />
     </StaleNoticeProvider>,
   );
 }
 
 describe("a list without network", () => {
+  // The line names only the time on the same day, and the date from the next day on.
+  beforeEach(() => {
+    setSystemTime(ANSWERED_AT_MS + 60_000);
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
   test("says it as a grey line under the large title, with no retry button, on the iPhone system look", () => {
     render(offlineBanner(SYSTEM_LOOK()));
     expect(screen.getByTestId("kumiko-screen-offline").textContent).toMatch(

@@ -286,6 +286,23 @@ describe("email channel template notifications", () => {
     });
   });
 
+  test("a substitute copy's subject starts with who the mail is for, and the proof keeps it", async () => {
+    const renderMail: NonNullable<ChannelContext["renderMail"]> = async () => ({
+      subject: "Stored subject",
+      html: "<p>stored</p>",
+      text: "stored",
+    });
+    const substitute: ChannelMessage = {
+      ...message,
+      data: { ...message.data, substituteSubjectPrefix: "Vertretung für Anna Berger" },
+    };
+    const renderedMessage = await channelWith(createInMemoryTransport()).render?.(
+      substitute,
+      templatedCtx(renderMail),
+    );
+    expect(renderedMessage?.subject).toBe("Vertretung für Anna Berger: Stored subject");
+  });
+
   test("a declared template without ctx.renderMail fails", async () => {
     await expect(
       channelWith(createInMemoryTransport()).render?.(message, templatedCtx()),

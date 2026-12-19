@@ -29,6 +29,7 @@ import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { isActiveSystemAdmin, USER_STATUS, userTable } from "../user/index.ts";
+import { wasSubstitutionEnded } from "./absence-substitutes.ts";
 import { isSecurityMail, mailAddressHash, selectBlockedAddressHashes } from "./address-block.ts";
 import {
   emailAttachmentRefSchema,
@@ -47,7 +48,7 @@ import {
   deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
-import { selectNotificationPolicies } from "./db/queries/policies.ts";
+import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
 import { collectChannels } from "./delivery-service.ts";
 import { subjectKeySchema, wasWithdrawn } from "./delivery-withdrawal.ts";
@@ -62,6 +63,7 @@ import { isDeliveryChannelStopped } from "./kill-switch.ts";
 import {
   MAIL_SETTINGS_URL_DATA_KEY,
   mailFooterNoteFor,
+  SUBSTITUTE_NAMES_DATA_KEY,
   withMailFooterNote,
 } from "./mail-footer-note.ts";
 import { hasUserFeature } from "./member-settings-data.ts";
@@ -75,6 +77,7 @@ import {
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import { sealMailProof } from "./proofs.ts";
 import {
   openRecipientAddress,
   type RecipientAddressField,
@@ -213,6 +216,7 @@ async function withCatalogFooterNote(
     return message;
   }
   const settingsUrl = message.data?.[MAIL_SETTINGS_URL_DATA_KEY];
+  const substituteNames = message.data?.[SUBSTITUTE_NAMES_DATA_KEY];
   const note = await mailFooterNoteFor({
     db: requireTenantScopedDeps(ctx, tenantId).db,
     systemDb,
@@ -225,7 +229,7 @@ async function withCatalogFooterNote(
     locale: message.locale ?? "en",
     settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
     hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
-    collectedHours: collectedMailHoursOf(ctx.registry),
+    substituteFor: typeof substituteNames === "string" ? substituteNames : undefined,
   });
   return note === undefined ? message : withMailFooterNote(message, note);
 }
@@ -328,7 +332,9 @@ async function failAttempt(
     notificationType: p.notificationType,
     channel: p.channelName,
   });
-  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "failed", code, address));
+  // While the runner still retries, the mail is on its way: "failed" would read as the final answer.
+  const status = ctx.finalAttempt ? "failed" : "queued";
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, status, code, address));
   throw new Error(code);
 }
 
@@ -446,7 +452,7 @@ export async function deliveryModeNow(
   return catalogDeliveryMode({
     entry,
     rows: byUser.get(recipientId) ?? [],
-    policies: await selectNotificationPolicies(db, tenantId),
+    policies: await selectPoliciesOfMember(db, tenantId, recipientId),
     names,
     channelName: p.channelName,
     priority: p.priority,
@@ -513,11 +519,19 @@ async function markHeldOnce(db: DbConnection, registry: Registry, p: JobBase): P
   await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", "held", null));
 }
 
-async function isWithdrawn(p: JobBase, db: DbConnection, tenantId: TenantId): Promise<boolean> {
+// Dropped after queueing: the sender took the message back, or the substitution it was copied for ended.
+async function isWithdrawn(
+  p: JobBase,
+  db: DbConnection,
+  tenantId: TenantId,
+  entry: ReturnType<typeof catalogEntryOf>,
+): Promise<boolean> {
+  if (p.queuedAt === undefined) return false;
+  if (p.subjectKey !== undefined && (await wasWithdrawn(db, tenantId, p.subjectKey, p.queuedAt))) {
+    return true;
+  }
   return (
-    p.subjectKey !== undefined &&
-    p.queuedAt !== undefined &&
-    (await wasWithdrawn(db, tenantId, p.subjectKey, p.queuedAt))
+    entry?.substitute === true && (await wasSubstitutionEnded(db, tenantId, p.deliveryAttemptId))
   );
 }
 
@@ -538,7 +552,7 @@ async function reasonToSkipBeforeSend(
   if (entry !== undefined && p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) {
     return "expired";
   }
-  if (await isWithdrawn(p, db, tenantId)) return "withdrawn";
+  if (await isWithdrawn(p, db, tenantId, entry)) return "withdrawn";
   const held = await holdGate(p, db, registry, tenantId, entry, canWait);
   if (held !== undefined) return held;
   if (entry === undefined) {
@@ -608,6 +622,69 @@ async function stopAtGateOrCollect(
   return { deferral: await stopAtGate(p, ctx, db, registry, gate) };
 }
 
+// The sealed text must exist before the mail leaves; a failed store fails the send, so the retry
+// seals again (the unique attempt id keeps it to one proof).
+async function sealProofOf(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  address: string,
+  rendered: RenderedMessage | undefined,
+): Promise<{ readonly error: unknown } | undefined> {
+  if (rendered === undefined) return undefined;
+  try {
+    await sealMailProof(
+      db,
+      {
+        registry,
+        channelName: p.channelName,
+        notificationType: p.notificationType,
+        tenantId: p.tenantId,
+        deliveryAttemptId: p.deliveryAttemptId,
+        recipientId: p.recipientId,
+        address,
+        rendered,
+        now: () => ctx.tz.now(),
+      },
+      ctx.services.configEncryption,
+    );
+    return undefined;
+  } catch (error) {
+    return { error };
+  }
+}
+
+function sendChannelContext(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+) {
+  const tenantCtx = buildChannelContext(
+    db,
+    registry,
+    undefined,
+    tenantId,
+    ctx.services.secrets,
+    ctx.config,
+    (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
+    p.notifyIdempotencyKey,
+    ctx.obs.log,
+    undefined,
+    undefined,
+    ctx.tenants?.config?.(SYSTEM_TENANT_ID),
+  );
+  const channelCtx = {
+    ...withSystemDbFor(tenantCtx, db, p.channelName),
+    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
+    deliveryAttemptId: p.deliveryAttemptId,
+  };
+  return channelCtx;
+}
+
 async function sendStep(
   p: z.infer<typeof sendJobPayloadSchema>,
   ctx: JobContext,
@@ -625,23 +702,7 @@ async function sendStep(
   const stopped = await stopAtGateOrCollect(p, ctx, db, registry, gate);
   if (stopped !== undefined) return stopped.deferral;
   const channel = resolveChannel(registry, p.channelName);
-  const tenantCtx = buildChannelContext(
-    db,
-    registry,
-    undefined,
-    tenantId,
-    ctx.services.secrets,
-    ctx.config,
-    (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
-    p.notifyIdempotencyKey,
-    ctx.obs.log,
-  );
-  const channelCtx = {
-    ...withSystemDbFor(tenantCtx, db, p.channelName),
-    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
-    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
-    deliveryAttemptId: p.deliveryAttemptId,
-  };
+  const channelCtx = sendChannelContext(p, ctx, db, registry, tenantId);
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
   let opened: Awaited<ReturnType<typeof openSendContent>>;
@@ -661,6 +722,11 @@ async function sendStep(
     } catch (err) {
       return failAttempt(ctx, db, registry, p, content.address, "render_failed", err);
     }
+  }
+
+  const sealed = await sealProofOf(p, ctx, db, registry, content.address, rendered);
+  if (sealed !== undefined) {
+    return failAttempt(ctx, db, registry, p, content.address, "send_failed", sealed.error);
   }
 
   let result: Awaited<ReturnType<typeof channel.send>>;
@@ -787,6 +853,9 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
     p.notifyIdempotencyKey,
     ctx.obs.log,
+    undefined,
+    undefined,
+    ctx.tenants?.config?.(SYSTEM_TENANT_ID),
   );
   const channelCtx = withSystemDbFor(tenantCtx, db, p.channelName);
 

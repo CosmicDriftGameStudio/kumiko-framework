@@ -45,14 +45,14 @@ export function AppLayout({
         // new-york inset frame: muted rail background; the sidebar sits
         // transparently on it, while the main area floats as its own panel.
         "flex flex-row bg-muted/40 text-foreground",
-        fill === true ? "h-screen" : "min-h-screen",
+        fill === true ? "h-screen print:h-auto" : "min-h-screen",
         className,
       )}
     >
       {sidebar}
       <div
         className={cn(
-          "flex flex-1 min-w-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm m-2 md:ml-0",
+          "flex flex-1 min-w-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm m-2 md:ml-0 print:overflow-visible",
           fill === true && "min-h-0",
         )}
       >
@@ -60,7 +60,13 @@ export function AppLayout({
         {/* main has NO padding—screens (forms, lists, demo pages) manage their own padding so
            action bars can span edge-to-edge without negative-margin tricks that conflict with
            `position: sticky`. */}
-        <main className={cn("flex-1 overflow-auto", fill === true && "min-h-0", mainClassName)}>
+        <main
+          className={cn(
+            "flex-1 overflow-auto print:overflow-visible",
+            fill === true && "min-h-0",
+            mainClassName,
+          )}
+        >
           {children}
         </main>
       </div>

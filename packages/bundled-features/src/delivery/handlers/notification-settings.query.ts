@@ -7,7 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { mailAddressHash } from "../address-block.ts";
-import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
+import { collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
@@ -48,11 +48,10 @@ export const notificationSettingsQuery = defineQueryHandler({
     "Returns the calling user's notification settings per category and channel for every tenant they belong to: own choice, effective value, team default, whether it is locked and by whom; use it to draw the settings screen.",
   systemScope: true,
   handler: async (query, ctx): Promise<NotificationSettingsResult> => {
-    const collectedMailHours = collectedMailHoursOf(ctx.registry);
     const { id: userId, tenantId: currentTenantId } = query.user;
     const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale);
     const tenantIds = memberships.map((membership) => membership.tenantId);
-    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds);
+    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds, userId);
     const prefDb = ctx.systemDb.acknowledgeCrossTenant(
       "reads the signed-in person's own preference rows in each of their own tenants",
     );
@@ -81,7 +80,7 @@ export const notificationSettingsQuery = defineQueryHandler({
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
-    for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
+    for (const info of catalogCategories(ctx.registry)) {
       const labelKey = `delivery.category.${info.category}.label`;
       const hintKey = `delivery.category.${info.category}.hint`;
       if (info.kind === "security") {
@@ -115,7 +114,6 @@ export const notificationSettingsQuery = defineQueryHandler({
                   rows,
                   policies,
                   channel,
-                  collectedHours: collectedMailHours,
                 }),
                 teamDefault: policy?.mode ?? null,
                 locked: policy?.locked === true,

@@ -3,6 +3,7 @@ import type {
   TenantDataDestroyPhase,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { AUDIT_FEATURE, accessLogTenantDestroyHook } from "../audit/index.ts";
+import { BROADCASTS_FEATURE, broadcastTenantDestroyHook } from "../broadcasts/index.ts";
 import { COMPLIANCE_PROFILES_FEATURE } from "../compliance-profiles/index.ts";
 import { DATA_RETENTION_FEATURE } from "../data-retention/index.ts";
 import {
@@ -87,6 +88,7 @@ export const DELEGATED_DESTROY_HOOKS: readonly DelegatedDestroyHook[] = [
     destroy: notificationPolicyTenantDestroyHook,
     escapeHatchReason: DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
   },
+  { entity: "broadcast", owner: BROADCASTS_FEATURE, destroy: broadcastTenantDestroyHook },
   {
     entity: "folder-assignment",
     owner: FOLDERS_FEATURE_NAME,

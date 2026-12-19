@@ -10,6 +10,9 @@ export const UNSUBSCRIBE_PAGE_EN = {
     'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
   "mail.footerNote.reasonCollected":
     "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
+  "mail.footerNote.reasonSubstitute": "You get this email because you are covering for {name}.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "You get this email because you are covering for someone.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
   "mail.collected.introOne":

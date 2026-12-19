@@ -1352,6 +1352,11 @@ type NotificationCatalogEntry = {
   channels: Readonly<Record<string, NotificationChannelDefault>>;
   timeToLiveMinutes: number;
   sound?: true;
+  proof?: {
+    keepDays?: number;
+  };
+  substitute?: true;
+  sender?: NotificationSender; // Whose look the mail wears.
 };
 type NotificationDefinition = {
   name: string;

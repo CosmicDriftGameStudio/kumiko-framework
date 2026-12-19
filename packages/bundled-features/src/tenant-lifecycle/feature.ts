@@ -108,6 +108,7 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
       entity: "notification-policy",
       ...delegated("notification-policy"),
     });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "broadcast", ...delegated("broadcast") });
     r.applyExtension({
       name: EXT_TENANT_DATA,
       entity: "folder-assignment",

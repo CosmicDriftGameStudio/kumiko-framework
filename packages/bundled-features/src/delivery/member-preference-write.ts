@@ -7,7 +7,8 @@ import {
   strongerMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { unprocessable } from "../shared/index.ts";
-import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
+import { type NotificationPolicyRow, selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
 import {
   catalogEntryOf,
@@ -66,12 +67,11 @@ function collectedAllowedFor(
   registry: Registry,
   notificationType: string,
   channel: string,
-  collectedHours: readonly number[],
 ): boolean {
   const entries = catalogEntriesOf(registry, notificationType);
   return (
     entries.length > 0 &&
-    entries.every((entry) => supportsCollected(entry, channel, collectedHours))
+    entries.every((entry) => supportsCollected(entry, channel, collectedMailHoursOf(registry)))
   );
 }
 
@@ -86,7 +86,6 @@ function kindOfType(registry: Registry, notificationType: string) {
 export function prepareMemberPreference(
   registry: Registry,
   choice: PreferenceChoice,
-  collectedHours: readonly number[],
 ): PreparedPreference | WriteFailure {
   const requested = requestedModeOf(choice);
   if (requested === undefined) {
@@ -116,10 +115,7 @@ export function prepareMemberPreference(
       "delivery.errors.whenUnreadNotPossible",
     );
   }
-  if (
-    requested === "collected" &&
-    !collectedAllowedFor(registry, notificationType, channel, collectedHours)
-  ) {
+  if (requested === "collected" && !collectedAllowedFor(registry, notificationType, channel)) {
     return unprocessable(
       DeliveryErrors.collectedNotPossible,
       "delivery.errors.collectedNotPossible",
@@ -139,6 +135,7 @@ export async function lockedPolicyAbove(
   db: TenantDb,
   registry: Registry,
   tenantId: TenantId,
+  userId: string,
   prepared: PreparedPreference,
 ): Promise<NotificationPolicyRow | undefined> {
   // skip: without an own choice the team default applies by itself
@@ -146,7 +143,7 @@ export async function lockedPolicyAbove(
   const entries = catalogEntriesOf(registry, prepared.notificationType);
   // skip: no catalog entry, no team default to respect
   if (entries.length === 0) return undefined;
-  const policies = await selectNotificationPolicies(db, tenantId);
+  const policies = await selectPoliciesOfMember(db, tenantId, userId);
   for (const entry of entries) {
     const teamDefault = teamDefaultFor(entry, prepared.channel, policies);
     if (
@@ -200,7 +197,7 @@ export async function writeMemberPreference(args: {
   readonly prepared: PreparedPreference;
 }): Promise<MemberPreferenceOutcome> {
   const { db, registry, actor, userId, prepared } = args;
-  const lock = await lockedPolicyAbove(db, registry, actor.tenantId, prepared);
+  const lock = await lockedPolicyAbove(db, registry, actor.tenantId, userId, prepared);
   if (lock !== undefined) return { status: "locked", lock };
   const failure = await writeChoices(
     { db, actor, tenantId: actor.tenantId, userId, channel: prepared.channel },

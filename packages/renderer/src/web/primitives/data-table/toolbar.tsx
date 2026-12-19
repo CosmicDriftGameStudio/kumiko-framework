@@ -107,7 +107,7 @@ function toolbarClassName({ fillsHeight, isNarrow }: DataTableModel): string {
   return cn(
     "flex flex-wrap items-center",
     UNIFORM_BAR_CONTROLS_CLASSES,
-    isNarrow ? "shrink-0 gap-2 p-3" : "min-h-13 shrink-0 gap-2 px-6 py-2 md:py-0",
+    isNarrow ? "shrink-0 gap-2 p-3" : "min-h-13 shrink-0 gap-2 px-6 py-2",
   );
 }
 
@@ -240,7 +240,6 @@ export function renderToolbar(m: DataTableModel, facetCluster: ReactNode): React
       className={cn(
         toolbarClassName(m),
         mergesDescription && "justify-between",
-        mergesDescription && m.fillsHeight && !m.isNarrow && "md:py-2",
         // A dashboard panel head above has no inset; the toolbar shares its edges like the table below.
         m.fillsHeight && m.insideEmbeddedScreen && "px-0",
       )}

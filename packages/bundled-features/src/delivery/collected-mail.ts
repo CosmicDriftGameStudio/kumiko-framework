@@ -31,6 +31,7 @@ import type { InAppNotificationTarget } from "@cosmicdrift/kumiko-types/in-app-n
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
+import { wasSubstitutionEnded } from "./absence-substitutes.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
 import { DELIVERY_COLLECTED_HOURS_EXTENSION } from "./collected-mail-hours.ts";
 import {
@@ -49,6 +50,7 @@ import {
   wasReadInApp,
 } from "./jobs.ts";
 import { isDeliveryChannelStopped } from "./kill-switch.ts";
+import { SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY } from "./mail-footer-note.ts";
 import { hasUserFeature } from "./member-settings-data.ts";
 import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
@@ -218,6 +220,12 @@ async function skipReasonNow(
   if (row.subjectKey !== null && (await wasWithdrawn(db, tenantId, row.subjectKey, queuedAtMs))) {
     return "withdrawn";
   }
+  if (
+    entry.substitute === true &&
+    (await wasSubstitutionEnded(db, tenantId, row.deliveryAttemptId))
+  ) {
+    return "withdrawn";
+  }
   // The same operator hold that stops a single mail of this type stops its collected copy.
   const heldMessage = {
     tenantId,
@@ -380,6 +388,17 @@ async function openItem(
   }
 }
 
+// The substitute prefix lives in the data only; a template without a title would drop it.
+function mailTemplateFallbackTitle(
+  row: CollectedItemRow,
+  message: DeliveryJobContent["message"],
+  basics: MailBasics,
+): string {
+  const label = basics.labelOf(row.notificationType);
+  const prefix = message.data?.[SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY];
+  return typeof prefix === "string" && prefix !== "" ? `${prefix}: ${label}` : label;
+}
+
 // A type with its own mail template gets only the words of that template. Others show the title of
 // the app list, else the mail's own. Without any title: the translated name of the kind.
 function lineOf(
@@ -389,7 +408,10 @@ function lineOf(
 ): { readonly title: string; readonly text: string | undefined } {
   const { message, origin } = content;
   if (origin?.mailTemplate === true) {
-    return { title: origin.title ?? basics.labelOf(row.notificationType), text: origin.text };
+    return {
+      title: origin.title ?? mailTemplateFallbackTitle(row, message, basics),
+      text: origin.text,
+    };
   }
   if (origin?.title !== undefined) {
     return { title: origin.title, text: origin.text ?? message.body };
@@ -702,19 +724,19 @@ export async function collectedMailJob(
   const tenantId = ctx.systemUser.tenantId;
   // A stopped channel would only refuse every mail after it was built; the items simply wait.
   if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME)) return;
-  const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
+  const tenantDb = ctx.systemDb?.assertTenantMatch(tenantId) ?? ctx.db;
   const boundary = lastCollectionTime(ctx.tz.nowIn(ctx.tz.tenant), hours);
   const rows = await selectMany<CollectedItemRow>(
-    db,
+    tenantDb,
     deliveryCollectedItemsTable,
     { tenantId, queuedAt: { lt: boundary } },
     { orderBy: { col: "queuedAt", direction: "asc" } },
   );
   if (rows.length === 0) return;
 
-  const names = await loadTenantNames(ctx.systemDb?.assertTenantMatch(tenantId) ?? ctx.db, [
-    tenantId,
-  ]);
+  // Only now: the raw handle leaves an audit entry, and most runs of most tenants have nothing to collect.
+  const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
+  const names = await loadTenantNames(tenantDb, [tenantId]);
   const collection: Collection = {
     ctx,
     linkFor,

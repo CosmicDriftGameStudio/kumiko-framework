@@ -93,6 +93,8 @@ export type ConfigEditAction = {
   readonly afterField: string;
   /** Shown after a successful call; without it a success stays silent. */
   readonly successMessage?: string;
+  /** Shown instead of `successMessage` when the handler's result data holds a non-empty string at `resultField`; that string fills `{value}`. */
+  readonly successMessageWithValue?: { readonly resultField: string; readonly message: string };
 };
 
 /** One line of a configEdit preview: the non-empty values of `fields` (form field names) joined by `separator`. */

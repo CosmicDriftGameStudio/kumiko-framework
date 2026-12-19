@@ -9,6 +9,26 @@ export function notificationLabel(featureName: string, notificationName: string)
 
 type CatalogEntry = NonNullable<NotificationDefinition["catalog"]>;
 
+function validateCatalogProof(where: string, catalog: CatalogEntry): void {
+  const { proof } = catalog;
+  if (proof === undefined) return;
+  if (proof.keepDays !== undefined && (!Number.isInteger(proof.keepDays) || proof.keepDays <= 0)) {
+    throw new Error(
+      `${where}: proof.keepDays must be a whole number of days above 0 (got ${String(proof.keepDays)}); leave it out to keep the proof for 3 years`,
+    );
+  }
+  if (catalog.channels["email"] === undefined) {
+    throw new Error(
+      `${where}: proof keeps the text of a mail, but the channels have no "email"; add the email channel or remove proof`,
+    );
+  }
+  if (catalog.kind === "marketing") {
+    throw new Error(
+      `${where}: proof is not allowed for kind "marketing", because a proof is kept for years and marketing needs consent that can be withdrawn; remove proof or change the kind`,
+    );
+  }
+}
+
 function validateCatalogBasics(where: string, catalog: CatalogEntry): void {
   if (!KEBAB_NOTIFICATION_NAME.test(catalog.category)) {
     throw new Error(
@@ -23,6 +43,15 @@ function validateCatalogBasics(where: string, catalog: CatalogEntry): void {
   if (Object.keys(catalog.channels).length === 0) {
     throw new Error(
       `${where}: channels is empty, so the notification could never be sent; list at least one channel with "on" or "off"`,
+    );
+  }
+  validateCatalogProof(where, catalog);
+  if (
+    catalog.substitute !== undefined &&
+    (catalog.kind === "security" || catalog.kind === "marketing")
+  ) {
+    throw new Error(
+      `${where}: substitute is not allowed for kind "${catalog.kind}"; ${catalog.kind === "security" ? "a security message must reach only the person it is about, so a substitute would read it" : "marketing needs the consent of the person, which a substitute cannot give"}. Remove substitute or change the kind`,
     );
   }
   if (catalog.sound !== undefined && catalog.kind !== "alarm") {

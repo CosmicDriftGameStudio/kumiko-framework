@@ -245,10 +245,12 @@ async function runSendJobs(tenantId: TenantId): Promise<void> {
 }
 
 async function attemptsOf(tenantId: TenantId): Promise<readonly AttemptRow[]> {
-  return selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
-    notificationType: ORDER,
-    tenantId,
-  });
+  return selectMany<AttemptRow>(
+    stack.db,
+    deliveryAttemptsTable,
+    { notificationType: ORDER, tenantId },
+    { orderBy: { col: "createdAt", direction: "asc" } },
+  );
 }
 
 function notifyRoute(tenantId: TenantId, phone: string) {

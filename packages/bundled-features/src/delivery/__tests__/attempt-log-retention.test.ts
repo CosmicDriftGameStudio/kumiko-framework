@@ -21,9 +21,11 @@ describe("attempt log retention option", () => {
     expect(job?.trigger).toEqual({ maintenance: true });
   });
 
-  test("attemptLogRetentionDays: false registers no job", () => {
+  test("attemptLogRetentionDays: false still registers the job, for the proof texts", () => {
     const feature = createDeliveryFeature({ attemptLogRetentionDays: false });
-    expect(feature.jobs[DeliveryJobNames.attemptLogRetention]).toBeUndefined();
+    expect(feature.jobs[DeliveryJobNames.attemptLogRetention]?.trigger).toEqual({
+      maintenance: true,
+    });
   });
 
   test("an invalid retention fails at feature creation", () => {

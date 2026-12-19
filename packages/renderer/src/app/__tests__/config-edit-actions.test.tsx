@@ -57,19 +57,21 @@ const TEXTS: Readonly<Record<string, string>> = {
   "contact.test.label": "Test message",
   "contact.test.button": "Send test",
   "contact.test.sent": "Test sent",
+  "contact.test.sentTo": "Test sent, answer at {value}",
   "contact.errors.chat": "Chat id missing",
   "kumiko.configEdit.action.saveFirst": "Save first",
 };
 
 const resolver = {
-  translate: (key: string) => TEXTS[key] ?? key,
+  translate: (key: string, params?: Readonly<Record<string, unknown>>) =>
+    (TEXTS[key] ?? key).replace("{value}", String(params?.["value"] ?? "")),
   locale: () => "en-US",
   timeZone: () => "UTC",
   subscribe: () => () => {},
 };
 
-function renderRow(dirty: boolean, write: MockWriteHandler) {
-  return render(
+function rowTree(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAction = action) {
+  return (
     <LocaleProvider resolver={resolver}>
       <DispatcherProvider
         dispatcher={createMockDispatcher({
@@ -77,11 +79,15 @@ function renderRow(dirty: boolean, write: MockWriteHandler) {
         })}
       >
         <PrimitivesProvider value={primitives}>
-          <ConfigEditActionRow action={action} dirty={dirty} />
+          <ConfigEditActionRow action={shown} dirty={dirty} />
         </PrimitivesProvider>
       </DispatcherProvider>
-    </LocaleProvider>,
+    </LocaleProvider>
   );
+}
+
+function renderRow(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAction = action) {
+  return render(rowTree(dirty, write, shown));
 }
 
 describe("ConfigEditActionRow", () => {
@@ -98,6 +104,49 @@ describe("ConfigEditActionRow", () => {
       ),
     );
     expect(write.mock.calls).toEqual([["helpdesk:write:send-test", {}]]);
+  });
+
+  test("editing the form clears the outcome, and it does not come back after saving", async () => {
+    const write = mock<MockWriteHandler>(async (..._args: unknown[]) => ({
+      isSuccess: true,
+      data: {},
+    }));
+    const view = renderRow(false, write);
+    fireEvent.click(view.getByTestId("config-edit-action-send-test-button"));
+    await waitFor(() =>
+      expect(view.queryByTestId("config-edit-action-send-test-outcome")).not.toBeNull(),
+    );
+    view.rerender(rowTree(true, write));
+    expect(view.queryByTestId("config-edit-action-send-test-outcome")).toBeNull();
+    view.rerender(rowTree(false, write));
+    expect(view.queryByTestId("config-edit-action-send-test-outcome")).toBeNull();
+  });
+
+  test("a value in the handler's result picks the longer message and fills it in", async () => {
+    const withValue: ConfigEditAction = {
+      ...action,
+      successMessageWithValue: { resultField: "replyTo", message: "contact.test.sentTo" },
+    };
+    const answer = (replyTo: string) =>
+      mock<MockWriteHandler>(async (..._args: unknown[]) => ({
+        isSuccess: true,
+        data: { replyTo },
+      }));
+    const filled = renderRow(false, answer("a@b.example"), withValue);
+    fireEvent.click(filled.getByTestId("config-edit-action-send-test-button"));
+    await waitFor(() =>
+      expect(filled.getByTestId("config-edit-action-send-test-outcome").textContent).toBe(
+        "Test sent, answer at a@b.example",
+      ),
+    );
+    filled.unmount();
+    const empty = renderRow(false, answer(""), withValue);
+    fireEvent.click(empty.getByTestId("config-edit-action-send-test-button"));
+    await waitFor(() =>
+      expect(empty.getByTestId("config-edit-action-send-test-outcome").textContent).toBe(
+        "Test sent",
+      ),
+    );
   });
 
   test("a failing handler shows the translated error text", async () => {

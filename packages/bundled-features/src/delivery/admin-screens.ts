@@ -9,7 +9,16 @@ import {
   type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { DeliveryHandlers, DeliveryQueries, DeliveryScreens } from "./constants.ts";
+import { createProofDetailQuery } from "./handlers/proof-detail.query.ts";
 import { DELIVERY_HISTORY_COLUMNS, DELIVERY_LOG_COLUMNS } from "./log-columns.ts";
+import {
+  PROOF_DETAIL_QUERY,
+  PROOF_DETAIL_SCREEN_ID,
+  PROOF_NOTE_CELL_COMPONENT,
+  PROOF_PRINT_ACTION,
+  PROOF_STATUS_FILTER_NOT_ARRIVED,
+  PROOF_TEXT_CELL_COMPONENT,
+} from "./web/proof-names.ts";
 
 type AdminScreenOptions = {
   readonly access: readonly string[];
@@ -38,6 +47,43 @@ function logScreen(roles: readonly string[]): ProjectionListScreenDefinition {
     // paging has no cheap query-side implementation; log.query.ts supports cursor/limit/sort.
     pagination: "infinite",
     defaultSort: { field: "createdAt", dir: "desc" },
+    searchable: true,
+    searchPlaceholder: i18nKey("delivery.log.search"),
+    table: { columnPicker: true },
+    facets: [
+      {
+        type: "select",
+        field: "status",
+        label: i18nKey("delivery.log.facet.result"),
+        display: "chips",
+        options: [
+          {
+            value: PROOF_STATUS_FILTER_NOT_ARRIVED,
+            label: i18nKey("delivery.log.facet.notArrived"),
+            tone: "negative",
+          },
+          { value: "sent", label: i18nKey("delivery.status.sent") },
+          { value: "queued", label: i18nKey("delivery.status.queued") },
+        ],
+      },
+      {
+        type: "dateRange",
+        field: "createdAt",
+        label: i18nKey("delivery.log.facet.when"),
+        params: { from: "from", to: "to" },
+      },
+    ],
+    rowActions: [
+      {
+        kind: "navigate",
+        id: "open-proof",
+        label: i18nKey("delivery.log.openProof"),
+        screen: PROOF_DETAIL_SCREEN_ID,
+        entityId: "id",
+        rowClick: true,
+        visible: { field: "canOpenProof", eq: true },
+      },
+    ],
     toolbarActions: [
       {
         kind: "drawer",
@@ -47,6 +93,109 @@ function logScreen(roles: readonly string[]): ProjectionListScreenDefinition {
       },
     ],
     access: { roles },
+  };
+}
+
+const NOTE_RENDERER = { react: { __component: PROOF_NOTE_CELL_COMPONENT } } as const;
+const TEXT_RENDERER = { react: { __component: PROOF_TEXT_CELL_COMPONENT } } as const;
+
+// One delivery in full: what it was, to whom, what became of it, and (while kept) what it said.
+function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefinition {
+  return {
+    id: PROOF_DETAIL_SCREEN_ID,
+    type: "projectionDetail",
+    query: PROOF_DETAIL_QUERY,
+    listScreenId: DeliveryScreens.log,
+    header: { title: "heading", subtitle: "subline" },
+    layout: {
+      sectionStyle: "cards",
+      sections: [
+        {
+          visibleWhen: { field: "hasNextStep", eq: true },
+          fields: [{ field: "nextStepNote", renderer: NOTE_RENDERER }],
+        },
+        {
+          title: i18nKey("delivery.proof.section.send"),
+          width: "half",
+          fields: [
+            "tenantName",
+            "typeLabel",
+            "recipientLabel",
+            { field: "address", visible: { field: "hasAddress", eq: true } },
+            "whenText",
+            {
+              field: "onBehalfNote",
+              renderer: NOTE_RENDERER,
+              visible: { field: "isOnBehalf", eq: true },
+            },
+            "asOfText",
+          ],
+        },
+        {
+          title: i18nKey("delivery.proof.section.known"),
+          width: "half",
+          fields: [
+            { field: "stepSent", renderer: NOTE_RENDERER },
+            {
+              field: "stepAccepted",
+              renderer: NOTE_RENDERER,
+              visible: { field: "wasSent", eq: true },
+            },
+            {
+              field: "stepBounced",
+              renderer: NOTE_RENDERER,
+              visible: { field: "wasSent", eq: true },
+            },
+            {
+              field: "notReadNote",
+              renderer: NOTE_RENDERER,
+              visible: { field: "wasSent", eq: true },
+            },
+            { field: "keepNote", renderer: NOTE_RENDERER },
+          ],
+        },
+        {
+          visibleWhen: { field: "hasContent", eq: true },
+          fields: [{ field: "text", renderer: TEXT_RENDERER }],
+        },
+      ],
+    },
+    fieldLabels: {
+      tenantName: i18nKey("delivery.proof.field.tenant"),
+      typeLabel: i18nKey("delivery.proof.field.kind"),
+      recipientLabel: i18nKey("delivery.log.col.recipient"),
+      address: i18nKey("delivery.proof.field.address"),
+      whenText: i18nKey("delivery.proof.field.when"),
+      asOfText: i18nKey("delivery.proof.field.asOf"),
+      onBehalfNote: i18nKey("delivery.proof.field.onBehalf"),
+      stepSent: i18nKey("delivery.proof.field.stepSent"),
+      stepAccepted: i18nKey("delivery.proof.field.stepAccepted"),
+      stepBounced: i18nKey("delivery.proof.field.stepBounced"),
+      notReadNote: i18nKey("delivery.proof.field.read"),
+      nextStepNote: i18nKey("delivery.proof.field.nextStep"),
+      text: i18nKey("delivery.proof.field.text"),
+      keepNote: i18nKey("delivery.proof.field.keep"),
+    },
+    actions: [
+      {
+        kind: "navigate",
+        id: "view-address",
+        label: i18nKey("delivery.proof.viewAddress"),
+        screen: DeliveryScreens.addressHistory,
+        entityId: "addressHash",
+        visible: { field: "canViewAddress", eq: true },
+      },
+      {
+        kind: "clientAction",
+        id: "print",
+        label: i18nKey("delivery.proof.print"),
+        action: PROOF_PRINT_ACTION,
+        icon: "printer",
+        style: "secondary",
+      },
+    ],
+    access: { roles },
+    dormant: true,
   };
 }
 
@@ -327,7 +476,9 @@ export function registerDeliveryAdminScreens(
   r: FeatureRegistrar,
   options: AdminScreenOptions,
 ): void {
+  r.queryHandler(createProofDetailQuery(options.access));
   r.screen(logScreen(options.access));
+  r.screen(proofDetailScreen(options.access));
   r.screen(searchScreen(options.access));
   r.screen(historyScreen(options.access));
   r.screen(blockedScreen(options.access));

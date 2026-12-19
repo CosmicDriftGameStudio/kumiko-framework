@@ -56,6 +56,10 @@ export const deliveryPriorityRank: Record<NotifyPriority, number> = {
   low: 3,
 };
 
+// How long the text and log line of a mail with `proof` stay when the catalog entry gives no keepDays.
+// 1096 and not 3 * 365: most three-year spans contain a leap day, so 1095 days would end a day early.
+export const DEFAULT_PROOF_KEEP_DAYS = 1096;
+
 // Local wall-clock hours of the tenant at which waiting notifications go out together.
 export const DEFAULT_COLLECTED_MAIL_HOURS: readonly number[] = [9, 15];
 
@@ -66,6 +70,9 @@ export const COLLECTED_MAIL_NOTIFICATION = qn(
   QnTypes.notify,
   COLLECTED_MAIL_NOTIFICATION_NAME,
 );
+
+// The test mail of the sender screen: goes to the person who asks and shows the sender it tests.
+export const SENDER_TEST_NOTIFICATION = qn(DELIVERY_FEATURE, QnTypes.notify, "sender-test");
 
 export const DeliveryJobs = {
   render: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.render),

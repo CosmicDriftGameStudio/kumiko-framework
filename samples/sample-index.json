@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 60,
+  "featureCount": 61,
   "features": {
     "account-security": {
       "samples": [
@@ -91,6 +91,16 @@
       ],
       "hasVisualOutput": true,
       "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+    },
+    "broadcasts": {
+      "samples": [
+        "apps-ui-walkthrough"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "Two people: The person who wrote, last changed or submitted the text cannot approve it. Any change after submitting takes the message back to a draft.",
+      "primarySample": "recipes-broadcasts",
+      "whenToUse": "The operator of your software sends one message to the people of many tenants and a second operator has to approve it before anything goes out.",
+      "sampleBlurb": "A message is written, submitted and refused to its own author; a second operator approves it, then one press on stop catches everything still queued."
     },
     "cap-counter": {
       "samples": [

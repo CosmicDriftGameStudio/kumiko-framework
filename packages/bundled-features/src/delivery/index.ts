@@ -1,4 +1,5 @@
 export { sanitizePdfAttachmentFileName } from "../shared/index.ts";
+export { type AbsencePeriod, isAbsenceActive } from "./absence.ts";
 export { hashUnsubscribeAddress } from "./address-opt-out.ts";
 export {
   DELIVERY_ENVELOPE_DATA_KEYS,
@@ -51,6 +52,7 @@ export {
 } from "./chat-webhook-sender.ts";
 export type { DeliveryStatusValue } from "./constants.ts";
 export {
+  DEFAULT_PROOF_KEEP_DAYS,
   DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT,
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
   DELIVERY_ATTEMPT_EVENT,
@@ -67,12 +69,14 @@ export {
   DeliveryStatus,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
+export { selectPoliciesForMembers } from "./db/queries/policies.ts";
 export type { RateLimitConfig } from "./delivery-rate-limit.ts";
+export { collectChannels, createDeliveryService } from "./delivery-service.ts";
+export type { DeliveryServiceOptions } from "./delivery-service-options.ts";
 export {
-  collectChannels,
-  createDeliveryService,
-  type DeliveryServiceOptions,
-} from "./delivery-service.ts";
+  BROADCAST_SUBJECT_PREFIX,
+  recordWithdrawal,
+} from "./delivery-withdrawal.ts";
 export type { FeedbackOutcome } from "./events.ts";
 export { createDeliveryFeature } from "./feature.ts";
 export {
@@ -80,7 +84,12 @@ export {
   unsubscribeAddressPayloadSchema,
 } from "./handlers/unsubscribe-address.write.ts";
 export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
+export {
+  SUBSTITUTE_NAMES_DATA_KEY,
+  SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
+} from "./mail-footer-note.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
+export { isPlatformNotification } from "./notification-sender.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";
@@ -89,14 +98,35 @@ export {
   notificationPolicyTenantDestroyHook,
 } from "./policy-tenant-destroy.ts";
 export {
+  deleteExpiredProofs,
+  openProofContent,
+  type ProofContent,
+  proofContentSchema,
+  type StoreProofInput,
+  sealProofContent,
+  storeProof,
+} from "./proofs.ts";
+export { resolveDefaultForRoles } from "./role-default.ts";
+export {
+  mergeSender,
+  SenderConfigKeys,
+  senderIssue,
+  type TenantSender,
+  tenantSenderFor,
+} from "./sender-settings.ts";
+export { SENDER_TEST_MAIL_EN } from "./sender-test-strings.ts";
+export {
   buildSystemChannelContext,
   type SystemChannelContextDeps,
   type SystemChannelContextOptions,
 } from "./system-channel-context.ts";
 export {
+  deliveryAbsenceEntity,
+  deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
   deliveryHoldsTable,
+  deliveryProofsTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutEntity,
@@ -106,6 +136,7 @@ export {
   notificationPreferenceEntity,
   notificationPreferencesTable,
 } from "./tables.ts";
+export { loadTenantNames } from "./tenant-names.ts";
 export { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "./testing.ts";
 export {
   type AttachmentOrigin,
@@ -137,3 +168,4 @@ export {
   type UnsubscribeRouteOptions,
   type UnsubscribeTokenPayload,
 } from "./unsubscribe-tokens.ts";
+export { PROOF_PRINT_ACTION } from "./web/proof-names.ts";

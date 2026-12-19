@@ -7,9 +7,14 @@ import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/e
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { seedUser } from "../../user/seeding.ts";
+import { DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
 import { deliverySendJob } from "../jobs.ts";
-import { deliveryWithdrawalsTable } from "../tables.ts";
+import {
+  deliveryAbsencesTable,
+  deliveryAttemptsTable,
+  deliveryWithdrawalsTable,
+} from "../tables.ts";
 import { createDeliveryJobContext } from "./delivery-job-context.ts";
 import {
   lastOutageMailAttempt,
@@ -19,6 +24,7 @@ import {
   type OutageTarget,
   outageCipher,
   type QueuedOutageStack,
+  queuedJobs,
   setupQueuedOutageStack,
 } from "./queued-outage-harness.ts";
 
@@ -192,5 +198,143 @@ describe("withdrawing an occasion", () => {
     await withdraw("race-existing-key");
     await Promise.all([withdraw("race-existing-key"), withdraw("race-existing-key")]);
     expect(await withdrawalRowCount("race-existing-key")).toBe(1);
+  });
+});
+
+describe("ending a substitution", () => {
+  const leader = () => createTestUser({ id: 91, tenantId, roles: ["TenantAdmin"] });
+
+  async function statusOf(recipientId: string): Promise<string | undefined> {
+    const [row] = await selectMany<{ status: string; error: string | null }>(
+      outage.stack.db,
+      deliveryAttemptsTable,
+      { tenantId, recipientId, channel: "email" },
+    );
+    return row === undefined ? undefined : `${row.status}:${row.error}`;
+  }
+
+  async function copyWaitingFor(mode?: "when-unread"): Promise<{
+    readonly payload: Record<string, unknown>;
+    readonly ben: string;
+  }> {
+    const anna = await member();
+    const ben = await member(mode);
+    setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    await outage.stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: anna, substituteUserId: ben, startsOn: "2026-12-20", endsOn: "2026-12-31" },
+      leader(),
+    );
+    await notifyAndQueueMail({ to: anna });
+    const copy = queuedJobs.find(
+      (entry) =>
+        entry.name === DeliveryJobs.send &&
+        entry.payload["channelName"] === "email" &&
+        entry.payload["recipientId"] === ben,
+    );
+    if (copy === undefined) throw new Error("no copy was queued for the substitute");
+    setSystemTime(new Date("2026-12-20T13:00:00Z"));
+    const [absence] = await selectMany<{ id: string }>(outage.stack.db, deliveryAbsencesTable, {
+      tenantId,
+      userId: anna,
+    });
+    await outage.stack.http.writeOk(DeliveryHandlers.endAbsence, { id: absence?.id }, leader());
+    return { payload: copy.payload, ben };
+  }
+
+  test("the copy that already waits is not sent and the log says withdrawn", async () => {
+    const { payload, ben } = await copyWaitingFor();
+    mailsSent.length = 0;
+    await deliverySendJob(payload, jobContext(tenantId));
+
+    expect(mailsSent).toEqual([]);
+    expect(await statusOf(ben)).toBe("skipped:withdrawn");
+  });
+
+  test("the copy only if unread is dropped after the wait as withdrawn", async () => {
+    const { payload, ben } = await copyWaitingFor("when-unread");
+    mailsSent.length = 0;
+    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 60_000));
+    await deliverySendJob(payload, jobContext(tenantId));
+
+    expect(mailsSent).toEqual([]);
+    expect(await statusOf(ben)).toBe("skipped:withdrawn");
+  });
+
+  async function enter(userId: string, ben: string, startsOn: string, endsOn: string) {
+    await outage.stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId, substituteUserId: ben, startsOn, endsOn },
+      leader(),
+    );
+  }
+
+  async function end(userId: string, startsOn: string): Promise<void> {
+    const [absence] = await selectMany<{ id: string }>(outage.stack.db, deliveryAbsencesTable, {
+      tenantId,
+      userId,
+      startsOn,
+    });
+    await outage.stack.http.writeOk(DeliveryHandlers.endAbsence, { id: absence?.id }, leader());
+  }
+
+  function copyFor(ben: string): Record<string, unknown> {
+    const copy = queuedJobs.find(
+      (entry) =>
+        entry.name === DeliveryJobs.send &&
+        entry.payload["channelName"] === "email" &&
+        entry.payload["recipientId"] === ben,
+    );
+    if (copy === undefined) throw new Error("no copy was queued for the substitute");
+    return copy.payload;
+  }
+
+  test("ending a later substitution of the same two people leaves the waiting copy alone", async () => {
+    const anna = await member();
+    const ben = await member();
+    setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    await enter(anna, ben, "2026-12-20", "2026-12-31");
+    await enter(anna, ben, "2027-02-01", "2027-02-10");
+    await notifyAndQueueMail({ to: anna });
+    const copy = copyFor(ben);
+    setSystemTime(new Date("2026-12-20T13:00:00Z"));
+    await end(anna, "2027-02-01");
+    mailsSent.length = 0;
+    await deliverySendJob(copy, jobContext(tenantId));
+
+    expect(mailsSent).toEqual([`${ben}@mail.test`]);
+  });
+
+  test("a copy shared by two absent people is only dropped once both substitutions ended", async () => {
+    const anna = await member();
+    const carl = await member();
+    const ben = await member();
+    setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    await enter(anna, ben, "2026-12-20", "2026-12-31");
+    await enter(carl, ben, "2026-12-20", "2026-12-31");
+    await notifyAndQueueMail({ to: [anna, carl] });
+    const first = copyFor(ben);
+    setSystemTime(new Date("2026-12-20T13:00:00Z"));
+    await end(anna, "2026-12-20");
+    mailsSent.length = 0;
+    await deliverySendJob(first, jobContext(tenantId));
+    expect(mailsSent).toEqual([`${ben}@mail.test`]);
+
+    queuedJobs.length = 0;
+    await enter(anna, ben, "2026-12-20", "2026-12-31");
+    await notifyAndQueueMail({ to: [anna, carl] });
+    const second = copyFor(ben);
+    setSystemTime(new Date("2026-12-20T14:00:00Z"));
+    for (const absent of [anna, carl]) {
+      const [running] = await selectMany<{ id: string }>(outage.stack.db, deliveryAbsencesTable, {
+        tenantId,
+        userId: absent,
+        cancelledAt: null,
+      });
+      await outage.stack.http.writeOk(DeliveryHandlers.endAbsence, { id: running?.id }, leader());
+    }
+    mailsSent.length = 0;
+    await deliverySendJob(second, jobContext(tenantId));
+    expect(mailsSent).toEqual([]);
   });
 });

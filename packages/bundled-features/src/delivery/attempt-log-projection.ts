@@ -25,6 +25,16 @@ function keepsStoredFeedback(
   return p.status === "sent" && isProviderFeedbackFailure(storedError);
 }
 
+// Only the first event of a substitute's copy names them; a later one must not wipe them.
+function onBehalfColumns(p: DeliveryAttemptPayload) {
+  return p.onBehalfOfUserId === undefined
+    ? {}
+    : {
+        onBehalfOfUserId: p.onBehalfOfUserId,
+        onBehalfAbsenceIds: p.onBehalfAbsenceIds ?? null,
+      };
+}
+
 // An async attempt accrues several events on one stream (queued, then sent or failed): the first
 // inserts the row, later ones update it, in version order, so replays stay idempotent.
 // storedError is the error the row already carries, undefined while there is no row yet.
@@ -52,6 +62,7 @@ export function attemptRowWrite(
       idempotencyKey: p.idempotencyKey ?? null,
       addressHash: p.addressHash ?? null,
       collectedIntoAttemptId: p.collectedIntoAttemptId ?? null,
+      ...onBehalfColumns(p),
     },
     update: {
       ...(!keepsStoredFeedback(p, storedError) && outcome),
@@ -64,6 +75,7 @@ export function attemptRowWrite(
       ...(p.collectedIntoAttemptId !== undefined && {
         collectedIntoAttemptId: p.collectedIntoAttemptId,
       }),
+      ...onBehalfColumns(p),
     },
   };
 }

@@ -24,6 +24,9 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery:write:set-policy:field:channel": "Channel",
   "delivery:write:set-policy:field:mode": "Delivery",
   "delivery:write:set-policy:field:locked": "Locked for everyone",
+  "delivery:write:set-policy:field:role": "Role",
+  "delivery:write:end-absence:title": "End a substitution",
+  "delivery:write:end-absence:field:id": "Substitution",
   "delivery:write:apply-member-preference:title": "Apply a notification preference for a member",
   "delivery:write:apply-member-preference:field:userId": "Person",
   "delivery:write:apply-member-preference:field:notificationType": "Notification type",
@@ -210,6 +213,9 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
     'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
   "mail.footerNote.reasonCollected":
     "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
+  "mail.footerNote.reasonSubstitute": "You get this email because you are covering for {name}.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "You get this email because you are covering for someone.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
   "mail.collected.introOne":

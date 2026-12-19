@@ -2,7 +2,11 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
+import { broadcastsDe } from "./broadcasts";
+import { deliveryAbsenceDe } from "./delivery-absence";
 import { deliveryAdminDe } from "./delivery-admin";
+import { deliveryProofDe } from "./delivery-proof";
+import { deliverySenderDe } from "./delivery-sender";
 import { deviceListDe } from "./device-list";
 import { notificationSettingsDe } from "./notification-settings";
 import { notificationsNativeDe } from "./notifications-native";
@@ -10,7 +14,11 @@ import { notificationsNativeDe } from "./notifications-native";
 export const localeDeBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeDe,
   ...deviceListDe,
+  ...deliverySenderDe,
   ...deliveryAdminDe,
+  ...broadcastsDe,
+  ...deliveryAbsenceDe,
+  ...deliveryProofDe,
   ...notificationSettingsDe,
   "account-security:nav.accountSecurity": "Konto & Sicherheit",
   "branding:entity:__config-edit__:field:accentColor": "Akzentfarbe",
@@ -2005,6 +2013,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du bekommst diese E-Mail sofort, weil sie dringend ist. Alles andere zu „{topic}“ kommt gesammelt.",
   "mail.footerNote.reasonCollected":
     "Du bekommst diese E-Mail, weil Mitteilungen für dich gesammelt zu festen Uhrzeiten kommen. In der App steht jede Mitteilung weiter sofort.",
+  "mail.footerNote.reasonSubstitute": "Du bekommst diese E-Mail, weil du {name} vertrittst.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "Du bekommst diese E-Mail, weil du jemanden vertrittst.",
   "mail.collected.subjectOne": "1 neue Mitteilung in {workspace}",
   "mail.collected.subjectMany": "{count} neue Mitteilungen in {workspace}",
   "mail.collected.introOne":
@@ -4046,6 +4057,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-policy:field:channel": "Kanal",
   "delivery:write:set-policy:field:mode": "Zustellung",
   "delivery:write:set-policy:field:locked": "Für alle festgelegt",
+  "delivery:write:set-policy:field:role": "Rolle",
+  "delivery:write:end-absence:title": "Vertretung beenden",
+  "delivery:write:end-absence:field:id": "Vertretung",
   "delivery:write:apply-member-preference:title": "Benachrichtigung für ein Mitglied übernehmen",
   "delivery:write:apply-member-preference:field:userId": "Person",
   "delivery:write:apply-member-preference:field:notificationType": "Benachrichtigungsart",

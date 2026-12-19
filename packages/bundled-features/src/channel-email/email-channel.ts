@@ -16,8 +16,11 @@ import {
   type EmailAttachmentRef,
   fileAttachmentRefSchema,
   MAX_EMAIL_ATTACHMENTS,
+  mergeSender,
   type RenderedMessage,
   renderedPdfAttachmentRefSchema,
+  SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
+  tenantSenderFor,
 } from "../delivery/index.ts";
 import { decryptStoredPii, extensionForResourceContentType } from "../shared/index.ts";
 import { guardEmailMessage } from "./pii-guard.ts";
@@ -240,9 +243,11 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
       variables: message.data ?? {},
       ...(typeof unsubscribeUrl === "string" && { unsubscribeUrl }),
     });
+    // The inbox line must say whom the mail is for before it is opened; the proof keeps what was sent.
+    const substitutePrefix = message.data?.[SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY];
     return {
       html,
-      subject,
+      subject: typeof substitutePrefix === "string" ? `${substitutePrefix}: ${subject}` : subject,
       text,
       ...(fromName !== undefined && { fromName }),
       ...(replyTo !== undefined && { replyTo }),
@@ -287,10 +292,15 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
       if (isReservedInvalidAddress(address)) return { status: "skipped", error: "no_address" };
       const { html, subject, text, attachments, fromName, replyTo } =
         rendered ?? (await renderMessage(message, ctx));
-      // Template-level sender defaults; notify data wins.
+      // Order: notify data, the template, the Verwaltung's own sender, then the app sender.
       const envelope = {
-        ...(fromName && { fromName }),
-        ...(replyTo && { replyTo }),
+        ...mergeSender(
+          {
+            ...(fromName !== undefined && { fromName }),
+            ...(replyTo !== undefined && { replyTo }),
+          },
+          await tenantSenderFor(ctx, message.notificationType),
+        ),
         ...emailEnvelopeFrom(message.data),
       };
       const resolution = await resolveAttachments(

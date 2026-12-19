@@ -7,7 +7,10 @@ import { AUTH_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-email-pa
 import { MFA_EMAIL_CODE_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { ADMIN_RESET_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/admin-reset-mail-en";
 import { PASSKEY_ADDED_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
-import { UNSUBSCRIBE_PAGE_EN } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import {
+  SENDER_TEST_MAIL_EN,
+  UNSUBSCRIBE_PAGE_EN,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { MAIL_CHROME_EN } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { INACTIVITY_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/tenant-inactivity/email-templates";
 import { GDPR_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/user-data-rights/email-templates";
@@ -120,6 +123,7 @@ export async function harvestEnglish(): Promise<EnHarvest> {
   sources.push({ origin: "mail:inactivity", entries: Object.entries(INACTIVITY_MAIL_EN) });
   sources.push({ origin: "mail:chrome", entries: Object.entries(MAIL_CHROME_EN) });
   sources.push({ origin: "mail:unsubscribe", entries: Object.entries(UNSUBSCRIBE_PAGE_EN) });
+  sources.push({ origin: "mail:sender-test", entries: Object.entries(SENDER_TEST_MAIL_EN) });
 
   const entryCountByOrigin: Record<string, number> = {};
   for (const { origin, entries } of sources) {

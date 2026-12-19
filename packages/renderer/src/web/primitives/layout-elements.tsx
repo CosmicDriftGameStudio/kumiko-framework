@@ -466,6 +466,8 @@ export function DefaultGridCell({
       ref={cellRef}
       className={cn(
         "min-w-0 sm:[grid-column:span_var(--grid-span)]",
+        // A facts grid keeps two columns there, so a wide cell takes the explicit row instead.
+        s > 1 && "max-sm:[grid-column:1/-1]",
         hideOnNarrow === true && "max-sm:hidden",
       )}
       style={style}
@@ -534,8 +536,9 @@ export function DefaultText({
         </span>
       );
     default:
+      // pre-line keeps the author's line breaks in read-only detail values (native shows them already).
       return (
-        <span data-testid={testId} {...live}>
+        <span data-testid={testId} {...live} className="whitespace-pre-line">
           {children}
         </span>
       );

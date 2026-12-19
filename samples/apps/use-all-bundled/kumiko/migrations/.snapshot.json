@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T21:29:12.684Z",
+  "generatedAt": "2026-12-19T00:40:57.653Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -213,6 +213,199 @@
         }
       ],
       "source": "unmanaged"
+    },
+    {
+      "tableName": "read_broadcasts",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "subject",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "text",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "link_url",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "link_label",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "scope",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "chosen_tenant_ids",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "reach",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "send_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "state",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "round",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "written_by_user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "last_changed_by_user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "submitted_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "submitted_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "approved_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "approved_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "stopped_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "stopped_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "resumed_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "rejected_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "rejected_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "approval_withdrawn_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "approval_withdrawn_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "cancelled_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "cancelled_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "stop_reason",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "rejection_note",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "recipient_count",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "excluded_json",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [],
+      "source": "unmanaged",
+      "entityEventVersion": 1
     },
     {
       "tableName": "read_cap_counters",
@@ -721,6 +914,88 @@
       ],
       "source": "managed",
       "systemRowsReadable": true,
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_delivery_absences",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "substitute_user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "starts_on",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "ends_on",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "cancelled_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "set_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_delivery_absences_tenant_user_idx",
+          "columns": ["tenant_id", "user_id"]
+        }
+      ],
+      "source": "unmanaged",
       "entityEventVersion": 1
     },
     {
@@ -3545,12 +3820,18 @@
           "name": "set_by_user_id",
           "pgType": "text",
           "notNull": false
+        },
+        {
+          "name": "role",
+          "pgType": "text",
+          "notNull": true,
+          "defaultSql": "''"
         }
       ],
       "indexes": [
         {
           "name": "read_notification_policies_unique",
-          "columns": ["tenant_id", "category", "channel"],
+          "columns": ["tenant_id", "category", "channel", "role"],
           "unique": true
         }
       ],
@@ -6102,6 +6383,72 @@
       "piiSubjectFields": ["name"]
     },
     {
+      "tableName": "store_broadcast_recipients",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "broadcast_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "mail_only",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "result",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "settled_result",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_broadcast_recipients_broadcast_user_unique",
+          "columns": ["broadcast_id", "user_id"],
+          "unique": true
+        },
+        {
+          "name": "store_broadcast_recipients_tenant_state_idx",
+          "columns": ["tenant_id", "state"]
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
       "tableName": "store_cap_reservations",
       "columns": [
         {
@@ -6507,6 +6854,16 @@
           "name": "collected_into_attempt_id",
           "pgType": "uuid",
           "notNull": false
+        },
+        {
+          "name": "on_behalf_of_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "on_behalf_absence_ids",
+          "pgType": "text",
+          "notNull": false
         }
       ],
       "indexes": [
@@ -6525,6 +6882,10 @@
         {
           "name": "store_delivery_attempts_tenant_id_collected_into_idx",
           "columns": ["tenant_id", "collected_into_attempt_id"]
+        },
+        {
+          "name": "store_delivery_attempts_tenant_id_recipient_id_created_at_idx",
+          "columns": ["tenant_id", "recipient_id", "created_at"]
         }
       ],
       "source": "unmanaged"
@@ -6605,6 +6966,70 @@
           "name": "store_delivery_collected_items_attempt_unique",
           "columns": ["delivery_attempt_id"],
           "unique": true
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
+      "tableName": "store_delivery_proofs",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "delivery_attempt_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "recipient_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "notification_type",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "content",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "keep_until",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_delivery_proofs_attempt_unique",
+          "columns": ["delivery_attempt_id"],
+          "unique": true
+        },
+        {
+          "name": "store_delivery_proofs_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "store_delivery_proofs_keep_until_idx",
+          "columns": ["keep_until"]
         }
       ],
       "source": "unmanaged"
@@ -7873,6 +8298,18 @@
         }
       ]
     },
+    "read_broadcasts": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_cap_counters": {
       "policies": [
         {
@@ -7956,6 +8393,18 @@
           "kind": "PERMISSIVE",
           "rolesSql": "PUBLIC",
           "using": "\"tenant_id\" = '00000000-0000-4000-8000-000000000000'::uuid AND NULLIF(current_setting('kumiko.tenant_id', true), '') IS NOT NULL"
+        }
+      ]
+    },
+    "read_delivery_absences": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
         }
       ]
     },
@@ -8597,6 +9046,18 @@
         }
       ]
     },
+    "store_broadcast_recipients": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "store_cap_reservations": {
       "policies": [
         {
@@ -8646,6 +9107,18 @@
       ]
     },
     "store_delivery_collected_items": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "store_delivery_proofs": {
       "policies": [
         {
           "name": "kumiko_tenant_isolation",
@@ -8921,7 +9394,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "6a155f96b2f67159ff267b04626370097ddf2e97a30082a00c5b5c1792f5a713"
+      "fingerprint": "dd60ece12d01d768c6f4cd75a352a2b9876ad0f722c00f98a4436627c7dca3d1"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,

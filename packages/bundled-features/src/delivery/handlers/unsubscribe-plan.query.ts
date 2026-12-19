@@ -69,7 +69,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // skip: the person left every tenant, the link acts on the tenant it was sent from
     if (memberships.length === 0) return null;
     const tenantIds = memberships.map((membership) => membership.tenantId);
-    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds);
+    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds, userId);
     const db = ctx.systemDb.acknowledgeCrossTenant(
       "reads the verified person's own preference rows and address across their own tenants for the unsubscribe page",
     );
@@ -82,7 +82,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // The unsubscribe switches off the whole category, so "already off" needs every notification of
     // it that may use the channel to be off, not just the one in the token.
     const categoryNotifications =
-      catalogCategories(ctx.registry, collectedHours)
+      catalogCategories(ctx.registry)
         .find((info) => info.category === entry.category)
         ?.notifications.filter(({ entry: sibling }) => Object.hasOwn(sibling.channels, channel)) ??
       [];

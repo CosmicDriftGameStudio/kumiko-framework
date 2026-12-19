@@ -161,4 +161,54 @@ describe("r.notification catalog entry", () => {
       ]),
     ).not.toThrow();
   });
+
+  describe("proof and substitute", () => {
+    const withMail: NotificationCatalogEntry = {
+      kind: "alarm",
+      category: "contract",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+    };
+
+    test("a proof with or without keepDays and a substitute register", () => {
+      expect(register({ catalog: { ...withMail, proof: {}, substitute: true } })).not.toThrow();
+      expect(register({ catalog: { ...withMail, proof: { keepDays: 365 } } })).not.toThrow();
+      expect(register({ catalog: { ...security, proof: {} } })).not.toThrow();
+    });
+
+    test.each([0, -3, 1.5, Number.NaN])("proof.keepDays %p is refused", (keepDays) => {
+      expect(register({ catalog: { ...withMail, proof: { keepDays } } })).toThrow(
+        /proof\.keepDays must be a whole number of days above 0/,
+      );
+    });
+
+    test("a proof needs the email channel", () => {
+      expect(register({ catalog: { ...notice, channels: { inApp: "on" }, proof: {} } })).toThrow(
+        /proof keeps the text of a mail, but the channels have no "email"/,
+      );
+    });
+
+    test("a proof is not allowed for marketing", () => {
+      expect(
+        register({
+          catalog: { ...marketing, proof: {} },
+          requiresOptIn: true,
+          unsubscribe: true,
+        }),
+      ).toThrow(/proof is not allowed for kind "marketing"/);
+    });
+
+    test("a substitute is not allowed for security and marketing", () => {
+      expect(register({ catalog: { ...security, substitute: true } })).toThrow(
+        /substitute is not allowed for kind "security"/,
+      );
+      expect(
+        register({
+          catalog: { ...marketing, substitute: true },
+          requiresOptIn: true,
+          unsubscribe: true,
+        }),
+      ).toThrow(/substitute is not allowed for kind "marketing"/);
+    });
+  });
 });

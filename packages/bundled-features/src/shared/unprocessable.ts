@@ -12,8 +12,13 @@ export function unprocessable(
   reason: string,
   i18nKey: string,
   details?: UnprocessableDetails,
+  i18nParams?: Record<string, string | number>,
 ): WriteFailure {
   return writeFailure(
-    new UnprocessableError(reason, details === undefined ? { i18nKey } : { i18nKey, details }),
+    new UnprocessableError(reason, {
+      i18nKey,
+      ...(details !== undefined && { details }),
+      ...(i18nParams !== undefined && { i18nParams }),
+    }),
   );
 }

@@ -2,9 +2,13 @@
 // i18n-parity test. Regenerate when that test reports a drift.
 
 import { authMailEnCatalog } from "./en-catalog-auth-mail.ts";
+import { broadcastsEnCatalog } from "./en-catalog-broadcasts.ts";
 import { channelPushEnCatalog } from "./en-catalog-channel-push.ts";
 import { deliveryEnCatalog } from "./en-catalog-delivery.ts";
+import { deliveryAbsenceEnCatalog } from "./en-catalog-delivery-absence.ts";
 import { deliveryAdminEnCatalog } from "./en-catalog-delivery-admin.ts";
+import { deliveryProofEnCatalog } from "./en-catalog-delivery-proof.ts";
+import { deliverySenderEnCatalog } from "./en-catalog-delivery-sender.ts";
 import { documentDesignerEnCatalog } from "./en-catalog-document-designer.ts";
 import { featureNamespacedEnCatalog } from "./en-catalog-feature-namespaced.ts";
 import { inboundMailEnCatalog } from "./en-catalog-inbound-mail.ts";
@@ -24,6 +28,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   ...inboundMailEnCatalog,
   ...deliveryEnCatalog,
   ...deliveryAdminEnCatalog,
+  ...broadcastsEnCatalog,
+  ...deliveryAbsenceEnCatalog,
+  ...deliveryProofEnCatalog,
+  ...deliverySenderEnCatalog,
   ...channelPushEnCatalog,
   "audit.errors.systemScopeRequiresSystemAdmin": "Only SystemAdmin may read system events.",
   "audit.log.col.actor": "Actor",

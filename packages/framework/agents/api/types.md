@@ -3750,6 +3750,7 @@ type MaxPerTenantOptions = {
 type NotificationChannelDefault = "on" | "off";
 type NotificationDataFn = (result: SaveContext) => Record<string, unknown>;
 type NotificationRecipientFn = (result: SaveContext) => string | string[] | { tenant: string; } | null;
+type NotificationSender = "tenant" | "platform";
 type PluralForms = {
   zero?: string;
   one?: string;

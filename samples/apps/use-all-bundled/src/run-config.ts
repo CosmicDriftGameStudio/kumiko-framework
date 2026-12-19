@@ -25,6 +25,7 @@ import {
 import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { createBillingFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
+import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
 import { createCapOverviewFeature } from "@cosmicdrift/kumiko-bundled-features/cap-overview";
 import { createChannelDiscordFeature } from "@cosmicdrift/kumiko-bundled-features/channel-discord";
@@ -210,6 +211,7 @@ export const APP_FEATURES = [
     collectedMailLinkFor: (target) => `${SAMPLE_APP_ORIGIN}/${target.screenId}`,
   }),
   createChannelInAppFeature(),
+  createBroadcastsFeature(),
   createChannelEmailFeature({
     transport: emailOutbox,
     resolveEmail: async () => "smoke@use-all-bundled.local",

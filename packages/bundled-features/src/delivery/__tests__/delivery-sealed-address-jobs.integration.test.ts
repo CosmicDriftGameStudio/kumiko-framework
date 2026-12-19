@@ -92,6 +92,7 @@ function jobContext(
   const base = harness.buildJobContext(runner);
   const ctx: JobContext = {
     ...base,
+    finalAttempt: true,
     obs: { ...base.obs, log },
     // The harness job context carries a cipher; a job without one must really have none.
     services: {

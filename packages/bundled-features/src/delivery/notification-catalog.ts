@@ -6,10 +6,9 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type DeliveryMode,
-  offersCollectedMail,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
-import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { DEFAULT_PROOF_KEEP_DAYS, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import {
@@ -18,6 +17,7 @@ import {
   type TeamDefault,
   weakestMode,
 } from "./effective-delivery-mode.ts";
+import { resolveDefaultForRoles } from "./role-default.ts";
 
 export const CATEGORY_PREFERENCE_PREFIX = "category:";
 export const IN_APP_CHANNEL_NAME = "inApp";
@@ -64,6 +64,12 @@ export function isChannelAllowedByCatalog(
   channel: string,
 ): boolean {
   return Object.hasOwn(entry.channels, channel);
+}
+
+// Undefined for a notification that keeps no proof.
+export function proofKeepDaysOf(entry: NotificationCatalogEntry): number | undefined {
+  if (entry.proof === undefined) return undefined;
+  return entry.proof.keepDays ?? DEFAULT_PROOF_KEEP_DAYS;
 }
 
 // Only security overrides an opt-out or an address unsubscribe, whatever priority the caller sends.
@@ -184,7 +190,10 @@ export function supportsCollected(
     hours.length > 0 &&
     channelName === EMAIL_CHANNEL_NAME &&
     entry.kind === "notice" &&
-    offersCollectedMail(entry.kind, Object.keys(entry.channels)) &&
+    entry.proof === undefined &&
+    // Where the mask shows a per-channel row with mail: a mail channel next to another channel.
+    Object.keys(entry.channels).includes(EMAIL_CHANNEL_NAME) &&
+    Object.keys(entry.channels).some((channel) => channel !== EMAIL_CHANNEL_NAME) &&
     entry.timeToLiveMinutes >= collectedMinLifetimeMinutes(hours)
   );
 }
@@ -198,9 +207,7 @@ export function teamDefaultFor(
   if (channelName !== EMAIL_CHANNEL_NAME || (entry.kind !== "notice" && entry.kind !== "alarm")) {
     return undefined;
   }
-  const policy = policies.find(
-    (row) => row.category === entry.category && row.channel === channelName,
-  );
+  const policy = resolveDefaultForRoles(policies, entry.category, channelName, []);
   return policy === undefined ? undefined : { mode: policy.mode, locked: policy.locked };
 }
 

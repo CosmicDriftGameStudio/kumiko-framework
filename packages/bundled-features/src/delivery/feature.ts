@@ -4,11 +4,11 @@ import {
   defineFeature,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
+import { registerAbsenceScreens } from "./absence-screens.ts";
 import { registerDeliveryAdminScreens } from "./admin-screens.ts";
 import { rememberConnectionNameChannel } from "./attempt-log.ts";
 import { attemptRowWrite, feedbackRowChange } from "./attempt-log-projection.ts";
-import { resolveAttemptLogRetentionDays, runAttemptLogRetention } from "./attempt-log-retention.ts";
+import { pruneDeliveryHistory, resolveAttemptLogRetentionDays } from "./attempt-log-retention.ts";
 import { registerCollectedMail, resolveCollectedMailHours } from "./collected-mail.ts";
 import {
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
@@ -24,11 +24,16 @@ import {
   deliveryAttemptFeedbackSchema,
   deliveryAttemptSchema,
 } from "./events.ts";
+import { absenceDefaultsQuery } from "./handlers/absence-defaults.query.ts";
+import { absenceOptionsQuery } from "./handlers/absence-options.query.ts";
+import { absencesQuery } from "./handlers/absences.query.ts";
 import { createAddressBlocksQuery } from "./handlers/address-blocks.query.ts";
 import { createAddressHistoryQuery } from "./handlers/address-history.query.ts";
 import { applyAttemptFeedbackWrite } from "./handlers/apply-attempt-feedback.write.ts";
 import { applyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
 import { attemptsByKeysQuery } from "./handlers/attempts-by-keys.query.ts";
+import { createAbsenceWrite } from "./handlers/create-absence.write.ts";
+import { endAbsenceWrite } from "./handlers/end-absence.write.ts";
 import { holdDeliveryWrite } from "./handlers/hold-delivery.write.ts";
 import { holdOptionsQuery } from "./handlers/hold-options.query.ts";
 import { holdsQuery } from "./handlers/holds.query.ts";
@@ -57,11 +62,15 @@ import { DELIVERY_I18N } from "./i18n.ts";
 import { deliveryRenderJob, deliverySendJob } from "./jobs.ts";
 import type { DeliveryFeatureOptions } from "./options.ts";
 import { notificationSettingsScreen, teamNotificationSettingsScreen } from "./screens.ts";
+import { registerSenderSettings } from "./sender-feature.ts";
 import {
+  deliveryAbsenceEntity,
+  deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryAttemptsTableMeta,
   deliveryHoldEntity,
   deliveryHoldsTable,
+  deliveryProofsTableMeta,
   deliveryWithdrawalEntity,
   deliveryWithdrawalsTable,
   notificationAddressBlockEntity,
@@ -75,7 +84,7 @@ import {
 } from "./tables.ts";
 
 const ATTEMPT_LOG_RETENTION_ESCAPE_HATCH_REASON =
-  "prunes delivery attempt events and log rows of every tenant";
+  "prunes delivery attempt events, log rows and proof texts of every tenant";
 
 export function createDeliveryFeature(options?: DeliveryFeatureOptions): FeatureDefinition {
   const resolvedAccess = options?.access ?? access.admin;
@@ -111,6 +120,11 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.storeTable(deliveryAttemptsTableMeta, {
       reason: "read_side.delivery_attempt_log_entityless_projection",
     });
+    // No entity either: the sealed text of a proof has no stream, the attempt's own stream carries the history.
+    r.storeTable(deliveryProofsTableMeta, {
+      reason: "read_side.delivery_proof_sealed_text_without_event_stream",
+    });
+    r.entity({ ...deliveryAbsenceEntity, backingTable: deliveryAbsencesTable });
     registerCollectedMail(r, collectedMailHours, options?.collectedMailLinkFor);
 
     // Events-only projection source: "deliveryAttempt" is the aggregate-
@@ -226,29 +240,14 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       handler: deliverySendJob,
     });
 
-    if (attemptLogRetentionDays !== undefined) {
-      r.job({
-        name: DeliveryJobNames.attemptLogRetention,
-        trigger: { maintenance: true },
-        concurrency: "skip",
-        escapeHatch: { reason: ATTEMPT_LOG_RETENTION_ESCAPE_HATCH_REASON, grants: ["unsafeRaw"] },
-        handler: async (_payload, ctx) => {
-          const db = ctx.db.unsafeRawAllTenants();
-          try {
-            const pruned = await runAttemptLogRetention(db, {
-              olderThanDays: attemptLogRetentionDays,
-              registry: ctx.registry,
-            });
-            ctx.obs.log.info("delivery attempt log pruned", pruned);
-          } catch (error) {
-            if (!(error instanceof ConsumerLagError)) throw error;
-            ctx.obs.log.warn("delivery attempt log retention postponed: an event consumer lags", {
-              consumer: error.laggingConsumer,
-            });
-          }
-        },
-      });
-    }
+    // Also registered with the attempt log kept for good: the sealed texts of proofs still expire.
+    r.job({
+      name: DeliveryJobNames.attemptLogRetention,
+      trigger: { maintenance: true },
+      concurrency: "skip",
+      escapeHatch: { reason: ATTEMPT_LOG_RETENTION_ESCAPE_HATCH_REASON, grants: ["unsafeRaw"] },
+      handler: (_payload, ctx) => pruneDeliveryHistory(ctx, attemptLogRetentionDays),
+    });
     const handlers = {
       setPreference: r.writeHandler(setPreferenceWrite),
       setPolicy: r.writeHandler(setPolicyWrite),
@@ -264,6 +263,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       holdDelivery: r.writeHandler(holdDeliveryWrite),
       releaseHold: r.writeHandler(releaseHoldWrite),
       withdraw: r.writeHandler(withdrawWrite),
+      createAbsence: r.writeHandler(createAbsenceWrite),
+      endAbsence: r.writeHandler(endAbsenceWrite),
     };
     const queries = {
       log: r.queryHandler({ ...logQuery, access: { roles: resolvedAccess } }),
@@ -278,10 +279,15 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       holds: r.queryHandler(holdsQuery),
       addressHistory: r.queryHandler(createAddressHistoryQuery(resolvedAccess)),
       holdOptions: r.queryHandler(holdOptionsQuery),
+      absences: r.queryHandler(absencesQuery),
+      absenceOptions: r.queryHandler(absenceOptionsQuery),
+      absenceDefaults: r.queryHandler(absenceDefaultsQuery),
     };
 
     r.screen(notificationSettingsScreen);
     r.screen(teamNotificationSettingsScreen);
+    registerSenderSettings(r);
+    registerAbsenceScreens(r);
     registerDeliveryAdminScreens(r, { access: resolvedAccess, adminArea: deliveryLogAdminArea });
 
     r.translations({ keys: DELIVERY_I18N });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { NotificationCatalogEntry } from "@cosmicdrift/kumiko-types/config";
 import { DELIVERY_MODES, type DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
-import { DEFAULT_COLLECTED_MAIL_HOURS } from "../constants.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS, DEFAULT_PROOF_KEEP_DAYS } from "../constants.ts";
 import type { NotificationPolicyRow } from "../db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
 import { effectiveDeliveryMode } from "../effective-delivery-mode.ts";
@@ -14,6 +14,7 @@ import {
   isExpired,
   overridesOptOut,
   preferenceTypeNamesFor,
+  proofKeepDaysOf,
 } from "../notification-catalog.ts";
 
 const NAME = "app:notify:thing";
@@ -363,5 +364,14 @@ describe("catalogDeliveryMode with the app's own collection hours", () => {
     const twentyTwo = { ...entry("notice"), timeToLiveMinutes: 22 * 60 };
     expect(modeFor([9, 15], twentyTwo)).toBe("collected");
     expect(modeFor([9], twentyTwo)).toBe("immediate");
+  });
+});
+
+describe("proofKeepDaysOf", () => {
+  test("is undefined without proof, 3 years by default and the entry's own keepDays otherwise", () => {
+    expect(proofKeepDaysOf(entry("notice"))).toBeUndefined();
+    expect(proofKeepDaysOf({ ...entry("notice"), proof: {} })).toBe(DEFAULT_PROOF_KEEP_DAYS);
+    expect(DEFAULT_PROOF_KEEP_DAYS).toBe(1096);
+    expect(proofKeepDaysOf({ ...entry("notice"), proof: { keepDays: 400 } })).toBe(400);
   });
 });

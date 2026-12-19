@@ -11,7 +11,6 @@ import {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
-import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { preferenceFieldsOfMode } from "../effective-delivery-mode.ts";
 import {
   isPreparedPreference,
@@ -101,8 +100,7 @@ export const setPreferenceWrite = defineWriteHandler({
     "Sets one notification type and channel combination for the calling user, either in the current tenant or in all their tenants at once, where either side may be the wildcard * as a catch-all; use it when a user changes their own notification settings.",
   systemScope: true,
   handler: async (event, ctx) => {
-    const collectedHours = collectedMailHoursOf(ctx.registry);
-    const prepared = prepareMemberPreference(ctx.registry, event.payload, collectedHours);
+    const prepared = prepareMemberPreference(ctx.registry, event.payload);
     if (!isPreparedPreference(prepared)) return prepared;
     const { id: userId, tenantId } = event.user;
     const { scope, tenantIds } = event.payload;

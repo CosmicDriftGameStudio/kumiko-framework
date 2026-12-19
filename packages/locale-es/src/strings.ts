@@ -2,7 +2,11 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
+import { broadcastsEs } from "./broadcasts";
+import { deliveryAbsenceEs } from "./delivery-absence";
 import { deliveryAdminEs } from "./delivery-admin";
+import { deliveryProofEs } from "./delivery-proof";
+import { deliverySenderEs } from "./delivery-sender";
 import { deviceListEs } from "./device-list";
 import { notificationSettingsEs } from "./notification-settings";
 import { notificationsNativeEs } from "./notifications-native";
@@ -10,7 +14,11 @@ import { notificationsNativeEs } from "./notifications-native";
 export const localeEsBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeEs,
   ...deviceListEs,
+  ...deliverySenderEs,
   ...deliveryAdminEs,
+  ...broadcastsEs,
+  ...deliveryAbsenceEs,
+  ...deliveryProofEs,
   ...notificationSettingsEs,
   "account-security:nav.accountSecurity": "Cuenta y seguridad",
   "branding:entity:__config-edit__:field:accentColor": "Color de acento",
@@ -1998,6 +2006,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Recibes este correo al instante porque es urgente. Todo lo demás sobre «{topic}» llega reunido.",
   "mail.footerNote.reasonCollected":
     "Recibes este correo porque tus notificaciones llegan reunidas en un solo correo a horas fijas. En la aplicación, cada notificación sigue apareciendo al instante.",
+  "mail.footerNote.reasonSubstitute": "Recibes este correo porque sustituyes a {name}.",
+  "mail.footerNote.reasonSubstituteNoName": "Recibes este correo porque sustituyes a alguien.",
   "mail.collected.subjectOne": "1 notificación nueva en {workspace}",
   "mail.collected.subjectMany": "{count} notificaciones nuevas en {workspace}",
   "mail.collected.introOne":
@@ -4043,6 +4053,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-policy:field:channel": "Canal",
   "delivery:write:set-policy:field:mode": "Entrega",
   "delivery:write:set-policy:field:locked": "Bloqueado para todos",
+  "delivery:write:set-policy:field:role": "Rol",
+  "delivery:write:end-absence:title": "Terminar una suplencia",
+  "delivery:write:end-absence:field:id": "Suplencia",
   "delivery:write:apply-member-preference:title":
     "Aplicar una preferencia de notificación a un miembro",
   "delivery:write:apply-member-preference:field:userId": "Persona",

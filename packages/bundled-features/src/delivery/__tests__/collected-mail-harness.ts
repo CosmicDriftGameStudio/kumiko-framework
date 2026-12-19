@@ -3,7 +3,9 @@ import {
   createSystemUser,
   type FeatureDefinition,
   type JobContext,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import {
   setupTestStack,
@@ -11,6 +13,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -29,6 +32,7 @@ import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import {
+  deliveryAbsencesTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
   notificationPoliciesTable,
@@ -49,7 +53,11 @@ export const DEADLINES_CATEGORY_TEXTS = {
   "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
 } as const;
 
-export type CollectedMailStack = { readonly stack: TestStack; readonly service: DeliveryService };
+export type CollectedMailStack = {
+  readonly stack: TestStack;
+  readonly service: DeliveryService;
+  readonly configFor: (tenantId: TenantId) => ConfigAccessor;
+};
 
 export async function setupCollectedMailStack(options: {
   readonly probe: FeatureDefinition;
@@ -59,6 +67,7 @@ export async function setupCollectedMailStack(options: {
 }): Promise<CollectedMailStack> {
   configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
   let service: DeliveryService | undefined;
+  let configFor: CollectedMailStack["configFor"] | undefined;
   const stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -74,18 +83,22 @@ export async function setupCollectedMailStack(options: {
       options.probe,
     ],
     extraContext: (deps) => {
+      const configResolver = createConfigResolver();
+      const configAccessorFactory = createConfigAccessorFactory(deps.registry, configResolver);
+      const tenantConfigFor = (tenantId: TenantId) =>
+        configAccessorFactory({
+          user: { id: createSystemUser(tenantId).id, tenantId },
+          db: createTenantDb({ db: deps.db, tenantId }),
+        });
       const ctx = createDeliveryTestContext(deps, {
+        tenantConfigFor,
         jobRunner: createRecordingJobRunner(options.queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
         idempotencyRedis: deps.redis,
         ...options.delivery,
       });
       service = scopedForTest(ctx.deliveryService);
-      const resolver = createConfigResolver();
-      return {
-        ...ctx,
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
-      };
+      configFor = tenantConfigFor;
+      return { ...ctx, configResolver, configAccessorFactory };
     },
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
@@ -97,21 +110,25 @@ export async function setupCollectedMailStack(options: {
     notificationPoliciesTable,
     notificationAddressOptOutsTable,
     notificationAddressBlocksTable,
+    deliveryAbsencesTable,
     inAppMessagesTable,
   });
   await seedAuthMailTemplates(stack);
-  if (service === undefined) throw new Error("delivery service was not built");
-  return { stack, service };
+  if (service === undefined || configFor === undefined) {
+    throw new Error("delivery service was not built");
+  }
+  return { stack, service, configFor };
 }
 
 export function collectedMailJobContext(
-  { stack, service }: CollectedMailStack,
+  { stack, service, configFor }: CollectedMailStack,
   options: Omit<Parameters<typeof createDeliveryJobContext>[0], "stack">,
 ): JobContext {
   const systemUser = createSystemUser(options.tenantId);
   return {
     ...createDeliveryJobContext({ stack, ...options }),
     systemUser,
+    config: configFor(options.tenantId),
     // Reads Date.now() so setSystemTime moves the tenant clock too.
     tz: createTzContext({
       tenant: "Europe/Berlin",

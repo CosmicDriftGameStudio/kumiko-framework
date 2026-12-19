@@ -23,6 +23,7 @@ import {
   UNSUBSCRIBE_SECRET,
 } from "./auth-constants";
 import { seedTasks } from "./seed";
+import { seedBroadcasts } from "./seed-broadcasts";
 import { seedDeliveryAdmin } from "./seed-delivery-admin";
 import { seedLiveChanges } from "./seed-live-changes";
 import { seedNotices } from "./seed-notices";
@@ -47,6 +48,7 @@ await runDevApp({
     seedPrintEditorTenants,
     seedNotices,
     seedDeliveryAdmin,
+    seedBroadcasts,
     seedLiveChanges,
     seedPlanTerms,
   ],
