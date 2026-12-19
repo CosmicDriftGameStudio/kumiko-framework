@@ -52,6 +52,7 @@ function category(id: string, overrides: Partial<TeamSettingsCategory> = {}): Te
     hintKey: `cat.${id}.hint`,
     whenUnreadPossible: true,
     collectedPossible: false,
+    plainSwitch: false,
     defaultMode: "never",
     policy: null,
     lockedForAll: false,
@@ -232,6 +233,48 @@ describe("TeamNotificationSettingsScreen", () => {
       locked: true,
       role: "",
     });
+  });
+
+  test("a category that is a switch on the own page is a switch here, and writes immediate or never", async () => {
+    const { writes, user } = mount([
+      category("digest", {
+        plainSwitch: true,
+        whenUnreadPossible: false,
+        policy: { mode: "collected", locked: true, setBy: { kind: "removed" } },
+        deviating: { total: 1, people: [person(0)] },
+      }),
+    ]);
+    await screen.findByText("Weekly summary");
+    expect(screen.queryByTestId("combobox-team-digest-email")).toBeNull();
+    const toggle = screen.getByRole("switch", { name: "Weekly summary: Email" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Whoever chose “On” keeps it\./)).toBeTruthy();
+    expect(screen.getByText("1 of 8 has chosen more: Person 0 “Off”")).toBeTruthy();
+
+    await user.click(toggle);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: "never",
+      locked: true,
+      role: "",
+    });
+    await screen.findByText(/as “Off”, and nobody can choose less/);
+
+    await user.click(screen.getByRole("switch", { name: "Weekly summary: Email" }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.payload).toMatchObject({ mode: "immediate", locked: true });
+  });
+
+  test("a category with a choice of four stays a list and says Immediately", async () => {
+    mount([
+      category("digest", {
+        policy: { mode: "immediate", locked: true, setBy: { kind: "removed" } },
+      }),
+    ]);
+    await screen.findByTestId("combobox-team-digest-email");
+    expect(screen.getByText(/Whoever chose “Immediately” keeps it\./)).toBeTruthy();
   });
 
   test("a row stays locked until it shows the saved value, so a quick second click cannot undo the first", async () => {

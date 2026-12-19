@@ -143,6 +143,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-log.title": { en: "Delivery log" },
   "delivery:nav.deliveryLog": { en: "Delivery" },
   "delivery.notification.collected-mail": { en: "Combined email" },
+  "delivery.notification.sender-test": { en: "Test email" },
   "delivery.log.col.createdAt": { en: "Time" },
   "delivery.log.col.tenantId": { en: "Workspace" },
   "delivery.log.col.type": { en: "Message" },
@@ -206,7 +207,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
   },
   "delivery.settings.modeHint.collectedList": {
-    en: "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
+    en: "Everything new arrives together in one email, at {times}. Anything that cannot wait still arrives right away.",
   },
   "delivery.error.collectedAt": { en: "In the next combined email: {when}" },
   "delivery.error.collected_into_unknown": { en: "Sent in a combined email" },

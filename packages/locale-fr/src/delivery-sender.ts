@@ -23,9 +23,10 @@ export const deliverySenderFr: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Envoie un e-mail à votre propre adresse seulement. Enregistrez d'abord : le bouton agit sur ce qui est enregistré.",
   "delivery.sender.test.button": "E-mail de test pour moi",
-  "delivery.sender.test.sent": "Envoyé à votre adresse.",
+  "delivery.sender.test.sent":
+    "Envoyé à votre adresse. Rien reçu ? Regardez aussi dans le dossier spam.",
   "delivery.sender.test.sentReply":
-    "Envoyé à votre adresse. Répondez-y : la réponse doit arriver à {value}.",
+    "Envoyé à votre adresse. Répondez-y : la réponse doit arriver à {value}. Rien reçu ? Regardez aussi dans le dossier spam.",
   "delivery.sender.error.tooLong": "C'est trop long",
   "delivery.sender.error.controlCharacter": "Une seule ligne, sans saut de ligne",
   "delivery.sender.error.containsAddress": "Le nom ne doit contenir ni adresse ni @",

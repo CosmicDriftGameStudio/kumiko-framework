@@ -2,6 +2,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { isInstantCategory } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { collectionScheduleOf } from "../collected-mail-hours.ts";
@@ -195,6 +196,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         hintKey: `delivery.category.${item.category}.hint`,
         whenUnreadPossible: item.info.whenUnreadChannels.includes(EMAIL_CHANNEL_NAME),
         collectedPossible: item.info.collectedChannels.includes(EMAIL_CHANNEL_NAME),
+        plainSwitch: !isInstantCategory(item.info),
         policy:
           item.policy === undefined
             ? null

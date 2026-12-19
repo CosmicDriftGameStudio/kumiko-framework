@@ -54,6 +54,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.category.token-alerts.hint":
     "A warning when an access token is refused many times in an hour.",
   "delivery.notification.collected-mail": "Combined email",
+  "delivery.notification.sender-test": "Test email",
   "delivery.log.col.createdAt": "Time",
   "delivery.log.col.error": "Reason",
   "delivery.status.queued": "Waiting",
@@ -141,7 +142,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.collected":
     "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
   "delivery.settings.modeHint.collectedList":
-    "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
+    "Everything new arrives together in one email, at {times}. Anything that cannot wait still arrives right away.",
   "delivery.settings.collectedNext": "Next combined email: {when}",
   "delivery.settings.collectedLast": "Last combined email: {when}",
   "delivery.settings.timesAnd": "and",

@@ -815,7 +815,7 @@ describe("NotificationSettingsScreen", () => {
       const option = await screen.findByTestId(`${ACTION_EMAIL}-option-collected`);
       expect(option.textContent).toContain("Together in one email");
       expect(option.textContent).toMatch(
-        /Everything new arrives together in one email, at 9:00\sAM and 3:00\sPM\. Urgent things still arrive right away\./,
+        /Everything new arrives together in one email, at 9:00\sAM and 3:00\sPM\. Anything that cannot wait still arrives right away\./,
       );
       await user.keyboard("{Escape}");
       await user.click(screen.getByTestId("combobox-notification-reminder-email"));

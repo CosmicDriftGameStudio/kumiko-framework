@@ -36,7 +36,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.collected":
     "Alles Neue dazu kommt zusammen in einer E-Mail, um {times} Uhr. Gibt es nichts Neues, kommt keine E-Mail. Was du bis dahin gelesen hast, steht nicht mehr drin. Als dringend gekennzeichnete Mitteilungen kommen weiter sofort.",
   "delivery.settings.modeHint.collectedList":
-    "Alles Neue kommt zusammen in einer E-Mail, um {times} Uhr. Dringendes kommt weiter sofort.",
+    "Alles Neue kommt zusammen in einer E-Mail, um {times} Uhr. Besonders Eiliges kommt weiter sofort.",
   "delivery.settings.collectedNext": "Nächste gesammelte E-Mail: {when}",
   "delivery.settings.collectedLast": "Letzte gesammelte E-Mail: {when}",
   "delivery.settings.timesAnd": "und",

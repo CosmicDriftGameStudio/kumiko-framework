@@ -4,10 +4,11 @@ import {
   DELIVERY_MODES,
   type DeliveryMode,
   isDeliveryMode,
+  isOn,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
 import { DeliveryQueries } from "./public-names.ts";
-import { useModeLabel } from "./settings-controls.tsx";
+import { useCategoryModeLabel, useModeLabel } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";
 import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
 import { TeamCollectedExplainer, TeamExplainerSection } from "./team-explainer.tsx";
@@ -191,7 +192,7 @@ function TeamRowTopic({
 }): ReactNode {
   const t = useTranslation();
   const { Text } = usePrimitives();
-  const modeLabel = useModeLabel();
+  const modeLabel = useCategoryModeLabel();
   const lockSentence = category.lockedForAll
     ? t("delivery.team.lockedForAll")
     : t("delivery.team.lockedApplies", { count: memberCount });
@@ -208,7 +209,7 @@ function TeamRowTopic({
       <div className="flex flex-wrap items-baseline gap-x-1">
         <Text variant="muted">
           {locked
-            ? `${t(category.hintKey)} ${lockSentence} ${t("delivery.team.keepsMode", { mode: modeLabel("immediate") })}`
+            ? `${t(category.hintKey)} ${lockSentence} ${t("delivery.team.keepsMode", { mode: modeLabel(category, "immediate") })}`
             : t(category.hintKey)}
         </Text>
         <DeviatingPeople category={category} memberCount={memberCount} />
@@ -330,21 +331,32 @@ function TeamRow({
             label={`${label}: ${columnEmail}`}
             hideLabel
           >
-            <Input
-              kind="select"
-              id={`team-${category.category}-email`}
-              name={`team-${category.category}-email`}
-              display="dropdown"
-              value={mode}
-              disabled={busy || lockedForAll || nobodyInRole}
-              options={modes.map((candidate) => ({
-                value: candidate,
-                label: modeLabel(candidate),
-              }))}
-              onChange={(value) => {
-                if (isDeliveryMode(value)) void onSave(category, value, locked);
-              }}
-            />
+            {category.plainSwitch ? (
+              <Input
+                kind="boolean"
+                id={`team-${category.category}-email`}
+                name={`team-${category.category}-email`}
+                value={isOn(mode)}
+                disabled={busy || lockedForAll || nobodyInRole}
+                onChange={(on) => void onSave(category, on ? "immediate" : "never", locked)}
+              />
+            ) : (
+              <Input
+                kind="select"
+                id={`team-${category.category}-email`}
+                name={`team-${category.category}-email`}
+                display="dropdown"
+                value={mode}
+                disabled={busy || lockedForAll || nobodyInRole}
+                options={modes.map((candidate) => ({
+                  value: candidate,
+                  label: modeLabel(candidate),
+                }))}
+                onChange={(value) => {
+                  if (isDeliveryMode(value)) void onSave(category, value, locked);
+                }}
+              />
+            )}
           </Field>
         </div>
       </div>
@@ -372,13 +384,16 @@ function DeviatingPeople({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const modeLabel = useModeLabel();
+  const modeLabel = useCategoryModeLabel();
   const { Text, Button } = usePrimitives();
   const [expanded, setExpanded] = useState(false);
   const { total, people } = category.deviating;
   if (total === 0) return null;
   const listed = people.map((person) =>
-    t("delivery.team.personChoice", { name: person.displayName, mode: modeLabel(person.ownMode) }),
+    t("delivery.team.personChoice", {
+      name: person.displayName,
+      mode: modeLabel(category, person.ownMode),
+    }),
   );
   const more = total - people.length;
   // Under a fixed default only stronger choices still count, so the number drops; the words say why.

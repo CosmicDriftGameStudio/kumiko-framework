@@ -667,6 +667,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Guardado: {stored}. El campo usa ahora {currency}; un importe nuevo se guarda en {currency}.",
   "delivery.notification.collected-mail": "Correo reunido",
+  "delivery.notification.sender-test": "Correo de prueba",
   "delivery.log.col.createdAt": "Hora",
   "delivery.log.col.error": "Motivo",
   "delivery.status.queued": "En espera",
