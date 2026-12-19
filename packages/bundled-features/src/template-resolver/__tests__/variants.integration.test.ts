@@ -375,6 +375,31 @@ describe("template-resolver :: variants", () => {
     expectErrorIncludes(error, "variables_inherited_from_base");
   });
 
+  test("a regional locale lists the variant of its language before the fallback locale", async () => {
+    const slug = `${BASE}:regional`;
+    for (const locale of ["en", LOCALE]) {
+      await seedSystemTemplate(stack.db, {
+        slug,
+        kind: "document-pdf",
+        locale,
+        content: BASE_CONTENT,
+        contentFormat: "html",
+        meta: { variantOf: BASE },
+        variableSchema: VARIABLE_SCHEMA,
+      });
+    }
+    const localeFor = async (locale: string) =>
+      (
+        await stack.http.queryOk<Variant[]>(
+          TemplateResolverQueries.variants,
+          { baseSlug: BASE, locale },
+          admin,
+        )
+      ).find((variant) => variant.slug === slug)?.locale;
+    expect(await localeFor("en-US")).toBe("en");
+    expect(await localeFor("fr-FR")).toBe(LOCALE);
+  });
+
   test("a variant follows a base that gains a required variable: patch-draft re-syncs, publish gates on it", async () => {
     const created = await stack.http.writeOk<Created>(
       TemplateResolverHandlers.createVariant,

@@ -59,12 +59,13 @@ export function fileRefIdFromUploadReply(status: number, json: unknown): string 
   const handle = propertyOf(json, "handle");
   if (status < 200 || status >= 300 || typeof id !== "string") {
     // The upload route answers flat ({ error: "…", code }); the auth layer in front of it nests the
-    // same fields ({ error: { message, code } }), e.g. when the session has ended.
+    // same fields ({ error: { message, code } }), e.g. when the session has ended. Its i18nKey is left
+    // out: most of those keys have no text in the client, and the field would show the key itself.
     const error = propertyOf(json, "error");
     const source = typeof error === "string" ? json : error;
     const message = typeof error === "string" ? error : propertyOf(error, "message");
     const code = propertyOf(source, "code");
-    const i18nKey = propertyOf(source, "i18nKey");
+    const i18nKey = propertyOf(json, "i18nKey");
     throw typeof message === "string"
       ? new FileUploadFailedError(
           message,

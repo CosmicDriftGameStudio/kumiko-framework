@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildFileUploadFormData, fileRefIdFromUploadReply } from "../file-upload.ts";
 import { isSessionEndedCause } from "../session/session-ended.tsx";
+import { uploadErrorKey } from "../upload-error-key.ts";
 
 describe("buildFileUploadFormData", () => {
   const file = new File(["x"], "a.png", { type: "image/png" });
@@ -53,6 +54,17 @@ describe("fileRefIdFromUploadReply", () => {
     };
     expect(isSessionEndedCause(refusalOf(401, flat))).toBe(true);
     expect(isSessionEndedCause(refusalOf(401, nested))).toBe(true);
+  });
+
+  test("a nested refusal shows the general text, never the server's key", () => {
+    const nested = {
+      error: {
+        code: "session_invalid",
+        message: "session revoked",
+        i18nKey: "auth.errors.sessionInvalid",
+      },
+    };
+    expect(uploadErrorKey(refusalOf(401, nested))).toBe("kumiko.widget.upload.error");
   });
 
   test("a nested refusal that is not about the session does not end it", () => {

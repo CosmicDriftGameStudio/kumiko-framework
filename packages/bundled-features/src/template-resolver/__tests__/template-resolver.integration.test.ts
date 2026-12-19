@@ -711,6 +711,7 @@ describe("template-resolver :: resolveLayout", () => {
     await layout("rl-2", TENANT_A, "tenant", "es", { content: "tenant-es" });
     expect((await api.resolveLayout(layoutArgs("rl-2", "es"))).content).toBe("tenant-es");
     expect((await api.resolveLayout(layoutArgs("rl-2", "fr"))).content).toBe("tenant-fallback");
+    expect((await api.resolveLayout(layoutArgs("rl-2", "es-MX"))).content).toBe("tenant-es");
   });
 
   test("without a tenant row the system layout is used in any locale", async () => {
