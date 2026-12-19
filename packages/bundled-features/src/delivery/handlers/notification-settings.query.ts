@@ -29,7 +29,6 @@ import {
 } from "../notification-settings-view.ts";
 import { readOwnEmail } from "../own-address.ts";
 import { notificationAddressBlocksTable, notificationPreferencesTable } from "../tables.ts";
-import { DeliveryChannels } from "../web/public-names.ts";
 
 export const notificationSettingsQuery = defineQueryHandler({
   name: "notification-settings",
@@ -137,7 +136,6 @@ export const notificationSettingsQuery = defineQueryHandler({
       categories,
       always,
       appHasInbox: appHasChannel(ctx.registry, IN_APP_CHANNEL_NAME),
-      appHasPush: appHasChannel(ctx.registry, DeliveryChannels.push),
       collectedMail: await collectedMailByTenant({
         db: prefDb,
         registry: ctx.registry,

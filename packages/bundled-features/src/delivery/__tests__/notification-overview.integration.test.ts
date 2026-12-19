@@ -20,9 +20,15 @@ import type {
   NotificationSettingsResult,
   SetPreferenceResult,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
+import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
+import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
+import { createChannelPushFeature, createInMemoryPushTransport } from "../../channel-push/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { createJobsFeature } from "../../jobs/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
@@ -176,6 +182,15 @@ beforeAll(async () => {
       createUserFeature(),
       createTenantFeature(),
       createDeliveryFeature(),
+      createChannelInAppFeature(),
+      createChannelEmailFeature({
+        transport: createInMemoryTransport(),
+        resolveEmail: async () => null,
+      }),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createJobsFeature(),
+      createChannelPushFeature({ transport: createInMemoryPushTransport() }),
       probe,
     ],
   });
@@ -506,7 +521,7 @@ describe("setPreference for all memberships", () => {
       .find((c) => c.category === "updates")
       ?.perTenant[0]?.channels.find((c) => c.channel === "email");
     expect(email).toMatchObject({ locked: true, teamDefault: "when-unread" });
-    expect(seen).toMatchObject({ appHasInbox: false, appHasPush: false });
+    expect(seen.appHasInbox).toBe(true);
   });
 
   test("writing a choice for a category without a switch is refused like an unknown one", async () => {

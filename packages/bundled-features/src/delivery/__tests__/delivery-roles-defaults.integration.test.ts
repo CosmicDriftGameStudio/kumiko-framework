@@ -13,6 +13,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
@@ -60,6 +61,10 @@ beforeAll(async () => {
       createUserFeature(),
       createTenantFeature(),
       createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: createInMemoryTransport(),
+        resolveEmail: async () => null,
+      }),
       probe,
     ],
   });

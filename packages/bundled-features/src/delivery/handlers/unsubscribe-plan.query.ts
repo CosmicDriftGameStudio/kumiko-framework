@@ -1,12 +1,11 @@
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
-import { appHasChannel } from "../delivery-service.ts";
 import { readPoliciesByTenant, readRecipientTenants } from "../member-settings-data.ts";
 import {
   catalogDeliveryMode,
@@ -34,12 +33,11 @@ export function maskAddressForPage(address: string): string | null {
   return `${Array.from(local)[0]}${MASK_DOTS}@${domain}`;
 }
 
-function otherWaysOf(registry: Registry, info: CatalogCategoryInfo | undefined) {
-  const has = (channel: string): boolean =>
-    info?.channels.includes(channel) === true && appHasChannel(registry, channel);
+function otherWaysOf(info: CatalogCategoryInfo | undefined) {
+  const channels = info?.channels ?? [];
   return {
-    hasInAppChannel: has(IN_APP_CHANNEL_NAME),
-    hasPushChannel: has(DeliveryChannels.push),
+    hasInAppChannel: channels.includes(IN_APP_CHANNEL_NAME),
+    hasPushChannel: channels.includes(DeliveryChannels.push),
   };
 }
 
@@ -152,7 +150,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
       maskedAddress: address === null ? null : maskAddressForPage(address),
       linkTenantId: query.user.tenantId,
       topic,
-      ...otherWaysOf(ctx.registry, categoryInfo),
+      ...otherWaysOf(categoryInfo),
     };
   },
 });

@@ -317,19 +317,24 @@ describe("an app with the collection times 8, 12 and 16", () => {
     const { systemDb } = ctx;
     const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
     if (systemDb === undefined || entry === undefined) throw new Error("test stack incomplete");
-    const note = await mailFooterNoteFor({
-      db: requireTenantScopedDeps(ctx, tenantId).db,
-      systemDb,
-      registry: stack.registry,
-      tenantId,
-      userId,
-      entry,
-      notificationType: NINETEEN_HOURS,
-      channelName: "email",
-      locale: "en",
-      settingsUrl: undefined,
-      hasUnsubscribeLink: false,
-    });
+    const noteFor = (sentEntry: typeof entry) =>
+      mailFooterNoteFor({
+        db: requireTenantScopedDeps(ctx, tenantId).db,
+        systemDb,
+        registry: stack.registry,
+        tenantId,
+        userId,
+        entry: sentEntry,
+        notificationType: NINETEEN_HOURS,
+        channelName: "email",
+        locale: "en",
+        settingsUrl: undefined,
+        hasUnsubscribeLink: true,
+      });
+    const note = await noteFor(entry);
+    expect(note?.topicLink).toBeUndefined();
+    // An operator mail has no team default of its own, but its link would act on the same held topic.
+    expect((await noteFor({ ...entry, audience: "operator" }))?.topicLink).toBeUndefined();
     expect(note?.reason).toBe(
       'You get this email right away because it is urgent. Everything else about "Updates" arrives combined.',
     );

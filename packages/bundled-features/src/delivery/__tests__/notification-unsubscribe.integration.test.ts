@@ -14,6 +14,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
+import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
@@ -131,6 +132,10 @@ beforeAll(async () => {
       createTenantFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
+      createChannelEmailFeature({
+        transport: createInMemoryTransport(),
+        resolveEmail: async () => null,
+      }),
       probe,
     ],
     extraRoutes: [...createUnsubscribeRoutes({ secret: SECRET })],
@@ -227,6 +232,18 @@ async function scenario() {
   await lockMail(thomas.id, tenantA, true);
   return { thomas, anna };
 }
+
+test("a channel the app has not mounted gets no switch, whatever the catalog allows", async () => {
+  const anna = await person("Anna Ohne Handy", [tenantA]);
+  const settings = await stack.http.queryOk<NotificationSettingsResult>(
+    "delivery:query:notification-settings",
+    {},
+    createTestUser({ id: anna.id, tenantId: tenantA, roles: ["Member"] }),
+  );
+  const deadlines = settings.categories.find((c) => c.category === "deadlines");
+  expect(deadlines?.channels).toEqual(["inApp", "email"]);
+  expect(deadlines?.perTenant[0]?.channels.map((c) => c.channel)).toEqual(["inApp", "email"]);
+});
 
 describe("the page names where the link works and where not", () => {
   test("opening it writes nothing, says the mails stop where they can and keep coming elsewhere, without naming a workspace or person, and shows the address masked", async () => {

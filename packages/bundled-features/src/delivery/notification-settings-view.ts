@@ -4,6 +4,7 @@ import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import { appHasChannel } from "./delivery-service.ts";
 import { modeOfPreference, weakestMode } from "./effective-delivery-mode.ts";
 import {
   catalogDeliveryMode,
@@ -22,6 +23,7 @@ export type CatalogCategoryInfo = {
     readonly name: string;
     readonly entry: NotificationCatalogEntry;
   }[];
+  /** Only channels the app has mounted: a switch for any other would do nothing. */
   readonly channels: readonly string[];
   readonly whenUnreadChannels: readonly string[];
   readonly collectedChannels: readonly string[];
@@ -46,7 +48,7 @@ export function catalogCategories(
     if (first === undefined) return [];
     const channels = [
       ...new Set(notifications.flatMap(({ entry }) => Object.keys(entry.channels))),
-    ];
+    ].filter((channel) => appHasChannel(registry, channel));
     return [
       {
         category,

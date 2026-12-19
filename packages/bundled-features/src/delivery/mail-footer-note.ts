@@ -19,6 +19,7 @@ import {
   teamDefaultFor,
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
+import { catalogCategories, categoryTeamDefault } from "./notification-settings-view.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { loadTenantNames } from "./tenant-names.ts";
 import type { ChannelMessage } from "./types.ts";
@@ -172,6 +173,11 @@ export async function mailFooterNoteFor(args: {
     mailT(lang, reasonKey, params),
     await workspaceSentenceFor({ ...args, lang }),
   );
+  // The link acts on the whole topic, and its page refuses where the team holds it on.
+  const category = catalogCategories(registry).find((info) => info.category === entry.category);
+  const topicDefault =
+    category === undefined ? undefined : categoryTeamDefault(category, channelName, policies);
+  const isTopicHeldOn = topicDefault?.locked === true && topicDefault.mode !== "never";
   const settingsLabel = locked
     ? "mail.footerNote.settingsLinkLocked"
     : "mail.footerNote.settingsLink";
@@ -180,7 +186,7 @@ export async function mailFooterNoteFor(args: {
     ...(args.settingsUrl !== undefined && {
       settings: { label: mailT(lang, settingsLabel), url: args.settingsUrl },
     }),
-    ...(!locked &&
+    ...(!isTopicHeldOn &&
       args.hasUnsubscribeLink && { topicLink: mailT(lang, "mail.footerNote.topicLink", params) }),
   };
 }
