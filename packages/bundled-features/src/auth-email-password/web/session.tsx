@@ -258,6 +258,20 @@ async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionStat
   return refresh();
 }
 
+// Another tab may have switched there already, and the server refuses a second switch. A session that
+// ended meanwhile is no error either: the load that follows asks for the sign-in.
+async function switchSessionTo(tenantId: string): Promise<"switched" | "session-ended"> {
+  try {
+    await switchTenantApi(tenantId);
+  } catch (error) {
+    if (error instanceof SecondFactorPendingError) throw error;
+    const current = await fetchTenants().catch(() => undefined);
+    if (current === null) return "session-ended";
+    if (current?.activeTenantId !== tenantId) throw error;
+  }
+  return "switched";
+}
+
 // The gate then asks on a page of its own, where the second factor can be entered.
 function askToSwitchOnLoad(tenantId: string, href: string): void {
   const url = new URL(href, location.href);
@@ -471,7 +485,7 @@ export function SessionProvider({
 
   const switchTenant = useCallback<SessionApi["switchTenant"]>(async (tenantId) => {
     try {
-      await switchTenantApi(tenantId);
+      await switchSessionTo(tenantId);
     } catch (error) {
       if (!(error instanceof SecondFactorPendingError)) throw error;
       askToSwitchOnLoad(tenantId, window.location.href);
@@ -495,7 +509,7 @@ export function SessionProvider({
       switchTo: async (tenantId, targetHref) => {
         if (hasUnsavedInput()) return "unsaved-input";
         try {
-          await switchTenantApi(tenantId);
+          await switchSessionTo(tenantId);
         } catch (error) {
           if (!(error instanceof SecondFactorPendingError)) throw error;
           askToSwitchOnLoad(tenantId, targetHref);
@@ -511,20 +525,9 @@ export function SessionProvider({
   const switchToLinkedTenant = useCallback(async () => {
     const { linkedTenantId } = latestStateRef.current;
     if (linkedTenantId === undefined) return;
-    try {
-      await switchTenantApi(linkedTenantId);
-    } catch (error) {
-      if (error instanceof SecondFactorPendingError) throw error;
-      // Another tab may have switched there already; the server refuses a second switch.
-      const current = await fetchTenants().catch(() => undefined);
-      if (current === null) {
-        // The session ended meanwhile. The address keeps the link: after the sign-in the page asks again.
-        window.location.reload();
-        return;
-      }
-      if (current?.activeTenantId !== linkedTenantId) throw error;
-    }
-    removeLinkedTenantFromAddress();
+    const outcome = await switchSessionTo(linkedTenantId);
+    // After a sign-in the page asks again, so the address keeps the link then.
+    if (outcome === "switched") removeLinkedTenantFromAddress();
     if (typeof window !== "undefined") window.location.reload();
   }, []);
 

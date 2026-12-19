@@ -10,6 +10,7 @@ const OTHER = "t-other";
 
 let activeTenantId = HOME;
 let userId = "u1";
+let signedIn = true;
 
 const originalFetch = globalThis.fetch;
 const originalReload = window.location.reload;
@@ -51,15 +52,24 @@ describe("the session tells the dispatcher which administration the page belongs
     reloadMock.mockClear();
     activeTenantId = HOME;
     userId = "u1";
+    signedIn = true;
     const dispatcher = createLiveDispatcher({ fetch: dispatcherCalls.fetch });
     sendFromPage = async () => {
       await dispatcher.write("app:write:x:create", {});
     };
     window.location.reload = reloadMock as typeof window.location.reload;
     setCsrfCookie("request-tenant-test-token");
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+    globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/switch-tenant") {
+        const { tenantId } = JSON.parse(String(init?.body));
+        const refused = !signedIn || tenantId === activeTenantId;
+        return new Response(JSON.stringify(refused ? { error: "already_in_tenant" } : {}), {
+          status: refused ? 400 : 200,
+        });
+      }
       if (url === "/api/auth/tenants") {
+        if (!signedIn) return new Response("{}", { status: 401 });
         const tenants = [HOME, OTHER].map((tenantId) => ({ tenantId, roles: [] }));
         return new Response(JSON.stringify({ tenants, activeTenantId }), { status: 200 });
       }
@@ -108,6 +118,54 @@ describe("the session tells the dispatcher which administration the page belongs
 
     expect(reloadMock).not.toHaveBeenCalled();
     expect(dispatcherCalls.requestHeaders[0]?.["X-Tenant"]).toBe(HOME);
+  });
+
+  test("a page left behind by another tab can follow it there", async () => {
+    render(
+      <SessionProvider>
+        <Page />
+      </SessionProvider>,
+    );
+    await screen.findByTestId("page");
+
+    activeTenantId = OTHER;
+    await act(() => refreshSession());
+    await switchTo(OTHER);
+
+    expect(reloadMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a refused switch to an administration the session is not in still fails", async () => {
+    render(
+      <SessionProvider>
+        <Page />
+      </SessionProvider>,
+    );
+    await screen.findByTestId("page");
+    const answer = globalThis.fetch;
+    globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/auth/switch-tenant"
+        ? new Response(JSON.stringify({ error: "not_a_member" }), { status: 403 })
+        : answer(input, init),
+    ) as unknown as typeof fetch;
+
+    await expect(switchTo(OTHER)).rejects.toThrow();
+
+    expect(reloadMock).not.toHaveBeenCalled();
+  });
+
+  test("a switch after the session ended loads the page again, which asks for the sign-in", async () => {
+    render(
+      <SessionProvider>
+        <Page />
+      </SessionProvider>,
+    );
+    await screen.findByTestId("page");
+
+    signedIn = false;
+    await switchTo(OTHER);
+
+    expect(reloadMock).toHaveBeenCalledTimes(1);
   });
 
   test("another person's session loads the page again", async () => {
