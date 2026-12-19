@@ -45,6 +45,7 @@ const tenantD: TenantId = testTenantId(754);
 const tenantE: TenantId = testTenantId(755);
 const tenantF: TenantId = testTenantId(756);
 const tenantG: TenantId = testTenantId(757);
+const tenantH: TenantId = testTenantId(758);
 
 const probe = defineFeature("ovw", (r) => {
   r.requires({ features: ["delivery"] });
@@ -196,6 +197,7 @@ beforeAll(async () => {
     [tenantE, "gross", "Grosse Verwaltung"],
     [tenantF, "geist", "Geister GmbH"],
     [tenantG, "alt", "Alte Verwaltung"],
+    [tenantH, "folge", "Verwaltung Folge"],
   ] as const) {
     await seedTenant(stack.db, { id, key, name });
   }
@@ -496,10 +498,10 @@ describe("setPreference for all memberships", () => {
   });
 
   test("a SystemAdmin sees the team's lock although the topic's first notification is for operators", async () => {
-    const thomas = await person("Thomas Reihenfolge", [tenantD], ["TenantAdmin"]);
-    const olga = await person("Olga Reihenfolge", [tenantD]);
-    await setPolicy(asUser(thomas, tenantD, ["TenantAdmin"]), "updates", "when-unread", true);
-    const seen = await overview(asUser(olga, tenantD, ["Member", "SystemAdmin"]));
+    const thomas = await person("Thomas Reihenfolge", [tenantH], ["TenantAdmin"]);
+    const olga = await person("Olga Reihenfolge", [tenantH]);
+    await setPolicy(asUser(thomas, tenantH, ["TenantAdmin"]), "updates", "when-unread", true);
+    const seen = await overview(asUser(olga, tenantH, ["Member", "SystemAdmin"]));
     const email = seen.categories
       .find((c) => c.category === "updates")
       ?.perTenant[0]?.channels.find((c) => c.channel === "email");
