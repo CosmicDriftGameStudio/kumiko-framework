@@ -45,21 +45,37 @@ function runGuard(cwd: string): { exitCode: number; output: string } {
 }
 
 const CHANGESET = '---\n"pkg": patch\n---\nx\n';
+const TAG_PREFIX = "@cosmicdrift/kumiko-framework@";
+
+function writeVersion(repo: string, version: string): void {
+  writeFile(repo, "version.txt", `${version}\n`);
+  writeFile(repo, "packages/framework/package.json", JSON.stringify({ name: "@cosmicdrift/kumiko-framework", version }));
+}
+
+// The guard asks origin for the release tag of the version it is about to publish.
+function addOrigin(repo: string): string {
+  const origin = mkdtempSync(join(tmpdir(), "refuse-stale-version-merge-origin-"));
+  tempDirs.push(origin);
+  git(origin, ["init", "-q", "--bare", "-b", "main", "."]);
+  git(repo, ["remote", "add", "origin", origin]);
+  return origin;
+}
 
 // main carries changeset x.md; the release branch consumes it in a "chore: version packages" commit.
 function buildRepoWithReleaseBranch(): string {
   const repo = mkdtempSync(join(tmpdir(), "refuse-stale-version-merge-"));
   tempDirs.push(repo);
   git(repo, ["init", "-q", "-b", "main", "."]);
-  writeFile(repo, "version.txt", "0.1.0\n");
+  writeVersion(repo, "0.1.0");
   writeFile(repo, ".changeset/README.md", "readme\n");
   writeFile(repo, ".changeset/x.md", CHANGESET);
   commitAll(repo, "main with changeset x");
   git(repo, ["checkout", "-q", "-b", "changeset-release/main"]);
-  writeFile(repo, "version.txt", "0.2.0\n");
+  writeVersion(repo, "0.2.0");
   git(repo, ["rm", "-q", ".changeset/x.md"]);
   commitAll(repo, "chore: version packages");
   git(repo, ["checkout", "-q", "main"]);
+  addOrigin(repo);
   return repo;
 }
 
@@ -105,9 +121,51 @@ describe("refuse-stale-version-merge.sh", () => {
   test("refuses a stale squash-merged Version PR", () => {
     const repo = buildRepoWithReleaseBranch();
     git(repo, ["checkout", "-q", "-b", "stale-squash", "main"]);
-    writeFile(repo, "version.txt", "0.2.0\n");
+    writeVersion(repo, "0.2.0");
     commitAll(repo, "chore: version packages (#2)");
     expect(runGuard(repo).exitCode).toBe(1);
+  });
+
+  test("refuses a version that origin already tags on another commit", () => {
+    const repo = buildRepoWithReleaseBranch();
+    git(repo, ["tag", `${TAG_PREFIX}0.2.0`, "changeset-release/main~1"]);
+    git(repo, ["push", "-q", "origin", `refs/tags/${TAG_PREFIX}0.2.0`]);
+    mergeReleaseBranch(repo);
+
+    const result = runGuard(repo);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("is already tagged on");
+    expect(result.output).toContain("docs/runbooks/hotfix-release.md");
+  });
+
+  test("refuses when the tag on origin is annotated and peels to another commit", () => {
+    const repo = buildRepoWithReleaseBranch();
+    git(repo, ["tag", "-a", "-m", "release", `${TAG_PREFIX}0.2.0`, "changeset-release/main~1"]);
+    git(repo, ["push", "-q", "origin", `refs/tags/${TAG_PREFIX}0.2.0`]);
+    mergeReleaseBranch(repo);
+
+    expect(runGuard(repo).output).toContain("is already tagged on");
+  });
+
+  test("a re-run on the commit that carries the tag stays possible, lightweight and annotated", () => {
+    for (const annotated of [false, true]) {
+      const repo = buildRepoWithReleaseBranch();
+      mergeReleaseBranch(repo);
+      git(repo, annotated ? ["tag", "-a", "-m", "release", `${TAG_PREFIX}0.2.0`] : ["tag", `${TAG_PREFIX}0.2.0`]);
+      git(repo, ["push", "-q", "origin", `refs/tags/${TAG_PREFIX}0.2.0`]);
+
+      expect(runGuard(repo).exitCode).toBe(0);
+    }
+  });
+
+  test("an unreachable origin aborts instead of publishing blind", () => {
+    const repo = buildRepoWithReleaseBranch();
+    git(repo, ["remote", "set-url", "origin", join(repo, "does-not-exist")]);
+    mergeReleaseBranch(repo);
+
+    const result = runGuard(repo);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("Could not look up the tag");
   });
 
   test("passes through a commit that is not a version merge", () => {

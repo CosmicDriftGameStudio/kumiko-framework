@@ -1,7 +1,7 @@
 ---
 status: in-progress
-verified: 2026-11-17
-next: Arbeitspakete A1 bis A6 im Dezember 2026 bauen; erster Zug in der ersten Januarwoche 2027
+verified: 2026-12-18
+next: Branch-Schutz für release/** setzen, dann erster Zug in der ersten Januarwoche 2027 (Wochentag legt Marc fest)
 ---
 
 # Release-Kanäle: Beta ab Januar 2027, 1.0 als Ziel im Juni 2027
@@ -91,8 +91,10 @@ andere wartet auf den nächsten Zug.
 
 ### Messen
 
-Pro Zug wird die Zahl der Breaking-Einträge aus den `changes.json` gezählt und im
-Release-Text genannt. Das ist die Grundlage für die 1.0-Entscheidung.
+Pro Release zählt `scripts/gen-migration-guide.ts` die Breaking-Einträge aus den
+`changes.json` und schreibt sie als Tabelle oben in `docs/reference/migration-guide.md`.
+Der Versions-PR erzeugt die Datei ohnehin neu, die Zahl steht also vor dem Merge fest. Das
+ist die Grundlage für die 1.0-Entscheidung.
 
 ## 3. 1.0 im Juni 2027 als Ziel
 
@@ -110,14 +112,18 @@ Kanal für die eigenen Apps bestehen.
 
 ## 4. Arbeitspakete im Dezember 2026
 
+Stand 2026-12-18: A1 bis A4 sind umgesetzt (#4334, #4336, #4346). A5 ist gebaut, der Branch-Schutz
+für `release/**` und der Probelauf mit einer echten Veröffentlichung stehen aus. A6 gilt in der
+Fassung unten.
+
 | # | Paket | Ort | Prüfung |
 | --- | --- | --- | --- |
 | A1 | `scripts/publish-with-oidc.sh` bekommt einen Tag-Parameter. Heute steht dort fest `--tag latest`, ein Canary-Lauf würde also `latest` verschieben. Default bleibt `latest`, der Canary übergibt `next`. | kumiko-framework | Test, dass ein Canary-Lauf `latest` nicht anfasst |
 | A2 | Canary-Job in `ci.yml` bei Push auf `main`: `changeset version --snapshot next` mit `snapshot.useCalculatedVersion` im CI-Checkout, Publish mit Tag `next`. Rescue-Publish und `publish-raced-version-pr.sh` laufen nur für den Zug; einen Renovate-Dispatch gibt es nicht mehr (decisions.md, 2026-11-17). Nichts wird committet. | kumiko-framework | Probelauf, danach `npm view <paket> dist-tags` |
 | A3 | Prerelease-Versionen in den Werkzeugen: `compareVersionsLocal` (`packages/guards/src/guard-public-exports-changelog.ts`) schneidet den Prerelease-Teil ab. `kumiko-upgrade` und der Upgrade-State-Guard müssen `0.X.0-next-<sha>` richtig einordnen, sonst gilt für Apps auf `next` ein Eintrag als erledigt oder offen, obwohl er es nicht ist. | kumiko-framework | Unit-Tests mit Canary-Versionen |
 | A4 | Guard Bump gegen Typ: `minor` nur mit einem `breaking`-Eintrag im `kumiko-changes`-Block, sonst `patch`. Erweiterung von `guard-changes-json.ts`. | kumiko-framework | Guard-Tests |
-| A5 | Hotfix-Ablauf: Release-Job auch auf `release/*`, Runbook mit Cherry-Pick und Rückführung des ganzen Versions-Commits auf `main`. | kumiko-framework | Probelauf mit einem Doku-Fix; danach berechnet der nächste Zug ohne Bruch `0.X.2` |
-| A6 | Kanal der Apps: Renovate folgt per Default `latest`, die stabilen Apps bekommen damit jeden Zug als Bump-PR. Apps auf `next` pinnen die Canary-Version und ziehen sie per `bun add <paket>@next` nach. Framework-Bump-Issues gibt es pro Repo und Zug. Die Builder-Images der Studio-Kunden folgen dem Zug. | infra, Apps | Renovate-Dry-Run, ein Bump-PR pro stabiler App |
+| A5 | Hotfix-Ablauf: CI und Release-Job laufen auch auf `release/*`. `scripts/guard-hotfix-line.sh` bricht ab, wenn `latest` schon auf einer anderen 0.X-Linie steht. Der Versions-PR auf `main` wird rot, wenn seine Version schon auf npm liegt, also die Rückführung fehlt. Ablauf: `docs/runbooks/hotfix-release.md`. | kumiko-framework | Skript-Tests und Versionsrechnung im Klon; echter Probelauf nur mit Freigabe von Marc |
+| A6 | Kanal der Apps: Stabile Apps stehen auf `latest` und bekommen je Zug einen Bump-PR von Hand aus der fw-next-Lane, mit Codemods, Migrationen und App-Fixes. Renovate hebt Kumiko-Pakete nicht (infra `docs/reference/decisions.md`, 2026-11-17: ein Renovate-Bump kann die App-Fixes nicht mittragen und öffnet einen zweiten PR). Apps auf `next` pinnen die Canary-Version und ziehen sie per `bun add <paket>@next` nach. Die Builder-Images der Studio-Kunden folgen dem Zug. | Apps | Ein Bump-PR pro stabiler App und Zug |
 
 In diesem PR bereits erledigt: dieser Plan, die Stability-Policy mit dem Zielbild, der
 Status-Abschnitt im README, der Release-Abschnitt in `AGENTS.md` und der Eintrag in
@@ -130,7 +136,7 @@ den Vorlagen von `/issue-split` und `/issue-plan`.
 - Snapshot-Version landet auf `main`: Der Canary-Job darf nicht pushen. A2 prüft, dass
   der Checkout danach verworfen wird.
 - Falscher Versionsvergleich bei Apps auf `next`: A3.
-- Hotfix-Version nicht auf `main` zurückgeführt: Der nächste Zug würde dieselbe Version berechnen und nichts veröffentlichen. A5 mit Runbook und Probelauf.
+- Hotfix-Version nicht auf `main` zurückgeführt: Der nächste Zug würde dieselbe Version berechnen und nichts veröffentlichen. Der Versions-PR wird in dem Fall rot (A5).
 - Zug fällt öfter aus, weil eine App rot ist: Dann bekommen Externe vier Wochen lang
   nichts. Gegenmittel ist die bestehende Regel, App-Ursachen im Framework zu fixen statt
   in der App zu umgehen.

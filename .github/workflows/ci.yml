@@ -13,18 +13,20 @@ env:
   PUPPETEER_SKIP_DOWNLOAD: "true"
 
 on:
-  # No branch push trigger besides main: merging is PR-only, so the
+  # No branch push trigger besides main and the release/* hotfix lines: merging is PR-only, so the
   # pull_request run is the one that gates merge. A push trigger on a branch
   # that also has a PR only duplicated every run (same SHA fires push +
   # pull_request:synchronize) — and the two land in different concurrency
   # groups, because github.ref differs per event, so nothing dedupes them.
   # That included the changesets bot's version branch, whose PR targets main.
-  # Every push-gated job additionally requires refs/heads/main, so the version
-  # branch's push run never did anything its PR run did not.
+  # Every push-gated job additionally requires refs/heads/main (the release job
+  # also release/*), so the version branch's push run never did anything its PR
+  # run did not. release/* needs the push run because merging a hotfix Version
+  # PR there is what publishes.
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
-    branches: [main, "feat/**", "fix/**", "chore/**", "docs/**"]
+    branches: [main, "release/**", "feat/**", "fix/**", "chore/**", "docs/**"]
   workflow_dispatch:
 
 concurrency:
@@ -41,12 +43,12 @@ concurrency:
   # published" or race harmlessly on E403/E409 (already handled there). PR
   # runs keep the shared ref-scoped group so a new push still cancels that
   # PR's own superseded run.
-  group: ${{ github.ref == 'refs/heads/main' && format('ci-main-{0}', github.sha) || format('ci-{0}', github.ref) }}
+  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && format('ci-main-{0}', github.sha) || format('ci-{0}', github.ref) }}
   # Never cancel main runs: the release job publishes to npm and moves
   # dist-tags — a cancel mid-publish strands a version under the throwaway
   # tag, a state the publish script's registry diff cannot heal (#1781).
   # PR runs keep cancel-on-newer-push.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
   # The changesets Version PR only carries generated version files; the full
@@ -59,7 +61,7 @@ jobs:
       contents: read
     outputs:
       skip_heavy: ${{ steps.classify.outputs.version_only }}
-      version_pr_stale: ${{ steps.freshness.outputs.stale }}
+      version_pr_stale: ${{ steps.freshness.outputs.stale == 'true' && 'true' || steps.unpublished.outputs.stale }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main'
@@ -92,6 +94,20 @@ jobs:
           else
             echo "stale=true" >> "$GITHUB_OUTPUT"
             echo "::error::${reason:-could not fetch origin/main to verify the Version PR}"
+          fi
+
+      # After a hotfix the next Version PR on main can still carry a version the
+      # hotfix line already published, because the hotfix's version commit was
+      # never carried back. The checkout here is the PR merge commit, so
+      # packages/framework/package.json is the version the PR would release.
+      - id: unpublished
+        if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main'
+        run: |
+          if reason="$(bash scripts/verify-version-unpublished.sh)"; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Version PR is not releasable: ${reason}. If a hotfix release/0.X was published, carry its version commit back to main first, see docs/runbooks/hotfix-release.md"
           fi
 
   # No gitleaks-action: it needs a license for organizations, so the pinned
@@ -146,7 +162,7 @@ jobs:
       - name: Fail stale Version PR
         if: needs.version-pr-gate.outputs.version_pr_stale == 'true'
         run: |
-          echo "::error::Stale Version PR: not on current main HEAD or missing changesets from main. Do not merge; re-run once the changesets bot has rebuilt it."
+          echo "::error::Version PR must not be merged. The version-pr-gate job names the reason: not on the current main HEAD, missing changesets from main, or a version that is already on npm."
           exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -932,7 +948,7 @@ jobs:
         run: bash scripts/publish-with-oidc.sh next
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     needs: [test, use-all-bundled-smoke, integration, e2e, tz-matrix, event-store-perf]
     # github-hosted: npm akzeptiert sigstore-provenance-attestations nur von
     # github-hosted runners (HTTP 422 sonst). Public Repo → alle Jobs github-
@@ -975,6 +991,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun "$GITHUB_WORKSPACE/scripts/ci-compact-run.ts" --label "Install" -- bun install --frozen-lockfile --ignore-scripts
+
+      - name: Guard hotfix line
+        if: startsWith(github.ref, 'refs/heads/release/')
+        run: bash scripts/guard-hotfix-line.sh "$GITHUB_REF_NAME"
 
       # The Version PR's freshness check ran when the PR was last pushed; a
       # changeset merged to main since then is still in HEAD's parent but was

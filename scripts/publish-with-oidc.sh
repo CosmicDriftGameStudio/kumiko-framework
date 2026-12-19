@@ -197,6 +197,11 @@ lift_next_to_release() {
     echo "::warning::$name@$version: reading the next dist-tag failed; leaving it where it is" >&2
     return 0
   fi
+  # A hotfix branch lacks the unreleased changes of main, so it must not pull `next` down from a
+  # canary of main. A plain release on `next` is the version the hotfix replaces: lift that one.
+  if [[ "${GITHUB_REF_NAME:-}" == release/* && "$next_version" == *-* ]]; then
+    return 0
+  fi
   if [ -n "$next_version" ]; then
     next_core="${next_version%%-*}"
     if [ "$(printf '%s\n%s\n' "$next_core" "$version" | sort -V | tail -n 1)" != "$version" ]; then
@@ -205,6 +210,28 @@ lift_next_to_release() {
   fi
   if ! npm dist-tag add "$name@$version" next >&2; then
     echo "::warning::$name@$version: moving the next dist-tag to the release failed; it stays on the older canary until the next canary run" >&2
+  fi
+}
+
+# Reads `latest` fresh, right before a write that would move it. Prints "ahead"
+# when the tag already sits above $2, "unknown" when the lookup failed for any
+# reason but E404 (a package never released has no latest to protect), else "ok".
+# Compared against dist-tags.latest, not the highest version on npm: the
+# stranded 1.0.0 sits above the whole 0.x line without being `latest`.
+latest_dist_tag_state() {
+  local name="$1" version="$2" current err_file
+  err_file="$(mktemp)"
+  if ! current="$(npm view "$name" dist-tags.latest 2>"$err_file")"; then
+    if grep -q 'E404' "$err_file"; then echo "ok"; else echo "unknown"; fi
+    rm -f "$err_file"
+    return 0
+  fi
+  rm -f "$err_file"
+  if [ -n "$current" ] && [ "$current" != "$version" ] \
+    && [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$current" ]; then
+    echo "ahead"
+  else
+    echo "ok"
   fi
 }
 
@@ -256,8 +283,18 @@ for pkg_json in packages/*/package.json; do
     # pinned to an older `latest`. A canary publish sets `next` atomically, and
     # a re-run of an older canary must not pull `next` back.
     if [ "$dist_tag" = "latest" ] && [ "$registry_version" != "$version" ]; then
-      npm dist-tag add "$name@$version" latest >&2
-      lift_next_to_release "$name" "$version"
+      case "$(latest_dist_tag_state "$name" "$version")" in
+        ok)
+          npm dist-tag add "$name@$version" latest >&2
+          lift_next_to_release "$name" "$version"
+          ;;
+        ahead)
+          echo "::warning::$name@$version: npm latest is already newer; leaving it where it is" >&2
+          ;;
+        *)
+          echo "::warning::$name@$version: reading the latest dist-tag failed; leaving it where it is" >&2
+          ;;
+      esac
     fi
     # Leftover from releases that published under the old throwaway tag; only
     # when the tag exists, so the common case needs no write.
@@ -276,6 +313,22 @@ for pkg_json in packages/*/package.json; do
     echo "[fail] $name@$version does not belong on the $dist_tag dist-tag" >&2
     failed+=("$name@$version (wrong channel)")
     continue
+  fi
+
+  # `npm publish --tag latest` below moves `latest` unconditionally, so a version
+  # below the current `latest` (a hotfix cut from an old tag, main behind a
+  # hotfix) must never get that far.
+  if [ "$dist_tag" = "latest" ]; then
+    latest_state="$(latest_dist_tag_state "$name" "$version")"
+    if [ "$latest_state" = "ahead" ]; then
+      echo "[fail] $name@$version is older than npm latest; publishing it would move latest backwards" >&2
+      failed+=("$name@$version (npm latest is newer)")
+      continue
+    elif [ "$latest_state" != "ok" ]; then
+      echo "[fail] $name@$version: reading the latest dist-tag failed, not publishing blind" >&2
+      failed+=("$name@$version (latest dist-tag lookup failed)")
+      continue
+    fi
   fi
 
   # The registry points `latest` at a package's first-ever version whatever tag
