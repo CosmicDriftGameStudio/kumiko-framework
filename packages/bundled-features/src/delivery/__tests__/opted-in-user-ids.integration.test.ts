@@ -26,6 +26,7 @@ const DIGEST_TYPE = "app:notify:daily-digest";
 const FORMER_DIGEST_TYPE = "app:notify:digest";
 const INVOICE_TYPE = "app:notify:invoice-ready";
 const BRIEFING_TYPE = "app:notify:briefing";
+const BELL_ONLY_TYPE = "app:notify:briefing-ready";
 const BRIEFING_CATEGORY = "category:daily-briefing";
 
 const tenantA = testTenantId(931);
@@ -44,6 +45,15 @@ const appFeature = defineFeature("app", (r) => {
       kind: "notice",
       category: "daily-briefing",
       channels: { email: "off" },
+      timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "briefing-ready",
+    catalog: {
+      kind: "notice",
+      category: "daily-briefing",
+      channels: { inApp: "on" },
       timeToLiveMinutes: 60,
     },
   });
@@ -150,6 +160,8 @@ describe("delivery:query:opted-in-user-ids", () => {
     await setPreference(tenantA, "cat-off-own-on", BRIEFING_CATEGORY, "email", false);
     await setPreference(tenantA, "cat-off-own-on", BRIEFING_TYPE, "email", true);
     expect((await optedIn(BRIEFING_TYPE, "email")).userIds).toEqual(["cat-off-own-on", "cat-on"]);
+    // Same category, but this one never goes out by mail.
+    expect((await optedIn(BELL_ONLY_TYPE, "email")).userIds).toEqual([]);
   });
 
   test("a team default reaches everyone who chose nothing, an own choice still wins", async () => {

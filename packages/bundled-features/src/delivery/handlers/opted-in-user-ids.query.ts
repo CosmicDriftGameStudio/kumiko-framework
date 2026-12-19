@@ -14,6 +14,7 @@ import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/p
 import {
   catalogEntryOf,
   catalogPreferenceVerdict,
+  isChannelAllowedByCatalog,
   preferenceTypeNamesFor,
 } from "../notification-catalog.ts";
 import { currentNotificationType, notificationTypeNames } from "../notification-type-aliases.ts";
@@ -80,6 +81,7 @@ export const optedInUserIdsQuery = defineQueryHandler({
 
     const entry = catalogEntryOf(ctx.registry, notificationType);
     if (entry !== undefined) {
+      if (!isChannelAllowedByCatalog(entry, channel)) return { userIds: [] };
       return {
         userIds: await membersReceiving(
           ctx.registry,
