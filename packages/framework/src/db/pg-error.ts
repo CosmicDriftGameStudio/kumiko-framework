@@ -9,6 +9,7 @@ const MAX_CAUSE_DEPTH = 8;
 export type PgErrorInfo = {
   readonly code: string | undefined;
   readonly constraint_name: string | undefined;
+  readonly routine?: string | undefined;
 };
 
 function stringOrUndefined(value: unknown): string | undefined {
@@ -21,6 +22,7 @@ function infoOfLayer(layer: unknown): PgErrorInfo | null {
     return {
       code: sqlState,
       constraint_name: stringOrUndefined(propertyOf(layer, "constraint")),
+      routine: stringOrUndefined(propertyOf(layer, "routine")),
     };
   }
   const code = stringOrUndefined(propertyOf(layer, "code"));

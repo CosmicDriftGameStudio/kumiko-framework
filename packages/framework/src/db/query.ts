@@ -34,8 +34,8 @@ import {
 } from "./aggregate-sql.ts";
 import {
   type ClosedConnectionContext,
-  isClosedConnectionError,
   isPooledClient,
+  isRetryableReadError,
   logClosedConnection,
   poolMaxOf,
 } from "./closed-connection.ts";
@@ -352,7 +352,7 @@ export async function unsafeLoggingClosedConnection<TRow = unknown>(
 }
 
 // Exported so raw-SQL query modules outside the db layer (e.g. bundled-features'
-// db/queries/*.ts) can opt into the same closed-connection retry instead of
+// db/queries/*.ts) can opt into the same closed-connection and stale-plan retry instead of
 // calling asRawClient(db).unsafe(...) directly and losing it.
 // READS ONLY — retry re-executes the statement; never pass INSERT/UPDATE/DELETE.
 export async function unsafeReadRetrying<TRow>(
@@ -364,7 +364,7 @@ export async function unsafeReadRetrying<TRow>(
   try {
     return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
   } catch (err) {
-    if (!isPooledClient(raw) || !isClosedConnectionError(err)) {
+    if (!isPooledClient(raw) || !isRetryableReadError(err)) {
       logClosedConnection(raw, err, 1);
       throw err;
     }
@@ -376,7 +376,7 @@ export async function unsafeReadRetrying<TRow>(
         return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
       } catch (retryErr) {
         lastErr = retryErr;
-        if (!isClosedConnectionError(retryErr)) {
+        if (!isRetryableReadError(retryErr)) {
           logClosedConnection(raw, retryErr, attempt + 2);
           throw retryErr;
         }

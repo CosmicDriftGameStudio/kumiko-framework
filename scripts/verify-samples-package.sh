@@ -37,15 +37,15 @@ fi
 grep -Eq '^package/samples/recipes/[^/]+/package\.json$' "$listing" || { echo "no samples/recipes/*/package.json in tarball" >&2; fail=1; }
 grep -Eq '^package/samples/apps/[^/]+/' "$listing" || { echo "no samples/apps/* in tarball" >&2; fail=1; }
 grep -Eq '^package/packages/bundled-features/src/[^/]+/feature\.ts$' "$listing" || { echo "no bundled-features/src/*/feature.ts in tarball" >&2; fail=1; }
-[ "$fail" -eq 0 ] || exit 1
+[[ "$fail" -eq 0 ]] || exit 1
 
 bun scripts/verify-samples-package-corpus.ts "$scratch/package"
 
 # postpack must restore the checked-in layout: the four symlinks, no real copies.
 for link in samples/recipes samples/apps packages/bundled-features/src packages/bundled-features/package.json; do
-  [ -L "$pkg_dir/$link" ] || { echo "packages/samples/$link is not the checked-in symlink after pack" >&2; fail=1; }
+  [[ -L "$pkg_dir/$link" ]] || { echo "packages/samples/$link is not the checked-in symlink after pack" >&2; fail=1; }
 done
-if leftovers="$(find "$pkg_dir/samples" "$pkg_dir/packages" -type f 2>/dev/null)" && [ -n "$leftovers" ]; then
+if leftovers="$(find "$pkg_dir/samples" "$pkg_dir/packages" -type f 2>/dev/null)" && [[ -n "$leftovers" ]]; then
   echo "staging leftovers in packages/samples:" >&2
   echo "$leftovers" | head -10 >&2
   fail=1
@@ -54,5 +54,5 @@ if ls "$pkg_dir"/*.tgz >/dev/null 2>&1; then
   echo "tarball left in packages/samples" >&2
   fail=1
 fi
-[ "$fail" -eq 0 ] || exit 1
+[[ "$fail" -eq 0 ]] || exit 1
 echo "samples package OK"

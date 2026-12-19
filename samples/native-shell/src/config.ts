@@ -5,7 +5,8 @@ import { appThemeFromTokens } from "./theme-from-tokens.ts";
 const rawServerUrl = process.env.EXPO_PUBLIC_KUMIKO_SERVER;
 
 /** Undefined when the environment variable is missing; the app then says so instead of guessing an address. */
-export const SERVER_URL = rawServerUrl === undefined ? undefined : rawServerUrl.replace(/\/+$/, "");
+export const SERVER_URL =
+  rawServerUrl === undefined ? undefined : rawServerUrl.replace(/(?<!\/)\/+$/, "");
 
 const rawLocale = process.env.EXPO_PUBLIC_KUMIKO_LOCALE;
 

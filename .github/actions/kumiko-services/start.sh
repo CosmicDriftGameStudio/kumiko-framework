@@ -15,8 +15,8 @@ require_bool() {
 }
 
 require_port_or_empty() {
-  [ -z "${2:-}" ] && return 0
-  [[ $2 =~ ^[0-9]{1,5}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || fail "input $1 must be empty or a port in 1..65535, got '$2'"
+  [[ -z "${2:-}" ]] && return 0
+  [[ $2 =~ ^[0-9]{1,5}$ ]] && [[ "$2" -ge 1 ]] && [[ "$2" -le 65535 ]] || fail "input $1 must be empty or a port in 1..65535, got '$2'"
 }
 
 require_bool postgres "${INPUT_POSTGRES:-}"
@@ -55,7 +55,7 @@ pull_image() {
       echo "$upstream_ref"
       return 0
     fi
-    if [ "$attempt" -lt 4 ]; then
+    if [[ "$attempt" -lt 4 ]]; then
       sleep "$delay"
       delay=$((delay * 2))
     fi
@@ -71,7 +71,7 @@ suffix="${suffix//[^A-Za-z0-9_.-]/_}"
 
 # host:container publish flag; an empty host port lets docker pick a random one
 publish_arg() {
-  if [ -n "$1" ]; then echo "$1:$2"; else echo "$2"; fi
+  if [[ -n "$1" ]]; then echo "$1:$2"; else echo "$2"; fi
 }
 
 published_port() {
@@ -137,10 +137,10 @@ if [ "${INPUT_POSTGRES}" = true ]; then
     -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c checkpoint_timeout=1h -c max_connections=300 >/dev/null
   pg_port=$(published_port "$pg_container" 5432)
   for _ in $(seq 1 60); do
-    [ "$(docker inspect -f '{{.State.Health.Status}}' "$pg_container" 2>/dev/null)" = healthy ] && break
+    [[ "$(docker inspect -f '{{.State.Health.Status}}' "$pg_container" 2>/dev/null)" = healthy ]] && break
     sleep 2
   done
-  if [ "$(docker inspect -f '{{.State.Health.Status}}' "$pg_container")" != healthy ]; then
+  if [[ "$(docker inspect -f '{{.State.Health.Status}}' "$pg_container")" != healthy ]]; then
     docker logs "$pg_container"
     exit 1
   fi
@@ -160,7 +160,7 @@ if [ "${INPUT_POSTGRES}" = true ]; then
     "TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:$pg_port/kumiko_test")
 fi
 
-if [ "${INPUT_REDIS}" = true ]; then
+if [[ "${INPUT_REDIS}" = true ]]; then
   image=$(pull_image redis)
   redis_container="kumiko-ci-redis-$suffix"
   docker run -d --name "$redis_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_REDIS_PORT}" 6379)" "$image" >/dev/null
@@ -174,7 +174,7 @@ if [ "${INPUT_REDIS}" = true ]; then
   env_lines+=("REDIS_CONTAINER=$redis_container" "REDIS_URL=redis://localhost:$redis_port")
 fi
 
-if [ "${INPUT_MEILISEARCH}" = true ]; then
+if [[ "${INPUT_MEILISEARCH}" = true ]]; then
   image=$(pull_image meilisearch)
   meili_container="kumiko-ci-meili-$suffix"
   docker run -d --name "$meili_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_MEILISEARCH_PORT}" 7700)" \
@@ -186,7 +186,7 @@ if [ "${INPUT_MEILISEARCH}" = true ]; then
     curl -fsS "http://127.0.0.1:${meili_port}/health" >/dev/null 2>&1 && meili_ready=true && break
     sleep 2
   done
-  if [ "$meili_ready" != true ]; then
+  if [[ "$meili_ready" != true ]]; then
     docker logs "$meili_container"
     echo "::error title=Runner infrastructure::meilisearch on 127.0.0.1:${meili_port} did not answer /health from runner ${RUNNER_NAME:-unknown} within 120s. If the container log shows it listening, this is runner infrastructure (infra#866), not a test failure."
     exit 1
@@ -195,7 +195,7 @@ if [ "${INPUT_MEILISEARCH}" = true ]; then
     "MEILI_URL=http://localhost:$meili_port" "MEILI_MASTER_KEY=kumiko-dev-key")
 fi
 
-if [ "${INPUT_OBJECT_STORAGE}" = true ]; then
+if [[ "${INPUT_OBJECT_STORAGE}" = true ]]; then
   image=$(pull_image rustfs)
   aws_image=$(pull_image aws-cli)
   minio_container="kumiko-ci-minio-$suffix"
@@ -214,7 +214,7 @@ if [ "${INPUT_OBJECT_STORAGE}" = true ]; then
     aws_ci s3 mb s3://kumiko-dev >/dev/null 2>&1 && bucket_created=true && break
     sleep 2
   done
-  if [ "$bucket_created" != true ]; then
+  if [[ "$bucket_created" != true ]]; then
     docker logs "$minio_container"
     exit 1
   fi
@@ -225,7 +225,7 @@ if [ "${INPUT_OBJECT_STORAGE}" = true ]; then
     "MINIO_REGION=us-east-1" "MINIO_BUCKET=kumiko-dev" "MINIO_ACCESS_KEY=kumiko" "MINIO_SECRET_KEY=kumiko-dev-secret")
 fi
 
-if [ "${INPUT_GREENMAIL:-false}" = true ]; then
+if [[ "${INPUT_GREENMAIL:-false}" = true ]]; then
   image=$(pull_image greenmail)
   gm_container="kumiko-ci-greenmail-$suffix"
   # hostname=0.0.0.0: greenmail binds to localhost inside the container by default, which docker's port publishing cannot reach.
@@ -248,7 +248,7 @@ if [ "${INPUT_GREENMAIL:-false}" = true ]; then
     fi
     sleep 2
   done
-  if [ "$gm_ready" != true ]; then
+  if [[ "$gm_ready" != true ]]; then
     docker logs "$gm_container"
     echo "::error title=Runner infrastructure::greenmail (imap ${gm_imap_port}, imaps ${gm_imaps_port}, smtp ${gm_smtp_port}, smtps ${gm_smtps_port}) did not answer from runner ${RUNNER_NAME:-unknown} within 120s. If the container log shows it listening, this is runner infrastructure (infra#866), not a test failure."
     exit 1
@@ -256,10 +256,10 @@ if [ "${INPUT_GREENMAIL:-false}" = true ]; then
   env_lines+=("GREENMAIL_CONTAINER=$gm_container")
 fi
 
-[ "${#env_lines[@]}" -eq 0 ] || printf '%s\n' "${env_lines[@]}" >>"$GITHUB_ENV"
+[[ "${#env_lines[@]}" -eq 0 ]] || printf '%s\n' "${env_lines[@]}" >>"$GITHUB_ENV"
 
 url_or_empty() {
-  if [ -n "$2" ]; then echo "$1$2$3"; fi
+  if [[ -n "$2" ]]; then echo "$1$2$3"; fi
 }
 {
   echo "postgres-port=$pg_port"

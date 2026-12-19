@@ -26,5 +26,5 @@ export function webAddressOf(options: {
 }): string {
   const { webBaseUrl, workspaceId, screenId } = options;
   const path = formatPath({ screenId, ...(workspaceId !== undefined && { workspaceId }) });
-  return `${webBaseUrl.replace(/\/+$/, "")}${path}`;
+  return `${webBaseUrl.replace(/(?<!\/)\/+$/, "")}${path}`;
 }

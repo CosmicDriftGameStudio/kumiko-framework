@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 package_name="@cosmicdrift/kumiko-framework"
 
-if ! version="$(jq -er '.version' packages/framework/package.json)" || [ -z "$version" ]; then
+if ! version="$(jq -er '.version' packages/framework/package.json)" || [[ -z "$version" ]]; then
   echo "could not read the version from packages/framework/package.json"
   exit 1
 fi
@@ -18,7 +18,7 @@ if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 
 if out="$(npm view "${package_name}@${version}" version 2>&1)"; then
-  if [ -n "$out" ]; then
+  if [[ -n "$out" ]]; then
     echo "$package_name@$version is already published on npm"
   else
     echo "npm returned an empty answer for $package_name@$version"

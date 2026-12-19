@@ -29,7 +29,7 @@ steps=(
   --step "migration guide generated (CI parity)" "bun scripts/gen-migration-guide.ts && git diff --exit-code docs/reference/migration-guide.md"
 )
 
-if [ -z "${KUMIKO_PUSH_PARENT_DIR:-}" ]; then
+if [[ -z "${KUMIKO_PUSH_PARENT_DIR:-}" ]]; then
   steps+=(
     --step "AST guards (standalone clone)" "bun packages/guards/src/run-guards.ts"
     --step "runtime isolation (standalone clone)" "bun packages/guards/src/check-runtime-isolation.ts"

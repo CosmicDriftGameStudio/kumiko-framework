@@ -10,6 +10,6 @@
 # re-enter it.
 set -uo pipefail
 
-[ -f tsconfig.json ] || { echo "✗ no tsconfig.json in cwd — are you in the worktree root?"; exit 2; }
+[[ -f tsconfig.json ]] || { echo "✗ no tsconfig.json in cwd — are you in the worktree root?"; exit 2; }
 
 exec packages/guards/src/pre-push.sh

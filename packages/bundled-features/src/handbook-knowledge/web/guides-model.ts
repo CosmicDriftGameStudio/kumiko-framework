@@ -221,7 +221,7 @@ function slugOf(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
 }
 
 const HEADING_PATTERN = /<h([23])>(.*?)<\/h\1>/g;
@@ -232,7 +232,7 @@ export function withHeadingIds(html: string): { html: string; headings: readonly
   const headings: HeadingItem[] = [];
   const taken = new Set<string>();
   const withIds = html.replace(HEADING_PATTERN, (_whole, level: string, inner: string) => {
-    const title = decodeBasicEntities(inner.replace(/<[^>]*>/g, ""));
+    const title = decodeBasicEntities(inner.replace(/<[^<>]*>/g, ""));
     const base = slugOf(title) || "section";
     let id = base;
     for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;

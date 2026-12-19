@@ -15,6 +15,24 @@ export function isClosedConnectionError(err: unknown): boolean {
   return code !== undefined && CLOSED_CONNECTION_CODES.has(code);
 }
 
+// DDL from a rolling deploy invalidates the plans other connections cached. Bun.SQL replans a lone
+// statement by itself but surfaces the error when several run on the connection at once.
+// The SQLSTATE covers every unsupported feature and the message is translated by the server, so the
+// raising Postgres routine identifies the error.
+const STALE_CACHED_PLAN_SQLSTATE = "0A000";
+const STALE_CACHED_PLAN_ROUTINE = "RevalidateCachedQuery";
+
+export function isStaleCachedPlanError(err: unknown): boolean {
+  const pgError = extractPgError(err);
+  return (
+    pgError?.code === STALE_CACHED_PLAN_SQLSTATE && pgError.routine === STALE_CACHED_PLAN_ROUTINE
+  );
+}
+
+export function isRetryableReadError(err: unknown): boolean {
+  return isClosedConnectionError(err) || isStaleCachedPlanError(err);
+}
+
 // Tx/reserved handles are pinned to one physical connection — a retry there
 // would run on the same dead connection, not swap in a fresh one.
 export function isPooledClient(raw: unknown): boolean {

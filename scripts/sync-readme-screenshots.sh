@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${DOCS_SCREENSHOTS:-$ROOT/../kumiko-platform/apps/docs/public/screenshots/show-pony}"
 DEST="$ROOT/docs/readme"
 
-if [ ! -d "$SRC" ]; then
+if [[ ! -d "$SRC" ]]; then
   echo "Missing screenshot source: $SRC" >&2
   echo "Regenerate in show-pony (bun run screenshots) and sync to kumiko-platform first." >&2
   exit 1
@@ -29,7 +29,7 @@ copy() {
   local scenario="$1"
   local dest_name="$2"
   local from="$SRC/$scenario/en/default-light/desktop.png"
-  if [ ! -f "$from" ]; then
+  if [[ ! -f "$from" ]]; then
     echo "Missing $from" >&2
     exit 1
   fi

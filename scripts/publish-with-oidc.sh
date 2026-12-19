@@ -72,9 +72,9 @@ lockstep_followers="$(jq -r '.fixed[]? | .[1:][]' .changeset/config.json)"
 emit_tag_unless_on_origin() {
   local name="$1" version="$2"
   # skip: canaries get neither git tags nor GitHub Releases
-  if [ "$dist_tag" != "latest" ]; then return 0; fi
+  if [[ "$dist_tag" != "latest" ]]; then return 0; fi
   if grep -qxF -- "$name" <<<"$lockstep_followers"; then return 0; fi
-  if [ -n "$(git ls-remote --tags origin "refs/tags/$name@$version" 2>/dev/null)" ]; then
+  if [[ -n "$(git ls-remote --tags origin "refs/tags/$name@$version" 2>/dev/null)" ]]; then
     return 0
   fi
   # Lightweight (no -a/-m) like changesets/action's own tags: no user.email/name needed.
@@ -91,7 +91,7 @@ remove_tmp_tag() {
   if ! npm dist-tag rm "$name" kumiko-tmp >&2; then
     local message="$name: removing the kumiko-tmp dist-tag failed; drop it manually with npm dist-tag rm $name kumiko-tmp"
     echo "::warning::$message" >&2
-    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
       printf '%s\n' "- :warning: $message" >>"$GITHUB_STEP_SUMMARY"
     fi
   fi
@@ -119,7 +119,7 @@ publish_and_tag() {
   local published=0 tlog_attempt tlog_max="${TLOG_RETRY_ATTEMPTS:-4}"
   for ((tlog_attempt = 1; tlog_attempt <= tlog_max; tlog_attempt++)); do
     if log="$(npm publish "$tarball" --provenance --access public --tag "$dist_tag" 2>&1 \
-      | while IFS= read -r line || [ -n "$line" ]; do
+      | while IFS= read -r line || [[ -n "$line" ]]; do
         printf '%s\n' "$line"
         printf '%s\n' "$line" >&2
       done)"; then
@@ -127,11 +127,11 @@ publish_and_tag() {
       break
     fi
     grep -q 'TLOG_CREATE_ENTRY_ERROR' <<<"$log" || break
-    [ "$tlog_attempt" -lt "$tlog_max" ] || break
+    [[ "$tlog_attempt" -lt "$tlog_max" ]] || break
     echo "[wait] $name@$version: transparency log refused the entry; retrying publish ($tlog_attempt/$tlog_max)" >&2
     sleep "${TLOG_RETRY_INTERVAL_SECONDS:-20}"
   done
-  if [ "$published" = 1 ]; then
+  if [[ "$published" = 1 ]]; then
     return 0
   else
     # Registry replication lag (#2586): the exact-version check above (`npm
@@ -156,7 +156,7 @@ publish_and_tag() {
     fi
   fi
 
-  if [ "$already_published_via_e403" = 1 ]; then
+  if [[ "$already_published_via_e403" = 1 ]]; then
     # No `latest` move here: the version is still unresolvable in this
     # replication window (that's the whole reason npm rejected the publish
     # above), so the move would just 404. The next run's early-skip branch
@@ -167,7 +167,7 @@ publish_and_tag() {
   if npm dist-tag add "$name@$version" "$dist_tag" >&2; then
     return 0
   fi
-  [ "$staged" = 1 ] || return 1
+  [[ "$staged" = 1 ]] || return 1
   local max_attempts="${STAGED_POLL_ATTEMPTS:-10}" interval="${STAGED_POLL_INTERVAL_SECONDS:-15}"
   for ((attempt = 1; attempt <= max_attempts; attempt++)); do
     echo "[wait] $name@$version staged, not yet resolvable; retrying $dist_tag move ($attempt/$max_attempts)" >&2
@@ -179,7 +179,7 @@ publish_and_tag() {
   staged_unconfirmed=1
   local message="$name@$version staged but still not resolvable; the $dist_tag dist-tag was not moved and stays on the previous version until a later release run repairs it"
   echo "::warning::$message" >&2
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf '%s\n' "- :warning: $message" >>"$GITHUB_STEP_SUMMARY"
   fi
   return 0
@@ -202,9 +202,9 @@ lift_next_to_release() {
   if [[ "${GITHUB_REF_NAME:-}" == release/* && "$next_version" == *-* ]]; then
     return 0
   fi
-  if [ -n "$next_version" ]; then
+  if [[ -n "$next_version" ]]; then
     next_core="${next_version%%-*}"
-    if [ "$(printf '%s\n%s\n' "$next_core" "$version" | sort -V | tail -n 1)" != "$version" ]; then
+    if [[ "$(printf '%s\n%s\n' "$next_core" "$version" | sort -V | tail -n 1)" != "$version" ]]; then
       return 0
     fi
   fi
@@ -227,8 +227,8 @@ latest_dist_tag_state() {
     return 0
   fi
   rm -f "$err_file"
-  if [ -n "$current" ] && [ "$current" != "$version" ] \
-    && [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$current" ]; then
+  if [[ -n "$current" ]] && [[ "$current" != "$version" ]] \
+    && [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$current" ]]; then
     echo "ahead"
   else
     echo "ok"
@@ -251,7 +251,7 @@ for pkg_json in packages/*/package.json; do
   esac
 
   # Privates Workspace? Nicht publishen.
-  if [ "$(jq -r '.private // false' "$pkg_json")" = "true" ]; then
+  if [[ "$(jq -r '.private // false' "$pkg_json")" = "true" ]]; then
     echo "[skip] $name@$version (private)" >&2
     skipped=$((skipped + 1))
     continue
@@ -276,13 +276,13 @@ for pkg_json in packages/*/package.json; do
   rm -f "$registry_view_stderr"
   exact_version="$(npm view "$name@$version" version 2>/dev/null || echo "")"
 
-  if [ "$version" = "$exact_version" ]; then
+  if [[ "$version" = "$exact_version" ]]; then
     echo "[skip] $name@$version (already on registry)" >&2
     # A prior run may have published this version but died before moving
     # `latest` below — repair it here so a skip never leaves consumers
     # pinned to an older `latest`. A canary publish sets `next` atomically, and
     # a re-run of an older canary must not pull `next` back.
-    if [ "$dist_tag" = "latest" ] && [ "$registry_version" != "$version" ]; then
+    if [[ "$dist_tag" = "latest" ]] && [[ "$registry_version" != "$version" ]]; then
       case "$(latest_dist_tag_state "$name" "$version")" in
         ok)
           npm dist-tag add "$name@$version" latest >&2
@@ -308,8 +308,8 @@ for pkg_json in packages/*/package.json; do
 
   # A canary under `latest` or a release under `next` would hand the wrong build
   # to every consumer of that channel; npm only refuses an untagged prerelease.
-  if { [ "$dist_tag" = "next" ] && [[ "$version" != *-* ]]; } \
-    || { [ "$dist_tag" = "latest" ] && [[ "$version" == *-* ]]; }; then
+  if { [[ "$dist_tag" = "next" ]] && [[ "$version" != *-* ]]; } \
+    || { [[ "$dist_tag" = "latest" ]] && [[ "$version" == *-* ]]; }; then
     echo "[fail] $name@$version does not belong on the $dist_tag dist-tag" >&2
     failed+=("$name@$version (wrong channel)")
     continue
@@ -318,13 +318,13 @@ for pkg_json in packages/*/package.json; do
   # `npm publish --tag latest` below moves `latest` unconditionally, so a version
   # below the current `latest` (a hotfix cut from an old tag, main behind a
   # hotfix) must never get that far.
-  if [ "$dist_tag" = "latest" ]; then
+  if [[ "$dist_tag" = "latest" ]]; then
     latest_state="$(latest_dist_tag_state "$name" "$version")"
-    if [ "$latest_state" = "ahead" ]; then
+    if [[ "$latest_state" = "ahead" ]]; then
       echo "[fail] $name@$version is older than npm latest; publishing it would move latest backwards" >&2
       failed+=("$name@$version (npm latest is newer)")
       continue
-    elif [ "$latest_state" != "ok" ]; then
+    elif [[ "$latest_state" != "ok" ]]; then
       echo "[fail] $name@$version: reading the latest dist-tag failed, not publishing blind" >&2
       failed+=("$name@$version (latest dist-tag lookup failed)")
       continue
@@ -335,12 +335,12 @@ for pkg_json in packages/*/package.json; do
   # the publish names, so a canary would become the latest build of a new package.
   # Only E404 proves the package is new; skipping on an outage would leave the
   # other canaries pinned to a version of it that never reaches the registry.
-  if [ "$dist_tag" = "next" ] && [ "$registry_lookup" = "failed" ]; then
+  if [[ "$dist_tag" = "next" ]] && [[ "$registry_lookup" = "failed" ]]; then
     echo "[fail] $name@$version: npm view failed without E404, cannot tell whether it was ever released" >&2
     failed+=("$name@$version (registry lookup failed)")
     continue
   fi
-  if [ "$dist_tag" = "next" ] && [ -z "$registry_version" ]; then
+  if [[ "$dist_tag" = "next" ]] && [[ -z "$registry_version" ]]; then
     echo "[skip] $name@$version (not on npm yet, its first publish goes through the release train)" >&2
     echo "::warning::$name has no release on npm yet; the canary skips it, so canary packages depending on it stay uninstallable until the release train ships it" >&2
     skipped=$((skipped + 1))
@@ -361,7 +361,7 @@ for pkg_json in packages/*/package.json; do
   TARBALL=""
   pin_drift=""
   if TARBALL="$(bash "$REPO_ROOT/scripts/pack-with-publish-config.sh" "$pkg_dir")" \
-     && [ -n "$TARBALL" ]; then
+     && [[ -n "$TARBALL" ]]; then
     # Guard (#410): the packed manifest must pin every internal @cosmicdrift/*
     # dependency to that dependency's release version. workspace:* is substituted
     # from bun.lock at pack time — a lock left stale by `changeset version` ships a
@@ -373,10 +373,10 @@ for pkg_json in packages/*/package.json; do
       | jq -r --argjson expected "$workspace_versions" -f "$REPO_ROOT/scripts/pin-drift.jq")"
   fi
 
-  if [ -z "$TARBALL" ]; then
+  if [[ -z "$TARBALL" ]]; then
     echo "[fail] $name@$version: pack produced no tarball" >&2
     failed+=("$name@$version")
-  elif [ -n "$pin_drift" ]; then
+  elif [[ -n "$pin_drift" ]]; then
     echo "[fail] $name@$version: internal pin(s) drift from the release version — $pin_drift." >&2
     echo "[fail] bun.lock is stale; the version step must run 'changeset version && bun install'." >&2
     failed+=("$name@$version (pin drift)")
@@ -387,7 +387,7 @@ for pkg_json in packages/*/package.json; do
   # client-side and only runs for the default tag, so the explicit `--tag latest`
   # in publish_and_tag bypasses it. dist-tag moves auth via NODE_AUTH_TOKEN.
   elif publish_and_tag "$pkg_dir/$TARBALL" "$name" "$version"; then
-    if [ "$already_published_via_e403" = 1 ] || [ "$staged_unconfirmed" = 1 ]; then
+    if [[ "$already_published_via_e403" = 1 ]] || [[ "$staged_unconfirmed" = 1 ]]; then
       # Detected late (#2586), or staged without ever resolving (#2576): this
       # run did not confirm the version, so it counts as skipped rather than
       # published (not in published_json). No `latest` move
@@ -399,7 +399,7 @@ for pkg_json in packages/*/package.json; do
       skipped=$((skipped + 1))
     else
       published=$((published + 1))
-      if [ "$dist_tag" = "latest" ]; then lift_next_to_release "$name" "$version"; fi
+      if [[ "$dist_tag" = "latest" ]]; then lift_next_to_release "$name" "$version"; fi
       published_json="$(jq -c \
         --arg name "$name" --arg version "$version" \
         '. + [{name: $name, version: $version}]' <<<"$published_json")"
@@ -421,13 +421,13 @@ for pkg_json in packages/*/package.json; do
   else
     failed+=("$name@$version")
   fi
-  if [ -n "$TARBALL" ]; then rm -f "$pkg_dir/$TARBALL"; fi
+  if [[ -n "$TARBALL" ]]; then rm -f "$pkg_dir/$TARBALL"; fi
 done
 
 echo "" >&2
 echo "Summary: $published published, $skipped skipped, ${#failed[@]} failed" >&2
 
-if [ "${#failed[@]}" -gt 0 ]; then
+if [[ "${#failed[@]}" -gt 0 ]]; then
   printf '  failed: %s\n' "${failed[@]}" >&2
   exit 1
 fi

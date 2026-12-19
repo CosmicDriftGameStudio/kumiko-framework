@@ -7,7 +7,7 @@
 #   task-id: file stem under ../acceptance, e.g. 01-entity-crud
 set -uo pipefail
 
-if [ "$#" -ne 3 ]; then
+if [[ "$#" -ne 3 ]]; then
   echo "usage: check-project.sh <project-dir> <task-id> <log-dir>" >&2
   exit 2
 fi
@@ -22,7 +22,7 @@ if ! [[ "$task_id" =~ ^[0-9]{2}-[a-z0-9-]+$ ]]; then
   exit 2
 fi
 acceptance_template="$script_dir/../acceptance/$task_id.integration.test.ts.tmpl"
-if [ ! -f "$acceptance_template" ]; then
+if [[ ! -f "$acceptance_template" ]]; then
   echo "no acceptance test for task $task_id" >&2
   exit 2
 fi
@@ -35,7 +35,7 @@ acceptance_path="src/__tests__/eval-acceptance.integration.test.ts"
 cp "$acceptance_template" "$acceptance_path"
 
 framework_dir="node_modules/@cosmicdrift/kumiko-framework"
-if [ -L "$framework_dir" ]; then
+if [[ -L "$framework_dir" ]]; then
   echo "framework is a symlink, not the npm package" >&2
   exit 1
 fi
@@ -54,7 +54,7 @@ run_check() {
   local log_file="$log_dir/$name.log"
   "$@" >"$log_file" 2>&1
   local status=$?
-  if [ "$status" -eq 0 ]; then
+  if [[ "$status" -eq 0 ]]; then
     echo "PASS $name"
   else
     echo "FAIL $name (exit $status, log: $log_file)"
