@@ -129,7 +129,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.errors.noMembership": "Dieses Konto hat keinen Mandanten-Zugang.",
   "auth.errors.originNotAllowed": "Zugriff von dieser Herkunft ist nicht erlaubt.",
   "auth.errors.tenantMismatch":
-    "In einem anderen Tab hast du zu einer anderen Verwaltung gewechselt. Hier wurde nichts gespeichert. Wechsle zurück oder lade die Seite neu.",
+    "In einem anderen Tab arbeitest du inzwischen in einer anderen Verwaltung. Deshalb wurde hier nichts geladen oder gespeichert. Wechsle dort zurück, dann geht es hier weiter. Beim Neuladen öffnet sich die andere Verwaltung, und ungespeicherte Eingaben gehen verloren.",
   "auth.errors.rateLimited": "Zu viele Login-Versuche. Bitte kurz warten.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Für diese E-Mail-Adresse existiert bereits ein Konto. Bitte logge dich ein oder setze dein Passwort zurück.",

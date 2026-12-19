@@ -1021,7 +1021,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.download.urlMissing": "Download unavailable — please try again.",
     "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
     "auth.errors.tenantMismatch":
-      "In another tab you switched to a different workspace. Nothing was saved here. Switch back or reload the page.",
+      "In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back there and you can continue here. Reloading opens the other workspace and discards unsaved input.",
     "dispatcher.errors.network": "Network error. Please check your connection and try again.",
     "dispatcher.errors.aborted": "Request was cancelled.",
   },

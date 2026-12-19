@@ -128,7 +128,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.errors.noMembership": "Esta cuenta no tiene acceso a ninguna organización.",
   "auth.errors.originNotAllowed": "El acceso desde este origen no está permitido.",
   "auth.errors.tenantMismatch":
-    "En otra pestaña cambiaste a otra organización. Aquí no se guardó nada. Vuelve a la anterior o recarga la página.",
+    "En otra pestaña ahora trabajas en otra organización, por eso aquí no se ha cargado ni guardado nada. Vuelve a cambiar allí y podrás continuar aquí. Si recargas la página, se abre la otra organización y se pierden los datos sin guardar.",
   "auth.errors.rateLimited": "Demasiados intentos de inicio de sesión. Espera un momento.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Ya existe una cuenta con este correo electrónico. Inicia sesión o restablece tu contraseña.",

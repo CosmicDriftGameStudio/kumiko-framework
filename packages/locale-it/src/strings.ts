@@ -127,7 +127,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.errors.noMembership": "Questo account non ha accesso ad alcuna organizzazione.",
   "auth.errors.originNotAllowed": "Le richieste da questa origine non sono consentite.",
   "auth.errors.tenantMismatch":
-    "In un'altra scheda sei passato a un'altra organizzazione. Qui non è stato salvato nulla. Torna indietro o ricarica la pagina.",
+    "In un'altra scheda ora lavori in un'altra organizzazione, quindi qui non è stato caricato né salvato nulla. Torna lì all'organizzazione precedente e potrai continuare qui. Se ricarichi la pagina, si apre l'altra organizzazione e i dati non salvati vanno persi.",
   "auth.errors.rateLimited": "Troppi tentativi di accesso. Attendi un momento.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Esiste già un account con questa e-mail. Accedi oppure reimposta la password.",

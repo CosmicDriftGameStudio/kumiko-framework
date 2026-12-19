@@ -25,6 +25,7 @@ import {
 import { seedTasks } from "./seed";
 import { seedBroadcasts } from "./seed-broadcasts";
 import { seedDeliveryAdmin } from "./seed-delivery-admin";
+import { seedLinkedTenant } from "./seed-linked-tenant";
 import { seedLiveChanges } from "./seed-live-changes";
 import { seedNotices } from "./seed-notices";
 import { seedPrintEditorTenants } from "./seed-print-editor-tenants";
@@ -50,6 +51,7 @@ await runDevApp({
     seedDeliveryAdmin,
     seedBroadcasts,
     seedLiveChanges,
+    seedLinkedTenant,
     seedPlanTerms,
   ],
   // PORT env var override for Playwright e2e runs (config points to 4174);

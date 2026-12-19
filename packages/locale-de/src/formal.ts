@@ -144,7 +144,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Versand über den normalen Zustellweg des Mandanten an Ihre eigene Adresse.",
   "documentDesigner.mail.testMail.sent": "Test-Mail an Ihre Adresse gesendet: {subject}",
   "auth.errors.tenantMismatch":
-    "In einem anderen Tab haben Sie zu einer anderen Verwaltung gewechselt. Hier wurde nichts gespeichert. Wechseln Sie zurück oder laden Sie die Seite neu.",
+    "In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung. Deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zurück, dann geht es hier weiter. Beim Neuladen öffnet sich die andere Verwaltung, und ungespeicherte Eingaben gehen verloren.",
   "auth.linkedTenant.body":
     "Sie arbeiten gerade in {current}. Zum Öffnen wechseln Sie die Verwaltung.",
   "auth.linkedTenant.bodyUnnamed": "Zum Öffnen wechseln Sie die Verwaltung.",
