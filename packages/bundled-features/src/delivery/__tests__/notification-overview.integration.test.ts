@@ -660,6 +660,30 @@ describe("team overview", () => {
     ]);
   });
 
+  test("under a fixed default only the stronger choices count", async () => {
+    const owner = await person("Olga Fest", [tenantG], ["TenantAdmin"]);
+    const weaker = await person("Wim Weniger", [tenantG]);
+    const stronger = await person("Mara Mehr", [tenantG]);
+    await setOwn(asUser(weaker, tenantG), "category:alerts", "never");
+    await setOwn(asUser(stronger, tenantG), "category:alerts", "immediate");
+    await setPolicy(asUser(owner, tenantG, ["TenantAdmin"]), "alerts", "when-unread", true);
+
+    const result = await teamOverview(asUser(owner, tenantG, ["TenantAdmin"]));
+
+    const alerts = result.categories.find((c) => c.category === "alerts");
+    expect(alerts?.deviating).toEqual({
+      total: 1,
+      people: [
+        {
+          userId: stronger,
+          displayName: "Mara Mehr",
+          ownMode: "immediate",
+          effectiveMode: "immediate",
+        },
+      ],
+    });
+  });
+
   test("the team list names only categories that have a mail channel", async () => {
     const owner = await person("Olga Drei", [tenantD], ["TenantAdmin"]);
     const result = await teamOverview(asUser(owner, tenantD, ["TenantAdmin"]));

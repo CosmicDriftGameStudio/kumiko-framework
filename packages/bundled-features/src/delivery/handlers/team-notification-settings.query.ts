@@ -57,8 +57,9 @@ function deviatingPeopleOf(args: {
   readonly teamMode: TeamSettingsCategory["defaultMode"];
   readonly rowsByMember: ReadonlyMap<string, readonly NotificationPreferenceRow[]>;
   readonly view: CategoryModeView;
+  readonly isFixed: boolean;
 }): Omit<TeamSettingsPerson, "displayName">[] {
-  const { registry, info, teamMode, rowsByMember, view } = args;
+  const { registry, info, teamMode, rowsByMember, view, isFixed } = args;
   const deviating: Omit<TeamSettingsPerson, "displayName">[] = [];
   for (const userId of [...rowsByMember.keys()].sort(compareByCodepoint)) {
     const userRows = rowsByMember.get(userId) ?? [];
@@ -66,6 +67,8 @@ function deviatingPeopleOf(args: {
     const effectiveMode = effectiveCategoryMode({ ...view, rows: userRows });
     const own = ownCategoryMode(userRows, info.category, EMAIL_CHANNEL_NAME);
     if ((own ?? effectiveMode) === teamMode) continue;
+    // A fixed default lifts weaker choices to itself; the page says "chosen more", so only stronger ones count.
+    if (isFixed && effectiveMode === teamMode) continue;
     deviating.push({ userId, ownMode: own ?? effectiveMode, effectiveMode });
   }
   return deviating;
@@ -154,6 +157,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         teamMode,
         rowsByMember,
         view,
+        isFixed: policy?.locked === true || lockedForAll,
       });
       // What the catalog alone would do, shown when no team default exists.
       const defaultMode = effectiveCategoryMode({
