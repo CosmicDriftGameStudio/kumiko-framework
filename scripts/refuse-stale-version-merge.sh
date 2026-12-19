@@ -42,10 +42,10 @@ if ! remote_tag="$(git ls-remote origin "$tag_ref" "${tag_ref}^{}")"; then
 fi
 # An annotated tag lists the tag object and, peeled, the commit; a lightweight one only the commit.
 tagged_commit="$(printf '%s\n' "$remote_tag" | awk -v ref="${tag_ref}^{}" '$2 == ref {print $1}')"
-if [ -z "$tagged_commit" ]; then
+if [[ -z "$tagged_commit" ]]; then
   tagged_commit="$(printf '%s\n' "$remote_tag" | awk -v ref="$tag_ref" '$2 == ref {print $1}')"
 fi
-if [ -n "$tagged_commit" ] && [ "$tagged_commit" != "$(git rev-parse HEAD)" ]; then
+if [[ -n "$tagged_commit" ]] && [[ "$tagged_commit" != "$(git rev-parse HEAD)" ]]; then
   echo "::error::${package_name}@${version} is already tagged on ${tagged_commit}, not on this commit. Nothing was published. The branch carries a version that was released elsewhere; see docs/runbooks/hotfix-release.md."
   exit 1
 fi

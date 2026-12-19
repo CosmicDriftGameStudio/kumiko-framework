@@ -29,7 +29,7 @@ head_sha="$(echo "$pulls_json" | jq -r --arg repo "$GITHUB_REPOSITORY" '
     and .head.repo.full_name == $repo)][0].head.sha // empty
 ')"
 
-if [ -z "$head_sha" ]; then
+if [[ -z "$head_sha" ]]; then
   skip "Pending changesets at ${GITHUB_SHA} — the computed versions predate them, and no raced version-PR is associated with this commit. Skipping the rescue publish; a fresh changeset-release/main PR will supersede it (kumiko-framework#2785)."
 fi
 
@@ -54,11 +54,11 @@ verify_reason="$(bash "$script_dir/verify-raced-version-pr.sh" "$head_sha" "$GIT
 # a re-run after a newer version PR already shipped would move `latest` backward.
 raced_version="$(git show "${head_sha}:packages/framework/package.json" 2>/dev/null | jq -r '.version // empty')"
 latest_version="$(npm view @cosmicdrift/kumiko-framework dist-tags.latest 2>/dev/null)"
-if [ -z "$raced_version" ] || [ -z "$latest_version" ]; then
+if [[ -z "$raced_version" ]] || [[ -z "$latest_version" ]]; then
   skip "Could not compare the raced version-PR version (${raced_version:-?}) with npm latest (${latest_version:-?}). Skipping the rescue publish."
 fi
-if [ "$latest_version" != "$raced_version" ] \
-  && [ "$(printf '%s\n%s\n' "$latest_version" "$raced_version" | sort -V | tail -n1)" = "$latest_version" ]; then
+if [[ "$latest_version" != "$raced_version" ]] \
+  && [[ "$(printf '%s\n%s\n' "$latest_version" "$raced_version" | sort -V | tail -n1)" = "$latest_version" ]]; then
   skip "npm latest ${latest_version} is already newer than the raced version-PR's ${raced_version}. Skipping the rescue publish."
 fi
 
@@ -76,12 +76,12 @@ fi
 )
 publish_status=$?
 git worktree remove --force "$worktree_dir" 2>/dev/null || true
-if [ "$publish_status" -ne 0 ]; then
+if [[ "$publish_status" -ne 0 ]]; then
   exit "$publish_status"
 fi
 
 new_tags="$(git tag --points-at "$head_sha")"
-if [ -n "$new_tags" ]; then
+if [[ -n "$new_tags" ]]; then
   echo "released=true" >> "$GITHUB_OUTPUT"
   tag_refs="$(printf '%s\n' "$new_tags" | sed 's#^#refs/tags/#')"
   if ! git push origin $tag_refs; then

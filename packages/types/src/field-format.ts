@@ -15,7 +15,7 @@ export type TextFieldFormat =
 
 const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 const MOD_97_RESIDUE = 1;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]{2,}$/;
 // Operator input reaches these patterns, so anything longer than a valid address is rejected before matching.
 const MAX_CHECKED_LENGTH = 254;
 const MAX_URL_LENGTH = 2048;

@@ -15,15 +15,15 @@ fail() {
 }
 
 parent_count="$(git rev-list --parents -n1 "$head_sha" 2>/dev/null | awk '{print NF}')"
-[ "$parent_count" = "2" ] || fail "not a single-parent commit"
+[[ "$parent_count" = "2" ]] || fail "not a single-parent commit"
 
 git merge-base --is-ancestor "${head_sha}^" "$target_sha" || fail "parent is not an ancestor of $target_sha"
 
 patch_id_head="$(git show "$head_sha" | git patch-id --stable | awk '{print $1}')"
 patch_id_target="$(git show "$target_sha" | git patch-id --stable | awk '{print $1}')"
-[ -n "$patch_id_head" ] && [ "$patch_id_head" = "$patch_id_target" ] || fail "patch-id mismatch"
+[[ -n "$patch_id_head" ]] && [[ "$patch_id_head" = "$patch_id_target" ]] || fail "patch-id mismatch"
 
 pending="$(git ls-tree -r --name-only "$head_sha" -- .changeset 2>/dev/null | grep '\.md$' | grep -v '/README\.md$' || true)"
-[ -z "$pending" ] || fail "pending changesets in head tree"
+[[ -z "$pending" ]] || fail "pending changesets in head tree"
 
 echo "ok"

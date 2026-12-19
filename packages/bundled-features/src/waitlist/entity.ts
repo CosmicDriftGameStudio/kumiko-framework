@@ -39,8 +39,10 @@ export type WaitlistRetention = {
 // "1y" is 365 days; "12m" would be 12 x 30 = 360.
 export const DEFAULT_WAITLIST_KEEP_FOR = "1y";
 
+const DEFAULT_WAITLIST_RETENTION: WaitlistRetention = { keepFor: DEFAULT_WAITLIST_KEEP_FOR };
+
 export function createWaitlistEntryEntity(
-  retention: WaitlistRetention = { keepFor: DEFAULT_WAITLIST_KEEP_FOR },
+  retention: WaitlistRetention = DEFAULT_WAITLIST_RETENTION,
 ) {
   return createEntity({
     name: "waitlistEntry",

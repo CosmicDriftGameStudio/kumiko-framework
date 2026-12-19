@@ -23,6 +23,6 @@ unconsumed="$(
         git cat-file -e "${head_sha}:${path}" 2>/dev/null && echo "$path"
       done
 )"
-[ -z "$unconsumed" ] || fail "Version PR did not consume changesets present on main: $(echo "$unconsumed" | tr '\n' ' ')"
+[[ -z "$unconsumed" ]] || fail "Version PR did not consume changesets present on main: $(echo "$unconsumed" | tr '\n' ' ')"
 
 echo "ok"

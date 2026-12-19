@@ -119,7 +119,7 @@ export const BLOCKING_SQL_KINDS: ReadonlyArray<SqlInventoryKind> = [
 // A tagged template (`raw\`UPDATE ...\``) runs on a postgres.js runner without `.unsafe(`, so
 // the patterns above never see it. The verb may sit on the line after the opening backtick.
 const TAGGED_WRITE_RE =
-  /([\w$.]+)\s*`\s*(?:INSERT\s+INTO|UPDATE\s+[\w"]|DELETE\s+FROM|TRUNCATE\b)/i;
+  /(?<![\w$.])([\w$.]+)\s*`\s*(?:INSERT\s+INTO|UPDATE\s+[\w"]|DELETE\s+FROM|TRUNCATE\b)/i;
 // Keywords that precede an untagged template literal, not a tag function.
 const NOT_A_TAG = new Set([
   "return",

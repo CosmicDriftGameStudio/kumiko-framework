@@ -1,5 +1,6 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
@@ -90,7 +91,11 @@ export const listBroadcastsQuery = defineQueryHandler({
     const inactiveOnce = () => (inactiveIds ??= inactiveTenantIds(db));
     const audiences = new Map<string, Promise<Audience>>();
     const audienceOf = (row: BroadcastRow): Promise<Audience> => {
-      const key = JSON.stringify([row.scope, row.reach, chosenTenantIdsOf(row).sort()]);
+      const key = JSON.stringify([
+        row.scope,
+        row.reach,
+        chosenTenantIdsOf(row).sort(compareByCodepoint),
+      ]);
       const known = audiences.get(key);
       if (known !== undefined) return known;
       const resolving = resolveAudience(db, row);

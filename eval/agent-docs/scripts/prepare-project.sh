@@ -6,7 +6,7 @@
 # Usage: prepare-project.sh <eval-root> <project-name> <version>
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
+if [[ "$#" -ne 3 ]]; then
   echo "usage: prepare-project.sh <eval-root> <project-name> <version>" >&2
   exit 2
 fi
@@ -29,8 +29,8 @@ eval_root="$(cd "$eval_root" && pwd -P)"
 # A package.json or bun.lock above the project would let bun resolve a
 # workspace link instead of the npm tarball the eval is meant to measure.
 dir="$eval_root"
-while [ "$dir" != "/" ]; do
-  if [ -e "$dir/package.json" ] || [ -e "$dir/bun.lock" ]; then
+while [[ "$dir" != "/" ]]; do
+  if [[ -e "$dir/package.json" ]] || [[ -e "$dir/bun.lock" ]]; then
     echo "refusing: $dir holds a package.json or bun.lock; pick an eval root outside any JS workspace" >&2
     exit 1
   fi
@@ -38,7 +38,7 @@ while [ "$dir" != "/" ]; do
 done
 
 project_dir="$eval_root/$project_name"
-if [ -e "$project_dir" ]; then
+if [[ -e "$project_dir" ]]; then
   echo "refusing: $project_dir already exists" >&2
   exit 1
 fi
@@ -53,12 +53,12 @@ VERSION="$version" perl -pi -e 's/"\^\Q$ENV{VERSION}\E"/"$ENV{VERSION}"/g' packa
 bun install
 
 framework_dir="node_modules/@cosmicdrift/kumiko-framework"
-if [ -L "$framework_dir" ]; then
+if [[ -L "$framework_dir" ]]; then
   echo "refusing: $framework_dir is a symlink, not the npm package" >&2
   exit 1
 fi
 installed_version="$(bun -e 'console.log(require(process.argv[1]).version)' "$PWD/$framework_dir/package.json")"
-if [ "$installed_version" != "$version" ]; then
+if [[ "$installed_version" != "$version" ]]; then
   echo "refusing: installed framework is $installed_version, expected $version" >&2
   exit 1
 fi

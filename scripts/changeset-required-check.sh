@@ -28,7 +28,7 @@ case "$HEAD_REF" in
 esac
 
 # Consumer repos have no changesets setup; nothing to require.
-if [ ! -f .changeset/config.json ]; then
+if [[ ! -f .changeset/config.json ]]; then
   echo "changeset-required-check: no .changeset/config.json — skipped"
   exit 0
 fi
@@ -46,14 +46,14 @@ changed_packages="$(
     | sed -E 's#^(packages/[^/]+)/.*#\1#' \
     | sort -u \
     | while IFS= read -r dir; do
-        [ -f "$dir/package.json" ] || continue
+        [[ -f "$dir/package.json" ]] || continue
         grep -m1 '"name"' "$dir/package.json" | sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/'
       done
 )"
 
 # Empty list means `changeset status` failed for another reason (config error,
 # missing ref, broken changeset file); its output above is the real cause.
-if [ -z "$changed_packages" ]; then
+if [[ -z "$changed_packages" ]]; then
   echo "::error::changeset status failed; see its output above"
   exit 1
 fi

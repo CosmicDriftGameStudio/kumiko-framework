@@ -17,13 +17,13 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 # --quiet emits the tarball basename on stdout but with a leading blank line
 # (bun 1.3.14) → filter the .tgz line.
 tarball="$(cd "$pkg_dir" && bun pm pack --quiet | grep -E '\.tgz$' | tail -n1)"
-[ -n "$tarball" ] || { echo "pack produced no tarball for $pkg_dir" >&2; exit 1; }
+[[ -n "$tarball" ]] || { echo "pack produced no tarball for $pkg_dir" >&2; exit 1; }
 
-if [ "$(jq -r '.publishConfig.exports // empty | type' "$pkg_dir/package.json")" = "object" ]; then
+if [[ "$(jq -r '.publishConfig.exports // empty | type' "$pkg_dir/package.json")" = "object" ]]; then
   work="$(mktemp -d)"
   # A failed build must not leave the unpatched src tarball behind in pkg_dir.
   trap 'rc=$?; rm -rf "$work"; if [ "$rc" -ne 0 ]; then rm -f "$pkg_dir/$tarball"; fi' EXIT
-  [ -f "$pkg_dir/tsconfig.build.json" ] || {
+  [[ -f "$pkg_dir/tsconfig.build.json" ]] || {
     echo "$pkg_dir has publishConfig.exports but no tsconfig.build.json" >&2
     exit 1
   }
