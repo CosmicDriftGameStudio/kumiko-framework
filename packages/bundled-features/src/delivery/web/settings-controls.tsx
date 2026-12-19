@@ -76,13 +76,15 @@ function LockNotes({
   ) : null;
   const [only] = entries;
   if (entries.length === 1 && only !== undefined) {
-    const { lockedBy, own, effective } = only.state;
+    const { lockedBy, lockedByYou, own, effective } = only.state;
     return (
       <>
         <Text variant="small">
-          {setterIsPerson(lockedBy)
-            ? t("delivery.settings.lockedBy", { person: lockedBy.displayName })
-            : t("delivery.settings.lockedRemoved")}
+          {lockedByYou === true
+            ? t("delivery.settings.lockedByYou")
+            : setterIsPerson(lockedBy)
+              ? t("delivery.settings.lockedBy", { person: lockedBy.displayName })
+              : t("delivery.settings.lockedRemoved")}
         </Text>
         {strongerNote}
         {own !== null && own !== effective && (
@@ -230,6 +232,7 @@ export function EmailChoice({
               id={id}
               name={id}
               display="dropdown"
+              searchable={false}
               value={view.mode ?? MIXED_VALUE}
               disabled={busy}
               options={options}

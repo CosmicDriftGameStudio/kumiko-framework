@@ -139,6 +139,7 @@ export const notificationSettingsQuery = defineQueryHandler({
               teamDefault: policy?.mode ?? null,
               locked: policy?.locked === true,
               lockedBy: policy === undefined ? null : setterOf(names, policy.setByUserId),
+              lockedByYou: policy !== undefined && policy.setByUserId === userId,
             };
           });
           return { tenantId, channels, emailBlocked: blockedTenants.has(tenantId) };

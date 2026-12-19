@@ -137,6 +137,7 @@ export const renderSelectKind: KindRenderer<"select"> = (props) => {
         withInlineDisabledHint(option),
       )}
       {...(props.emptyLabel !== undefined && { placeholder: props.emptyLabel })}
+      {...(props.searchable !== undefined && { searchable: props.searchable })}
       {...stateProps(props)}
     />
   );

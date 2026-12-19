@@ -166,6 +166,8 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.differLine": "{workspace}: {mode}",
   "delivery.settings.differLineSetBy": "{workspace}: {mode}, set by {person}",
   "delivery.settings.differLineFixed": "{workspace}: {mode}, fixed for everyone",
+  "delivery.settings.lockedByYou":
+    "You set this for the team. You can change it under the team's notification settings.",
   "delivery.settings.lockedBy": "Set by {person}. Ask {person} if you do not want this.",
   "delivery.settings.lockedRemoved":
     "Fixed for everyone. Ask someone with admin rights if you do not want this.",

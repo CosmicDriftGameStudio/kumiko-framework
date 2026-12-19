@@ -238,6 +238,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.differLineSetBy": { en: "{workspace}: {mode}, set by {person}" },
   "delivery.settings.differLineFixed": { en: "{workspace}: {mode}, fixed for everyone" },
   "delivery.settings.lockedBy": { en: "Set by {person}. Ask {person} if you do not want this." },
+  "delivery.settings.lockedByYou": {
+    en: "You set this for the team. You can change it under the team's notification settings.",
+  },
   "delivery.settings.lockedRemoved": {
     en: "Fixed for everyone. Ask someone with admin rights if you do not want this.",
   },

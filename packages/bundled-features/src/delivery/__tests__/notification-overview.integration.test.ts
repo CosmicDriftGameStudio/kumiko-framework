@@ -336,6 +336,25 @@ describe("own overview across administrations", () => {
     expect(emailIn(tenantB)).toMatchObject({ own: null, locked: false, lockedBy: null });
   });
 
+  test("the person who fixed the team default is told so on their own page, others still see the name", async () => {
+    const thomas = await person("Thomas Berger", [tenantA], ["TenantAdmin"]);
+    const anna = await person("Anna Keller", [tenantA]);
+    await setPolicy(asUser(thomas, tenantA, ["TenantAdmin"]), "updates", "immediate", true);
+
+    const emailOf = async (user: string, roles: string[]) => {
+      const result = await overview(asUser(user, tenantA, roles));
+      return result.categories
+        .find((c) => c.category === "updates")
+        ?.perTenant.find((t) => t.tenantId === tenantA)
+        ?.channels.find((c) => c.channel === "email");
+    };
+    expect(await emailOf(thomas, ["TenantAdmin"])).toMatchObject({ lockedByYou: true });
+    expect(await emailOf(anna, ["Member"])).toMatchObject({
+      lockedByYou: false,
+      lockedBy: { kind: "person", displayName: "Thomas Berger" },
+    });
+  });
+
   test("taking the own choice back follows the team default again, in every administration", async () => {
     const thomas = await person("Thomas Vorgabe", [tenantA], ["TenantAdmin"]);
     const anna = await person("Anna Vorgabe", [tenantA, tenantB]);

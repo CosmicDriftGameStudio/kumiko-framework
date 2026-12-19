@@ -66,6 +66,8 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.differLine": "{workspace} : {mode}",
   "delivery.settings.differLineSetBy": "{workspace} : {mode}, fixé par {person}",
   "delivery.settings.differLineFixed": "{workspace} : {mode}, fixé pour tous",
+  "delivery.settings.lockedByYou":
+    "Fixé par vous pour l'équipe. Vous pouvez le modifier dans Notifications de l'équipe.",
   "delivery.settings.lockedBy":
     "Fixé par {person}. Demandez à {person} si vous ne le souhaitez pas.",
   "delivery.settings.lockedRemoved":

@@ -731,6 +731,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverPushOffNoInbox":
     "Keine E-Mail. Handy und Tablet sind auch aus: Sie bekommen das dann gar nicht mit.",
   "delivery.settings.modeHint.neverNowhere": "Keine E-Mail. Sie bekommen das dann gar nicht mit.",
+  "delivery.settings.lockedByYou":
+    "Von Ihnen für das Team festgelegt. Ändern können Sie das unter Mitteilungen im Team.",
   "delivery.settings.lockedBy":
     "Festgelegt von {person}. Fragen Sie {person}, wenn Sie das nicht möchten.",
   "delivery.settings.lockedRemoved":
