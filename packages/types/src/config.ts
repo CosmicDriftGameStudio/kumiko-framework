@@ -667,8 +667,8 @@ export type NotificationCatalogEntry = {
   // no account (route: { email }), where no setting is ever asked, so it gets no switch. "operator":
   // goes only to SystemAdmins, so only they see its switch.
   readonly audience?: NotificationAudience;
-  // Display only: the settings page shows the switch just to members holding one of these roles in that
-  // administration. Sending still follows the notify call.
+  // The settings page shows the switch just to members holding one of these roles in that administration,
+  // and delivery:query:opted-in-user-ids lists only them. Who gets a notify call is still up to its `to`.
   readonly recipientRoles?: readonly string[];
 };
 

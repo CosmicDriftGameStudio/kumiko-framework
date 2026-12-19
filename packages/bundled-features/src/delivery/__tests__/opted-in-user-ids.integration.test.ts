@@ -27,11 +27,13 @@ const FORMER_DIGEST_TYPE = "app:notify:digest";
 const INVOICE_TYPE = "app:notify:invoice-ready";
 const BRIEFING_TYPE = "app:notify:briefing";
 const BELL_ONLY_TYPE = "app:notify:briefing-ready";
+const ADMIN_DIGEST_TYPE = "app:notify:admin-digest";
 const BRIEFING_CATEGORY = "category:daily-briefing";
 
 const tenantA = testTenantId(931);
 const tenantB = testTenantId(932);
 const tenantC = testTenantId(933);
+const tenantD = testTenantId(934);
 const jobUserA = createSystemUser(tenantA);
 const tenantAdminA = createTestUser({ id: 931, roles: ["TenantAdmin"], tenantId: tenantA });
 
@@ -55,6 +57,16 @@ const appFeature = defineFeature("app", (r) => {
       category: "daily-briefing",
       channels: { inApp: "on" },
       timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "admin-digest",
+    catalog: {
+      kind: "notice",
+      category: "admin-digests",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      recipientRoles: ["TenantAdmin"],
     },
   });
 });
@@ -181,6 +193,20 @@ describe("delivery:query:opted-in-user-ids", () => {
     });
     expect(stored.isSuccess).toBe(true);
     expect((await listed()).userIds).toEqual(["silent"]);
+  });
+
+  test("a notification for some roles lists only members holding one of them, whatever they chose", async () => {
+    await seedTenantMembership(stack.db, {
+      userId: "boss",
+      tenantId: tenantD,
+      roles: ["TenantAdmin"],
+    });
+    await seedTenantMembership(stack.db, { userId: "seller", tenantId: tenantD, roles: ["User"] });
+    await setPreference(tenantD, "seller-with-old-choice", ADMIN_DIGEST_TYPE, "email", true);
+
+    const result = await optedIn(ADMIN_DIGEST_TYPE, "email", createSystemUser(tenantD));
+
+    expect(result.userIds).toEqual(["boss"]);
   });
 
   test("a wildcard row never counts as opt-in and the wildcard is refused as a type", async () => {

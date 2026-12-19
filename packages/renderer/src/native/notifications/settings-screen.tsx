@@ -1,7 +1,6 @@
 import {
   type CellEntry,
   type CellView,
-  categoriesReceivedIn,
   collectedWhenText,
   type DeliveryMode,
   type DevicesData,
@@ -461,6 +460,20 @@ function CollectedNotes({ data }: { readonly data: NotificationSettingsResult })
   );
 }
 
+// Without an alarm category the app has only notices, and it says once what this page is for.
+function useIntroLines(data: NotificationSettingsResult, hasAlarm: boolean): readonly string[] {
+  const t = useTranslation();
+  const appName = useAppName() ?? t("kumiko.native.notifications.thisApp");
+  const lines: string[] = [];
+  if (!hasAlarm && data.categories.length > 0) {
+    lines.push(t("kumiko.native.notifications.intro", { app: appName }));
+  }
+  const count = data.tenants.length;
+  if (count === 2) lines.push(t("kumiko.native.notifications.scopeTwo"));
+  if (count > 2) lines.push(t("kumiko.native.notifications.scopeMany", { count }));
+  return lines;
+}
+
 function MainPage({
   data,
   devices,
@@ -481,29 +494,17 @@ function MainPage({
   readonly openChoice: (category: string) => void;
 }): ReactNode {
   const t = useTranslation();
-  const appName = useAppName() ?? t("kumiko.native.notifications.thisApp");
   const lockScreenNote = useContext(LockScreenNoteContext);
-  const { tenants } = data;
-  const multi = tenants.length > 1;
-  // Without an alarm category the app has only notices, and it says once what this page is for.
-  const introLines = [
-    hasAlarm ? undefined : t("kumiko.native.notifications.intro", { app: appName }),
-    multi
-      ? tenants.length === 2
-        ? t("kumiko.native.notifications.scopeTwo")
-        : t("kumiko.native.notifications.scopeMany", { count: tenants.length })
-      : undefined,
-  ].filter((line): line is string => line !== undefined);
+  const introLines = useIntroLines(data, hasAlarm);
   const pushNote = hasAlarm
     ? t(`kumiko.native.notifications.alarmNote.${platformOf()}`)
     : lockScreenNote === undefined
       ? undefined
       : t(lockScreenNote);
-  const shownCategories = categoriesReceivedIn(data.categories, tenants);
-  const instant = shownCategories.filter(isInstantCategory);
+  const instant = data.categories.filter(isInstantCategory);
   const pushCategories = instant.filter((category) => hasChannel(category, CHANNEL_PUSH));
   const mailChoices = instant.filter((category) => hasChannel(category, CHANNEL_EMAIL));
-  const switches = shownCategories.filter((category) => !isInstantCategory(category));
+  const switches = data.categories.filter((category) => !isInstantCategory(category));
   return (
     <ScrollView testID="notification-settings-page" contentInsetAdjustmentBehavior="automatic">
       {introLines.length > 0 ? (
@@ -534,7 +535,7 @@ function MainPage({
           />
         </Group>
       ) : null}
-      {shownCategories.length === 0 ? (
+      {data.categories.length === 0 ? (
         <Note testID="notification-nothing-to-set">{t("delivery.settings.nothingToSet")}</Note>
       ) : null}
       <MailBlockedNote data={data} />

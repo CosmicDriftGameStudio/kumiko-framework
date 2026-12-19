@@ -275,13 +275,14 @@ describe("notification settings", () => {
 
   test("with no category left a calm sentence stands, and a blocked address is still named", async () => {
     const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
-    mount(<SettingsScreen />, {
+    mount(<SettingsScreen hasAlarms={false} />, {
       settings: { ...base, categories: [], emailBlockedTenantIds: ["t-2"] } as never,
     });
     await screen.findByText("There is nothing for you to set here right now.");
     expect((await screen.findByTestId("notification-mail-blocked-note")).textContent).toContain(
       "Beta",
     );
+    expect(screen.queryByText(/Here you choose, just for yourself/)).toBeNull();
   });
 
   test("the devices row names how many phones are without alerts", async () => {

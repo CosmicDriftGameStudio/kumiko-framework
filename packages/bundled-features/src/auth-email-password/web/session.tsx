@@ -98,7 +98,9 @@ export type SessionApi = SessionState & {
   readonly switchTenant: (tenantId: string) => Promise<void>;
   /** Re-runs the /auth/tenants + user:me refresh round without a full page
    *  reload. Used by auth-mfa's verify screen after a challenge completes
-   *  and mints cookies via a route session.tsx never calls directly. */
+   *  and mints cookies via a route session.tsx never calls directly.
+   *  The page stays in the administration it was opened in: after an own
+   *  switch in this tab call switchTenant or reload the page. */
   readonly refresh: () => Promise<void>;
   /** Closes the sign-in confirmation without signing in; the refused write then fails as before. */
   readonly cancelSignInConfirmation?: () => void;

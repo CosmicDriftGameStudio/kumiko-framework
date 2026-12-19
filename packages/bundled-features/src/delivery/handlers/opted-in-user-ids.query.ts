@@ -6,6 +6,7 @@ import {
   SYSTEM_ROLE,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
@@ -15,6 +16,7 @@ import {
   catalogEntryOf,
   catalogPreferenceVerdict,
   isChannelAllowedByCatalog,
+  isEntryReachableWithRoles,
   preferenceTypeNamesFor,
 } from "../notification-catalog.ts";
 import { currentNotificationType, notificationTypeNames } from "../notification-type-aliases.ts";
@@ -22,7 +24,8 @@ import { collapsePreferenceRows } from "../preference-rows.ts";
 import { notificationPreferencesTable } from "../tables.ts";
 
 // The same rule as delivery, so nobody whose settings page says "by email" is left off the list: own
-// choice for the notification or its category, else the team default.
+// choice for the notification or its category, else the team default. Whoever the page shows no switch
+// because of recipientRoles is not listed either: that person could not switch the mail off.
 async function membersReceiving(
   registry: Registry,
   db: TenantDb,
@@ -32,10 +35,15 @@ async function membersReceiving(
   channelName: string,
 ): Promise<readonly string[]> {
   const names = notificationTypeNames(registry, notificationType);
-  const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
-    tenantId,
-  });
-  const memberIds = memberships.map((membership) => membership.userId).sort();
+  const memberships = await selectMany<{ userId: string; roles: string }>(
+    db,
+    tenantMembershipsTable,
+    { tenantId },
+  );
+  const memberIds = memberships
+    .filter((membership) => isEntryReachableWithRoles(entry, parseRoles(membership.roles)))
+    .map((membership) => membership.userId)
+    .sort();
   const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
     tenantId,
     channel: [channelName, "*"],
