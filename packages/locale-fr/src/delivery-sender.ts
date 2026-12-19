@@ -13,7 +13,7 @@ export const deliverySenderFr: Readonly<Record<string, string>> = {
   "delivery.sender.field.senderName": "Nom de l'expéditeur",
   "delivery.sender.field.replyTo": "Les réponses vont à",
   "delivery.sender.help.senderName":
-    "Apparaît avant l'adresse de l'expéditeur, par exemple « Hausverwaltung Berger ». Laissez vide pour garder le nom de l'application. Pas d'adresse dans le nom.",
+    "Apparaît avant l'adresse de l'expéditeur, par exemple le nom de votre entreprise. Laissez vide pour garder le nom de l'application. Pas d'adresse dans le nom.",
   "delivery.sender.help.replyTo":
     "Qui répond atteint cette adresse. Laissez vide et les réponses vont à l'adresse de l'expéditeur.",
   "delivery.sender.preview.title": "Ce que voient les destinataires",

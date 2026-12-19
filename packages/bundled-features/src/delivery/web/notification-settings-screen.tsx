@@ -9,6 +9,7 @@ import {
   latestCollectedAt,
   type NotificationSettingsResult,
   type TenantRef,
+  tenantsReceivingCategory,
   tenantsWithBlockedMail,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -151,7 +152,7 @@ function SettingsBody({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Heading, Banner } = usePrimitives();
+  const { Heading, Banner, Text } = usePrimitives();
   const [scope, setScope] = useState(ALL_SCOPE);
 
   const { tenants } = data;
@@ -167,8 +168,12 @@ function SettingsBody({
     refetch,
   });
   const context = { tenants, selected, pending, takingBack };
-  const instant = data.categories.filter(isInstantCategory);
-  const digest = data.categories.filter((category) => !isInstantCategory(category));
+  const shown = data.categories.filter(
+    (category) =>
+      category.kind === "marketing" || tenantsReceivingCategory(category, selected).length > 0,
+  );
+  const instant = shown.filter(isInstantCategory);
+  const digest = shown.filter((category) => !isInstantCategory(category));
 
   const appHasInbox = data.appHasInbox !== false;
   const appHasPush = data.categories.some((category) =>
@@ -179,7 +184,9 @@ function SettingsBody({
 
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
-      <IntroText appHasInbox={appHasInbox} appHasPush={appHasPush} />
+      {data.categories.length > 0 && (
+        <IntroText appHasInbox={appHasInbox} appHasPush={appHasPush} />
+      )}
 
       {multi && (
         <ScopeSection
@@ -200,6 +207,8 @@ function SettingsBody({
       {emailBlockedText !== undefined && <Banner variant="error">{emailBlockedText}</Banner>}
 
       <NextCollectedLine data={data} tenants={selected} />
+
+      {shown.length === 0 && <Text variant="muted">{t("delivery.settings.nothingToSet")}</Text>}
 
       {instant.length > 0 && (
         <InstantSection

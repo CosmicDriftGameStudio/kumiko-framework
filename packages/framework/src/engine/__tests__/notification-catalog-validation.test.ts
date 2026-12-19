@@ -211,4 +211,28 @@ describe("r.notification catalog entry", () => {
       ).toThrow(/substitute is not allowed for kind "marketing"/);
     });
   });
+
+  describe("recipientRoles", () => {
+    test("a non-empty list registers", () => {
+      expect(register({ catalog: { ...notice, recipientRoles: ["TenantAdmin"] } })).not.toThrow();
+    });
+
+    test("an empty list is refused", () => {
+      expect(register({ catalog: { ...notice, recipientRoles: [] } })).toThrow(
+        /recipientRoles is empty/,
+      );
+    });
+
+    test("it is refused for kind security", () => {
+      expect(register({ catalog: { ...security, recipientRoles: ["TenantAdmin"] } })).toThrow(
+        /recipientRoles has no effect for kind "security"/,
+      );
+    });
+
+    test("it cannot be combined with audience", () => {
+      expect(
+        register({ catalog: { ...notice, audience: "operator", recipientRoles: ["TenantAdmin"] } }),
+      ).toThrow(/cannot be combined with audience "operator"/);
+    });
+  });
 });

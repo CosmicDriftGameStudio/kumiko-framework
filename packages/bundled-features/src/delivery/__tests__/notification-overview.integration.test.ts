@@ -73,6 +73,8 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.mixed.hint": { en: "To members and to an address." },
       "delivery.category.ops.label": { en: "Operations" },
       "delivery.category.ops.hint": { en: "For the operator." },
+      "delivery.category.adminonly.label": { en: "Admin only" },
+      "delivery.category.adminonly.hint": { en: "Goes to administrators." },
     },
   });
   r.notification({
@@ -149,6 +151,16 @@ const probe = defineFeature("ovw", (r) => {
       channels: { email: "on" },
       timeToLiveMinutes: 60,
       audience: "address",
+    },
+  });
+  r.notification({
+    name: "admin-notice-a",
+    catalog: {
+      kind: "notice",
+      category: "adminonly",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+      recipientRoles: ["TenantAdmin"],
     },
   });
   r.notification({
@@ -638,5 +650,51 @@ describe("team overview", () => {
     const alerts = result.categories.find((c) => c.category === "alerts");
     expect(alerts?.deviating.total).toBe(103);
     expect(alerts?.deviating.people).toHaveLength(100);
+  });
+});
+
+describe("categories limited to some roles", () => {
+  test("shows a category only in the administrations where the membership has a matching role", async () => {
+    const { id } = await seedUser(stack.db, {
+      email: "roles-mixed@example.com",
+      displayName: "Rolf Gemischt",
+      passwordHash: "x",
+      emailVerified: true,
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantA, roles: ["TenantAdmin"] });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantB, roles: ["Member"] });
+
+    const result = await overview(asUser(id, tenantA, ["TenantAdmin"]));
+
+    const adminOnly = result.categories.find((c) => c.category === "adminonly");
+    expect(adminOnly?.perTenant.map((t) => t.tenantId)).toEqual([tenantA]);
+    const open = result.categories.find((c) => c.category === "alerts");
+    expect(open?.perTenant.map((t) => t.tenantId).sort()).toEqual([tenantA, tenantB].sort());
+  });
+
+  test("a member without a matching role anywhere does not see the category, but still the open ones", async () => {
+    const seller = await person("Vera Verkauf", [tenantD]);
+
+    const result = await overview(asUser(seller, tenantD));
+
+    const names = result.categories.map((c) => c.category);
+    expect(names).not.toContain("adminonly");
+    expect(names).toContain("alerts");
+  });
+
+  test("the roles of the current session do not count for another administration", async () => {
+    const { id } = await seedUser(stack.db, {
+      email: "roles-session@example.com",
+      displayName: "Sven Sitzung",
+      passwordHash: "x",
+      emailVerified: true,
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantE, roles: ["Member"] });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantF, roles: ["TenantAdmin"] });
+
+    const result = await overview(asUser(id, tenantE, ["TenantAdmin"]));
+
+    const adminOnly = result.categories.find((c) => c.category === "adminonly");
+    expect(adminOnly?.perTenant.map((t) => t.tenantId)).toEqual([tenantF]);
   });
 });

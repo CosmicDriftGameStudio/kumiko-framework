@@ -709,12 +709,17 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.senderTest.subject": "Test-Mail: So kommen Ihre Mails an",
   "mail.senderTest.intro":
     "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",
+  "delivery.sender.help.senderName":
+    "Steht vor der Absenderadresse, zum Beispiel der Name Ihrer Firma. Leer lassen, dann bleibt der Name der App. Keine Adresse im Namen.",
+  "delivery.settings.nothingToSet": "Zurzeit gibt es hier für Sie nichts einzustellen.",
   "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
   "delivery.settings.introAfter":
-    ". Hier legen Sie fest, was zusätzlich aufs Handy oder per E-Mail kommt.",
-  "delivery.settings.introAfterNoPhone": ". Hier legen Sie fest, was zusätzlich per E-Mail kommt.",
-  "delivery.settings.introNoInbox": "Hier legen Sie fest, was aufs Handy oder per E-Mail kommt.",
-  "delivery.settings.introMailOnly": "Hier legen Sie fest, was per E-Mail kommt.",
+    ". Hier legen Sie nur für sich fest, was zusätzlich aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.introAfterNoPhone":
+    ". Hier legen Sie nur für sich fest, was zusätzlich per E-Mail kommt.",
+  "delivery.settings.introNoInbox":
+    "Hier legen Sie nur für sich fest, was aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.introMailOnly": "Hier legen Sie nur für sich fest, was per E-Mail kommt.",
   "delivery.settings.scopeIntroTwo": "Sie arbeiten in zwei Verwaltungen.",
   "delivery.settings.scopeIntroMany": "Sie arbeiten in {count} Verwaltungen.",
   "delivery.settings.modeHint.whenUnread":

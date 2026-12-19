@@ -13,12 +13,12 @@ import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { appHasInbox } from "../delivery-channels.ts";
 import {
-  readPoliciesByTenant,
+  readPoliciesAndRolesByTenant,
   readRecipientTenants,
   resolvePersonNames,
   setterOf,
 } from "../member-settings-data.ts";
-import { isSettingsEntryFor } from "../notification-catalog.ts";
+import { isEntryReachableWithRoles, isSettingsEntryFor } from "../notification-catalog.ts";
 import {
   catalogCategories,
   categoryTeamDefault,
@@ -53,7 +53,11 @@ export const notificationSettingsQuery = defineQueryHandler({
     const { id: userId, tenantId: currentTenantId } = query.user;
     const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale);
     const tenantIds = memberships.map((membership) => membership.tenantId);
-    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds, userId);
+    const { policiesByTenant, rolesByTenant } = await readPoliciesAndRolesByTenant(
+      ctx.systemDb,
+      tenantIds,
+      userId,
+    );
     const prefDb = ctx.systemDb.acknowledgeCrossTenant(
       "reads the signed-in person's own preference rows in each of their own tenants",
     );
@@ -94,41 +98,46 @@ export const notificationSettingsQuery = defineQueryHandler({
       }
       const adjustable =
         info.kind === "alarm" || info.kind === "notice" || info.kind === "marketing";
-      if (adjustable && hasChoiceBeyondInApp(info)) {
-        categories.push({
-          category: info.category,
-          kind: info.kind,
-          labelKey,
-          hintKey,
-          channels: info.channels,
-          whenUnreadChannels: info.whenUnreadChannels,
-          collectedChannels: info.collectedChannels,
-          rings: info.rings,
-          perTenant: memberships.map(({ tenantId }) => {
-            const rows = allRows.filter((row) => row.tenantId === tenantId);
-            const policies = policiesByTenant.get(tenantId) ?? [];
-            const channels = info.channels.map((channel): SettingsChannelState => {
-              const policy = categoryTeamDefault(info, channel, policies);
-              return {
+      if (!adjustable || !hasChoiceBeyondInApp(info)) continue;
+      const reachableTenants = memberships.filter(({ tenantId }) =>
+        info.notifications.some(({ entry }) =>
+          isEntryReachableWithRoles(entry, rolesByTenant.get(tenantId) ?? []),
+        ),
+      );
+      if (reachableTenants.length === 0) continue;
+      categories.push({
+        category: info.category,
+        kind: info.kind,
+        labelKey,
+        hintKey,
+        channels: info.channels,
+        whenUnreadChannels: info.whenUnreadChannels,
+        collectedChannels: info.collectedChannels,
+        rings: info.rings,
+        perTenant: reachableTenants.map(({ tenantId }) => {
+          const rows = allRows.filter((row) => row.tenantId === tenantId);
+          const policies = policiesByTenant.get(tenantId) ?? [];
+          const channels = info.channels.map((channel): SettingsChannelState => {
+            const policy = categoryTeamDefault(info, channel, policies);
+            return {
+              channel,
+              own: ownCategoryMode(rows, info.category, channel),
+              hasOwnChoice: hasOwnCategoryChoice(ctx.registry, info, rows, channel),
+              effective: effectiveCategoryMode({
+                registry: ctx.registry,
+                info,
+                rows,
+                policies,
                 channel,
-                own: ownCategoryMode(rows, info.category, channel),
-                hasOwnChoice: hasOwnCategoryChoice(ctx.registry, info, rows, channel),
-                effective: effectiveCategoryMode({
-                  registry: ctx.registry,
-                  info,
-                  rows,
-                  policies,
-                  channel,
-                }),
-                teamDefault: policy?.mode ?? null,
-                locked: policy?.locked === true,
-                lockedBy: policy === undefined ? null : setterOf(names, policy.setByUserId),
-              };
-            });
-            return { tenantId, channels, emailBlocked: blockedTenants.has(tenantId) };
-          }),
-        });
-      }
+              }),
+              teamDefault: policy?.mode ?? null,
+              locked: policy?.locked === true,
+              lockedBy: policy === undefined ? null : setterOf(names, policy.setByUserId),
+            };
+          });
+          return { tenantId, channels, emailBlocked: blockedTenants.has(tenantId) };
+        }),
+      });
     }
     return {
       currentTenantId,

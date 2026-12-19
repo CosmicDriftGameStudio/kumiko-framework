@@ -54,6 +54,23 @@ function validateCatalogBasics(where: string, catalog: CatalogEntry): void {
       `${where}: substitute is not allowed for kind "${catalog.kind}"; ${catalog.kind === "security" ? "a security message must reach only the person it is about, so a substitute would read it" : "marketing needs the consent of the person, which a substitute cannot give"}. Remove substitute or change the kind`,
     );
   }
+  if (catalog.recipientRoles !== undefined) {
+    if (catalog.recipientRoles.length === 0) {
+      throw new Error(
+        `${where}: recipientRoles is empty, so no member would ever see the switch; list at least one role or remove recipientRoles`,
+      );
+    }
+    if (catalog.kind === "security") {
+      throw new Error(
+        `${where}: recipientRoles has no effect for kind "security", which is always sent and listed for everyone; remove recipientRoles`,
+      );
+    }
+    if (catalog.audience !== undefined) {
+      throw new Error(
+        `${where}: recipientRoles only narrows the members of an administration, so it cannot be combined with audience "${catalog.audience}"; remove one of them`,
+      );
+    }
+  }
   if (catalog.sound !== undefined && catalog.kind !== "alarm") {
     throw new Error(
       `${where}: sound is only for kind "alarm" (got "${catalog.kind}"); a ringing message must be a real alarm, so remove sound or change the kind`,

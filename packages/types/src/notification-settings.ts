@@ -157,6 +157,16 @@ export function tenantsWithBlockedMail(
   return tenants.filter((tenant) => blockedIds.has(tenant.tenantId));
 }
 
+/** The administrations among `tenants` where the person receives this category; a missing one has no row to show or write. */
+export function tenantsReceivingCategory(
+  category: SettingsCategory,
+  tenants: readonly TenantRef[],
+): readonly TenantRef[] {
+  return tenants.filter((tenant) =>
+    category.perTenant.some((candidate) => candidate.tenantId === tenant.tenantId),
+  );
+}
+
 export function entriesOf(
   category: SettingsCategory,
   tenants: readonly TenantRef[],

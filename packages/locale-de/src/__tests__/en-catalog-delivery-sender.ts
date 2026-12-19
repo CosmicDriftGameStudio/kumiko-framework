@@ -12,7 +12,7 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.sender.field.senderName": "Sender name",
   "delivery.sender.field.replyTo": "Replies go to",
   "delivery.sender.help.senderName":
-    "Shown in front of the sender address, for example “Hausverwaltung Berger”. Leave empty to keep the name of the app. No address in the name.",
+    "Shown in front of the sender address, for example the name of your company. Leave empty to keep the name of the app. No address in the name.",
   "delivery.sender.help.replyTo":
     "Whoever replies reaches this address. Leave empty and replies go to the sender address.",
   "delivery.sender.preview.title": "What recipients see",

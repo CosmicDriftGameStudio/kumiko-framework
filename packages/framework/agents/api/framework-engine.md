@@ -1358,6 +1358,7 @@ type NotificationCatalogEntry = {
   substitute?: true;
   sender?: NotificationSender; // Whose look the mail wears.
   audience?: NotificationAudience;
+  recipientRoles?: string[];
 };
 type NotificationDefinition = {
   name: string;

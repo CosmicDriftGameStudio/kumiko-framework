@@ -68,6 +68,16 @@ export function isSettingsEntryFor(entry: NotificationCatalogEntry, isOperator: 
   return isMemberEntry(entry) || (entry.audience === "operator" && isOperator);
 }
 
+export function isEntryReachableWithRoles(
+  entry: NotificationCatalogEntry,
+  memberRoles: readonly string[],
+): boolean {
+  return (
+    entry.recipientRoles === undefined ||
+    entry.recipientRoles.some((role) => memberRoles.includes(role))
+  );
+}
+
 export function isChannelAllowedByCatalog(
   entry: NotificationCatalogEntry,
   channel: string,

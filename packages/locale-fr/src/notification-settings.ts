@@ -5,11 +5,14 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.introBefore":
     "Dans l'application, vous voyez toujours tout, en haut à droite avec",
   "delivery.settings.introAfter":
-    ". Ici, vous choisissez ce qui arrive en plus sur votre téléphone ou par e-mail.",
-  "delivery.settings.introAfterNoPhone": ". Ici, vous choisissez ce qui arrive en plus par e-mail.",
+    ". Ici, vous choisissez, rien que pour vous, ce qui arrive en plus sur votre téléphone ou par e-mail.",
+  "delivery.settings.introAfterNoPhone":
+    ". Ici, vous choisissez, rien que pour vous, ce qui arrive en plus par e-mail.",
   "delivery.settings.introNoInbox":
-    "Ici, vous choisissez ce qui arrive sur votre téléphone ou par e-mail.",
-  "delivery.settings.introMailOnly": "Ici, vous choisissez ce qui arrive par e-mail.",
+    "Ici, vous choisissez, rien que pour vous, ce qui arrive sur votre téléphone ou par e-mail.",
+  "delivery.settings.introMailOnly":
+    "Ici, vous choisissez, rien que pour vous, ce qui arrive par e-mail.",
+  "delivery.settings.nothingToSet": "Pour le moment, il n'y a rien à régler ici pour vous.",
   "delivery.settings.introIconLabel": "Liste des notifications",
   "delivery.settings.scopeTitle": "S'applique à",
   "delivery.settings.scopeIntroTwo": "Vous travaillez dans deux administrations.",

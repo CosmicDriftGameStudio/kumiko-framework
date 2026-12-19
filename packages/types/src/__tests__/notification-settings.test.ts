@@ -13,6 +13,7 @@ import {
   neverMailHintKey,
   type SettingsChannelState,
   strongerMode,
+  tenantsReceivingCategory,
   viewOfCell,
   withOptimisticMode,
 } from "../notification-settings.ts";
@@ -159,6 +160,31 @@ describe("neverMailHintKey", () => {
   test("promises neither silence nor the app when a chat channel still delivers", () => {
     expect(hintOf(["email", "telegram"], "none")).toBe("neverMailOnly");
     expect(hintOf(["push", "email", "telegram"], "off")).toBe("neverMailOnly");
+  });
+});
+
+describe("tenantsReceivingCategory", () => {
+  const berger = { tenantId: "t1", tenantName: "Berger" };
+  const nord = { tenantId: "t2", tenantName: "Nord" };
+  const category = (tenantIds: readonly string[]) => ({
+    category: "alarms",
+    kind: "alarm" as const,
+    labelKey: "alarms.label",
+    hintKey: "alarms.hint",
+    channels: ["email"],
+    whenUnreadChannels: [],
+    collectedChannels: [],
+    rings: false,
+    perTenant: tenantIds.map((tenantId) => ({ tenantId, channels: [], emailBlocked: false })),
+  });
+
+  test("names only the administrations the person receives the category in", () => {
+    expect(tenantsReceivingCategory(category(["t1"]), [berger, nord])).toEqual([berger]);
+    expect(tenantsReceivingCategory(category(["t1", "t2"]), [berger, nord])).toEqual([
+      berger,
+      nord,
+    ]);
+    expect(tenantsReceivingCategory(category(["t1"]), [nord])).toEqual([]);
   });
 });
 
