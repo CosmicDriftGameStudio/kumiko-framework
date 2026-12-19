@@ -25,7 +25,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestDb,
   createTestRedis,
@@ -97,6 +97,48 @@ describe("startDevJobRunners", () => {
     } finally {
       await stop();
     }
+  });
+
+  describe("with KUMIKO_MAINTENANCE_WINDOW", () => {
+    const sweepFeature = defineFeature("tidy", (r) => {
+      r.job({ name: "sweep", trigger: { maintenance: true }, handler: async () => {} });
+    });
+    const start = (queueNamePrefix: string) => {
+      const registry = createRegistry([sweepFeature, createJobsFeature()]);
+      return startDevJobRunners({
+        registry,
+        db,
+        context: {},
+        redisUrl: testRedis.redisUrl,
+        queueNamePrefix,
+        dispatcher: createDispatcher(registry, {}),
+      });
+    };
+
+    test("schedules the daily jobs for that time", async () => {
+      const queueNamePrefix = testRunQueueNamePrefix("test-maintenance-window");
+      const { stop } = await withEnv({ KUMIKO_MAINTENANCE_WINDOW: "22:45" }, () =>
+        start(queueNamePrefix),
+      );
+      try {
+        // BullMQ ends the key of a scheduled run with its due time.
+        const [nextRunKey] = await testRedis.redis.keys(
+          `bull:${queueNamePrefix}-worker:repeat:scheduler-tidy-job-sweep:*`,
+        );
+        const dueAt = new Date(Number(nextRunKey?.split(":").at(-1)));
+        expect([dueAt.getUTCHours(), dueAt.getUTCMinutes()]).toEqual([22, 45]);
+      } finally {
+        await stop();
+      }
+    });
+
+    test("an invalid time stops the start", async () => {
+      await withEnv({ KUMIKO_MAINTENANCE_WINDOW: "25:00" }, () =>
+        expect(start(testRunQueueNamePrefix("test-maintenance-invalid"))).rejects.toThrow(
+          "KUMIKO_MAINTENANCE_WINDOW",
+        ),
+      );
+    });
   });
 });
 

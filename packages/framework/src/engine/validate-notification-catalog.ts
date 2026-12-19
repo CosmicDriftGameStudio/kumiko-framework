@@ -41,11 +41,6 @@ function validateRecipientRolesShape(where: string, catalog: CatalogEntry): void
       `${where}: recipientRoles cannot name SystemAdmin, because the system tenant has no membership row and the switch would never show; use audience "operator" for a message only SystemAdmins receive`,
     );
   }
-  if (catalog.kind === "security") {
-    throw new Error(
-      `${where}: recipientRoles has no effect for kind "security", which is always sent and listed for everyone; remove recipientRoles`,
-    );
-  }
   if (catalog.audience !== undefined) {
     throw new Error(
       `${where}: recipientRoles only narrows the members of an administration, so it cannot be combined with audience "${catalog.audience}"; remove one of them`,

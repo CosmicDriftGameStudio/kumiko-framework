@@ -668,7 +668,8 @@ export type NotificationCatalogEntry = {
   // goes only to SystemAdmins, so only they see its switch.
   readonly audience?: NotificationAudience;
   // The settings page shows the switch just to members holding one of these roles in that administration,
-  // and delivery:query:opted-in-user-ids lists only them. Who gets a notify call is still up to its `to`.
+  // and delivery:query:opted-in-user-ids lists only them. For kind "security" it is the line under "always
+  // arrives". Who gets a notify call is still up to its `to`.
   readonly recipientRoles?: readonly string[];
 };
 

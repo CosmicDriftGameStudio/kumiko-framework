@@ -67,6 +67,8 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.appalerts.hint": { en: "Only in the app." },
       "delivery.category.account.label": { en: "Account" },
       "delivery.category.account.hint": { en: "Sign-in and security." },
+      "delivery.category.plan.label": { en: "Plan" },
+      "delivery.category.plan.hint": { en: "Goes to administrators, always." },
       "delivery.category.mailed.label": { en: "Mailed" },
       "delivery.category.mailed.hint": { en: "Goes to an address." },
       "delivery.category.mixed.label": { en: "Mixed" },
@@ -171,6 +173,16 @@ const probe = defineFeature("ovw", (r) => {
       channels: { email: "on" },
       timeToLiveMinutes: 60,
       audience: "operator",
+    },
+  });
+  r.notification({
+    name: "plan-a",
+    catalog: {
+      kind: "security",
+      category: "plan",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      recipientRoles: ["TenantAdmin"],
     },
   });
   r.notification({
@@ -369,6 +381,21 @@ describe("own overview across administrations", () => {
     const result = await overview(asUser(anna, tenantA));
     expect(result.always.map((c) => c.category)).toEqual(["account"]);
     expect(result.categories.map((c) => c.category)).not.toContain("account");
+  });
+
+  test("a security category for some roles is listed only for members holding one, in any administration", async () => {
+    const admin = await person("Anna Plan", [tenantA], ["TenantAdmin"]);
+    const result = await overview(asUser(admin, tenantA, ["TenantAdmin"]));
+    expect(result.always.map((c) => c.category).sort()).toEqual(["account", "plan"]);
+
+    const both = await person("Anna Beides", [tenantA]);
+    await seedTenantMembership(stack.db, {
+      userId: both,
+      tenantId: tenantB,
+      roles: ["TenantAdmin"],
+    });
+    const fromMemberSide = await overview(asUser(both, tenantA));
+    expect(fromMemberSide.always.map((c) => c.category).sort()).toEqual(["account", "plan"]);
   });
 
   test("a setter without a person behind it is reported as removed, never with a name", async () => {

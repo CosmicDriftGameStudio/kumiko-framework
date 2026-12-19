@@ -107,7 +107,7 @@ export type NotificationSettingsResult = {
   readonly currentTenantId: string;
   readonly tenants: readonly TenantRef[];
   readonly categories: readonly SettingsCategory[];
-  /** Security categories: always sent, shown as their own group "always". */
+  /** Security categories the person can receive: always sent, shown as their own group "always". */
   readonly always: readonly SecurityCategory[];
   /** Own tenants where mail to the person's address came back; absent from a server that does not send it, then `perTenant` is read. */
   readonly emailBlockedTenantIds?: readonly string[];

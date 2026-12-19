@@ -92,18 +92,24 @@ export const notificationSettingsQuery = defineQueryHandler({
     )) {
       const labelKey = `delivery.category.${info.category}.label`;
       const hintKey = `delivery.category.${info.category}.hint`;
-      if (info.kind === "security") {
-        always.push({ category: info.category, labelKey, hintKey });
-        continue;
-      }
-      const adjustable =
-        info.kind === "alarm" || info.kind === "notice" || info.kind === "marketing";
-      if (!adjustable || !hasChoiceBeyondInApp(info)) continue;
       const reachableTenants = memberships.filter(({ tenantId }) =>
         info.notifications.some(({ entry }) =>
           isEntryReachableWithRoles(entry, rolesByTenant.get(tenantId) ?? []),
         ),
       );
+      if (info.kind === "security") {
+        // Sign-in and account mails name no roles and reach a person without any administration too.
+        const reachesEveryone = info.notifications.some(({ entry }) =>
+          isEntryReachableWithRoles(entry, []),
+        );
+        if (reachesEveryone || reachableTenants.length > 0) {
+          always.push({ category: info.category, labelKey, hintKey });
+        }
+        continue;
+      }
+      const adjustable =
+        info.kind === "alarm" || info.kind === "notice" || info.kind === "marketing";
+      if (!adjustable || !hasChoiceBeyondInApp(info)) continue;
       if (reachableTenants.length === 0) continue;
       categories.push({
         category: info.category,
