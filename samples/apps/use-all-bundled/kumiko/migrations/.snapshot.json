@@ -6854,6 +6854,11 @@
           "name": "on_behalf_of_user_id",
           "pgType": "text",
           "notNull": false
+        },
+        {
+          "name": "on_behalf_absence_ids",
+          "pgType": "text",
+          "notNull": false
         }
       ],
       "indexes": [

@@ -235,7 +235,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     } catch (err) {
       // Closes the queued attempt on its own stream: a rethrow would make deliverToUser log a
       // second, separate failed attempt and leave this one queued forever.
-      const { onBehalfOfUserId: _firstEventOnly, ...queuedWithoutOrigin } = queuedEntry;
+      const {
+        onBehalfOfUserId: _firstEventOnly,
+        onBehalfAbsenceIds: _alsoFirstEventOnly,
+        ...queuedWithoutOrigin
+      } = queuedEntry;
       const failedEntry: DeliveryLogEntry = {
         ...queuedWithoutOrigin,
         status: "failed",

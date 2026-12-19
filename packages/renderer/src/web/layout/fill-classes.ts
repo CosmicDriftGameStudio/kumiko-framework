@@ -8,8 +8,14 @@
 // content (e.g. a table with many columns) then grows the inset — and with
 // it the whole sidebar row and the page — past the viewport instead of
 // scrolling inside the inset's own `main` (which already has overflow-auto).
+//
+// On paper nothing scrolls: the viewport height and the scroll box are lifted for print, otherwise
+// everything below the first page is missing without a trace.
 export const fillClasses = (fill?: boolean) => ({
-  provider: fill === true ? { className: "h-svh", "data-kumiko-fill": "true" } : {},
+  provider: fill === true ? { className: "h-svh print:h-auto", "data-kumiko-fill": "true" } : {},
   inset: fill === true ? "min-h-0 min-w-0" : "min-w-0",
-  main: fill === true ? "min-h-0 flex-1 overflow-auto" : "flex-1 overflow-auto",
+  main:
+    fill === true
+      ? "min-h-0 flex-1 overflow-auto print:overflow-visible"
+      : "flex-1 overflow-auto print:overflow-visible",
 });

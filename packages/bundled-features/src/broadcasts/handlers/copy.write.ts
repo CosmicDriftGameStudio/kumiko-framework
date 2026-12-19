@@ -10,7 +10,8 @@ export const copyBroadcastWrite = defineWriteHandler({
   schema: idSchema,
   access: operator,
   agent: hidden,
-  description: "Makes a new draft from the text, recipients and time of an existing broadcast.",
+  description:
+    "Makes a new draft from the text and recipients of an existing broadcast; the send time is left empty.",
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);

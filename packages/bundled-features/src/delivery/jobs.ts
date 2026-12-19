@@ -531,8 +531,7 @@ async function isWithdrawn(
     return true;
   }
   return (
-    entry?.substitute === true &&
-    (await wasSubstitutionEnded(db, tenantId, p.deliveryAttemptId, p.queuedAt))
+    entry?.substitute === true && (await wasSubstitutionEnded(db, tenantId, p.deliveryAttemptId))
   );
 }
 

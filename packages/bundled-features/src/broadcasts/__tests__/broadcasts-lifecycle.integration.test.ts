@@ -13,6 +13,7 @@ import {
   BroadcastScope,
   BroadcastState,
 } from "../constants.ts";
+import { broadcastsTable } from "../tables.ts";
 import {
   firstTenantId,
   type Operator,
@@ -225,6 +226,17 @@ describe("the list", () => {
     expect(inReview.rows.map((row) => row.id)).toEqual([submitted]);
     expect((await list({ to: "2020-01-01" })).rows).toHaveLength(0);
     expect((await list({ from: "2020-01-01" })).rows).toHaveLength(25);
+
+    // The first moment of the next day is no longer part of the period.
+    await updateRows(
+      send.stack.db,
+      broadcastsTable,
+      { insertedAt: Temporal.Instant.from("2021-03-02T00:00:00Z") },
+      { id: submitted },
+      { projectionOnly: "the test needs a message written at an exact moment in the past" },
+    );
+    expect((await list({ from: "2021-03-01", to: "2021-03-01" })).rows).toHaveLength(0);
+    expect((await list({ from: "2021-03-02", to: "2021-03-02" })).rows).toHaveLength(1);
   });
 });
 

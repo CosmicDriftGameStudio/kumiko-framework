@@ -24,7 +24,7 @@ export type AttemptRow = {
 };
 
 // Which attempt tells a person's story when several rounds left several: a sent mail beats a failed
-// one, a failed one beats one still on its way, and a skip counts last.
+// one, a failed one beats one still on its way, and a skip counts last. Of two alike the later one tells it.
 const STATUS_RANK: Record<string, number> = {
   [DeliveryStatus.sent]: 4,
   [DeliveryStatus.failed]: 3,
@@ -39,7 +39,7 @@ function bestMailPerUser(attempts: readonly AttemptRow[]): Map<string, AttemptRo
     const before = mailByUser.get(attempt.recipientId);
     if (
       before === undefined ||
-      (STATUS_RANK[attempt.status] ?? 0) > (STATUS_RANK[before.status] ?? 0)
+      (STATUS_RANK[attempt.status] ?? 0) >= (STATUS_RANK[before.status] ?? 0)
     ) {
       mailByUser.set(attempt.recipientId, attempt);
     }
@@ -100,7 +100,7 @@ export async function loadMailPerUser(
       idempotencyKey: { startsWith: broadcastKeyPrefix(broadcastId) },
       channel: EMAIL_CHANNEL_NAME,
     },
-    { fields: ["recipientId", "status", "error"] },
+    { fields: ["recipientId", "status", "error"], orderBy: { col: "createdAt" } },
   );
   return bestMailPerUser(attempts);
 }

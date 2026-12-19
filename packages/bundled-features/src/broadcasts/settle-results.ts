@@ -15,7 +15,7 @@ import {
 const SETTLE_DAYS = 30;
 const UPDATE_CHUNK_SIZE = 1000;
 
-// The delivery log is pruned after the app's period (90 days by default), the result page is not:
+// The delivery log keeps these mails as long as their proof, the result page has no end:
 // each day the mail outcome of every person is copied into the recipient row, so it outlives the log.
 export async function settleBroadcastResults(ctx: JobContext): Promise<void> {
   // skip: no system db in this run, nothing to read across

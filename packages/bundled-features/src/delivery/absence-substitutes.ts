@@ -22,6 +22,7 @@ export type AbsenceRow = AbsencePeriod & {
 export type SubstituteCopy = {
   readonly substituteUserId: string;
   readonly onBehalfOfUserId: string;
+  readonly absenceIds: readonly string[];
   readonly absentNames: readonly string[];
 };
 
@@ -85,13 +86,18 @@ export async function resolveSubstituteCopies(args: {
     createTenantDb({ db, tenantId, mode: "tenant" }),
     active.map((absence) => absence.userId),
   );
-  const bySubstitute = new Map<string, { onBehalfOfUserId: string; absentNames: string[] }>();
+  const bySubstitute = new Map<
+    string,
+    { onBehalfOfUserId: string; absenceIds: string[]; absentNames: string[] }
+  >();
   for (const absence of active) {
     const name = names.get(absence.userId);
     const entry = bySubstitute.get(absence.substituteUserId) ?? {
       onBehalfOfUserId: absence.userId,
+      absenceIds: [],
       absentNames: [],
     };
+    entry.absenceIds.push(absence.id);
     if (name?.kind === "person" && !entry.absentNames.includes(name.displayName)) {
       entry.absentNames.push(name.displayName);
     }
@@ -101,23 +107,21 @@ export async function resolveSubstituteCopies(args: {
 }
 
 // Ending a substitution also stops the copies already waiting for it; its regular end does not.
+// A copy shared by several absent people stays as long as one of those substitutions was not ended.
 export async function wasSubstitutionEnded(
   db: DbConnection,
   tenantId: TenantId,
   deliveryAttemptId: string,
-  queuedAtEpochMs: number,
 ): Promise<boolean> {
-  const attempt = await fetchOne<{ recipientId: string | null; onBehalfOfUserId: string | null }>(
-    db,
-    deliveryAttemptsTable,
-    { id: deliveryAttemptId },
-  );
-  if (attempt?.onBehalfOfUserId == null || attempt.recipientId === null) return false;
-  const ended = await fetchOne<{ id: string }>(db, deliveryAbsencesTable, {
-    tenantId,
-    userId: attempt.onBehalfOfUserId,
-    substituteUserId: attempt.recipientId,
-    cancelledAt: { gt: Temporal.Instant.fromEpochMilliseconds(queuedAtEpochMs) },
+  const attempt = await fetchOne<{ onBehalfAbsenceIds: string | null }>(db, deliveryAttemptsTable, {
+    id: deliveryAttemptId,
   });
-  return ended !== undefined;
+  if (attempt?.onBehalfAbsenceIds == null) return false;
+  const absences = await selectMany<{ cancelledAt: Temporal.Instant | null }>(
+    db,
+    deliveryAbsencesTable,
+    { tenantId, id: { in: attempt.onBehalfAbsenceIds.split(",") } },
+    { fields: ["cancelledAt"] },
+  );
+  return absences.length > 0 && absences.every((absence) => absence.cancelledAt !== null);
 }

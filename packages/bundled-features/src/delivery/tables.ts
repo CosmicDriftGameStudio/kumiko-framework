@@ -65,6 +65,8 @@ export const deliveryAttemptsTable = pgTable(
     collectedIntoAttemptId: uuid("collected_into_attempt_id"),
     // The absent person this copy went out for; null for every notification sent to its own recipient.
     onBehalfOfUserId: text("on_behalf_of_user_id"),
+    // The absences such a copy stands for, comma separated: ending all of them drops a waiting copy.
+    onBehalfAbsenceIds: text("on_behalf_absence_ids"),
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),

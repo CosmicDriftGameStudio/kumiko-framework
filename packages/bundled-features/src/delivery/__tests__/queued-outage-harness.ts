@@ -140,7 +140,8 @@ export async function setupQueuedOutageStack(
   return { stack, service };
 }
 
-export type OutageTarget = { readonly to: string } | { readonly route: { readonly email: string } };
+export type OutageTarget =
+  { readonly to: string | string[] } | { readonly route: { readonly email: string } };
 
 export async function notifyAndQueueOutageMail(
   service: DeliveryService,

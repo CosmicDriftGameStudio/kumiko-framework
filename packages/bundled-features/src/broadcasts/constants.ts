@@ -106,15 +106,17 @@ export function broadcastSubjectKey(broadcastId: string, round: number): string 
 }
 
 // The key of a hand-over that only owes the mail differs from the first one: the first one stays
-// claimed once the app entry went out, so reusing it would drop the mail as a duplicate.
+// claimed once the app entry went out, so reusing it would drop the mail as a duplicate. The same
+// holds for a mail that was queued and then dropped, hence the number of mails skipped so far; a
+// mail that is queued or sent does not count, so a repeated hand-over stays a duplicate.
 export function broadcastIdempotencyKey(
   broadcastId: string,
   userId: string,
   round: number,
-  mailOnly: boolean,
+  skippedMails: number | undefined,
 ): string {
   const key = `${BROADCAST_SUBJECT_PREFIX}${broadcastId}:${userId}:${round}`;
-  return mailOnly ? `${key}:mail` : key;
+  return skippedMails === undefined ? key : `${key}:mail:${skippedMails}`;
 }
 
 export function broadcastScreenQn(screenId: string): string {

@@ -100,6 +100,14 @@ test("proof of a mail with text", async ({ page }) => {
   await page.emulateMedia({ media: "print" });
   await page.setViewportSize(A4);
   await shot(page, "nachweis-druck");
+  // On a sheet shorter than the text the page itself grows; a scroll box would cut the rest off.
+  await page.setViewportSize({ width: A4.width, height: 200 });
+  const clipped = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    return main === null || main.scrollHeight > main.clientHeight + 1;
+  });
+  expect(clipped).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(200);
   await page.setViewportSize(DESKTOP);
   await page.emulateMedia({ media: "screen" });
 });

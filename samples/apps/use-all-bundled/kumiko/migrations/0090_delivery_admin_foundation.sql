@@ -48,6 +48,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "read_notification_policies_unique" ON "read_n
 
 -- store_delivery_attempts
 ALTER TABLE "store_delivery_attempts" ADD COLUMN "on_behalf_of_user_id" text;
+ALTER TABLE "store_delivery_attempts" ADD COLUMN "on_behalf_absence_ids" text;
 CREATE INDEX IF NOT EXISTS "store_delivery_attempts_tenant_id_recipient_id_created_at_idx" ON "store_delivery_attempts" ("tenant_id", "recipient_id", "created_at");
 
 -- === Row level security ===

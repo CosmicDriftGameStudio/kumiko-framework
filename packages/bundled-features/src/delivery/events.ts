@@ -41,6 +41,7 @@ export const deliveryAttemptSchema = z.object({
   collectedIntoAttemptId: z.string().uuid().optional(),
   // The absent person this copy went out for; set on the first event of an attempt only.
   onBehalfOfUserId: z.string().optional(),
+  onBehalfAbsenceIds: z.string().optional(),
 });
 
 export type DeliveryAttemptPayload = z.infer<typeof deliveryAttemptSchema>;

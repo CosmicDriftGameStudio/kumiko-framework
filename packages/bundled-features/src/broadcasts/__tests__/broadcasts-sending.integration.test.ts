@@ -355,4 +355,53 @@ describe("a mail the delivery holds back for the whole tenant", () => {
     }
     expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
   });
+
+  test("a channel stopped after the hand-over keeps the broadcast open, and once it runs again everyone gets one mail", async () => {
+    const tenant = await seedExtraTenant(send);
+    const people = [await newMember(send, tenant), await newMember(send, tenant)];
+    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
+    await runSendJob(send, tenant);
+    stoppedChannels.add("email");
+    await deliverQueuedMails(send);
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    expect(people.map((person) => mailsTo(person))).toEqual([0, 0]);
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.sending);
+
+    // The second mail is dropped in the queue as well: its key is taken, a third one needs a new key.
+    stoppedChannels.clear();
+    await runSendJob(send, tenant);
+    stoppedChannels.add("email");
+    await deliverQueuedMails(send);
+    await tenantMinute(send, tenant);
+    stoppedChannels.clear();
+    for (let minute = 0; minute < 5; minute += 1) await tenantMinute(send, tenant);
+
+    for (const person of people) {
+      expect(mailsTo(person)).toBe(1);
+      expect(await appEntriesOf(send, person)).toHaveLength(1);
+    }
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  });
+
+  test("a crash before the held-back mail was noted does not lose it", async () => {
+    const tenant = await seedExtraTenant(send);
+    const person = await newMember(send, tenant);
+    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
+    stoppedChannels.add("email");
+    await tenantMinute(send, tenant);
+    // The state a crash between the hand-over and its note leaves behind.
+    await updateMany(
+      send.stack.db,
+      broadcastRecipientsTable,
+      { mailOnly: false },
+      { broadcastId: id },
+    );
+    stoppedChannels.clear();
+    for (let minute = 0; minute < 4; minute += 1) await tenantMinute(send, tenant);
+
+    expect(mailsTo(person)).toBe(1);
+    expect(await appEntriesOf(send, person)).toHaveLength(1);
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  });
 });

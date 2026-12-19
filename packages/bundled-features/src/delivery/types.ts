@@ -158,6 +158,8 @@ export type DeliveryLogEntry = {
   readonly collectedIntoAttemptId?: string;
   // The absent person a substitute's copy went out for.
   readonly onBehalfOfUserId?: string;
+  // The absences behind that copy, comma separated.
+  readonly onBehalfAbsenceIds?: string;
 };
 
 // --- Delivery Service ---

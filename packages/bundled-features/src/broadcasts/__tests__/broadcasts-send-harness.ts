@@ -31,7 +31,11 @@ import {
 } from "../../delivery/__tests__/delivery-job-context.ts";
 import { scopedForTest } from "../../delivery/__tests__/scoped-delivery-service.ts";
 import { runAttemptLogRetention } from "../../delivery/attempt-log-retention.ts";
-import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../../delivery/constants.ts";
+import {
+  DELIVERY_CHANNEL_EXTENSION,
+  DELIVERY_KILL_SWITCH_EXTENSION_KEY,
+  DeliveryJobs,
+} from "../../delivery/constants.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { deliverySendJob } from "../../delivery/jobs.ts";
 import {
@@ -183,7 +187,15 @@ export async function setupSendStack(
 }
 
 function jobContext(send: SendStack, tenant: TenantId): JobContext {
-  const base = createDeliveryJobContext({ stack: send.stack, tenantId: tenant, cipher });
+  const base = createDeliveryJobContext({
+    stack: send.stack,
+    tenantId: tenant,
+    cipher,
+    extensions: {
+      [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: async (_tenant: TenantId, channel: string) =>
+        stoppedChannels.has(channel),
+    },
+  });
   const systemUser = createSystemUser(tenant);
   return {
     ...base,

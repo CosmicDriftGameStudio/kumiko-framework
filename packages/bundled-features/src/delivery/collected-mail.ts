@@ -222,7 +222,7 @@ async function skipReasonNow(
   }
   if (
     entry.substitute === true &&
-    (await wasSubstitutionEnded(db, tenantId, row.deliveryAttemptId, queuedAtMs))
+    (await wasSubstitutionEnded(db, tenantId, row.deliveryAttemptId))
   ) {
     return "withdrawn";
   }

@@ -47,28 +47,31 @@ export const absencesQuery = defineQueryHandler({
     const { id: callerId, tenantId } = query.user;
     const db = ctx.systemDb.scopedTo(tenantId);
     const leader = isTeamLeader(query.user);
-    const newest = (where: Record<string, string>) =>
-      selectMany<AbsenceStored>(
+    const today = ctx.tz.today(ctx.tz.tenant);
+    // The limit only cuts off ended absences: one that still runs must stay in the list to be ended.
+    const load = async (where: Record<string, string>): Promise<AbsenceStored[]> => [
+      ...(await selectMany<AbsenceStored>(db, deliveryAbsencesTable, {
+        ...where,
+        tenantId,
+        cancelledAt: null,
+        endsOn: { gte: today.toString() },
+      })),
+      ...(await selectMany<AbsenceStored>(
         db,
         deliveryAbsencesTable,
         { ...where, tenantId },
-        {
-          orderBy: { col: "insertedAt", direction: "desc" },
-          limit: MAX_ROWS,
-        },
-      );
-    const visible = leader
-      ? await newest({})
-      : [
-          ...(await newest({ userId: callerId })),
-          ...(await newest({ substituteUserId: callerId })),
-        ];
+        { orderBy: { col: "insertedAt", direction: "desc" }, limit: MAX_ROWS },
+      )),
+    ];
+    const loaded = leader
+      ? await load({})
+      : [...(await load({ userId: callerId })), ...(await load({ substituteUserId: callerId }))];
+    const visible = [...new Map(loaded.map((row) => [row.id, row])).values()];
     const shownIds = [...new Set(visible.flatMap((row) => [row.userId, row.substituteUserId]))];
     // An empty list must not fall back to every member: namedMembers filters on `only` when given.
     const members = shownIds.length === 0 ? [] : await namedMembers(db, tenantId, shownIds);
     const nameOf = new Map(members.map((member) => [member.id, member.name]));
     const i18n = createDeclaredI18n(ctx.registry);
-    const today = ctx.tz.today(ctx.tz.tenant);
     const rows = visible.map((row) => {
       const state = stateOf(row, today);
       const params = { date: longDay(row.startsOn, ctx.locale) };

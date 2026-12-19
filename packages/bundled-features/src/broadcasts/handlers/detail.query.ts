@@ -120,22 +120,21 @@ function stateFlags(state: BroadcastStateValue) {
 type Zone = { readonly locale: string; readonly tz: { readonly user: string } };
 
 function actorTexts(row: BroadcastRow, names: ReadonlyMap<string, string>, text: Text, zone: Zone) {
-  const who = (id: string | null, at: Temporal.Instant | null, key: string): string =>
+  const who = (id: string | null, at: Temporal.Instant | null): string =>
     id === null || at === null
       ? ""
-      : text(key, { name: names.get(id) ?? "?", when: moment(at, zone.tz.user, zone.locale) });
+      : text("broadcasts.who.at", {
+          name: names.get(id) ?? "?",
+          when: moment(at, zone.tz.user, zone.locale),
+        });
   return {
-    writtenText: who(row.writtenByUserId, row.insertedAt, "broadcasts.who.written"),
-    submittedText: who(row.submittedByUserId, row.submittedAt, "broadcasts.who.submitted"),
-    approvedText: who(row.approvedByUserId, row.approvedAt, "broadcasts.who.approved"),
-    stoppedText: who(row.stoppedByUserId, row.stoppedAt, "broadcasts.who.stopped"),
-    rejectedText: who(row.rejectedByUserId, row.rejectedAt, "broadcasts.who.rejected"),
-    withdrawnText: who(
-      row.approvalWithdrawnByUserId,
-      row.approvalWithdrawnAt,
-      "broadcasts.who.withdrawn",
-    ),
-    cancelledText: who(row.cancelledByUserId, row.cancelledAt, "broadcasts.who.cancelled"),
+    writtenText: who(row.writtenByUserId, row.insertedAt),
+    submittedText: who(row.submittedByUserId, row.submittedAt),
+    approvedText: who(row.approvedByUserId, row.approvedAt),
+    stoppedText: who(row.stoppedByUserId, row.stoppedAt),
+    rejectedText: who(row.rejectedByUserId, row.rejectedAt),
+    withdrawnText: who(row.approvalWithdrawnByUserId, row.approvalWithdrawnAt),
+    cancelledText: who(row.cancelledByUserId, row.cancelledAt),
   };
 }
 

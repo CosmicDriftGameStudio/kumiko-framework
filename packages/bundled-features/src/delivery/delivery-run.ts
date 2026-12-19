@@ -59,7 +59,10 @@ export function withIdempotencyKey(run: NotifyRun, entry: DeliveryLogEntry): Del
   return {
     ...entry,
     ...(run.idempotencyKey !== undefined && { idempotencyKey: run.idempotencyKey }),
-    ...(run.onBehalf !== undefined && { onBehalfOfUserId: run.onBehalf.onBehalfOfUserId }),
+    ...(run.onBehalf !== undefined && {
+      onBehalfOfUserId: run.onBehalf.onBehalfOfUserId,
+      onBehalfAbsenceIds: run.onBehalf.absenceIds.join(","),
+    }),
   };
 }
 

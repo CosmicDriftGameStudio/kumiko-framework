@@ -21,6 +21,7 @@ import {
   SEND_BATCH_SIZE,
 } from "./constants.ts";
 import { mailTextOf } from "./notifications.ts";
+import { loadMailPerUser } from "./results.ts";
 import { isRunning } from "./rules.ts";
 import { isTenantWideHold } from "./skip-reasons.ts";
 import { broadcastDb, broadcastExecutor, loadBroadcast } from "./store.ts";
@@ -90,6 +91,19 @@ export async function startDueBroadcasts(ctx: JobContext): Promise<void> {
   await jobRunner.dispatch(BROADCAST_HAND_OVER_JOB, {});
 }
 
+function skippedMailCount(
+  db: ReturnType<typeof broadcastDb>,
+  broadcastId: string,
+  userId: string,
+): Promise<number> {
+  return db.count(deliveryAttemptsTable, {
+    idempotencyKey: { startsWith: broadcastKeyPrefix(broadcastId) },
+    recipientId: userId,
+    channel: EMAIL_CHANNEL_NAME,
+    status: DeliveryStatus.skipped,
+  });
+}
+
 async function handOver(
   io: {
     readonly notify: NonNullable<JobContext["notify"]>;
@@ -112,7 +126,9 @@ async function handOver(
           broadcast.id,
           recipient.userId,
           fresh.round,
-          recipient.mailOnly,
+          recipient.mailOnly
+            ? await skippedMailCount(db, broadcast.id, recipient.userId)
+            : undefined,
         ),
         data: { subject: fresh.subject, text: mailTextOf(fresh) },
         ...(recipient.mailOnly && { channels: [EMAIL_CHANNEL_NAME] }),
@@ -179,6 +195,37 @@ export async function sendBroadcasts(ctx: JobContext): Promise<void> {
   }
 }
 
+// The channel can be stopped after the hand-over, and a crash can hide that the limit held a mail
+// back: whoever was handed over but whose mail only did not go out yet waits again for the mail.
+async function reopenHeldBackMails(
+  db: ReturnType<typeof broadcastDb>,
+  broadcastId: string,
+): Promise<boolean> {
+  const handedOver = await selectMany<Pick<BroadcastRecipientRow, "id" | "userId" | "tenantId">>(
+    db,
+    broadcastRecipientsTable,
+    { broadcastId, state: RecipientState.handedOver, result: null },
+    { fields: ["id", "userId", "tenantId"] },
+  );
+  if (handedOver.length === 0) return false;
+  const mailByUser = await loadMailPerUser(db, broadcastId, {
+    tenantId: { in: [...new Set(handedOver.map((person) => person.tenantId))] },
+  });
+  const ids = handedOver
+    .filter((person) => {
+      const mail = mailByUser.get(person.userId);
+      return mail?.status === DeliveryStatus.skipped && isTenantWideHold(mail.error);
+    })
+    .map((person) => person.id);
+  if (ids.length === 0) return false;
+  await db.updateMany(
+    broadcastRecipientsTable,
+    { state: RecipientState.waiting, mailOnly: true },
+    { id: { in: ids } },
+  );
+  return true;
+}
+
 // "Done" means nobody is waiting and no mail is still in the delivery queue; before that a stop
 // still has something to catch. The lifetime of the message ends it in any case.
 async function finishWhenNothingIsOpen(
@@ -217,6 +264,7 @@ async function finishWhenNothingIsOpen(
       status: DeliveryStatus.queued,
     });
     if (onTheWay > 0) return;
+    if (await reopenHeldBackMails(db, broadcastId)) return;
   }
   // A failed update means a stop got in between; the stop wins and the next run does not touch it.
   await broadcastExecutor.update(

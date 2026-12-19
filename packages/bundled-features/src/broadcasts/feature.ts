@@ -73,7 +73,8 @@ export function createBroadcastsFeature(): FeatureDefinition {
       name: "hand-over",
       trigger: { manual: true },
       perTenant: true,
-      concurrency: "skip",
+      // `concurrency` does not reach the runs of a fan-out; two runs of one tenant would work through the same people.
+      maxPerTenant: { limit: 1, onLimit: "defer" },
       handler: (_payload, ctx) => sendBroadcasts(ctx),
     });
     // Not per tenant: the fan-out leaves out closed tenants, whose results must outlive the log as well.
