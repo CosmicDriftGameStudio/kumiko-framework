@@ -6,7 +6,6 @@ import {
   type WhereObject,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  access,
   DELIVERY_FAILURE_CODES,
   type DeliveryErrorCode,
   definePagedQueryHandler,
@@ -187,7 +186,13 @@ export function onBehalfNoteOf(
     : { key: "delivery.log.onBehalf", params: { name } };
 }
 
-// The line "Betrifft: ..." under the recipient; null when the call named no page or the app knows no name.
+// Null, not an empty list: the phone card leaves out a column without a value.
+function notesOf(...notes: readonly (ProofNote | null)[]): readonly ProofNote[] | null {
+  const present = notes.filter((note) => note !== null);
+  return present.length === 0 ? null : present;
+}
+
+// The line "Betrifft: ..." in the notes of a row; null when the call named no page or the app knows no name.
 export function subjectNoteOf(
   row: SubjectRow,
   subjects: ReadonlyMap<string, string>,
@@ -475,7 +480,10 @@ async function pageOfRows(
   return { rows, nextCursor };
 }
 
-export function createLogQuery(notificationSubjectFor: NotificationSubjectFor | undefined) {
+export function createLogQuery(
+  roles: readonly string[],
+  notificationSubjectFor: NotificationSubjectFor | undefined,
+) {
   return definePagedQueryHandler({
     name: "log",
     schema: z.object({
@@ -491,7 +499,7 @@ export function createLogQuery(notificationSubjectFor: NotificationSubjectFor | 
       filters: z.array(logListFilterSchema).max(4).optional(),
       search: z.string().trim().max(128).optional(),
     }),
-    access: { roles: access.admin },
+    access: { roles },
     liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
     description:
       "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; each row says whether its proof page can be opened (own workspace, email only). Use it to investigate whether and why a notification reached someone. A name search over more than 5000 recipients is refused until the period is narrowed.",
@@ -577,8 +585,7 @@ export function createLogQuery(notificationSubjectFor: NotificationSubjectFor | 
           rows.map(async (row) => ({
             ...(await toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
             canOpenProof: canOpenProofOf(row, query.user.tenantId),
-            onBehalfNote: onBehalfNoteOf(row, displayNames),
-            subjectNote: subjectNoteOf(row, subjects),
+            notes: notesOf(onBehalfNoteOf(row, displayNames), subjectNoteOf(row, subjects)),
           })),
         ),
         nextCursor,

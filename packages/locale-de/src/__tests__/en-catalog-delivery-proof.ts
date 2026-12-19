@@ -55,7 +55,6 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.log.onBehalf": "Substitute for {name}",
   "delivery.log.onBehalfUnknown": "Substitute for a person",
   "delivery.log.col.note": "Note",
-  "delivery.log.col.subject": "Concerns",
   "delivery.log.subject": "Concerns: {subject}",
   "delivery.log.facet.result": "Result",
   "delivery.log.facet.notArrived": "Not arrived",

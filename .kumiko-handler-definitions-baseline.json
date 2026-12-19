@@ -11,7 +11,6 @@
     "packages/bundled-features/src/cap-counter/value-cap-guard.ts": 1,
     "packages/bundled-features/src/channel-whatsapp/inbound-handlers.ts": 3,
     "packages/bundled-features/src/compliance-profiles/feature.ts": 1,
-    "packages/bundled-features/src/delivery/feature.ts": 1,
     "packages/bundled-features/src/documents/handlers/link.write.ts": 1,
     "packages/bundled-features/src/documents/queries/expiry-overview.query.ts": 1,
     "packages/bundled-features/src/documents/queries/for-record.query.ts": 3,

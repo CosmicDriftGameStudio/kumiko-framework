@@ -58,7 +58,7 @@ type Detail = {
   readonly nextStepNote: ProofNote | null;
   readonly canViewAddress: boolean;
 };
-type LogRow = { readonly id: string; readonly onBehalfNote: ProofNote | null };
+type LogRow = { readonly id: string; readonly notes: readonly ProofNote[] | null };
 
 const tenantId = testTenantId(961);
 const otherTenantId = testTenantId(962);
@@ -338,8 +338,12 @@ describe("proof page", () => {
       { limit: 50 },
       admin,
     );
-    expect(rows.find((row) => row.id === ids.onBehalf)?.onBehalfNote).toEqual(detail.onBehalfNote);
-    expect(rows.find((row) => row.id === ids.arrived)?.onBehalfNote).toBeNull();
+    expect(rows.find((row) => row.id === ids.onBehalf)?.notes).toEqual([
+      { key: "delivery.log.onBehalf", params: { name: "Anna Berger" } },
+    ]);
+    expect(rows.find((row) => row.id === ids.arrived)?.notes).toEqual([
+      { key: "delivery.log.subject", params: { subject: "Kredit Nordstraße 4" }, muted: true },
+    ]);
   });
 });
 

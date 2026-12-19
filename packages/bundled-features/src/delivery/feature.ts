@@ -88,7 +88,6 @@ const ATTEMPT_LOG_RETENTION_ESCAPE_HATCH_REASON =
 
 export function createDeliveryFeature(options?: DeliveryFeatureOptions): FeatureDefinition {
   const resolvedAccess = options?.access ?? access.admin;
-  const deliveryLogAdminArea = options?.adminArea;
   const attemptLogRetentionDays = resolveAttemptLogRetentionDays(options?.attemptLogRetentionDays);
   const collectedMailHours = resolveCollectedMailHours(options?.collectedMailHours);
   return defineFeature("delivery", (r) => {
@@ -267,10 +266,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       endAbsence: r.writeHandler(endAbsenceWrite),
     };
     const queries = {
-      log: r.queryHandler({
-        ...createLogQuery(options?.notificationSubjectFor),
-        access: { roles: resolvedAccess },
-      }),
+      log: r.queryHandler(createLogQuery(resolvedAccess, options?.notificationSubjectFor)),
       preferences: r.queryHandler(preferencesQuery),
       notificationSettings: r.queryHandler(notificationSettingsQuery),
       teamNotificationSettings: r.queryHandler(teamNotificationSettingsQuery),
@@ -291,12 +287,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.screen(teamNotificationSettingsScreen);
     registerSenderSettings(r);
     registerAbsenceScreens(r);
-    registerDeliveryAdminScreens(r, {
-      access: resolvedAccess,
-      adminArea: deliveryLogAdminArea,
-      notificationLinkFor: options?.notificationLinkFor,
-      notificationSubjectFor: options?.notificationSubjectFor,
-    });
+    registerDeliveryAdminScreens(r, resolvedAccess, options ?? {});
 
     r.translations({ keys: DELIVERY_I18N });
 

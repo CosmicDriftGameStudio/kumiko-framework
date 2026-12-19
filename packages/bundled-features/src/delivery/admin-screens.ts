@@ -1,6 +1,5 @@
 import {
   type ActionFormScreenDefinition,
-  type AdminNavArea,
   access,
   type FeatureRegistrar,
   i18nKey,
@@ -11,8 +10,7 @@ import {
 import { DeliveryHandlers, DeliveryQueries, DeliveryScreens } from "./constants.ts";
 import { createProofDetailQuery } from "./handlers/proof-detail.query.ts";
 import { DELIVERY_HISTORY_COLUMNS, DELIVERY_LOG_COLUMNS } from "./log-columns.ts";
-import type { NotificationLinkFor } from "./notification-link.ts";
-import type { NotificationSubjectFor } from "./notification-subject.ts";
+import type { DeliveryFeatureOptions } from "./options.ts";
 import {
   PROOF_DETAIL_QUERY,
   PROOF_DETAIL_SCREEN_ID,
@@ -21,13 +19,6 @@ import {
   PROOF_STATUS_FILTER_NOT_ARRIVED,
   PROOF_TEXT_CELL_COMPONENT,
 } from "./web/proof-names.ts";
-
-type AdminScreenOptions = {
-  readonly access: readonly string[];
-  readonly adminArea: AdminNavArea | undefined;
-  readonly notificationLinkFor: NotificationLinkFor | undefined;
-  readonly notificationSubjectFor: NotificationSubjectFor | undefined;
-};
 
 const LIFT_ACTION = {
   kind: "writeHandler",
@@ -484,19 +475,20 @@ function holdFormScreen(): ActionFormScreenDefinition {
 
 export function registerDeliveryAdminScreens(
   r: FeatureRegistrar,
-  options: AdminScreenOptions,
+  access: readonly string[],
+  options: DeliveryFeatureOptions,
 ): void {
   r.queryHandler(
-    createProofDetailQuery(options.access, {
+    createProofDetailQuery(access, {
       linkFor: options.notificationLinkFor,
       subjectFor: options.notificationSubjectFor,
     }),
   );
-  r.screen(logScreen(options.access));
-  r.screen(proofDetailScreen(options.access));
-  r.screen(searchScreen(options.access));
-  r.screen(historyScreen(options.access));
-  r.screen(blockedScreen(options.access));
+  r.screen(logScreen(access));
+  r.screen(proofDetailScreen(access));
+  r.screen(searchScreen(access));
+  r.screen(historyScreen(access));
+  r.screen(blockedScreen(access));
   r.screen(holdsScreen());
   r.screen(holdFormScreen());
   r.nav({

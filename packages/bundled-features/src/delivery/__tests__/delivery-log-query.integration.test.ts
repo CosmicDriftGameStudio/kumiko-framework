@@ -317,7 +317,7 @@ describe("delivery:query:log — canOpenProof", () => {
 });
 
 describe("delivery:query:log — what a mail concerns", () => {
-  type SubjectRow = LogRow & { readonly subjectNote: unknown };
+  type SubjectRow = LogRow & { readonly notes: readonly unknown[] | null };
   const subjectNotes = async (user: typeof admin) => {
     subjectCalls.length = 0;
     const page = await stack.http.queryOk<{ rows: readonly SubjectRow[] }>(
@@ -325,7 +325,7 @@ describe("delivery:query:log — what a mail concerns", () => {
       { limit: 50 },
       user,
     );
-    return new Map(page.rows.map((row) => [row.type, row.subjectNote]));
+    return new Map(page.rows.map((row) => [row.type, row.notes]));
   };
 
   test("the app's name for the record is shown, looked up once per record, and a failing lookup costs only its row", async () => {
@@ -336,8 +336,8 @@ describe("delivery:query:log — what a mail concerns", () => {
       params: { subject: "Kredit Nordstraße 7" },
       muted: true,
     };
-    expect(notes.get("logtest:alpha")).toEqual(named);
-    expect(notes.get("logtest:beta")).toEqual(named);
+    expect(notes.get("logtest:alpha")).toEqual([named]);
+    expect(notes.get("logtest:beta")).toEqual([named]);
     expect(notes.get("logtest:gamma")).toBeNull();
     expect(subjectCalls.map((call) => call.entityId).sort()).toEqual(["7", "8"]);
   });

@@ -67,7 +67,6 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.log.onBehalf": { en: "Substitute for {name}" },
   "delivery.log.onBehalfUnknown": { en: "Substitute for a person" },
   "delivery.log.col.note": { en: "Note" },
-  "delivery.log.col.subject": { en: "Concerns" },
   "delivery.log.subject": { en: "Concerns: {subject}" },
   "delivery.log.facet.result": { en: "Result" },
   "delivery.log.facet.notArrived": { en: "Not arrived" },

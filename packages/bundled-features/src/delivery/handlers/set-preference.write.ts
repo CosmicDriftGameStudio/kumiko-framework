@@ -13,10 +13,9 @@ import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
 import { preferenceFieldsOfMode } from "../effective-delivery-mode.ts";
 import {
-  categoryWithoutSettings,
   isPreparedPreference,
   type PreparedPreference,
-  prepareMemberPreference,
+  prepareOwnChoice,
   writeMemberPreference,
 } from "../member-preference-write.ts";
 import {
@@ -103,9 +102,7 @@ export const setPreferenceWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const isOperator = event.user.roles.includes("SystemAdmin");
-    const prepared =
-      categoryWithoutSettings(ctx.registry, event.payload.notificationType, isOperator) ??
-      prepareMemberPreference(ctx.registry, event.payload, isOperator);
+    const prepared = prepareOwnChoice(ctx.registry, event.payload, isOperator);
     if (!isPreparedPreference(prepared)) return prepared;
     const { id: userId, tenantId } = event.user;
     const { scope, tenantIds } = event.payload;

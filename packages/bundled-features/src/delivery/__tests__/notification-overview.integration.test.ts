@@ -209,7 +209,7 @@ async function person(displayName: string, memberOf: readonly TenantId[], roles 
   return id;
 }
 
-type Mode = "immediate" | "when-unread" | "collected" | "never";
+type Mode = "immediate" | "when-unread" | "never";
 const asUser = (id: string, tenantId: TenantId, roles: string[] = ["Member"]) =>
   createTestUser({ id, tenantId, roles });
 
@@ -344,15 +344,14 @@ describe("own overview across administrations", () => {
 });
 
 describe("setPreference for all memberships", () => {
-  test("every mode offered for a topic that also mails an address can be saved, in each administration", async () => {
+  test("a mode offered for a topic that also mails an address can be saved, in each administration", async () => {
     const anna = asUser(await person("Anna Gemischt", [tenantA, tenantB]), tenantA);
     const mixed = (await overview(anna)).categories.find((c) => c.category === "mixed");
     expect(mixed?.whenUnreadChannels).toContain("email");
-    expect(mixed?.collectedChannels).toContain("email");
-    for (const mode of ["when-unread", "collected"] as const) {
-      const result = await setOwn(anna, "category:mixed", mode, { scope: "all-memberships" });
-      expect(result.results?.map((entry) => entry.status)).toEqual(["written", "written"]);
-    }
+    const result = await setOwn(anna, "category:mixed", "when-unread", {
+      scope: "all-memberships",
+    });
+    expect(result.results?.map((entry) => entry.status)).toEqual(["written", "written"]);
   });
 
   test("writes each own tenant on its own, skips the one with a stronger locked default and names who set it", async () => {

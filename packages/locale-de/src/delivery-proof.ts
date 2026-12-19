@@ -57,7 +57,6 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.log.onBehalf": "Vertretung für {name}",
   "delivery.log.onBehalfUnknown": "Vertretung für eine Person",
   "delivery.log.col.note": "Hinweis",
-  "delivery.log.col.subject": "Betrifft",
   "delivery.log.subject": "Betrifft: {subject}",
   "delivery.log.facet.result": "Ergebnis",
   "delivery.log.facet.notArrived": "Nicht angekommen",

@@ -57,7 +57,6 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.log.onBehalf": "Suplencia de {name}",
   "delivery.log.onBehalfUnknown": "Suplencia de una persona",
   "delivery.log.col.note": "Nota",
-  "delivery.log.col.subject": "Asunto",
   "delivery.log.subject": "Asunto: {subject}",
   "delivery.log.facet.result": "Resultado",
   "delivery.log.facet.notArrived": "No ha llegado",

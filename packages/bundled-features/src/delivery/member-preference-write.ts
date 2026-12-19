@@ -82,7 +82,7 @@ function kindOfType(registry: Registry, notificationType: string) {
 
 // A category whose entries never ask a setting for this person has no switch, so it is refused like an
 // unknown one. Unsubscribe links do not come through here: they act on a single notification.
-export function categoryWithoutSettings(
+function categoryWithoutSettings(
   registry: Registry,
   notificationType: string,
   isOperator: boolean,
@@ -148,6 +148,18 @@ export function prepareMemberPreference(
     );
   }
   return { notificationType, channel, mode: requested };
+}
+
+// A choice the person makes on their own settings page; an unsubscribe link skips the first check.
+export function prepareOwnChoice(
+  registry: Registry,
+  choice: PreferenceChoice,
+  isOperator: boolean,
+): PreparedPreference | WriteFailure {
+  return (
+    categoryWithoutSettings(registry, choice.notificationType, isOperator) ??
+    prepareMemberPreference(registry, choice, isOperator)
+  );
 }
 
 export function isPreparedPreference(
