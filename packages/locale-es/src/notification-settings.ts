@@ -36,7 +36,7 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.collected":
     "Todo lo nuevo sobre esto llega junto en un solo correo, a las {times}. Si no hay nada nuevo, no se envía ningún correo. Lo que ya hayas leído para entonces no aparece. Los avisos marcados como urgentes siguen llegando al instante.",
   "delivery.settings.modeHint.collectedList":
-    "Todo lo nuevo llega junto en un solo correo, a las {times}. Lo urgente sigue llegando al instante.",
+    "Todo lo nuevo llega junto en un solo correo, a las {times}. Lo que no puede esperar sigue llegando al instante.",
   "delivery.settings.collectedNext": "Próximo correo reunido: {when}",
   "delivery.settings.collectedLast": "Último correo reunido: {when}",
   "delivery.settings.timesAnd": "y",
@@ -45,7 +45,7 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "ayer, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "«Todo junto en un correo» es igual para todo el equipo: el correo llega a las {times}. En la aplicación, cada aviso sigue apareciendo al instante. Los avisos marcados como urgentes también llegan al instante por correo.",
+    "«Todo junto en un correo» es igual para todo el equipo: el correo llega a las {times}. En la aplicación, cada aviso sigue apareciendo al instante. En ese caso, solo los avisos marcados como urgentes llegan igualmente al instante por correo. Con «Nunca» no llega ningún correo.",
   "delivery.settings.modeHint.whenUnread": "Si no lo has abierto en {minutes} minutos.",
   "delivery.settings.modeHint.neverPushOff":
     "Sin correo. Móvil y tableta también están desactivados: solo lo ves cuando miras en la aplicación.",
@@ -61,6 +61,8 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.differLine": "{workspace}: {mode}",
   "delivery.settings.differLineSetBy": "{workspace}: {mode}, fijado por {person}",
   "delivery.settings.differLineFixed": "{workspace}: {mode}, fijado para todos",
+  "delivery.settings.lockedByYou":
+    "Fijado por ti para el equipo. Puedes cambiarlo en Notificaciones del equipo.",
   "delivery.settings.lockedBy": "Fijado por {person}. Pregunta a {person} si no lo quieres.",
   "delivery.settings.lockedRemoved":
     "Fijado para todos. Pregunta a alguien con derechos de administración si no lo quieres.",

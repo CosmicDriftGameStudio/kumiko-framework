@@ -54,6 +54,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.category.token-alerts.hint":
     "A warning when an access token is refused many times in an hour.",
   "delivery.notification.collected-mail": "Combined email",
+  "delivery.notification.sender-test": "Test email",
   "delivery.log.col.createdAt": "Time",
   "delivery.log.col.error": "Reason",
   "delivery.status.queued": "Waiting",
@@ -141,7 +142,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.collected":
     "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
   "delivery.settings.modeHint.collectedList":
-    "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
+    "Everything new arrives together in one email, at {times}. Anything that cannot wait still arrives right away.",
   "delivery.settings.collectedNext": "Next combined email: {when}",
   "delivery.settings.collectedLast": "Last combined email: {when}",
   "delivery.settings.timesAnd": "and",
@@ -150,7 +151,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "yesterday, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
+    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. With this choice, only notifications marked as urgent still arrive by email right away. With “Never” no email arrives at all.",
   "delivery.settings.modeHint.whenUnread": "If you have not opened it for {minutes} minutes.",
   "delivery.settings.modeHint.neverPushOff":
     "No email. Phone and tablet are off too: you only see this when you check the app.",
@@ -166,6 +167,8 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.differLine": "{workspace}: {mode}",
   "delivery.settings.differLineSetBy": "{workspace}: {mode}, set by {person}",
   "delivery.settings.differLineFixed": "{workspace}: {mode}, fixed for everyone",
+  "delivery.settings.lockedByYou":
+    "You set this for the team. You can change it under the team's notification settings.",
   "delivery.settings.lockedBy": "Set by {person}. Ask {person} if you do not want this.",
   "delivery.settings.lockedRemoved":
     "Fixed for everyone. Ask someone with admin rights if you do not want this.",

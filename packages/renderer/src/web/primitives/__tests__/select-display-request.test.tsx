@@ -84,6 +84,53 @@ describe("DefaultInput select — explicit display request", () => {
     screen.getByTestId("combobox-area");
   });
 
+  test("searchable: false takes the search field out of sight, the default keeps it", () => {
+    const searchFieldVisible = (searchable?: boolean): boolean => {
+      const { unmount } = render(
+        <Field id="area" label="Area" testId="field-area">
+          <Input
+            kind="select"
+            id="area"
+            name="area"
+            value="Draft"
+            onChange={() => undefined}
+            options={HEURISTIC_ACCEPTS}
+            display="dropdown"
+            {...(searchable !== undefined && { searchable })}
+          />
+        </Field>,
+      );
+      fireEvent.click(screen.getByTestId("combobox-area"));
+      const visible = screen.getByRole("combobox", { hidden: true }).parentElement?.className;
+      unmount();
+      return visible?.includes("sr-only") !== true;
+    };
+    expect(searchFieldVisible()).toBe(true);
+    expect(searchFieldVisible(false)).toBe(false);
+  });
+
+  test("searchable: false keeps every option in the list when someone types", () => {
+    render(
+      <Field id="area" label="Area" testId="field-area">
+        <Input
+          kind="select"
+          id="area"
+          name="area"
+          value="Draft"
+          onChange={() => undefined}
+          options={HEURISTIC_ACCEPTS}
+          display="dropdown"
+          searchable={false}
+        />
+      </Field>,
+    );
+    fireEvent.click(screen.getByTestId("combobox-area"));
+    fireEvent.change(screen.getByRole("combobox", { hidden: true }), {
+      target: { value: "zzz" },
+    });
+    for (const option of HEURISTIC_ACCEPTS) screen.getByTestId(`combobox-area-option-${option}`);
+  });
+
   test("no display stated: the heuristic still decides", () => {
     renderSelect(HEURISTIC_REJECTS);
     screen.getByTestId("combobox-area");

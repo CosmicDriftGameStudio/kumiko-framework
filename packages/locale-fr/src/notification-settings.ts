@@ -38,7 +38,7 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.collected":
     "Tout ce qui est nouveau à ce sujet arrive ensemble dans un seul e-mail, à {times}. S'il n'y a rien de nouveau, aucun e-mail n'est envoyé. Ce que vous avez déjà lu d'ici là n'y figure plus. Les avis marqués comme urgents arrivent toujours tout de suite.",
   "delivery.settings.modeHint.collectedList":
-    "Tout ce qui est nouveau arrive ensemble dans un seul e-mail, à {times}. Ce qui est urgent arrive toujours tout de suite.",
+    "Tout ce qui est nouveau arrive ensemble dans un seul e-mail, à {times}. Ce qui ne peut pas attendre arrive toujours tout de suite.",
   "delivery.settings.collectedNext": "Prochain e-mail groupé : {when}",
   "delivery.settings.collectedLast": "Dernier e-mail groupé : {when}",
   "delivery.settings.timesAnd": "et",
@@ -47,7 +47,7 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "hier, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "« Tout ensemble dans un e-mail » est identique pour toute l'équipe : l'e-mail arrive à {times}. Dans l'application, chaque avis apparaît toujours tout de suite. Les avis marqués comme urgents arrivent aussi tout de suite par e-mail.",
+    "« Tout ensemble dans un e-mail » est identique pour toute l'équipe : l'e-mail arrive à {times}. Dans l'application, chaque avis apparaît toujours tout de suite. Dans ce cas, seuls les avis marqués comme urgents arrivent quand même tout de suite par e-mail. Avec « Jamais », aucun e-mail n'arrive.",
   "delivery.settings.modeHint.whenUnread":
     "Si vous ne l'avez pas ouvert pendant {minutes} minutes.",
   "delivery.settings.modeHint.neverPushOff":
@@ -66,6 +66,8 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.differLine": "{workspace} : {mode}",
   "delivery.settings.differLineSetBy": "{workspace} : {mode}, fixé par {person}",
   "delivery.settings.differLineFixed": "{workspace} : {mode}, fixé pour tous",
+  "delivery.settings.lockedByYou":
+    "Fixé par vous pour l'équipe. Vous pouvez le modifier dans Notifications de l'équipe.",
   "delivery.settings.lockedBy":
     "Fixé par {person}. Demandez à {person} si vous ne le souhaitez pas.",
   "delivery.settings.lockedRemoved":

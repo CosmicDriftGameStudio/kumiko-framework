@@ -56,6 +56,7 @@ type CellSeed = {
   readonly teamDefault?: DeliveryMode | null;
   readonly locked?: boolean;
   readonly lockedBy?: PolicySetter | null;
+  readonly lockedByYou?: boolean;
 };
 
 type Seeds = Readonly<Record<string, CellSeed>>;
@@ -109,6 +110,7 @@ function fakeServer(options: {
             teamDefault: cell.teamDefault ?? null,
             locked: cell.locked ?? false,
             lockedBy: cell.lockedBy ?? null,
+            lockedByYou: cell.lockedByYou ?? false,
           };
         }),
       })),
@@ -287,6 +289,28 @@ describe("NotificationSettingsScreen", () => {
     await screen.findByText("Action needed");
     screen.getByText("Berger Property: Only if unread, set by Thomas Berger");
     screen.getByText("North HOA: Immediately, fixed for everyone");
+  });
+
+  test("a default the person fixed for the team says so and does not send them to themselves", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            effective: "when-unread",
+            teamDefault: "when-unread",
+            locked: true,
+            lockedBy: THOMAS,
+            lockedByYou: true,
+          },
+        },
+      }),
+    );
+    await screen.findByText("Action needed");
+    screen.getByText(
+      "You set this for the team. You can change it under the team's notification settings.",
+    );
+    expect(screen.queryByText(/Ask Thomas Berger/)).toBeNull();
   });
 
   test("an own choice equal to the fixed default says nothing about lifting it", async () => {
@@ -791,7 +815,7 @@ describe("NotificationSettingsScreen", () => {
       const option = await screen.findByTestId(`${ACTION_EMAIL}-option-collected`);
       expect(option.textContent).toContain("Together in one email");
       expect(option.textContent).toMatch(
-        /Everything new arrives together in one email, at 9:00\sAM and 3:00\sPM\. Urgent things still arrive right away\./,
+        /Everything new arrives together in one email, at 9:00\sAM and 3:00\sPM\. Anything that cannot wait still arrives right away\./,
       );
       await user.keyboard("{Escape}");
       await user.click(screen.getByTestId("combobox-notification-reminder-email"));

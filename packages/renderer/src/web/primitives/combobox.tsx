@@ -45,6 +45,8 @@ type ComboboxBaseProps = {
   readonly ariaLabel?: string;
   readonly placeholder?: string;
   readonly searchPlaceholder?: string;
+  /** `false`: no search field, and the list is as tall as the window allows. */
+  readonly searchable?: boolean;
   readonly emptyText?: string;
   /** When set, enables remote search. cmdk's client-side filter is disabled
    * because the server has already filtered the results, and the search input
@@ -127,6 +129,7 @@ export function ComboboxInput(props: ComboboxInputProps): ReactNode {
     ariaLabel,
     placeholder,
     searchPlaceholder,
+    searchable,
     emptyText,
     onSearchChange,
     loading,
@@ -144,6 +147,7 @@ export function ComboboxInput(props: ComboboxInputProps): ReactNode {
   const loadingText = t("kumiko.combobox.loading");
   const effectiveCreateLabel = createLabel ?? t("kumiko.actions.create");
   const multiple = props.multiple === true;
+  const hasSearchField = searchable !== false;
   const [open, setOpen] = useState(defaultOpen === true);
   // Local search buffer for remote mode. Keystrokes are passed to
   // onSearchChange after a 300ms debounce, avoiding a server round-trip for
@@ -230,9 +234,11 @@ export function ComboboxInput(props: ComboboxInputProps): ReactNode {
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content className={popoverContentClass} align="start" sideOffset={4}>
-          <Command shouldFilter={!isRemote} filter={substringFilter}>
-            <div className="relative">
+          <Command shouldFilter={!isRemote && hasSearchField} filter={substringFilter}>
+            <div className={cn("relative", !hasSearchField && "sr-only")}>
+              {/* Without a visible field it only carries focus and arrow keys; typing must not change the list. */}
               <Command.Input
+                readOnly={!hasSearchField}
                 placeholder={effectiveSearchPlaceholder}
                 value={isRemote ? searchTerm : undefined}
                 onValueChange={isRemote ? setSearchTerm : undefined}
@@ -242,7 +248,14 @@ export function ComboboxInput(props: ComboboxInputProps): ReactNode {
                 <Loader2 className="absolute right-2 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />
               )}
             </div>
-            <Command.List className="max-h-64 overflow-y-auto p-1">
+            <Command.List
+              className={cn(
+                "overflow-y-auto p-1",
+                hasSearchField
+                  ? "max-h-64"
+                  : "max-h-[min(28rem,var(--radix-popover-content-available-height))]",
+              )}
+            >
               <Command.Empty className="py-3 text-center text-sm text-muted-foreground">
                 {loading === true ? loadingText : effectiveEmptyText}
               </Command.Empty>

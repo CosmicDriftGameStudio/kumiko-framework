@@ -703,9 +703,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihre Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Login- und Sicherheitsmails kommen weiter unter dem Namen der App. Nichts ändert sich, bis Sie speichern.",
   "delivery.sender.test.description":
     "Schickt eine Mail nur an Ihre eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
-  "delivery.sender.test.sent": "Abgeschickt an Ihre Adresse.",
+  "delivery.sender.test.sent":
+    "Abgeschickt an Ihre Adresse. Nichts da? Schauen Sie auch im Spam-Ordner nach.",
   "delivery.sender.test.sentReply":
-    "Abgeschickt an Ihre Adresse. Antworten Sie darauf: Die Antwort muss bei {value} ankommen.",
+    "Abgeschickt an Ihre Adresse. Antworten Sie darauf: Die Antwort muss bei {value} ankommen. Nichts da? Schauen Sie auch im Spam-Ordner nach.",
   "mail.senderTest.subject": "Test-Mail: So kommen Ihre Mails an",
   "mail.senderTest.intro":
     "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",
@@ -731,6 +732,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverPushOffNoInbox":
     "Keine E-Mail. Handy und Tablet sind auch aus: Sie bekommen das dann gar nicht mit.",
   "delivery.settings.modeHint.neverNowhere": "Keine E-Mail. Sie bekommen das dann gar nicht mit.",
+  "delivery.settings.lockedByYou":
+    "Von Ihnen für das Team festgelegt. Ändern können Sie das unter Mitteilungen im Team.",
   "delivery.settings.lockedBy":
     "Festgelegt von {person}. Fragen Sie {person}, wenn Sie das nicht möchten.",
   "delivery.settings.lockedRemoved":

@@ -3,7 +3,7 @@ import { useToast } from "@cosmicdrift/kumiko-renderer/web";
 import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { useState } from "react";
 import { DeliveryChannels, DeliveryHandlers } from "./public-names.ts";
-import { useModeLabel } from "./settings-controls.tsx";
+import { useCategoryModeLabel, writableTeamMode } from "./settings-controls.tsx";
 import type { TeamSettingsCategory } from "./settings-types.ts";
 import { useRoleLabel } from "./team-role-label.ts";
 import { UNDO_WINDOW_MS } from "./use-notification-preference-save.ts";
@@ -31,7 +31,7 @@ export function useTeamPolicySave({
   const t = useTranslation();
   const dispatcher = useDispatcher();
   const { toast } = useToast();
-  const modeLabel = useModeLabel();
+  const modeLabel = useCategoryModeLabel();
   const roleLabel = useRoleLabel();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -64,7 +64,7 @@ export function useTeamPolicySave({
     const former = category.policy;
     const result = await writeLocked(
       category.category,
-      former?.mode ?? null,
+      former === null ? null : writableTeamMode(category, former.mode),
       former?.locked ?? false,
     );
     if (!result.isSuccess) {
@@ -96,7 +96,7 @@ export function useTeamPolicySave({
       count: memberCount,
       role: roleLabel(role),
       category: t(category.labelKey),
-      mode: modeLabel(mode),
+      mode: modeLabel(category, mode),
     };
     const savedKey =
       role === ""

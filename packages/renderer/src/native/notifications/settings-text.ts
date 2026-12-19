@@ -68,9 +68,11 @@ export function lockNoteOf(
   if (entries.length === 1 && only !== undefined) {
     const person = personOf(only.state.lockedBy);
     const who =
-      person === undefined
-        ? t("delivery.settings.lockedRemoved")
-        : t("delivery.settings.lockedBy", { person });
+      only.state.lockedByYou === true
+        ? t("delivery.settings.lockedByYou")
+        : person === undefined
+          ? t("delivery.settings.lockedRemoved")
+          : t("delivery.settings.lockedBy", { person });
     return only.state.own === null || only.state.own === only.state.effective
       ? [who, ...stronger].join(" ")
       : [

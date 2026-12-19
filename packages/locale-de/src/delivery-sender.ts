@@ -23,9 +23,10 @@ export const deliverySenderDe: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Schickt eine Mail nur an deine eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
   "delivery.sender.test.button": "Test-Mail an mich",
-  "delivery.sender.test.sent": "Abgeschickt an deine Adresse.",
+  "delivery.sender.test.sent":
+    "Abgeschickt an deine Adresse. Nichts da? Schau auch im Spam-Ordner nach.",
   "delivery.sender.test.sentReply":
-    "Abgeschickt an deine Adresse. Antworte darauf: Die Antwort muss bei {value} ankommen.",
+    "Abgeschickt an deine Adresse. Antworte darauf: Die Antwort muss bei {value} ankommen. Nichts da? Schau auch im Spam-Ordner nach.",
   "delivery.sender.error.tooLong": "Das ist zu lang",
   "delivery.sender.error.controlCharacter": "Nur eine Zeile, ohne Zeilenumbruch",
   "delivery.sender.error.containsAddress": "Der Name darf keine Adresse und kein @ enthalten",

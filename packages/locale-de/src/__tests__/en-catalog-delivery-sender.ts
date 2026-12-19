@@ -22,9 +22,9 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Sends one mail to your own address only. Save first: the button works on what is saved.",
   "delivery.sender.test.button": "Test mail to me",
-  "delivery.sender.test.sent": "Sent to your address.",
+  "delivery.sender.test.sent": "Sent to your address. Nothing there? Check your spam folder too.",
   "delivery.sender.test.sentReply":
-    "Sent to your address. Reply to it: the reply has to arrive at {value}.",
+    "Sent to your address. Reply to it: the reply has to arrive at {value}. Nothing there? Check your spam folder too.",
   "delivery.sender.error.tooLong": "This is too long",
   "delivery.sender.error.controlCharacter": "One line only, without line breaks",
   "delivery.sender.error.containsAddress": "The name must not contain an address or an @",

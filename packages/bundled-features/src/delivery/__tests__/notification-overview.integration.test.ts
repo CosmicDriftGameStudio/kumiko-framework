@@ -75,6 +75,8 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.mixed.hint": { en: "To members and to an address." },
       "delivery.category.ops.label": { en: "Operations" },
       "delivery.category.ops.hint": { en: "For the operator." },
+      "delivery.category.digest.label": { en: "Digest" },
+      "delivery.category.digest.hint": { en: "One mail a day." },
       "delivery.category.adminonly.label": { en: "Admin only" },
       "delivery.category.adminonly.hint": { en: "Goes to administrators." },
     },
@@ -163,6 +165,16 @@ const probe = defineFeature("ovw", (r) => {
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: 24 * 60,
       recipientRoles: ["TenantAdmin"],
+    },
+  });
+  r.notification({
+    name: "digest-a",
+    catalog: {
+      kind: "notice",
+      category: "digest",
+      channels: { email: "off" },
+      timeToLiveMinutes: 60,
+      recipientRoles: ["DigestReader"],
     },
   });
   r.notification({
@@ -334,6 +346,25 @@ describe("own overview across administrations", () => {
       lockedBy: { kind: "person", displayName: "Thomas Berger" },
     });
     expect(emailIn(tenantB)).toMatchObject({ own: null, locked: false, lockedBy: null });
+  });
+
+  test("the person who fixed the team default is told so on their own page, others still see the name", async () => {
+    const thomas = await person("Thomas Berger", [tenantA], ["TenantAdmin"]);
+    const anna = await person("Anna Keller", [tenantA]);
+    await setPolicy(asUser(thomas, tenantA, ["TenantAdmin"]), "updates", "immediate", true);
+
+    const emailOf = async (user: string, roles: string[]) => {
+      const result = await overview(asUser(user, tenantA, roles));
+      return result.categories
+        .find((c) => c.category === "updates")
+        ?.perTenant.find((t) => t.tenantId === tenantA)
+        ?.channels.find((c) => c.channel === "email");
+    };
+    expect(await emailOf(thomas, ["TenantAdmin"])).toMatchObject({ lockedByYou: true });
+    expect(await emailOf(anna, ["Member"])).toMatchObject({
+      lockedByYou: false,
+      lockedBy: { kind: "person", displayName: "Thomas Berger" },
+    });
   });
 
   test("taking the own choice back follows the team default again, in every administration", async () => {
@@ -658,6 +689,39 @@ describe("team overview", () => {
     expect(alerts?.deviating.people).toEqual([
       { userId: veteran, displayName: "Vera Alt", ownMode: "never", effectiveMode: "never" },
     ]);
+  });
+
+  test("under a fixed default only the stronger choices count", async () => {
+    const owner = await person("Olga Fest", [tenantG], ["TenantAdmin"]);
+    const weaker = await person("Wim Weniger", [tenantG]);
+    const stronger = await person("Mara Mehr", [tenantG]);
+    await setOwn(asUser(weaker, tenantG), "category:alerts", "never");
+    await setOwn(asUser(stronger, tenantG), "category:alerts", "immediate");
+    await setPolicy(asUser(owner, tenantG, ["TenantAdmin"]), "alerts", "when-unread", true);
+
+    const result = await teamOverview(asUser(owner, tenantG, ["TenantAdmin"]));
+
+    const alerts = result.categories.find((c) => c.category === "alerts");
+    expect(alerts?.deviating).toEqual({
+      total: 1,
+      people: [
+        {
+          userId: stronger,
+          displayName: "Mara Mehr",
+          ownMode: "immediate",
+          effectiveMode: "immediate",
+        },
+      ],
+    });
+  });
+
+  test("marks only a category that is a plain mail switch on the own page as a switch", async () => {
+    const owner = await person("Olga Schalter", [tenantG], ["TenantAdmin"]);
+    const result = await teamOverview(asUser(owner, tenantG, ["TenantAdmin"]));
+    const plainSwitchOf = (category: string) =>
+      result.categories.find((c) => c.category === category)?.plainSwitch;
+    expect(plainSwitchOf("digest")).toBe(true);
+    expect(plainSwitchOf("updates")).toBe(false);
   });
 
   test("the team list names only categories that have a mail channel", async () => {

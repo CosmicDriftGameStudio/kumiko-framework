@@ -143,6 +143,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-log.title": { en: "Delivery log" },
   "delivery:nav.deliveryLog": { en: "Delivery" },
   "delivery.notification.collected-mail": { en: "Combined email" },
+  "delivery.notification.sender-test": { en: "Test email" },
   "delivery.log.col.createdAt": { en: "Time" },
   "delivery.log.col.tenantId": { en: "Workspace" },
   "delivery.log.col.type": { en: "Message" },
@@ -206,7 +207,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
   },
   "delivery.settings.modeHint.collectedList": {
-    en: "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
+    en: "Everything new arrives together in one email, at {times}. Anything that cannot wait still arrives right away.",
   },
   "delivery.error.collectedAt": { en: "In the next combined email: {when}" },
   "delivery.error.collected_into_unknown": { en: "Sent in a combined email" },
@@ -238,6 +239,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.differLineSetBy": { en: "{workspace}: {mode}, set by {person}" },
   "delivery.settings.differLineFixed": { en: "{workspace}: {mode}, fixed for everyone" },
   "delivery.settings.lockedBy": { en: "Set by {person}. Ask {person} if you do not want this." },
+  "delivery.settings.lockedByYou": {
+    en: "You set this for the team. You can change it under the team's notification settings.",
+  },
   "delivery.settings.lockedRemoved": {
     en: "Fixed for everyone. Ask someone with admin rights if you do not want this.",
   },
@@ -298,7 +302,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Recommendation: send “{category}” to everyone by email once it has been unread for {minutes} minutes. Nobody can switch this off then. Whoever chose “{mode}” keeps it.",
   },
   "delivery.team.collectedExplain": {
-    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
+    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. With this choice, only notifications marked as urgent still arrive by email right away. With “Never” no email arrives at all.",
   },
   "delivery.team.recommendButton": { en: "Apply recommendation" },
   "delivery.team.resultTitle": { en: "“{category}” now arrives for everyone by email" },

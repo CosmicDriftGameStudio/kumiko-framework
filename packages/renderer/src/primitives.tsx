@@ -491,11 +491,9 @@ export type InputProps =
              *  without a group stay ungrouped and come before all groups. Options
              *  with description or group never render as a segmented control. */
             readonly group?: string;
-            /** Not choosable and visibly muted. A disabled option that is the
-             *  current `value` stays displayed as the selection. */
+            /** Not choosable and visibly muted. A disabled option that is the current `value` stays displayed as the selection. */
             readonly disabled?: boolean;
-            /** Right-aligned text at the top of a `radioVariant="card"` card (e.g. a
-             *  price); ignored by the other presentations. Ready text, not an i18n key. */
+            /** Right-aligned text at the top of a `radioVariant="card"` card (e.g. a price); ignored by the other presentations. Ready text, not an i18n key. */
             readonly aside?: string;
           }[];
       readonly disabled?: boolean;
@@ -510,6 +508,8 @@ export type InputProps =
        *  decides; the web impl keeps its short-option-set heuristic. Custom
        *  impls may ignore it — it is a request, not a contract. */
       readonly display?: "radio" | "dropdown";
+      /** `false` hides the search field of the dropdown list, ignores typing and lets the list use the room the window has; for a short fixed list. Default: searchable. */
+      readonly searchable?: boolean;
       /** Tone per option value: colors the selected radio segment; cards show it as a dot. */
       readonly optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
       readonly emptyLabel?: string;

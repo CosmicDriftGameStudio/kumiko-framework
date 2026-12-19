@@ -33,9 +33,11 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Sends one mail to your own address only. Save first: the button works on what is saved.",
   },
   "delivery.sender.test.button": { en: "Test mail to me" },
-  "delivery.sender.test.sent": { en: "Sent to your address." },
+  "delivery.sender.test.sent": {
+    en: "Sent to your address. Nothing there? Check your spam folder too.",
+  },
   "delivery.sender.test.sentReply": {
-    en: "Sent to your address. Reply to it: the reply has to arrive at {value}.",
+    en: "Sent to your address. Reply to it: the reply has to arrive at {value}. Nothing there? Check your spam folder too.",
   },
   "delivery.sender.error.tooLong": { en: "This is too long" },
   "delivery.sender.error.controlCharacter": { en: "One line only, without line breaks" },

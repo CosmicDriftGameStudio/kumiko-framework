@@ -36,7 +36,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.collected":
     "Alles Neue dazu kommt zusammen in einer E-Mail, um {times} Uhr. Gibt es nichts Neues, kommt keine E-Mail. Was du bis dahin gelesen hast, steht nicht mehr drin. Als dringend gekennzeichnete Mitteilungen kommen weiter sofort.",
   "delivery.settings.modeHint.collectedList":
-    "Alles Neue kommt zusammen in einer E-Mail, um {times} Uhr. Dringendes kommt weiter sofort.",
+    "Alles Neue kommt zusammen in einer E-Mail, um {times} Uhr. Besonders Eiliges kommt weiter sofort.",
   "delivery.settings.collectedNext": "Nächste gesammelte E-Mail: {when}",
   "delivery.settings.collectedLast": "Letzte gesammelte E-Mail: {when}",
   "delivery.settings.timesAnd": "und",
@@ -45,7 +45,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.when.yesterday": "gestern, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "„Gesammelt“ gilt für alle im Team gleich: Die E-Mail kommt um {times} Uhr. In der App steht jede Mitteilung weiter sofort. Als dringend gekennzeichnete Mitteilungen kommen auch per E-Mail sofort.",
+    "„Gesammelt“ gilt für alle im Team gleich: Die E-Mail kommt um {times} Uhr. In der App steht jede Mitteilung weiter sofort. Nur als dringend gekennzeichnete Mitteilungen kommen dann trotzdem sofort per E-Mail. Bei „Nie“ kommt gar keine E-Mail.",
   "delivery.settings.modeHint.whenUnread":
     "Wenn du ihn {minutes} Minuten lang nicht geöffnet hast.",
   "delivery.settings.modeHint.neverPushOff":
@@ -63,6 +63,8 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.differLine": "{workspace}: {mode}",
   "delivery.settings.differLineSetBy": "{workspace}: {mode}, festgelegt von {person}",
   "delivery.settings.differLineFixed": "{workspace}: {mode}, für alle fest vorgegeben",
+  "delivery.settings.lockedByYou":
+    "Von dir für das Team festgelegt. Ändern kannst du das unter Mitteilungen im Team.",
   "delivery.settings.lockedBy": "Festgelegt von {person}. Frag {person}, wenn du das nicht willst.",
   "delivery.settings.lockedRemoved":
     "Für alle fest vorgegeben. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",

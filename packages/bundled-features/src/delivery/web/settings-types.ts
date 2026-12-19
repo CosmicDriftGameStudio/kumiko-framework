@@ -14,6 +14,8 @@ export type TeamSettingsCategory = {
   readonly hintKey: string;
   readonly whenUnreadPossible: boolean;
   readonly collectedPossible: boolean;
+  /** The own settings page shows this category as an on/off switch, so the team page does the same. */
+  readonly plainSwitch?: boolean;
   /** What the catalog alone does for someone who never chose; what applies while `policy` is null. */
   readonly defaultMode: DeliveryMode;
   readonly policy: {

@@ -52,6 +52,7 @@ function category(id: string, overrides: Partial<TeamSettingsCategory> = {}): Te
     hintKey: `cat.${id}.hint`,
     whenUnreadPossible: true,
     collectedPossible: false,
+    plainSwitch: false,
     defaultMode: "never",
     policy: null,
     lockedForAll: false,
@@ -232,6 +233,70 @@ describe("TeamNotificationSettingsScreen", () => {
       locked: true,
       role: "",
     });
+  });
+
+  test("a category that is a switch on the own page is a switch here, and writes immediate or never", async () => {
+    const { writes, user } = mount([
+      category("digest", {
+        plainSwitch: true,
+        whenUnreadPossible: false,
+        policy: { mode: "collected", locked: true, setBy: { kind: "removed" } },
+      }),
+    ]);
+    await screen.findByText("Weekly summary");
+    expect(screen.queryByTestId("combobox-team-digest-email")).toBeNull();
+    const toggle = screen.getByRole("switch", { name: "Weekly summary: Email" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    screen.getByText(/Whoever chose “On” keeps it\./);
+
+    await user.click(toggle);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: "never",
+      locked: true,
+      role: "",
+    });
+    await screen.findByText(/as “Off”, and nobody can choose less/);
+
+    // The server refuses "collected" for a plain switch, so undo writes the same "On" it can store.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.payload).toMatchObject({ mode: "immediate", locked: true });
+
+    await user.click(
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2]?.payload).toMatchObject({ mode: "immediate", locked: false });
+  });
+
+  test("on a switch row an older stored value is written back as On when only the lock changes", async () => {
+    const { writes, user } = mount([
+      category("digest", {
+        plainSwitch: true,
+        policy: { mode: "collected", locked: false, setBy: { kind: "removed" } },
+        deviating: { total: 1, people: [person(0)] },
+      }),
+    ]);
+    await screen.findByText("Weekly summary");
+    screen.getByText(/Person 0 “Off”/);
+    await user.click(
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toMatchObject({ mode: "immediate", locked: true });
+  });
+
+  test("a category with a choice of four stays a list and says Immediately", async () => {
+    mount([
+      category("digest", {
+        policy: { mode: "immediate", locked: true, setBy: { kind: "removed" } },
+      }),
+    ]);
+    await screen.findByTestId("combobox-team-digest-email");
+    screen.getByText(/Whoever chose “Immediately” keeps it\./);
   });
 
   test("a row stays locked until it shows the saved value, so a quick second click cannot undo the first", async () => {
@@ -458,7 +523,7 @@ describe("TeamNotificationSettingsScreen", () => {
       const { writes, user } = mount([category("digest", { collectedPossible: true })]);
       await screen.findByText("Weekly summary");
       expect(screen.getByText(/is the same for everyone in the team/).textContent).toMatch(
-        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. In the app every notification still shows up right away\. Notifications marked as urgent also arrive by email right away\.$/,
+        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. In the app every notification still shows up right away\. With this choice, only notifications marked as urgent still arrive by email right away\. With “Never” no email arrives at all\.$/,
       );
       expect(screen.getByText(/^Next combined email: /).textContent).toMatch(
         /^Next combined email: today, 3:00\sPM$/,
