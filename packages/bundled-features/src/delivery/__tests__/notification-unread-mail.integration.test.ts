@@ -51,6 +51,7 @@ import { scopedForTest } from "./scoped-delivery-service.ts";
 const tenantId: TenantId = testTenantId(771);
 const cipher = createTestEnvelopeCipher();
 const NOTICE = "unread-mail:notify:deadline";
+const MAIL_ONLY_NOTICE = "unread-mail:notify:overview";
 const SETTINGS_URL = "https://app.test/settings/notifications";
 
 const mailsSent: string[] = [];
@@ -77,6 +78,8 @@ const catalogFeature = defineFeature("unread-mail", (r) => {
     keys: {
       "delivery.category.deadlines.label": { en: "Deadlines" },
       "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+      "delivery.category.overview.label": { en: "Daily overview" },
+      "delivery.category.overview.hint": { en: "Every morning." },
     },
   });
   r.notification({
@@ -85,6 +88,15 @@ const catalogFeature = defineFeature("unread-mail", (r) => {
       kind: "notice",
       category: "deadlines",
       channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+  });
+  r.notification({
+    name: "overview",
+    catalog: {
+      kind: "notice",
+      category: "overview",
+      channels: { email: "off" },
       timeToLiveMinutes: 24 * 60,
     },
   });
@@ -198,11 +210,12 @@ async function memberWhoWantsMailOnlyIfUnread(): Promise<string> {
 async function notifyAndQueueMail(
   userId: string,
   inTenant: TenantId = tenantId,
+  notificationType = NOTICE,
 ): Promise<Record<string, unknown>> {
   queuedJobs.length = 0;
   mailsSent.length = 0;
   await service.notify(
-    NOTICE,
+    notificationType,
     { to: userId, data: { title: "Deadline", body: "Approve by Friday" } },
     createSystemUser(inTenant),
     inTenant,
@@ -363,6 +376,23 @@ describe("the footer of a fixed default names who to ask", () => {
     const userId = await member({ ownMode: "immediate" });
     const reason = String(await reasonOfNextMail(userId));
     expect(reason).toBe('You get this email because you set "Deadlines" to arrive right away.');
+  });
+
+  test("a mail that has no place in the app is switched on or off, so nothing says right away", async () => {
+    const userId = await member({});
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType: MAIL_ONLY_NOTICE, channel: "email", mode: "immediate" },
+      createTestUser({ id: userId, tenantId }),
+    );
+    const payload = await notifyAndQueueMail(userId, tenantId, MAIL_ONLY_NOTICE);
+    footerNotesSent.length = 0;
+    await runMailJobAfterTheWait(payload);
+    expect(footerNotesSent).toEqual([
+      expect.objectContaining({
+        reason: 'You get this email because "Daily overview" is set to arrive by email.',
+      }),
+    ]);
   });
 });
 

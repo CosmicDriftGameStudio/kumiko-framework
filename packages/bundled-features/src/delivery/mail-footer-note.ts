@@ -15,6 +15,7 @@ import { appHasInbox } from "./delivery-channels.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
+  IN_APP_CHANNEL_NAME,
   overridesOptOut,
   preferenceTypeNamesFor,
   teamDefaultFor,
@@ -67,6 +68,9 @@ function choiceReasonKey(args: {
   if (args.mode === "when-unread") return "mail.footerNote.reasonWhenUnread";
   // Only a critical mail reaches this branch in collected mode: it is the one that skips the wait.
   if (args.mode === "collected") return "mail.footerNote.reasonUrgentDespiteCollected";
+  // Without a place in the app the settings page offers a plain switch, no "right away" to point to.
+  if (args.entry.channels[IN_APP_CHANNEL_NAME] === undefined)
+    return "mail.footerNote.reasonDefault";
   const ownChoice = args.rows.some(
     (row) =>
       row.channel === args.channelName &&
