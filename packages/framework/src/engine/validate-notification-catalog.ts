@@ -29,6 +29,30 @@ function validateCatalogProof(where: string, catalog: CatalogEntry): void {
   }
 }
 
+function validateRecipientRolesShape(where: string, catalog: CatalogEntry): void {
+  if (catalog.recipientRoles === undefined) return;
+  if (catalog.recipientRoles.length === 0) {
+    throw new Error(
+      `${where}: recipientRoles is empty, so no member would ever see the switch; list at least one role or remove recipientRoles`,
+    );
+  }
+  if (catalog.recipientRoles.includes("SystemAdmin")) {
+    throw new Error(
+      `${where}: recipientRoles cannot name SystemAdmin, because the system tenant has no membership row and the switch would never show; use audience "operator" for a message only SystemAdmins receive`,
+    );
+  }
+  if (catalog.kind === "security") {
+    throw new Error(
+      `${where}: recipientRoles has no effect for kind "security", which is always sent and listed for everyone; remove recipientRoles`,
+    );
+  }
+  if (catalog.audience !== undefined) {
+    throw new Error(
+      `${where}: recipientRoles only narrows the members of an administration, so it cannot be combined with audience "${catalog.audience}"; remove one of them`,
+    );
+  }
+}
+
 function validateCatalogBasics(where: string, catalog: CatalogEntry): void {
   if (!KEBAB_NOTIFICATION_NAME.test(catalog.category)) {
     throw new Error(
@@ -54,6 +78,7 @@ function validateCatalogBasics(where: string, catalog: CatalogEntry): void {
       `${where}: substitute is not allowed for kind "${catalog.kind}"; ${catalog.kind === "security" ? "a security message must reach only the person it is about, so a substitute would read it" : "marketing needs the consent of the person, which a substitute cannot give"}. Remove substitute or change the kind`,
     );
   }
+  validateRecipientRolesShape(where, catalog);
   if (catalog.sound !== undefined && catalog.kind !== "alarm") {
     throw new Error(
       `${where}: sound is only for kind "alarm" (got "${catalog.kind}"); a ringing message must be a real alarm, so remove sound or change the kind`,
@@ -116,7 +141,37 @@ export function validateNotificationCatalog(
   validateCatalogKind(where, catalog, notifDef);
 }
 
+function roleSetKey(catalog: CatalogEntry): string {
+  return catalog.recipientRoles === undefined
+    ? ""
+    : [...new Set(catalog.recipientRoles)].sort((a, b) => a.localeCompare(b)).join(",");
+}
+
+function describeRoles(catalog: CatalogEntry): string {
+  return catalog.recipientRoles === undefined
+    ? "no recipientRoles"
+    : `recipientRoles [${catalog.recipientRoles.join(", ")}]`;
+}
+
+// Channels and the effective value of a category come from all its member entries, so they must reach the same members.
+function validateCategoryRecipientRoles(state: RegistryState): void {
+  const firstByCategory = new Map<string, { catalog: CatalogEntry; notification: string }>();
+  for (const [qualifiedName, notifDef] of state.notificationMap) {
+    const { catalog } = notifDef;
+    if (catalog === undefined || catalog.audience !== undefined) continue;
+    const first = firstByCategory.get(catalog.category);
+    if (first === undefined) {
+      firstByCategory.set(catalog.category, { catalog, notification: qualifiedName });
+    } else if (roleSetKey(first.catalog) !== roleSetKey(catalog)) {
+      throw new Error(
+        `Notification "${qualifiedName}" has ${describeRoles(catalog)} in category "${catalog.category}", but "${first.notification}" has ${describeRoles(first.catalog)}; one category must reach the same members, so give both the same recipientRoles or move one into a category of its own`,
+      );
+    }
+  }
+}
+
 export function validateNotificationCatalogCategories(state: RegistryState): void {
+  validateCategoryRecipientRoles(state);
   const ownerByCategory = new Map<string, { kind: string; notification: string }>();
   for (const [qualifiedName, notifDef] of state.notificationMap) {
     const { catalog } = notifDef;

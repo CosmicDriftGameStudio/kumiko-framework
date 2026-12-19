@@ -143,6 +143,15 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "documentDesigner.mail.testMail.hint":
     "Versand über den normalen Zustellweg des Mandanten an Ihre eigene Adresse.",
   "documentDesigner.mail.testMail.sent": "Test-Mail an Ihre Adresse gesendet: {subject}",
+  "auth.errors.tenantMismatch":
+    "In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung. Deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zurück, dann geht es hier weiter. Beim Neuladen öffnet sich die andere Verwaltung, und ungespeicherte Eingaben gehen verloren.",
+  "auth.errors.tenantMismatchNamed":
+    "Dieser Tab gehört zu {current}. In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung, deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zu {current} zurück, dann geht es hier mit Ihren Eingaben weiter. Beim Neuladen gehen sie verloren.",
+  "auth.linkedTenant.body":
+    "Sie arbeiten gerade in {current}. Zum Öffnen wechseln Sie die Verwaltung.",
+  "auth.linkedTenant.bodyUnnamed": "Zum Öffnen wechseln Sie die Verwaltung.",
+  "auth.linkedTenant.switchFailed":
+    "Der Wechsel hat nicht geklappt. Versuchen Sie es bitte noch einmal.",
   "auth.errors.accountRestricted":
     "Konto nach Art. 18 DSGVO eingeschränkt. Heben Sie die Einschränkung auf, um sich wieder anzumelden.",
   "auth.errors.invalidInviteToken":
@@ -700,12 +709,17 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.senderTest.subject": "Test-Mail: So kommen Ihre Mails an",
   "mail.senderTest.intro":
     "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",
+  "delivery.sender.help.senderName":
+    "Steht vor der Absenderadresse, zum Beispiel der Name Ihrer Firma. Leer lassen, dann bleibt der Name der App. Keine Adresse im Namen.",
+  "delivery.settings.nothingToSet": "Zurzeit gibt es hier für Sie nichts einzustellen.",
   "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
   "delivery.settings.introAfter":
-    ". Hier legen Sie fest, was zusätzlich aufs Handy oder per E-Mail kommt.",
-  "delivery.settings.introAfterNoPhone": ". Hier legen Sie fest, was zusätzlich per E-Mail kommt.",
-  "delivery.settings.introNoInbox": "Hier legen Sie fest, was aufs Handy oder per E-Mail kommt.",
-  "delivery.settings.introMailOnly": "Hier legen Sie fest, was per E-Mail kommt.",
+    ". Hier legen Sie nur für sich fest, was zusätzlich aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.introAfterNoPhone":
+    ". Hier legen Sie nur für sich fest, was zusätzlich per E-Mail kommt.",
+  "delivery.settings.introNoInbox":
+    "Hier legen Sie nur für sich fest, was aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.introMailOnly": "Hier legen Sie nur für sich fest, was per E-Mail kommt.",
   "delivery.settings.scopeIntroTwo": "Sie arbeiten in zwei Verwaltungen.",
   "delivery.settings.scopeIntroMany": "Sie arbeiten in {count} Verwaltungen.",
   "delivery.settings.modeHint.whenUnread":
@@ -776,7 +790,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.alarmNote.android":
     "Damit Sie ein Alarm nachts weckt: Gerät nicht lautlos stellen und bei „Nicht stören“ Ausnahmen erlauben.",
   "kumiko.native.notifications.intro":
-    "In {app} sehen Sie immer alles. Hier legen Sie fest, was zusätzlich kommt.",
+    "In {app} sehen Sie immer alles. Hier legen Sie nur für sich fest, was zusätzlich kommt.",
   "kumiko.native.notifications.silent.ios.step1.text":
     "Am iPhone links, oder im Kontrollzentrum die Glocke. Und stellen Sie die Lautstärke hoch.",
   "kumiko.native.notifications.scopeTwo":

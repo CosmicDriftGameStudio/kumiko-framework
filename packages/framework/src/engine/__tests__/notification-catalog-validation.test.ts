@@ -211,4 +211,71 @@ describe("r.notification catalog entry", () => {
       ).toThrow(/substitute is not allowed for kind "marketing"/);
     });
   });
+
+  describe("recipientRoles", () => {
+    test("a non-empty list registers", () => {
+      expect(register({ catalog: { ...notice, recipientRoles: ["TenantAdmin"] } })).not.toThrow();
+    });
+
+    test("an empty list is refused", () => {
+      expect(register({ catalog: { ...notice, recipientRoles: [] } })).toThrow(
+        /recipientRoles is empty/,
+      );
+    });
+
+    test("SystemAdmin is refused and points to audience operator", () => {
+      expect(register({ catalog: { ...notice, recipientRoles: ["SystemAdmin"] } })).toThrow(
+        /cannot name SystemAdmin.*audience "operator"/,
+      );
+    });
+
+    test("entries of one category must have the same roles, in any order", () => {
+      const twoEntries =
+        (first: readonly string[] | undefined, second: readonly string[] | undefined) => () =>
+          createRegistry([
+            defineFeature("shop", (r) => {
+              r.notification({
+                name: "one",
+                catalog: { ...notice, ...(first && { recipientRoles: first }) },
+              });
+              r.notification({
+                name: "two",
+                catalog: { ...notice, ...(second && { recipientRoles: second }) },
+              });
+            }),
+          ]);
+      expect(twoEntries(["TenantAdmin", "Member"], ["Member", "TenantAdmin"])).not.toThrow();
+      expect(twoEntries(undefined, undefined)).not.toThrow();
+      expect(twoEntries(undefined, ["TenantAdmin"])).toThrow(
+        /"shop:notify:two" has recipientRoles \[TenantAdmin\].*"shop:notify:one" has no recipientRoles.*category of its own/,
+      );
+      expect(twoEntries(["TenantAdmin"], ["Member"])).toThrow(/same recipientRoles/);
+    });
+
+    test("an address entry of the category is not compared", () => {
+      expect(() =>
+        createRegistry([
+          defineFeature("shop", (r) => {
+            r.notification({
+              name: "one",
+              catalog: { ...notice, recipientRoles: ["TenantAdmin"] },
+            });
+            r.notification({ name: "two", catalog: { ...notice, audience: "address" } });
+          }),
+        ]),
+      ).not.toThrow();
+    });
+
+    test("it is refused for kind security", () => {
+      expect(register({ catalog: { ...security, recipientRoles: ["TenantAdmin"] } })).toThrow(
+        /recipientRoles has no effect for kind "security"/,
+      );
+    });
+
+    test("it cannot be combined with audience", () => {
+      expect(
+        register({ catalog: { ...notice, audience: "operator", recipientRoles: ["TenantAdmin"] } }),
+      ).toThrow(/cannot be combined with audience "operator"/);
+    });
+  });
 });

@@ -32,6 +32,7 @@ afterEach(() => {
 // The delivery and channel-push texts come from their features; the masks only name the keys.
 const featureTexts = {
   "delivery.settings.undo": "Undo",
+  "delivery.settings.nothingToSet": "There is nothing for you to set here right now.",
   "delivery.settings.savedSingle": "Saved",
   "delivery.settings.emailBlockedIn": "Mails to your address come back ({names}).",
   "delivery.settings.mode.immediate": "Right away",
@@ -254,6 +255,34 @@ describe("notification settings", () => {
     fireEvent.click(screen.getByTestId("notification-outage-push-switch"));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.payload).toMatchObject({ scope: "all-memberships" });
+  });
+
+  test("a category received in only one of two administrations is written only there", async () => {
+    const writes: Calls = [];
+    const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+    const onlyAlpha = {
+      ...base,
+      categories: base.categories.map((category) => ({
+        ...category,
+        perTenant: category.perTenant.filter((entry) => entry.tenantId === "t-1"),
+      })),
+    };
+    mount(<SettingsScreen />, { writes, settings: onlyAlpha });
+    fireEvent.click(await screen.findByTestId("notification-outage-push-switch"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toMatchObject({ scope: "all-memberships", tenantIds: ["t-1"] });
+  });
+
+  test("with no category left a calm sentence stands, and a blocked address is still named", async () => {
+    const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+    mount(<SettingsScreen hasAlarms={false} />, {
+      settings: { ...base, categories: [], emailBlockedTenantIds: ["t-2"] } as never,
+    });
+    await screen.findByText("There is nothing for you to set here right now.");
+    expect((await screen.findByTestId("notification-mail-blocked-note")).textContent).toContain(
+      "Beta",
+    );
+    expect(screen.queryByText(/Here you choose, just for yourself/)).toBeNull();
   });
 
   test("the devices row names how many phones are without alerts", async () => {
@@ -907,7 +936,7 @@ describe("texts that only the app can promise", () => {
     mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
     const intro = await screen.findByTestId("notification-scope-note");
     expect(intro.textContent).toBe(
-      "In Pulse you always see everything. Here you choose what else reaches you.",
+      "In Pulse you always see everything. Here you choose, just for yourself, what else reaches you.",
     );
     cleanup();
     mount(<SettingsScreen />);

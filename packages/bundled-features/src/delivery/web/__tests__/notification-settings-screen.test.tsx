@@ -71,6 +71,9 @@ function fakeServer(options: {
   readonly beforeRead?: () => Promise<void>;
   /** Ids of the categories that may be collected into one email. */
   readonly collected?: readonly string[];
+  /** Categories the person only receives in some workspaces; the others have no row for them. */
+  readonly onlyCategories?: readonly string[];
+  readonly categoryTenants?: Readonly<Record<string, readonly string[]>>;
 }) {
   const cells = new Map<string, CellSeed>(Object.entries(options.seeds));
   const writes: { readonly type: string; readonly payload: Record<string, unknown> }[] = [];
@@ -91,22 +94,24 @@ function fakeServer(options: {
     whenUnreadChannels: whenUnread,
     collectedChannels: options.collected?.includes(id) === true ? ["email"] : [],
     rings: kind === "alarm",
-    perTenant: options.tenants.map((tenant) => ({
-      tenantId: tenant.tenantId,
-      emailBlocked: options.blockedTenantIds?.includes(tenant.tenantId) ?? false,
-      channels: channels.map((channel) => {
-        const cell = cellOf(tenant.tenantId, id, channel);
-        return {
-          channel,
-          own: cell.own ?? null,
-          hasOwnChoice: (cell.own ?? null) !== null,
-          effective: cell.effective,
-          teamDefault: cell.teamDefault ?? null,
-          locked: cell.locked ?? false,
-          lockedBy: cell.lockedBy ?? null,
-        };
-      }),
-    })),
+    perTenant: options.tenants
+      .filter((tenant) => options.categoryTenants?.[id]?.includes(tenant.tenantId) ?? true)
+      .map((tenant) => ({
+        tenantId: tenant.tenantId,
+        emailBlocked: options.blockedTenantIds?.includes(tenant.tenantId) ?? false,
+        channels: channels.map((channel) => {
+          const cell = cellOf(tenant.tenantId, id, channel);
+          return {
+            channel,
+            own: cell.own ?? null,
+            hasOwnChoice: (cell.own ?? null) !== null,
+            effective: cell.effective,
+            teamDefault: cell.teamDefault ?? null,
+            locked: cell.locked ?? false,
+            lockedBy: cell.lockedBy ?? null,
+          };
+        }),
+      })),
   });
 
   // Like the server: only channels the app has.
@@ -124,7 +129,7 @@ function fakeServer(options: {
       category("reminder", "notice", instantChannels, ["email"]),
       category("briefing", "notice", ["email"], []),
       category("tips", "marketing", ["email"], []),
-    ],
+    ].filter((entry) => options.onlyCategories?.includes(entry.category) ?? true),
     ...(options.appHasInbox !== undefined && { appHasInbox: options.appHasInbox }),
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
     collectedMail: {
@@ -512,6 +517,49 @@ describe("NotificationSettingsScreen", () => {
     expect(server.cells.get("t1|action|email")).toBeUndefined();
   });
 
+  test("a category received in only one of two workspaces is written only there and hidden for the other", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {},
+      categoryTenants: { reminder: ["t1"] },
+    });
+    const user = mount(server);
+    await screen.findByText("Reminders");
+    await pick(user, "notification-reminder-email", "never");
+    await screen.findByText("Saved, only for Berger Property");
+    expect(server.writes[0]?.payload).toMatchObject({ tenantIds: ["t1"], mode: "never" });
+
+    await pick(user, "notification-scope", "t2");
+    await screen.findByText("Your settings at North HOA");
+    expect(screen.queryByText("Reminders")).toBeNull();
+    screen.getByText("Action needed");
+  });
+
+  test("with no category at all a calm sentence stands instead of an empty page and the intro", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {}, onlyCategories: [] }));
+    await screen.findByText("There is nothing for you to set here right now.");
+    expect(screen.queryByText(/Here you decide/)).toBeNull();
+    screen.getByText("New sign-in");
+  });
+
+  test("when only the chosen workspace has no row the sentence stands there, the other still lists its rows", async () => {
+    const onlyBerger = { action: ["t1"], reminder: ["t1"], briefing: ["t1"] };
+    const user = mount(
+      fakeServer({
+        tenants: twoTenants,
+        seeds: {},
+        categoryTenants: onlyBerger,
+        onlyCategories: ["action", "reminder", "briefing"],
+      }),
+    );
+    await screen.findByText("Action needed");
+    expect(screen.queryByText("There is nothing for you to set here right now.")).toBeNull();
+    await pick(user, "notification-scope", "t2");
+    await screen.findByText("There is nothing for you to set here right now.");
+    expect(screen.queryByText("Action needed")).toBeNull();
+    screen.getByText(/Here you decide/);
+  });
+
   test("a partly refused save names the workspace and does not claim success for everyone", async () => {
     const server = fakeServer({
       tenants: twoTenants,
@@ -617,13 +665,17 @@ describe("NotificationSettingsScreen", () => {
 
   test("without a notifications list the intro names no icon, with a phone it still names the phone", async () => {
     mount(fakeServer({ tenants: [BERGER], seeds: {}, appHasInbox: false }));
-    await screen.findByText("Here you decide what comes to your phone or by email.");
+    await screen.findByText(
+      "Here you decide, just for yourself, what comes to your phone or by email.",
+    );
     expect(screen.queryByRole("img", { name: "Notifications list" })).toBeNull();
   });
 
   test("with a notifications list but no phone the intro names only email", async () => {
     mount(fakeServer({ tenants: [BERGER], seeds: {}, withPush: false }));
-    await screen.findByText(/Here you decide what additionally comes by email\./);
+    await screen.findByText(
+      /Here you decide, just for yourself, what additionally comes by email\./,
+    );
     expect(document.body.textContent).not.toContain("phone");
   });
 
@@ -637,7 +689,7 @@ describe("NotificationSettingsScreen", () => {
         collected: ["action"],
       }),
     );
-    await screen.findByText("Here you decide what comes by email.");
+    await screen.findByText("Here you decide, just for yourself, what comes by email.");
     await user.click(await screen.findByTestId("combobox-notification-action-email"));
     await screen.findByText("No email. You will not get this at all.");
     expect(screen.queryByText(/only see this in the app/)).toBeNull();

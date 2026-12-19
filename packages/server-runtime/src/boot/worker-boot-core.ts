@@ -334,13 +334,17 @@ export async function bootWorkerProcess(
     ...(options.deliveryMaxPerHour !== undefined && {
       deliveryMaxPerHour: options.deliveryMaxPerHour,
     }),
+    ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
   });
   const bootExtraContext: Record<string, unknown> = {
     ...autoExtraContext,
     ...searchAdapterContext(profile.searchAdapter, resolvedExtraContext, processName),
     ...resolvedExtraContext,
   };
-  const extraContext = addConfigAccessorFactory(bootExtraContext, registry);
+  const extraContext: Record<string, unknown> = {
+    ...addConfigAccessorFactory(bootExtraContext, registry),
+    ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
+  };
 
   const { sseBroker, ownedRedisSseBroker } = createDefaultSseBroker(envSource);
   const jobLogger = jobRunLoggerCallbacks(registry, db, sseBroker);

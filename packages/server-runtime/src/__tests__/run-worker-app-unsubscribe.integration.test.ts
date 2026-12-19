@@ -72,7 +72,11 @@ const captureEmailChannelFeature = defineFeature("channel-email", (r) => {
 
 const digestFeature = defineFeature("digest-probe", (r) => {
   r.requires({ features: ["delivery"] });
-  r.notification({ name: "digest", unsubscribe: true });
+  r.notification({
+    name: "digest",
+    unsubscribe: true,
+    templates: { email: (data, { locale }) => ({ ...data, writtenIn: locale }) },
+  });
   const triggered = r.defineEvent("triggered", z.object({}), { piiFields: "none" });
   r.writeHandler(
     defineWriteHandler({
@@ -199,5 +203,17 @@ describe("runWorkerApp unsubscribe option", () => {
   test("without the option the mail carries no unsubscribe link", async () => {
     const message = await runDigestJobInWorker({});
     expect(message.data?.["unsubscribeUrl"]).toBeUndefined();
+  });
+});
+
+describe("runWorkerApp defaultLocale option", () => {
+  test("a job's mail to someone without a stored language uses it", async () => {
+    const message = await runDigestJobInWorker({ defaultLocale: "de" });
+    expect(message.data?.["writtenIn"]).toBe("de");
+  });
+
+  test("without the option the mail is written in English", async () => {
+    const message = await runDigestJobInWorker({});
+    expect(message.data?.["writtenIn"]).toBe("en");
   });
 });

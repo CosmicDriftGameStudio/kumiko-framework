@@ -3,7 +3,7 @@ import {
   type FileRefTarget,
   fileRefIdFromUploadResponse,
 } from "../../file-upload.ts";
-import { CSRF_HEADER_NAME, readCsrfToken } from "../../live/index.ts";
+import { activeTenantHeader, CSRF_HEADER_NAME, readCsrfToken } from "../../live/index.ts";
 
 export { type FileRefTarget, FileUploadFailedError } from "../../file-upload.ts";
 
@@ -14,7 +14,10 @@ export async function uploadFileRef(file: Blob, target?: FileRefTarget): Promise
   const res = await fetch("/api/files", {
     method: "POST",
     body: buildFileUploadFormData({ file, ...target }),
-    ...(csrf !== undefined && { headers: { [CSRF_HEADER_NAME]: csrf } }),
+    headers: {
+      ...(csrf !== undefined && { [CSRF_HEADER_NAME]: csrf }),
+      ...activeTenantHeader(csrf),
+    },
   });
   return fileRefIdFromUploadResponse(res);
 }

@@ -1,6 +1,7 @@
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { DataTableExport } from "../../data-table-view-types.ts";
 import {
+  activeTenantHeader,
   CSRF_HEADER_NAME,
   LOCALE_HEADER_NAME,
   readActiveLocale,
@@ -32,6 +33,7 @@ export async function requestXlsxExport(source: DataTableExport): Promise<XlsxEx
   if (csrf !== undefined) headers[CSRF_HEADER_NAME] = csrf;
   const locale = readActiveLocale();
   if (locale !== undefined) headers[LOCALE_HEADER_NAME] = locale;
+  Object.assign(headers, activeTenantHeader(csrf));
   try {
     const res = await fetch("/api/export/xlsx", {
       method: "POST",

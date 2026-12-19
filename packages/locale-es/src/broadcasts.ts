@@ -187,4 +187,5 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.person.not-approved": "Aún sin aprobar",
   "broadcasts.recipients.col.message": "Mensaje",
   "broadcasts.recipients.deletedAccount": "Cuenta eliminada",
+  "broadcasts.recipients.deletedTenant": "Organización eliminada",
 };

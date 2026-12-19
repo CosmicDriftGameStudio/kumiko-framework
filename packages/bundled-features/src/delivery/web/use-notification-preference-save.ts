@@ -17,6 +17,7 @@ import {
   type SettingsCategory,
   savedText,
   type TenantRef,
+  tenantsReceivingCategory,
   writeOutcomeText,
   writeStatusOf,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -115,11 +116,11 @@ export function useNotificationPreferenceSave({
   ): Promise<void> => {
     const key = cellKey(category.category, channel);
     const accountWide = category.kind === "marketing";
+    const wanted = tenantsReceivingCategory(category, accountWide ? tenants : selected);
     const targets =
-      accountWide || selected.length === tenants.length
-        ? null
-        : selected.map((tenant) => tenant.tenantId);
-    const affected = accountWide ? tenants : selected;
+      wanted.length === tenants.length ? null : wanted.map((tenant) => tenant.tenantId);
+    const affected = wanted;
+    if (affected.length === 0) return;
     const before = entriesOf(category, affected, channel);
     setPending((current) => ({ ...current, [key]: mode }));
     const result = await write(category.category, channel, mode, targets);

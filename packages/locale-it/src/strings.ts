@@ -126,6 +126,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "È richiesta la verifica in due passaggi. Contatta il tuo amministratore.",
   "auth.errors.noMembership": "Questo account non ha accesso ad alcuna organizzazione.",
   "auth.errors.originNotAllowed": "Le richieste da questa origine non sono consentite.",
+  "auth.errors.tenantMismatch":
+    "In un'altra scheda ora lavori in un'altra organizzazione, quindi qui non è stato caricato né salvato nulla. Torna lì all'organizzazione precedente e potrai continuare qui. Se ricarichi la pagina, si apre l'altra organizzazione e i dati non salvati vanno persi.",
+  "auth.errors.tenantMismatchNamed":
+    "Questa scheda appartiene a {current}. In un'altra scheda ora lavori in un'altra organizzazione, quindi qui non è stato caricato né salvato nulla. Torna lì a {current} e potrai continuare qui con i dati inseriti. Se ricarichi la pagina, vanno persi.",
   "auth.errors.rateLimited": "Troppi tentativi di accesso. Attendi un momento.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Esiste già un account con questa e-mail. Accedi oppure reimposta la password.",
@@ -374,6 +378,15 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.sessionBootstrap.retry": "Riprova",
   "auth.sessionBootstrap.retrying": "Nuovo tentativo…",
   "auth.sessionBootstrap.signOut": "Esci",
+  "auth.linkedTenant.title": "Questa pagina appartiene a {target}",
+  "auth.linkedTenant.titleUnnamed": "Questa pagina appartiene a un'altra organizzazione",
+  "auth.linkedTenant.body": "Al momento lavori in {current}. Per aprirla, cambia organizzazione.",
+  "auth.linkedTenant.bodyUnnamed": "Per aprirla, cambia organizzazione.",
+  "auth.linkedTenant.switch": "Passa a {target}",
+  "auth.linkedTenant.switchUnnamed": "Cambia organizzazione",
+  "auth.linkedTenant.stay": "Resta in {current}",
+  "auth.linkedTenant.stayUnnamed": "Resta qui",
+  "auth.linkedTenant.switchFailed": "Il cambio non è riuscito. Riprova.",
   "auth.signup.closed": "La registrazione è attualmente possibile solo su invito.",
   "auth.signup.email": "E-mail",
   "auth.signup.haveAccount": "Hai già un account? Accedi",

@@ -189,6 +189,9 @@ export type RunWorkerAppOptions = {
   readonly unsubscribe?: UnsubscribeOption;
   /** Same as RunProdAppOptions["deliveryMaxPerHour"]; set the same value in both processes. */
   readonly deliveryMaxPerHour?: number;
+  /** Same as RunProdAppOptions["defaultLocale"]: the language of mails that jobs in this process send
+   *  to recipients without a stored one. Set the same value in both processes. */
+  readonly defaultLocale?: string;
   /** Composed env schema (see RunProdAppOptions["envSchema"]). With it the worker validates its env,
    *  derives the KMS slots from it (`kmsSlots` is ignored) and understands every `KUMIKO_DRY_RUN_ENV`
    *  mode. Without it only `KUMIKO_DRY_RUN_ENV=boot` is available. */

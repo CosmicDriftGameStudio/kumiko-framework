@@ -9,6 +9,8 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectSuccess, resetBlindIndexKeyForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { hashUnsubscribeAddress } from "../address-opt-out.ts";
 import {
   DELIVERY_ATTEMPT_FEEDBACK_EVENT,
@@ -307,6 +309,30 @@ describe("lifting a block", () => {
     await notifyAddress(tenant, NOTICE, address);
     const latest = await harness.attemptsOf(NOTICE, tenant);
     expect(latest.some((r) => r.status === "queued")).toBe(true);
+  });
+});
+
+describe("the person's own settings page", () => {
+  test("names the administration where their address is blocked, and only that one", async () => {
+    const blocked = testTenantId(814);
+    const open = testTenantId(815);
+    const address = "own-settings@example.com";
+    const id = await harness.newMember(blocked, address);
+    await seedTenantMembership(harness.stack.db, {
+      userId: id,
+      tenantId: open,
+      roles: ["Member"],
+    });
+    const [bounced] = await sendOne(blocked, NOTICE, address);
+    await feedback(bounced?.id ?? "", "undeliverable", "own-1");
+
+    const settings = await harness.stack.http.queryOk<NotificationSettingsResult>(
+      DeliveryQueries.notificationSettings,
+      {},
+      createTestUser({ id, tenantId: open, roles: ["Member"] }),
+    );
+
+    expect(settings.emailBlockedTenantIds).toEqual([blocked]);
   });
 });
 

@@ -467,7 +467,7 @@ describe("the proof page says what the mail concerns", () => {
     expect(detail.subjectNote).toEqual({
       key: "delivery.proof.subject",
       params: { subject: "Kredit Nordstraße 4" },
-      href: "https://app.test/loan/7",
+      href: `https://app.test/loan/7?notificationTenant=${admin.tenantId}`,
     });
   });
 

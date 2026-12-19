@@ -120,6 +120,18 @@ export async function readPoliciesByTenant(
   tenantIds: readonly TenantId[],
   userId: string,
 ): Promise<ReadonlyMap<string, readonly NotificationPolicyRow[]>> {
+  return (await readPoliciesAndRolesByTenant(systemDb, tenantIds, userId)).policiesByTenant;
+}
+
+// The same membership read also yields the person's roles per tenant, so the settings page needs no second query.
+export async function readPoliciesAndRolesByTenant(
+  systemDb: UncheckedSystemDb,
+  tenantIds: readonly TenantId[],
+  userId: string,
+): Promise<{
+  readonly policiesByTenant: ReadonlyMap<string, readonly NotificationPolicyRow[]>;
+  readonly rolesByTenant: ReadonlyMap<string, readonly string[]>;
+}> {
   const db = systemDb.acknowledgeCrossTenant(
     "reads the team defaults of the signed-in person's own tenants to show where a default applies",
   );
@@ -150,10 +162,13 @@ export async function readPoliciesByTenant(
     };
     byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), policy]);
   }
-  return new Map(
-    [...byTenant].map(([tenantId, all]) => [
-      tenantId,
-      resolvePoliciesForRoles(all, rolesOf.get(tenantId) ?? []),
-    ]),
-  );
+  return {
+    policiesByTenant: new Map(
+      [...byTenant].map(([tenantId, all]) => [
+        tenantId,
+        resolvePoliciesForRoles(all, rolesOf.get(tenantId) ?? []),
+      ]),
+    ),
+    rolesByTenant: rolesOf,
+  };
 }

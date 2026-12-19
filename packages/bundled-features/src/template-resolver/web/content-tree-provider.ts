@@ -9,7 +9,11 @@
 // (a hint that the slug exists but is empty).
 
 import type { TreeChildrenSubscribe, TreeNode } from "@cosmicdrift/kumiko-framework/engine";
-import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import {
+  activeTenantHeader,
+  CSRF_HEADER_NAME,
+  readCsrfToken,
+} from "@cosmicdrift/kumiko-renderer/live";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { ContentCollectionSchema } from "./collection-lookup.ts";
 import { collectionQueryName, TemplateResolverQueries } from "./qualified-names.ts";
@@ -155,6 +159,7 @@ async function postBlockList(
   const headers: Record<string, string> = { "content-type": "application/json" };
   const csrf = readCsrfToken();
   if (csrf !== undefined) headers[CSRF_HEADER_NAME] = csrf;
+  Object.assign(headers, activeTenantHeader(csrf));
   const response = await fetch("/api/query", {
     method: "POST",
     headers,

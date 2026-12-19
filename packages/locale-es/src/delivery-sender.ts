@@ -13,7 +13,7 @@ export const deliverySenderEs: Readonly<Record<string, string>> = {
   "delivery.sender.field.senderName": "Nombre del remitente",
   "delivery.sender.field.replyTo": "Las respuestas van a",
   "delivery.sender.help.senderName":
-    "Aparece antes de la dirección del remitente, por ejemplo «Hausverwaltung Berger». Déjalo vacío para mantener el nombre de la app. Sin dirección en el nombre.",
+    "Aparece antes de la dirección del remitente, por ejemplo el nombre de tu empresa. Déjalo vacío para mantener el nombre de la app. Sin dirección en el nombre.",
   "delivery.sender.help.replyTo":
     "Quien responda llegará a esta dirección. Si lo dejas vacío, las respuestas van a la dirección del remitente.",
   "delivery.sender.preview.title": "Lo que ven los destinatarios",

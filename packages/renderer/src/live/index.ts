@@ -1,3 +1,10 @@
+export {
+  activeTenantHeader,
+  readActiveTenantId,
+  readActiveTenantName,
+  setActiveTenant,
+  TENANT_HEADER_NAME,
+} from "./active-tenant.ts";
 export { CSRF_HEADER_NAME, readCsrfToken } from "./csrf.ts";
 export type { FetchLike, LiveDispatcherOptions } from "./dispatcher-live.ts";
 export { createLiveDispatcher } from "./dispatcher-live.ts";

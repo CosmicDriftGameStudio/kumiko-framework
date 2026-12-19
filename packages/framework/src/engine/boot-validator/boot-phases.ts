@@ -48,6 +48,7 @@ import { validateHttpRouteSystemDispatch } from "./http-route-system-dispatch.ts
 import { validateJobRunAs } from "./job-run-as.ts";
 import { validateLockedWhen } from "./locked-when.ts";
 import { validateNavs } from "./nav.ts";
+import { validateNotificationRecipientRoles } from "./notification-recipient-roles.ts";
 import { validateOwnershipRules } from "./ownership.ts";
 import { validateParentOwnershipRules } from "./parent-ownership.ts";
 import { validateParentRefs } from "./parent-ref.ts";
@@ -187,6 +188,10 @@ const FEATURE_CHECKS: readonly FeatureCheck[] = [
     run: (f, c) => validateOwnershipRules(f, c.allClaimKeys, c.knownRoles),
   },
   { check: "validateJobRunAs", run: (f, c) => validateJobRunAs(f, c.knownRoles) },
+  {
+    check: "validateNotificationRecipientRoles",
+    run: (f, c) => validateNotificationRecipientRoles(f, c.knownRoles),
+  },
   { check: "validateHandlerSystemScope", run: (f) => validateHandlerSystemScope(f) },
   {
     check: "validateHttpRouteSystemDispatch",

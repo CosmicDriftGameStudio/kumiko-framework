@@ -91,6 +91,8 @@ export type ConfigEditAction = {
   readonly buttonLabel: string;
   /** Field (from the layout) after which the row is drawn. */
   readonly afterField: string;
+  /** Feature name; the row is left out of the app schema when the app does not mount that feature. */
+  readonly requiresFeature?: string;
   /** Shown after a successful call; without it a success stays silent. */
   readonly successMessage?: string;
   /** Shown instead of `successMessage` when the handler's result data holds a non-empty string at `resultField`; that string fills `{value}`. */

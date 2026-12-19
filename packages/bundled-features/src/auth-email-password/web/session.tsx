@@ -15,7 +15,7 @@ import {
   hasUnsavedInput,
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
-import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import { readCsrfToken, setActiveTenant } from "@cosmicdrift/kumiko-renderer/live";
 import {
   clearNavCollapseState,
   clearRememberedListState,
@@ -23,6 +23,7 @@ import {
   NotificationTenantSwitchContext,
 } from "@cosmicdrift/kumiko-renderer/web";
 import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import { NOTIFICATION_TENANT_PARAM } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   createContext,
@@ -43,9 +44,11 @@ import {
   type LoginResult,
   login as loginApi,
   logout as logoutApi,
+  SecondFactorPendingError,
   switchTenant as switchTenantApi,
   type TenantSummary,
 } from "./auth-client.ts";
+import { tenantDisplayName } from "./tenant-label.ts";
 
 export type SessionStatus = "loading" | "unauthenticated" | "authenticated" | "error";
 
@@ -84,6 +87,9 @@ export type SessionState = {
   readonly confirmSignInMethod?: SignInMethod | undefined;
   /** The person signed in again, but the new session could not be read; the window says so. */
   readonly confirmSignInFailed?: boolean;
+  /** The other administration a mail link named, while the app waits behind the question whether to
+   *  switch there. */
+  readonly linkedTenantId?: string | undefined;
 };
 
 export type SessionApi = SessionState & {
@@ -92,13 +98,20 @@ export type SessionApi = SessionState & {
   readonly switchTenant: (tenantId: string) => Promise<void>;
   /** Re-runs the /auth/tenants + user:me refresh round without a full page
    *  reload. Used by auth-mfa's verify screen after a challenge completes
-   *  and mints cookies via a route session.tsx never calls directly. */
+   *  and mints cookies via a route session.tsx never calls directly.
+   *  The page stays in the administration it was opened in: after an own
+   *  switch in this tab call switchTenant or reload the page. */
   readonly refresh: () => Promise<void>;
   /** Closes the sign-in confirmation without signing in; the refused write then fails as before. */
   readonly cancelSignInConfirmation?: () => void;
   /** Asks the person to sign in again over the kept app. Whoever renders the window registers it
    *  with useFreshSignInHandler; without a window nobody could answer. */
   readonly confirmSignIn?: FreshSignInHandler;
+  /** Switches the session to the administration the mail link named, then reloads the page on the link's
+   *  address. Rejects when the server refuses the switch; the question stays open then. */
+  readonly switchToLinkedTenant?: () => Promise<void>;
+  /** Drops the question and shows the page in the administration the person is already in. */
+  readonly stayInActiveTenant?: () => void;
 };
 
 // Exported so screens that render on BOTH authenticated and anonymous public
@@ -215,6 +228,16 @@ function isSameIdentity(state: SessionState, identity: SessionIdentity): boolean
   return state.user?.id === identity.userId && state.activeTenantId === identity.activeTenantId;
 }
 
+// A page without a tenant yet, e.g. before the first one was created, takes whatever comes.
+function belongsToAnotherPage(loaded: SessionState, shown: SessionState): boolean {
+  return (
+    shown.status === "authenticated" &&
+    shown.activeTenantId !== null &&
+    loaded.status === "authenticated" &&
+    !isSameIdentity(loaded, identityOf(shown))
+  );
+}
+
 // A login picks the tenant itself, so the same person can come back in another one, e.g. the
 // tenant last used on a second device. The open page belongs to the tenant it was opened in.
 async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionState> {
@@ -227,8 +250,56 @@ async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionStat
   ) {
     return next;
   }
-  await switchTenantApi(identity.activeTenantId);
+  try {
+    await switchTenantApi(identity.activeTenantId);
+  } catch (error) {
+    if (!(error instanceof SecondFactorPendingError)) throw error;
+    // The session is readable, it just belongs to another tenant than the page.
+    return next;
+  }
   return refresh();
+}
+
+// Another tab may have switched there already, and the server refuses a second switch. A session that
+// ended meanwhile is no error either: the load that follows asks for the sign-in.
+async function switchSessionTo(tenantId: string): Promise<"switched" | "session-ended"> {
+  try {
+    await switchTenantApi(tenantId);
+  } catch (error) {
+    if (error instanceof SecondFactorPendingError) throw error;
+    const current = await fetchTenants().catch(() => undefined);
+    if (current === null) return "session-ended";
+    if (current?.activeTenantId !== tenantId) throw error;
+  }
+  return "switched";
+}
+
+// The gate then asks on a page of its own, where the second factor can be entered.
+function askToSwitchOnLoad(tenantId: string, href: string): void {
+  const url = new URL(href, location.href);
+  url.searchParams.set(NOTIFICATION_TENANT_PARAM, tenantId);
+  window.location.assign(url.href);
+}
+
+function removeLinkedTenantFromAddress(): void {
+  const url = new URL(location.href);
+  url.searchParams.delete(NOTIFICATION_TENANT_PARAM);
+  window.history.replaceState(window.history.state, "", url.href);
+}
+
+// A link from a mail names the administration its page belongs to. Switching is the person's decision:
+// the cookie is shared by every tab, and a tab of the other administration would otherwise write into
+// the wrong one. The parameter stays in the address until they chose, so a reload asks again.
+function askAboutLinkedTenant(state: SessionState): SessionState {
+  if (state.status !== "authenticated" || typeof location === "undefined") return state;
+  const linkedTenantId = new URL(location.href).searchParams.get(NOTIFICATION_TENANT_PARAM);
+  if (linkedTenantId === null) return state;
+  const isOtherMembership =
+    linkedTenantId !== state.activeTenantId &&
+    state.tenants.some((tenant) => tenant.tenantId === linkedTenantId);
+  if (isOtherMembership) return { ...state, linkedTenantId };
+  removeLinkedTenantFromAddress();
+  return state;
 }
 
 export function SessionProvider({
@@ -290,7 +361,23 @@ export function SessionProvider({
     const openPageIdentity = confirmedPageIdentityRef.current;
     if (openPageIdentity !== null) return refreshOpenPage(openPageIdentity);
     try {
-      const next = await refresh();
+      const loaded = await refresh();
+      const shown = latestStateRef.current;
+      const { linkedTenantId } = shown;
+      // A second factor under the question signed the session over. Loading the page again keeps the
+      // app from mounting beside what still belongs to the old tenant.
+      if (linkedTenantId !== undefined && loaded.activeTenantId === linkedTenantId) {
+        removeLinkedTenantFromAddress();
+        window.location.reload();
+        return;
+      }
+      if (linkedTenantId === undefined && belongsToAnotherPage(loaded, shown)) {
+        // Same person, switched in another tab: the page keeps its tenant, so the server refuses its
+        // writes and the input stays. Another person must not see it at all.
+        if (loaded.user?.id !== shown.user?.id) window.location.reload();
+        return;
+      }
+      const next = askAboutLinkedTenant(loaded);
       const kept = keptIdentityRef.current;
       if (kept !== null && next.status === "authenticated") {
         keptIdentityRef.current = null;
@@ -309,6 +396,8 @@ export function SessionProvider({
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
     void doRefresh();
+    // A public page reached without a page load belongs to no tenant.
+    return () => setActiveTenant(null);
   }, [doRefresh]);
 
   const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {
@@ -378,6 +467,7 @@ export function SessionProvider({
 
   const logout = useCallback<SessionApi["logout"]>(async () => {
     await logoutApi();
+    setActiveTenant(null);
     // The reload below would hide the identity change from the list-state boot.
     clearRememberedListState();
     clearNavCollapseState();
@@ -396,7 +486,13 @@ export function SessionProvider({
   }, [postLogoutUrl]);
 
   const switchTenant = useCallback<SessionApi["switchTenant"]>(async (tenantId) => {
-    await switchTenantApi(tenantId);
+    try {
+      await switchSessionTo(tenantId);
+    } catch (error) {
+      if (!(error instanceof SecondFactorPendingError)) throw error;
+      askToSwitchOnLoad(tenantId, window.location.href);
+      return;
+    }
     // Tenant switching rotates the JWT + cookies. The React tree contains
     // tenant-bound caches (queries, live events), so a simple reload is
     // consistent with the logout path and avoids partial state transitions.
@@ -414,13 +510,40 @@ export function SessionProvider({
       activeTenantId: state.activeTenantId,
       switchTo: async (tenantId, targetHref) => {
         if (hasUnsavedInput()) return "unsaved-input";
-        await switchTenantApi(tenantId);
+        try {
+          await switchSessionTo(tenantId);
+        } catch (error) {
+          if (!(error instanceof SecondFactorPendingError)) throw error;
+          askToSwitchOnLoad(tenantId, targetHref);
+          return "switched";
+        }
         if (typeof window !== "undefined") window.location.assign(targetHref);
         return "switched";
       },
     }),
     [state.activeTenantId],
   );
+
+  const switchToLinkedTenant = useCallback(async () => {
+    const { linkedTenantId } = latestStateRef.current;
+    if (linkedTenantId === undefined) return;
+    const outcome = await switchSessionTo(linkedTenantId);
+    // After a sign-in the page asks again, so the address keeps the link then.
+    if (outcome === "switched") removeLinkedTenantFromAddress();
+    if (typeof window !== "undefined") window.location.reload();
+  }, []);
+
+  const stayInActiveTenant = useCallback(() => {
+    removeLinkedTenantFromAddress();
+    setState((prev) => ({ ...prev, linkedTenantId: undefined }));
+  }, []);
+
+  // Set while rendering, not in an effect: the app below fires its first requests in effects that
+  // run before any effect of this provider. Idempotent, so a repeated render does no harm. A switch
+  // leaves it alone: until the reload this page still belongs to the administration it was opened in.
+  // An ended session that keeps the app for its unsaved input keeps its administration too: another
+  // tab may sign in to a different one meanwhile.
+  setActiveTenant(state.activeTenantId, tenantDisplayName(state.tenants, state.activeTenantId));
 
   const api: SessionApi = {
     ...state,
@@ -430,6 +553,8 @@ export function SessionProvider({
     refresh: doRefresh,
     cancelSignInConfirmation,
     confirmSignIn,
+    switchToLinkedTenant,
+    stayInActiveTenant,
   };
   // Keyed on the primitives, not the profile object: every refresh (tenant
   // switch, session bootstrap retry) builds a new profile object, and a new

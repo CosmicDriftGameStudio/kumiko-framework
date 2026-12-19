@@ -23,6 +23,7 @@ import {
 import { ChevronDown, ChevronsUpDown, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSession } from "./session.tsx";
+import { tenantDisplayName } from "./tenant-label.ts";
 
 export type UserMenuVariant = "pill" | "sidebar";
 
@@ -52,13 +53,17 @@ function initials(value: string): string {
 
 export function UserMenu({ children, variant = "pill" }: UserMenuProps): ReactNode {
   const t = useTranslation();
-  const { user, logout } = useSession();
+  const { user, logout, tenants, activeTenantId } = useSession();
 
   if (user === null) return null;
 
   const hasName = user.displayName.length > 0;
   const displayName = hasName ? user.displayName : user.email;
   const avatarText = initials(displayName);
+  // Whoever works in several administrations has to see which one is open; the address stays in the menu.
+  const activeTenantName =
+    tenants.length > 1 ? tenantDisplayName(tenants, activeTenantId) : undefined;
+  const sidebarSubtitle = activeTenantName ?? (hasName ? user.email : undefined);
 
   const content = (
     <DropdownMenuContent
@@ -105,8 +110,8 @@ export function UserMenu({ children, variant = "pill" }: UserMenuProps): ReactNo
                   <span className="truncate font-medium text-sidebar-foreground">
                     {displayName}
                   </span>
-                  {hasName && (
-                    <span className="truncate text-xs text-sidebar-muted">{user.email}</span>
+                  {sidebarSubtitle !== undefined && (
+                    <span className="truncate text-xs text-sidebar-muted">{sidebarSubtitle}</span>
                   )}
                 </div>
                 <ChevronsUpDown className="ml-auto size-4 text-sidebar-muted" />

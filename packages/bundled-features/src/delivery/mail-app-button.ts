@@ -5,7 +5,12 @@ import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { DeliveryJobContent } from "./job-content-seal.ts";
 import { withOpenInApp } from "./mail-footer-note.ts";
 import { catalogEntryOf, overridesOptOut } from "./notification-catalog.ts";
-import { linkSourceOf, type NotificationLinkFor, notificationLinkOf } from "./notification-link.ts";
+import {
+  linkSourceOf,
+  type NotificationLinkFor,
+  notificationLinkOf,
+  withoutTenant,
+} from "./notification-link.ts";
 import type { ChannelMessage, RenderedMessage } from "./types.ts";
 
 type MailJob = {
@@ -47,7 +52,11 @@ export function appPageOf(args: {
 
 // The whole attribute, not the bare address: ".../loan/7" also starts ".../loan/70".
 function linksTo(rendered: RenderedMessage, url: string): boolean {
-  return [url, escapeHtmlAttr(url)].some((address) => rendered.html.includes(`href="${address}"`));
+  // Handlebars templates write "=" in an attribute as an entity.
+  const html = rendered.html.replaceAll("&#x3D;", "=");
+  return [url, withoutTenant(url)]
+    .flatMap((address) => [address, escapeHtmlAttr(address)])
+    .some((address) => html.includes(`href="${address}"`));
 }
 
 // Rendered a second time with the button only when the first mail does not link the page itself.

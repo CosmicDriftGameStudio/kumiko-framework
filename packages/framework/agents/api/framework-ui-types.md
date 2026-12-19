@@ -154,6 +154,7 @@ type ConfigEditAction = { // A button row on a configEdit form that calls a writ
   description?: string;
   buttonLabel: string;
   afterField: string; // Field (from the layout) after which the row is drawn.
+  requiresFeature?: string; // Feature name; the row is left out of the app schema when the app does not mount that feature.
   successMessage?: string; // Shown after a successful call; without it a success stays silent.
   successMessageWithValue?: {
     resultField: string;

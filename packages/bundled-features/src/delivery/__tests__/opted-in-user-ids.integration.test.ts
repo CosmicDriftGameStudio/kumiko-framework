@@ -18,15 +18,22 @@ import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { userTable } from "../../user/index.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationPreferencesTable } from "../tables.ts";
+import { notificationPoliciesTable, notificationPreferencesTable } from "../tables.ts";
+import { upsertPolicy } from "../upsert-policy.ts";
 import { upsertPreference } from "../upsert-preference.ts";
 
 const DIGEST_TYPE = "app:notify:daily-digest";
 const FORMER_DIGEST_TYPE = "app:notify:digest";
 const INVOICE_TYPE = "app:notify:invoice-ready";
+const BRIEFING_TYPE = "app:notify:briefing";
+const BELL_ONLY_TYPE = "app:notify:briefing-ready";
+const ADMIN_DIGEST_TYPE = "app:notify:admin-digest";
+const BRIEFING_CATEGORY = "category:daily-briefing";
 
 const tenantA = testTenantId(931);
 const tenantB = testTenantId(932);
+const tenantC = testTenantId(933);
+const tenantD = testTenantId(934);
 const jobUserA = createSystemUser(tenantA);
 const tenantAdminA = createTestUser({ id: 931, roles: ["TenantAdmin"], tenantId: tenantA });
 
@@ -34,6 +41,34 @@ const appFeature = defineFeature("app", (r) => {
   r.requires({ features: ["delivery"] });
   r.notification({ name: "daily-digest", renamedFrom: [FORMER_DIGEST_TYPE] });
   r.notification({ name: "invoice-ready" });
+  r.notification({
+    name: "briefing",
+    catalog: {
+      kind: "notice",
+      category: "daily-briefing",
+      channels: { email: "off" },
+      timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "briefing-ready",
+    catalog: {
+      kind: "notice",
+      category: "daily-briefing",
+      channels: { inApp: "on" },
+      timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "admin-digest",
+    catalog: {
+      kind: "notice",
+      category: "admin-digests",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      recipientRoles: ["TenantAdmin"],
+    },
+  });
 });
 
 let stack: TestStack;
@@ -42,7 +77,11 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature(), appFeature],
   });
-  await unsafePushTables(stack.db, { notificationPreferencesTable, userTable });
+  await unsafePushTables(stack.db, {
+    notificationPoliciesTable,
+    notificationPreferencesTable,
+    userTable,
+  });
 });
 
 afterAll(async () => {
@@ -123,6 +162,51 @@ describe("delivery:query:opted-in-user-ids", () => {
     );
 
     expect((await optedIn(INVOICE_TYPE, "webhook")).userIds).toEqual([stayingId]);
+  });
+
+  test("a choice for the whole category counts unless the notification has its own", async () => {
+    await setPreference(tenantA, "cat-on", BRIEFING_CATEGORY, "email", true);
+    await setPreference(tenantA, "cat-off", BRIEFING_CATEGORY, "email", false);
+    await setPreference(tenantA, "cat-on-own-off", BRIEFING_CATEGORY, "email", true);
+    await setPreference(tenantA, "cat-on-own-off", BRIEFING_TYPE, "email", false);
+    await setPreference(tenantA, "cat-off-own-on", BRIEFING_CATEGORY, "email", false);
+    await setPreference(tenantA, "cat-off-own-on", BRIEFING_TYPE, "email", true);
+    expect((await optedIn(BRIEFING_TYPE, "email")).userIds).toEqual(["cat-off-own-on", "cat-on"]);
+    // Same category, but this one never goes out by mail.
+    expect((await optedIn(BELL_ONLY_TYPE, "email")).userIds).toEqual([]);
+  });
+
+  test("a team default reaches everyone who chose nothing, an own choice still wins", async () => {
+    const admin = createTestUser({ id: 933, roles: ["TenantAdmin"], tenantId: tenantC });
+    await seedTenantMembership(stack.db, { userId: "silent", tenantId: tenantC, roles: ["User"] });
+    await setPreference(tenantC, "refuses", BRIEFING_CATEGORY, "email", false);
+    const listed = () => optedIn(BRIEFING_TYPE, "email", createSystemUser(tenantC));
+    expect((await listed()).userIds).toEqual([]);
+
+    const stored = await upsertPolicy(createTenantDb({ db: stack.db, tenantId: tenantC }), admin, {
+      tenantId: tenantC,
+      category: "daily-briefing",
+      channel: "email",
+      mode: "immediate",
+      locked: false,
+      setByUserId: admin.id,
+    });
+    expect(stored.isSuccess).toBe(true);
+    expect((await listed()).userIds).toEqual(["silent"]);
+  });
+
+  test("a notification for some roles lists only members holding one of them, whatever they chose", async () => {
+    await seedTenantMembership(stack.db, {
+      userId: "boss",
+      tenantId: tenantD,
+      roles: ["TenantAdmin"],
+    });
+    await seedTenantMembership(stack.db, { userId: "seller", tenantId: tenantD, roles: ["User"] });
+    await setPreference(tenantD, "seller-with-old-choice", ADMIN_DIGEST_TYPE, "email", true);
+
+    const result = await optedIn(ADMIN_DIGEST_TYPE, "email", createSystemUser(tenantD));
+
+    expect(result.userIds).toEqual(["boss"]);
   });
 
   test("a wildcard row never counts as opt-in and the wildcard is refused as a type", async () => {

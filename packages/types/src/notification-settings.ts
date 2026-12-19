@@ -109,6 +109,8 @@ export type NotificationSettingsResult = {
   readonly categories: readonly SettingsCategory[];
   /** Security categories: always sent, shown as their own group "always". */
   readonly always: readonly SecurityCategory[];
+  /** Own tenants where mail to the person's address came back; absent from a server that does not send it, then `perTenant` is read. */
+  readonly emailBlockedTenantIds?: readonly string[];
   /** Whether the app has the notifications list (channel inApp). Missing counts as yes, for a server that does not send it yet. */
   readonly appHasInbox?: boolean;
   /** The fixed times of the collected email; `nextAtByTenant` maps an own tenant to its next send as an ISO instant. */
@@ -150,11 +152,33 @@ export function tenantsWithBlockedMail(
   tenants: readonly TenantRef[],
 ): readonly TenantRef[] {
   const blockedIds = new Set(
-    data.categories.flatMap((category) =>
-      category.perTenant.filter((state) => state.emailBlocked).map((state) => state.tenantId),
-    ),
+    data.emailBlockedTenantIds ??
+      data.categories.flatMap((category) =>
+        category.perTenant.filter((state) => state.emailBlocked).map((state) => state.tenantId),
+      ),
   );
   return tenants.filter((tenant) => blockedIds.has(tenant.tenantId));
+}
+
+/** The administrations among `tenants` where the person receives this category; a missing one has no row to show or write. */
+export function tenantsReceivingCategory(
+  category: SettingsCategory,
+  tenants: readonly TenantRef[],
+): readonly TenantRef[] {
+  return tenants.filter((tenant) =>
+    category.perTenant.some((candidate) => candidate.tenantId === tenant.tenantId),
+  );
+}
+
+/** The categories with a row to show for these administrations; marketing is account-wide, so it stays whenever the person receives it anywhere. */
+export function categoriesReceivedIn(
+  categories: readonly SettingsCategory[],
+  tenants: readonly TenantRef[],
+): readonly SettingsCategory[] {
+  return categories.filter(
+    (category) =>
+      category.kind === "marketing" || tenantsReceivingCategory(category, tenants).length > 0,
+  );
 }
 
 export function entriesOf(

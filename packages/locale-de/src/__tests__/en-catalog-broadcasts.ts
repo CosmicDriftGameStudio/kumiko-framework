@@ -185,4 +185,5 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.errors.broadcast_no_address":
     "The test could not reach you: no email address is stored or mail is switched off",
   "broadcasts.recipients.deletedAccount": "Deleted account",
+  "broadcasts.recipients.deletedTenant": "Deleted workspace",
 };

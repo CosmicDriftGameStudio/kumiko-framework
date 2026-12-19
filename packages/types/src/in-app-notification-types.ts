@@ -19,6 +19,10 @@ export const IN_APP_NOTIFICATION_DELIVERED_EVENT = "channel-in-app:event:deliver
 /** A message of the list was resolved by a withdrawal: open lists reload to show it as resolved. */
 export const IN_APP_NOTIFICATION_RESOLVED_EVENT = "channel-in-app:event:resolved" as const;
 
+/** Query parameter of a mail's link into the app: the administration the page belongs to. The web
+ *  session asks before it switches there and removes the parameter from the address. */
+export const NOTIFICATION_TENANT_PARAM = "notificationTenant" as const;
+
 /** Initial list filter on the target screen: a facet or `param` facet of that screen and the value to select. The user can remove it. */
 export type InAppNotificationFilter = {
   readonly field: string;

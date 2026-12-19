@@ -128,6 +128,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "La vérification en deux étapes est requise. Contactez votre administrateur.",
   "auth.errors.noMembership": "Ce compte n'a accès à aucune organisation.",
   "auth.errors.originNotAllowed": "Les requêtes provenant de cette origine ne sont pas autorisées.",
+  "auth.errors.tenantMismatch":
+    "Dans un autre onglet, vous travaillez maintenant dans une autre organisation. Rien n'a donc été chargé ni enregistré ici. Revenez à l'organisation précédente dans cet autre onglet pour continuer ici. Si vous rechargez la page, l'autre organisation s'ouvre et les saisies non enregistrées sont perdues.",
+  "auth.errors.tenantMismatchNamed":
+    "Cet onglet appartient à {current}. Dans un autre onglet, vous travaillez maintenant dans une autre organisation. Rien n'a donc été chargé ni enregistré ici. Revenez à {current} dans cet autre onglet pour continuer ici avec vos saisies. Si vous rechargez la page, elles sont perdues.",
   "auth.errors.rateLimited": "Trop de tentatives de connexion. Patientez un instant.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Un compte existe déjà avec cette adresse e-mail. Connectez-vous ou réinitialisez votre mot de passe.",
@@ -381,6 +385,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.sessionBootstrap.retry": "Réessayer",
   "auth.sessionBootstrap.retrying": "Nouvelle tentative…",
   "auth.sessionBootstrap.signOut": "Se déconnecter",
+  "auth.linkedTenant.title": "Cette page appartient à {target}",
+  "auth.linkedTenant.titleUnnamed": "Cette page appartient à une autre organisation",
+  "auth.linkedTenant.body":
+    "Vous travaillez actuellement dans {current}. Pour l'ouvrir, changez d'organisation.",
+  "auth.linkedTenant.bodyUnnamed": "Pour l'ouvrir, changez d'organisation.",
+  "auth.linkedTenant.switch": "Passer à {target}",
+  "auth.linkedTenant.switchUnnamed": "Changer d'organisation",
+  "auth.linkedTenant.stay": "Rester dans {current}",
+  "auth.linkedTenant.stayUnnamed": "Rester ici",
+  "auth.linkedTenant.switchFailed": "Le changement a échoué. Veuillez réessayer.",
   "auth.signup.closed": "L'inscription n'est actuellement possible que sur invitation.",
   "auth.signup.email": "E-mail",
   "auth.signup.haveAccount": "Vous avez déjà un compte ? Connectez-vous",

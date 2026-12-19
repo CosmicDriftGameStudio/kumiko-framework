@@ -127,6 +127,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Se requiere verificación en dos pasos. Contacta con el administrador.",
   "auth.errors.noMembership": "Esta cuenta no tiene acceso a ninguna organización.",
   "auth.errors.originNotAllowed": "El acceso desde este origen no está permitido.",
+  "auth.errors.tenantMismatch":
+    "En otra pestaña ahora trabajas en otra organización, por eso aquí no se ha cargado ni guardado nada. Vuelve a cambiar allí y podrás continuar aquí. Si recargas la página, se abre la otra organización y se pierden los datos sin guardar.",
+  "auth.errors.tenantMismatchNamed":
+    "Esta pestaña pertenece a {current}. En otra pestaña ahora trabajas en otra organización, por eso aquí no se ha cargado ni guardado nada. Vuelve allí a {current} y podrás continuar aquí con los datos que has introducido. Si recargas la página, se pierden.",
   "auth.errors.rateLimited": "Demasiados intentos de inicio de sesión. Espera un momento.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Ya existe una cuenta con este correo electrónico. Inicia sesión o restablece tu contraseña.",
@@ -376,6 +380,15 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.sessionBootstrap.retry": "Reintentar",
   "auth.sessionBootstrap.retrying": "Reintentando…",
   "auth.sessionBootstrap.signOut": "Cerrar sesión",
+  "auth.linkedTenant.title": "Esta página pertenece a {target}",
+  "auth.linkedTenant.titleUnnamed": "Esta página pertenece a otra organización",
+  "auth.linkedTenant.body": "Ahora trabajas en {current}. Para abrirla, cambia de organización.",
+  "auth.linkedTenant.bodyUnnamed": "Para abrirla, cambia de organización.",
+  "auth.linkedTenant.switch": "Cambiar a {target}",
+  "auth.linkedTenant.switchUnnamed": "Cambiar de organización",
+  "auth.linkedTenant.stay": "Quedarme en {current}",
+  "auth.linkedTenant.stayUnnamed": "Quedarme aquí",
+  "auth.linkedTenant.switchFailed": "No se pudo cambiar. Inténtalo de nuevo.",
   "auth.signup.closed": "El registro solo es posible con invitación por el momento.",
   "auth.signup.email": "Correo electrónico",
   "auth.signup.haveAccount": "¿Ya tienes una cuenta? Inicia sesión",

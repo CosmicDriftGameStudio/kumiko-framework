@@ -76,6 +76,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Two-step verification required. Please contact your administrator.",
   "auth.errors.noMembership": "This account has no tenant access.",
   "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
+  "auth.errors.tenantMismatch":
+    "In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back there and you can continue here. Reloading opens the other workspace and discards unsaved input.",
+  "auth.errors.tenantMismatchNamed":
+    "This tab belongs to {current}. In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back to {current} there and you can continue here with what you entered. Reloading this page discards it.",
   "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
   "auth.errors.rateLimited": "Too many login attempts. Please wait briefly.",
   "auth.errors.signupEmailAlreadyRegistered":
@@ -230,6 +234,16 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.sessionBootstrap.retry": "Try again",
   "auth.sessionBootstrap.retrying": "Retrying…",
   "auth.sessionBootstrap.signOut": "Sign out",
+  "auth.linkedTenant.title": "This page belongs to {target}",
+  "auth.linkedTenant.titleUnnamed": "This page belongs to another workspace",
+  "auth.linkedTenant.body":
+    "You are currently working in {current}. To open it, switch workspaces.",
+  "auth.linkedTenant.bodyUnnamed": "To open it, switch workspaces.",
+  "auth.linkedTenant.switch": "Switch to {target}",
+  "auth.linkedTenant.switchUnnamed": "Switch workspace",
+  "auth.linkedTenant.stay": "Stay in {current}",
+  "auth.linkedTenant.stayUnnamed": "Stay here",
+  "auth.linkedTenant.switchFailed": "The switch did not work. Please try again.",
   "auth.signup.closed": "Sign-up is currently by invitation only.",
   "auth.signup.email": "Email",
   "auth.signup.haveAccount": "Already have an account? Sign in",

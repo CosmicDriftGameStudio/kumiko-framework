@@ -15,9 +15,11 @@ import {
   useFreshSignInHandler,
   useLocale,
 } from "@cosmicdrift/kumiko-renderer";
+import { NOTIFICATION_TENANT_PARAM } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { DEFAULT_LOGIN_PATH } from "./auth-paths.ts";
 import { assertNavigableUrl, buildLoginRedirectUrl, followAfterLogin } from "./auth-redirect.ts";
+import { LinkedTenantScreen } from "./linked-tenant-screen.tsx";
 import { LoginScreen, type LoginScreenProps } from "./login-screen.tsx";
 import type { LoginUrlBuilder } from "./login-url.ts";
 
@@ -35,6 +37,8 @@ export type MfaVerifyComponentProps = {
   readonly challengeToken: string;
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
+  /** Where onCancel leads when it is not the sign-in. */
+  readonly cancelLabel?: string;
 };
 
 // Same coupling reasoning as MfaVerifyComponentProps above — generic, not
@@ -45,6 +49,8 @@ export type MfaSetupComponentProps = {
   readonly accountLabel: string;
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
+  /** Where onCancel leads when it is not the sign-in. */
+  readonly cancelLabel?: string;
 };
 
 export type LoginRouteProps = {
@@ -245,6 +251,11 @@ export function isDeepLinkPath(appPath: string): boolean {
   return trimmed !== "" && trimmed !== DEFAULT_LOGIN_PATH;
 }
 
+// A mail link may open the app root; leaving it for a landing would drop the question before a switch.
+function namesPageToOpen(appPath: string, search: string): boolean {
+  return isDeepLinkPath(appPath) || new URLSearchParams(search).has(NOTIFICATION_TENANT_PARAM);
+}
+
 export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
   children: ReactNode;
 }> {
@@ -276,6 +287,7 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
       user,
       cancelSignInConfirmation,
       confirmSignIn,
+      linkedTenantId,
     } = useSession();
     useFreshSignInHandler(confirmSignIn ?? declineFreshSignIn);
     const loginOverApp = status === "unauthenticated" && inputKeptOnSessionEnd === true;
@@ -285,7 +297,8 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
     // Without loginUrl the gate renders the login in place on whatever URL was requested; with it the
     // screen only shows on the login route itself, where the landing is wanted.
     const keepCurrentPageAfterLogin =
-      loginUrl === undefined && isDeepLinkPath(stripBasePath(pathname, basePath) ?? pathname);
+      loginUrl === undefined &&
+      namesPageToOpen(stripBasePath(pathname, basePath) ?? pathname, search);
     const loginRedirect = useMemo(
       () =>
         loginUrl !== undefined && status === "unauthenticated" && !loginOverApp
@@ -298,6 +311,16 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
     useEffect(() => {
       if (redirectUrl !== null) window.location.replace(redirectUrl);
     }, [redirectUrl]);
+    // Before the app: it must not mount, and so must not query or save, until the person chose.
+    if (status === "authenticated" && linkedTenantId !== undefined) {
+      return (
+        <LinkedTenantScreen
+          linkedTenantId={linkedTenantId}
+          mfaVerifyScreen={opts.mfaVerifyScreen}
+          mfaSetupScreen={opts.mfaSetupScreen}
+        />
+      );
+    }
     // One element shape for both cases, so the kept children never remount.
     if (status === "authenticated" || loginOverApp) {
       return (

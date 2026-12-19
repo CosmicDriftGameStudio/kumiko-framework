@@ -109,10 +109,13 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.log.col.type": "Message",
   "delivery.settings.introBefore": "In the app you always see everything, at the top right at",
   "delivery.settings.introAfter":
-    ". Here you decide what additionally comes to your phone or by email.",
-  "delivery.settings.introAfterNoPhone": ". Here you decide what additionally comes by email.",
-  "delivery.settings.introNoInbox": "Here you decide what comes to your phone or by email.",
-  "delivery.settings.introMailOnly": "Here you decide what comes by email.",
+    ". Here you decide, just for yourself, what additionally comes to your phone or by email.",
+  "delivery.settings.introAfterNoPhone":
+    ". Here you decide, just for yourself, what additionally comes by email.",
+  "delivery.settings.introNoInbox":
+    "Here you decide, just for yourself, what comes to your phone or by email.",
+  "delivery.settings.introMailOnly": "Here you decide, just for yourself, what comes by email.",
+  "delivery.settings.nothingToSet": "There is nothing for you to set here right now.",
   "delivery.settings.introIconLabel": "Notifications list",
   "delivery.settings.scopeTitle": "Applies to",
   "delivery.settings.scopeIntroTwo": "You work in two workspaces.",

@@ -150,3 +150,24 @@ export const PAUSED_PEOPLE = [
 // The broadcast mail that really went through the send job and the mail renderer: the seed writes
 // it here, the screenshot spec opens it. Both resolve the name against the temp directory.
 export const BROADCAST_MAIL_FILE_NAME = "kumiko-walkthrough-broadcast-mail.html";
+
+// Two administrations and one person who works in both: the walkthrough of links that name the
+// other administration. No other spec signs this person in or writes here.
+export const LINKED_TENANTS = {
+  first: {
+    tenantId: "00000000-0000-4000-8000-000000000061",
+    tenantKey: "kranich",
+    tenantName: "Kranich Hausverwaltung",
+  },
+  second: {
+    tenantId: "00000000-0000-4000-8000-000000000062",
+    tenantKey: "rheinblick",
+    tenantName: "Rheinblick Immobilien",
+  },
+} as const;
+export const LINKED_PASSWORD = "verwaltung-wechsel";
+export const LINKED_PERSON = {
+  email: "k.vogel@kranich-hausverwaltung.de",
+  name: "Karin Vogel",
+} as const;
+export const LINKED_LEASE = { mieter: "Familie Aydin", liegenschaft: "Tulpenweg 5" } as const;

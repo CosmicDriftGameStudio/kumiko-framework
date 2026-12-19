@@ -1,4 +1,4 @@
-import { CSRF_HEADER_NAME, readCsrfToken } from "../../live/index.ts";
+import { activeTenantHeader, CSRF_HEADER_NAME, readCsrfToken } from "../../live/index.ts";
 
 const UTF8_BOM = String.fromCharCode(0xfeff);
 
@@ -31,7 +31,10 @@ export async function fetchFileRefBlob(
 ): Promise<{ blob: Blob; fileName: string | undefined }> {
   const csrf = readCsrfToken();
   const res = await fetch(`/api/files/${encodeURIComponent(fileRefId)}`, {
-    ...(csrf !== undefined && { headers: { [CSRF_HEADER_NAME]: csrf } }),
+    headers: {
+      ...(csrf !== undefined && { [CSRF_HEADER_NAME]: csrf }),
+      ...activeTenantHeader(csrf),
+    },
   });
   if (!res.ok) throw new FileDownloadFailedError(res.status);
   return {

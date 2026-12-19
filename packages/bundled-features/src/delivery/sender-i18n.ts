@@ -19,7 +19,7 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.sender.field.senderName": { en: "Sender name" },
   "delivery.sender.field.replyTo": { en: "Replies go to" },
   "delivery.sender.help.senderName": {
-    en: "Shown in front of the sender address, for example “Hausverwaltung Berger”. Leave empty to keep the name of the app. No address in the name.",
+    en: "Shown in front of the sender address, for example the name of your company. Leave empty to keep the name of the app. No address in the name.",
   },
   "delivery.sender.help.replyTo": {
     en: "Whoever replies reaches this address. Leave empty and replies go to the sender address.",

@@ -11,12 +11,12 @@ import {
   ADDRESS_MARKER,
   AuthCard,
   AuthNotice,
-  AuthTextAction,
   textWithAddress,
   useIncompleteCodeFeedback,
   useSession,
 } from "../../auth-email-password/web/index.ts";
 import { MFA_CODE_LENGTH } from "./constants.ts";
+import { MfaCancelAction } from "./mfa-cancel-action.tsx";
 import { verifyMfaChallenge } from "./mfa-client.ts";
 import { MfaCodeOrRecoveryField } from "./mfa-code-or-recovery-field.tsx";
 import {
@@ -39,6 +39,8 @@ export type MfaVerifyScreenProps = {
   // login short of a full page reload. Optional: apps that always mount
   // this screen fresh per challenge can omit it.
   readonly onCancel?: () => void;
+  /** Where onCancel leads when it is not the sign-in. */
+  readonly cancelLabel?: string;
 };
 
 type CodeEntryMode = "authenticator" | "recovery";
@@ -167,6 +169,7 @@ export function MfaVerifyScreen({
   submitLabel,
   onSuccess,
   onCancel,
+  cancelLabel,
 }: MfaVerifyScreenProps): ReactNode {
   const t = useTranslation();
   const { Form } = usePrimitives();
@@ -272,11 +275,7 @@ export function MfaVerifyScreen({
             onResend={() => void onResend()}
           />
         ) : null}
-        {onCancel ? (
-          <AuthTextAction onClick={onCancel} disabled={submitting}>
-            {t("auth.mfa.verify.backToLogin")}
-          </AuthTextAction>
-        ) : null}
+        <MfaCancelAction onCancel={onCancel} label={cancelLabel} disabled={submitting} />
       </Form>
     </AuthCard>
   );

@@ -45,6 +45,21 @@ describe("UserMenu", () => {
     // hasName guard the second (redundant) email line would duplicate it.
     menu.getByText("bob@example.com");
   });
+  test.each([
+    ["several administrations: the open one", ["Home Ltd", "Office GmbH"], "Office GmbH"],
+    ["one administration: the address", ["Home Ltd"], "user@example.com"],
+    ["an administration without a name: the address", ["Home Ltd", ""], "user@example.com"],
+  ])("the sidebar row shows under the name, with %s", (_case, names, subtitle) => {
+    const tenants = names.map((name, index) => ({ tenantId: `t-${index}`, name, roles: [] }));
+    const session = makeSessionApi({ tenants, activeTenantId: `t-${names.length - 1}` });
+    renderWithProviders(
+      <SidebarProvider>
+        <UserMenu variant="sidebar" />
+      </SidebarProvider>,
+      { session },
+    );
+    within(screen.getByRole("button", { name: /Test User/ })).getByText(subtitle);
+  });
   test("opens dropdown on click and shows logout button", async () => {
     const user = userEvent.setup();
     const session = makeSessionApi();

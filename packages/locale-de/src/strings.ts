@@ -128,6 +128,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Bestätigung in zwei Schritten erforderlich. Bitte an den Administrator wenden.",
   "auth.errors.noMembership": "Dieses Konto hat keinen Mandanten-Zugang.",
   "auth.errors.originNotAllowed": "Zugriff von dieser Herkunft ist nicht erlaubt.",
+  "auth.errors.tenantMismatch":
+    "In einem anderen Tab arbeitest du inzwischen in einer anderen Verwaltung. Deshalb wurde hier nichts geladen oder gespeichert. Wechsle dort zurück, dann geht es hier weiter. Beim Neuladen öffnet sich die andere Verwaltung, und ungespeicherte Eingaben gehen verloren.",
+  "auth.errors.tenantMismatchNamed":
+    "Dieser Tab gehört zu {current}. In einem anderen Tab arbeitest du inzwischen in einer anderen Verwaltung, deshalb wurde hier nichts geladen oder gespeichert. Wechsle dort zu {current} zurück, dann geht es hier mit deinen Eingaben weiter. Beim Neuladen gehen sie verloren.",
   "auth.errors.rateLimited": "Zu viele Login-Versuche. Bitte kurz warten.",
   "auth.errors.signupEmailAlreadyRegistered":
     "Für diese E-Mail-Adresse existiert bereits ein Konto. Bitte logge dich ein oder setze dein Passwort zurück.",
@@ -379,6 +383,17 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.sessionBootstrap.retry": "Erneut versuchen",
   "auth.sessionBootstrap.retrying": "Wird erneut versucht …",
   "auth.sessionBootstrap.signOut": "Abmelden",
+  "auth.linkedTenant.title": "Diese Seite gehört zu {target}",
+  "auth.linkedTenant.titleUnnamed": "Diese Seite gehört zu einer anderen Verwaltung",
+  "auth.linkedTenant.body":
+    "Du arbeitest gerade in {current}. Zum Öffnen wechselst du die Verwaltung.",
+  "auth.linkedTenant.bodyUnnamed": "Zum Öffnen wechselst du die Verwaltung.",
+  "auth.linkedTenant.switch": "Zu {target} wechseln",
+  "auth.linkedTenant.switchUnnamed": "Verwaltung wechseln",
+  "auth.linkedTenant.stay": "In {current} bleiben",
+  "auth.linkedTenant.stayUnnamed": "Hier bleiben",
+  "auth.linkedTenant.switchFailed":
+    "Der Wechsel hat nicht geklappt. Versuche es bitte noch einmal.",
   "auth.signup.closed": "Die Registrierung ist derzeit nur mit Einladung möglich.",
   "auth.signup.email": "E-Mail",
   "auth.signup.haveAccount": "Bereits ein Konto? Anmelden",

@@ -20,7 +20,6 @@ import {
   ADDRESS_MARKER,
   AuthCard,
   AuthNotice,
-  AuthTextAction,
   type IncompleteCodeFeedback,
   LOGIN_CODE_RESEND_WAIT_SECONDS,
   ResendCodeControl,
@@ -29,6 +28,7 @@ import {
   useSendWait,
 } from "../../auth-email-password/web/index.ts";
 import { MFA_CODE_LENGTH, type MfaFactor } from "./constants.ts";
+import { MfaCancelAction } from "./mfa-cancel-action.tsx";
 import { confirmMfaSetupPreauth, startMfaSetupPreauth } from "./mfa-client.ts";
 import {
   fetchMfaOptions,
@@ -95,6 +95,8 @@ export type MfaSetupPreauthScreenProps = {
    *  file-level comment above. */
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
+  /** Where onCancel leads when it is not the sign-in. */
+  readonly cancelLabel?: string;
 };
 
 // The "choose how you get it" line only fits the choice step, not the code steps after it.
@@ -350,6 +352,7 @@ export function MfaSetupPreauthScreen({
   subtitle,
   onSuccess,
   onCancel,
+  cancelLabel,
 }: MfaSetupPreauthScreenProps): ReactNode {
   const t = useTranslation();
   const { toast } = useToast();
@@ -532,11 +535,7 @@ export function MfaSetupPreauthScreen({
         />
       )}
 
-      {onCancel ? (
-        <AuthTextAction onClick={onCancel} disabled={busy}>
-          {t("auth.mfa.verify.backToLogin")}
-        </AuthTextAction>
-      ) : null}
+      <MfaCancelAction onCancel={onCancel} label={cancelLabel} disabled={busy} />
     </AuthCard>
   );
 }

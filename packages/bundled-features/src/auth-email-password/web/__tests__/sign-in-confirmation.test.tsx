@@ -77,6 +77,7 @@ function mockBackend(
     readonly failReadsAfterLogin?: number;
     readonly holdReadsAfterLogin?: Promise<void>;
     readonly holdLogin?: Promise<void>;
+    readonly switchNeedsSecondFactor?: boolean;
   } = {},
 ): void {
   let currentUserId = "u1";
@@ -95,6 +96,10 @@ function mockBackend(
       return new Response(JSON.stringify({ tenants: [], activeTenantId }), { status: 200 });
     }
     if (url === "/api/auth/switch-tenant") {
+      if (opts.switchNeedsSecondFactor === true) {
+        const pending = { isSuccess: true, mfaRequired: true, challengeToken: "c" };
+        return new Response(JSON.stringify(pending), { status: 200 });
+      }
       activeTenantId = JSON.parse(String(init?.body ?? "{}")).tenantId;
       return new Response(JSON.stringify({ isSuccess: true, token: "t" }), { status: 200 });
     }
@@ -326,6 +331,17 @@ describe("sign-in confirmation window", () => {
     expect(requestedUrls).toContain("/api/auth/switch-tenant");
     expect(draftValue()).toBe("half typed");
     expect(reloadMock).not.toHaveBeenCalled();
+  });
+
+  test("the open page's tenant asks for a second factor: the page reloads instead of blaming the sign-in", async () => {
+    lastSignInMethod = "password";
+    mockBackend("u1", { tenantIdAfterLogin: "t2", switchNeedsSecondFactor: true });
+    renderApp();
+    await openConfirmation();
+
+    await confirmWithPassword();
+
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
   });
 
   test("an unreadable new session is said in the window, the next try goes through", async () => {

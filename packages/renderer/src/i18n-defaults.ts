@@ -552,7 +552,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
       "Lock your phone now and put it down the way you do at night.",
     "kumiko.native.notifications.plan.alarm.title": "In {seconds} seconds it rings.",
     "kumiko.native.notifications.intro":
-      "In {app} you always see everything. Here you choose what else reaches you.",
+      "In {app} you always see everything. Here you choose, just for yourself, what else reaches you.",
     "kumiko.native.notifications.alarmNote.android":
       "So an alarm wakes you at night: do not put the device on silent, and allow exceptions in “Do not disturb”.",
     "kumiko.native.notifications.alarmNote.ios":
@@ -1020,6 +1020,10 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.cap.exceeded": "Limit reached. Upgrade your plan or wait for the next period.",
     "errors.download.urlMissing": "Download unavailable — please try again.",
     "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
+    "auth.errors.tenantMismatch":
+      "In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back there and you can continue here. Reloading opens the other workspace and discards unsaved input.",
+    "auth.errors.tenantMismatchNamed":
+      "This tab belongs to {current}. In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back to {current} there and you can continue here with what you entered. Reloading this page discards it.",
     "dispatcher.errors.network": "Network error. Please check your connection and try again.",
     "dispatcher.errors.aborted": "Request was cancelled.",
   },

@@ -85,6 +85,7 @@ const gatesFeature = defineFeature("entry-gates", (r) => {
 const user = createTestUser({ id: 2, roles: ["User"] });
 let stack: TestStack;
 let noTenantStack: TestStack;
+let goneTenantStack: TestStack;
 let ipCounter = 0;
 
 beforeAll(async () => {
@@ -93,11 +94,16 @@ beforeAll(async () => {
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   });
   noTenantStack = await setupTestStack({ features: [gatesFeature], anonymousAccess: {} });
+  goneTenantStack = await setupTestStack({
+    features: [gatesFeature],
+    anonymousAccess: { tenantExists: async () => false },
+  });
 });
 
 afterAll(async () => {
   await stack.cleanup();
   await noTenantStack.cleanup();
+  await goneTenantStack.cleanup();
 });
 
 function nextClientIp(): string {
@@ -256,6 +262,46 @@ describe("anonymous queries on a host that resolves no tenant", () => {
       );
       expect(res.status).toBe(200);
     });
+
+    // The page stays open with its unsaved input and still names the tenant of its dead session.
+    test.each([
+      ["a host that resolves no tenant", () => noTenantStack],
+      ["an app anchored at another tenant", () => stack],
+      ["a host whose tenant is gone", () => goneTenantStack],
+    ])(
+      "the tenant of the dead session does not stop a flagged query on %s",
+      async (_name, target) => {
+        const headers = { ...staleCookie, "X-Tenant": "not-a-tenant" };
+        const junk = await postAnonymous(
+          "/api/query",
+          { type: SYSTEM_LOOKUP, payload: {} },
+          { target: target(), headers },
+        );
+        expect(junk.status).toBe(401);
+        const named = { ...staleCookie, "X-Tenant": crypto.randomUUID() };
+        const flagged = await postAnonymous(
+          "/api/query",
+          { type: SYSTEM_LOOKUP, payload: {} },
+          { target: target(), headers: named },
+        );
+        expect(flagged.status).toBe(200);
+      },
+    );
+
+    test.each([
+      ["an app anchored at another tenant", () => stack],
+      ["a host whose tenant is gone", () => goneTenantStack],
+    ])(
+      "a flagged write keeps the tenant it names and stays refused on %s",
+      async (_name, target) => {
+        const res = await postAnonymous(
+          "/api/write",
+          { type: SYSTEM_INTAKE, payload: {} },
+          { target: target(), headers: { ...staleCookie, "X-Tenant": crypto.randomUUID() } },
+        );
+        expect(res.status).toBe(401);
+      },
+    );
 
     test("an unflagged query keeps 401 invalid_token", async () => {
       const res = await postAnonymous(

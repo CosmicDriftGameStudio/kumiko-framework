@@ -165,15 +165,18 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "In the app you always see everything, at the top right at",
   },
   "delivery.settings.introAfter": {
-    en: ". Here you decide what additionally comes to your phone or by email.",
+    en: ". Here you decide, just for yourself, what additionally comes to your phone or by email.",
   },
   "delivery.settings.introAfterNoPhone": {
-    en: ". Here you decide what additionally comes by email.",
+    en: ". Here you decide, just for yourself, what additionally comes by email.",
   },
   "delivery.settings.introNoInbox": {
-    en: "Here you decide what comes to your phone or by email.",
+    en: "Here you decide, just for yourself, what comes to your phone or by email.",
   },
-  "delivery.settings.introMailOnly": { en: "Here you decide what comes by email." },
+  "delivery.settings.introMailOnly": {
+    en: "Here you decide, just for yourself, what comes by email.",
+  },
+  "delivery.settings.nothingToSet": { en: "There is nothing for you to set here right now." },
   "delivery.settings.introIconLabel": { en: "Notifications list" },
   "delivery.settings.scopeTitle": { en: "Applies to" },
   "delivery.settings.scopeIntroTwo": { en: "You work in two workspaces." },
