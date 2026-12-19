@@ -413,6 +413,28 @@ describe("inbound messages", () => {
     expect(await messageEvents("wamid.LONGPN1")).toHaveLength(0);
   });
 
+  test("a button message shows an image above the text when a link is given, and none otherwise", async () => {
+    const base = {
+      phoneNumberId: PHONE_NUMBER_ID,
+      to: uniqueSender(),
+      text: "Termin bestätigen?",
+      buttons: [{ payload: "confirm:43", title: "Ja" }],
+    };
+    const bodyOf = async (input: typeof base & { headerImageLink?: string }) => {
+      const sent = await client.sendButtons(callContext(), input);
+      if (!sent.ok) throw new Error(`send failed: ${sent.code}`);
+      return meta.sent.find((m) => m.wamid === sent.wamid)?.body;
+    };
+    expect(await bodyOf({ ...base, headerImageLink: "https://example.com/a.jpg" })).toMatchObject({
+      interactive: {
+        type: "button",
+        header: { type: "image", image: { link: "https://example.com/a.jpg" } },
+        body: { text: base.text },
+      },
+    });
+    expect(await bodyOf(base)).not.toHaveProperty("interactive.header");
+  });
+
   test("a button reply carries payload, title and the wamid it answers", async () => {
     const from = uniqueSender();
     const sent = await client.sendButtons(callContext(), {
@@ -1051,6 +1073,8 @@ describe("invalid outbound messages", () => {
       { text: "x", buttons: [{ payload: "a", title: "T".repeat(21) }] },
       { text: "x", buttons: [{ payload: "", title: "Ja" }] },
       { text: "", buttons: [okButton] },
+      { text: "x", buttons: [okButton], headerImageLink: "http://example.com/a.jpg" },
+      { text: "x", buttons: [okButton], headerImageLink: "not a url" },
     ];
     for (const buttonCase of buttonCases) {
       expect(await client.sendButtons(callContext(), { ...base, ...buttonCase })).toEqual({

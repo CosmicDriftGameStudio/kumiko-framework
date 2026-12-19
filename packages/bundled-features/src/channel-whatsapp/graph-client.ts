@@ -83,6 +83,8 @@ export type WhatsappReplyButton = {
 export type WhatsappButtonsInput = SendBase & {
   readonly text: string;
   readonly buttons: readonly WhatsappReplyButton[];
+  // Shown above the text in the same bubble. Meta takes JPEG and PNG only and reports anything else later by status webhook.
+  readonly headerImageLink?: string;
 };
 export type WhatsappContactInfoRequestInput = SendBase & { readonly text: string };
 export type WhatsappMediaInput = SendBase & {
@@ -433,12 +435,16 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
             payload.length > WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS ||
             title === "" ||
             title.length > WHATSAPP_BUTTON_TITLE_MAX_CHARS,
-        );
+        ) ||
+        (input.headerImageLink !== undefined && !isPublicMediaLink(input.headerImageLink, true));
       if (invalid) return Promise.resolve({ ok: false, code: "invalid_message" });
       return postMessage(ctx, input, {
         type: "interactive",
         interactive: {
           type: "button",
+          ...(input.headerImageLink !== undefined && {
+            header: { type: "image", image: { link: input.headerImageLink } },
+          }),
           body: { text: input.text },
           action: {
             buttons: input.buttons.map(({ payload, title }) => ({
