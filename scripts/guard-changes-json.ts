@@ -207,6 +207,93 @@ export function isUnchangedChangesMove(repoRoot: string, file: string): boolean 
     .some((line) => line.split("\t")[2] === file);
 }
 
+const CARRY_BACK_BRANCH_RE = /^chore\/carry-back-(0\.\d+\.\d+)$/;
+const FRAMEWORK_TAG_PREFIX = "@cosmicdrift/kumiko-framework@";
+
+// A hotfix carry-back brings the entries the hotfix release wrote into changes.json back to main.
+// The branch name only names the release tag; the entries are accepted solely when they equal what
+// that tag holds, so a pushed branch name alone opens nothing. Fork PRs never qualify.
+export function carryBackReleaseVersion(
+  repoRoot: string,
+  ciContext: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  const eventName = ciContext["GITHUB_EVENT_NAME"];
+  let branch: string | undefined;
+  if (eventName === "pull_request") {
+    if (isForkPullRequest(ciContext)) return undefined;
+    branch = ciContext["GITHUB_HEAD_REF"];
+  } else if (!eventName) {
+    const current = Bun.spawnSync(["git", "rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoRoot, env: gitEnv() });
+    if (current.exitCode !== 0) return undefined;
+    branch = new TextDecoder().decode(current.stdout).trim();
+  }
+  return CARRY_BACK_BRANCH_RE.exec(branch ?? "")?.[1];
+}
+
+function showFileAt(repoRoot: string, rev: string, file: string): string | undefined {
+  const shown = Bun.spawnSync(["git", "show", `${rev}:${file}`], { cwd: repoRoot, env: gitEnv() });
+  return shown.exitCode === 0 ? new TextDecoder().decode(shown.stdout) : undefined;
+}
+
+export function isCarryBackChangesEdit(repoRoot: string, file: string, releaseVersion: string): boolean {
+  const mergeBase = Bun.spawnSync(["git", "merge-base", "HEAD", "origin/main"], { cwd: repoRoot, env: gitEnv() });
+  if (mergeBase.exitCode !== 0) return false;
+  const baseSha = new TextDecoder().decode(mergeBase.stdout).trim();
+  const baseRaw = showFileAt(repoRoot, baseSha, file);
+  const tagRaw = showFileAt(repoRoot, `refs/tags/${FRAMEWORK_TAG_PREFIX}${releaseVersion}`, file);
+  if (tagRaw === undefined || !existsSync(join(repoRoot, file))) return false;
+  // The fold creates changes.json for a feature that had none, so the file may be new on main too.
+  const before = baseRaw === undefined ? [] : parseEntryArray(baseRaw);
+  const released = parseEntryArray(tagRaw);
+  const after = parseEntryArray(readFileSync(join(repoRoot, file), "utf-8"));
+  if (!before || !released || !after) return false;
+
+  // Multiset comparison: every entry of the branch point must survive unchanged, every other
+  // entry must be one the release tag holds as well, and no more often than it does there.
+  const remaining = new Map<string, number>();
+  for (const entry of after) {
+    const key = JSON.stringify(entry);
+    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+  }
+  for (const entry of before) {
+    const key = JSON.stringify(entry);
+    const count = remaining.get(key) ?? 0;
+    if (count === 0) return false;
+    remaining.set(key, count - 1);
+  }
+  const countIn = (entries: readonly unknown[], key: string) =>
+    entries.filter((entry) => JSON.stringify(entry) === key).length;
+  return [...remaining].every(([key, count]) => count === 0 || countIn(after, key) <= countIn(released, key));
+}
+
+/** Files whose hotfix entries did not arrive on the carry-back branch. Entries are looked up across all files, because main may have moved a feature. */
+function missingCarryBackEntries(repoRoot: string, releaseVersion: string): ChangelogViolation[] {
+  const tagRef = `refs/tags/${FRAMEWORK_TAG_PREFIX}${releaseVersion}`;
+  const listed = Bun.spawnSync(["git", "ls-tree", "-r", "--name-only", tagRef, "--", "packages"], {
+    cwd: repoRoot,
+    env: gitEnv(),
+  });
+  if (listed.exitCode !== 0) {
+    return [{ file: "packages", detail: `release tag ${FRAMEWORK_TAG_PREFIX}${releaseVersion} not found; run git fetch origin --tags` }];
+  }
+  const present = new Set(
+    findChangesFiles(repoRoot).flatMap((file) =>
+      (parseEntryArray(readFileSync(join(repoRoot, file), "utf-8")) ?? []).map((entry) => JSON.stringify(entry)),
+    ),
+  );
+  return new TextDecoder()
+    .decode(listed.stdout)
+    .split("\n")
+    .filter((file) => file.endsWith("/changes.json"))
+    .flatMap((file) => {
+      const released = parseEntryArray(showFileAt(repoRoot, tagRef, file) ?? "[]") ?? [];
+      const missing = released.filter((entry) => entry["version"] === releaseVersion && !present.has(JSON.stringify(entry)));
+      return missing.length === 0
+        ? []
+        : [{ file, detail: `${missing.length} entry(ies) of hotfix ${releaseVersion} are missing; carry them over from the release tag` }];
+    });
+}
+
 export function isReleaseBranch(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
   if ((env["GITHUB_HEAD_REF"] ?? "").startsWith("changeset-release/")) {
     return env["GITHUB_EVENT_NAME"] === "pull_request" && !isForkPullRequest(env);
@@ -301,9 +388,12 @@ export function findChangesetViolations(
   // Text-only edits of existing entries (e.g. removing private paths) are allowed; adding, dropping or re-versioning is not.
   // A push run follows the PR run that already enforced this; the post-merge release commit legitimately rewrites changes.json.
   if (!isReleaseBranch(env) && env["GITHUB_EVENT_NAME"] !== "push") {
+    const carryBackVersion = carryBackReleaseVersion(repoRoot, env);
+    if (carryBackVersion) violations.push(...missingCarryBackEntries(repoRoot, carryBackVersion));
     for (const file of changedFilesToCheck.filter((path) => /^packages\/.*\/changes\.json$/.test(path))) {
       if (isTextOnlyChangesEdit(repoRoot, file)) continue;
       if (isUnchangedChangesMove(repoRoot, file)) continue;
+      if (carryBackVersion && isCarryBackChangesEdit(repoRoot, file, carryBackVersion)) continue;
       violations.push({ file, detail: "direct changes.json edits are forbidden; add structured metadata to a Changeset instead" });
     }
   }

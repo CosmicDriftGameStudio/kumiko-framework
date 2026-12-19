@@ -26,10 +26,34 @@ if ! is_version_merge; then
   exit 0
 fi
 
+# The version of this merge may already be tagged on another commit: a hotfix
+# release/0.X reaching the same version as main, or a Version PR rebuilt after a
+# publish. A re-run on the tagged commit itself stays possible.
+package_name="@cosmicdrift/kumiko-framework"
+if ! version="$(jq -er '.version' packages/framework/package.json 2>/dev/null)" \
+  || ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "::error::Could not read the version from packages/framework/package.json to check it against the release tags."
+  exit 1
+fi
+tag_ref="refs/tags/${package_name}@${version}"
+if ! remote_tag="$(git ls-remote origin "$tag_ref" "${tag_ref}^{}")"; then
+  echo "::error::Could not look up the tag ${package_name}@${version} on origin. Nothing was published; re-run the job."
+  exit 1
+fi
+# An annotated tag lists the tag object and, peeled, the commit; a lightweight one only the commit.
+tagged_commit="$(printf '%s\n' "$remote_tag" | awk -v ref="${tag_ref}^{}" '$2 == ref {print $1}')"
+if [ -z "$tagged_commit" ]; then
+  tagged_commit="$(printf '%s\n' "$remote_tag" | awk -v ref="$tag_ref" '$2 == ref {print $1}')"
+fi
+if [ -n "$tagged_commit" ] && [ "$tagged_commit" != "$(git rev-parse HEAD)" ]; then
+  echo "::error::${package_name}@${version} is already tagged on ${tagged_commit}, not on this commit. Nothing was published. The branch carries a version that was released elsewhere; see docs/runbooks/hotfix-release.md."
+  exit 1
+fi
+
 if ! reason="$(bash "$script_dir/verify-version-pr-fresh.sh" "$pr_tip" HEAD^1)"; then
   echo "::error::Stale Version PR merged: ${reason}"
   # Exiting here also skips changesets/action, so no fresh Version PR is opened
-  # until the next push to main runs this job again.
-  echo "::error::Nothing was published. Merge any commit to main; its release run opens a fresh Version PR that consumes the leftover changesets."
+  # until the next push to this branch runs this job again.
+  echo "::error::Nothing was published. Merge any commit to this branch; its release run opens a fresh Version PR that consumes the leftover changesets."
   exit 1
 fi

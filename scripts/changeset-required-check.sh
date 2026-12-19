@@ -12,7 +12,7 @@ if ! [[ "$BASE_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   exit 1
 fi
 
-# Branches that never carry a changeset of their own: the release PR itself
+# Branches that never carry a changeset of their own: the release PRs themselves (main and release/*), hotfix carry-backs
 # and dependency bumps. HEAD_REF is CI's PR head (the checkout there is a merge
 # commit, so the current branch name is useless); locally the checked-out branch.
 HEAD_REF="${HEAD_REF:-$(git rev-parse --abbrev-ref HEAD)}"
@@ -21,7 +21,7 @@ if ! [[ "$HEAD_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   exit 1
 fi
 case "$HEAD_REF" in
-  changeset-release/main | renovate/*)
+  changeset-release/* | chore/carry-back-* | renovate/*)
     echo "changeset-required-check: skipped for branch $HEAD_REF"
     exit 0
     ;;

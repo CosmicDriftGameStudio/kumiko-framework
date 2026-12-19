@@ -4,6 +4,10 @@
 # changeset ("Too many arguments"). Wrap the steps in a real shell here.
 set -euo pipefail
 
+# `changeset status` resolves config.baseBranch as a local ref; on release/* the
+# CI checkout has no local main.
+git show-ref --verify --quiet refs/heads/main || git branch main origin/main
+
 bump_status=.changeset-status.json
 trap 'rm -f "$bump_status"' EXIT
 

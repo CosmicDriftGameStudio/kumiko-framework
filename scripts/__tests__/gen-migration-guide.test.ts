@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { collectChangelogs, keepVerifiedDateIfUnchanged } from "../gen-migration-guide";
+import { breakingPerReleaseTable, collectChangelogs, keepVerifiedDateIfUnchanged } from "../gen-migration-guide";
 
 function writeChangesJson(filePath: string, entries: unknown[]): void {
   mkdirSync(join(filePath, ".."), { recursive: true });
@@ -116,5 +116,38 @@ describe("keepVerifiedDateIfUnchanged", () => {
     const missing = join(tmpdir(), "gen-migration-guide-does-not-exist.md");
     const generated = doc("2026-08-02", "first run");
     expect(keepVerifiedDateIfUnchanged(generated, missing, "2026-08-02")).toBe(generated);
+  });
+});
+
+describe("breakingPerReleaseTable", () => {
+  function fixture(): string {
+    const baseDir = mkdtempSync(join(tmpdir(), "gen-migration-guide-table-"));
+    const entries = [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        version: `0.${i + 1}.0`,
+        type: "improvement",
+        title: `entry ${i + 1}`,
+      })),
+      { version: "0.12.0", type: "breaking", title: "break a" },
+      { version: "0.12.0", type: "breaking", title: "break b" },
+      { version: "0.11.0", type: "breaking", title: "break c" },
+    ];
+    writeChangesJson(join(baseDir, "packages/framework/src/changes.json"), entries);
+    return baseDir;
+  }
+
+  test("lists the 10 newest versions, newest first, zero-break versions included", () => {
+    const baseDir = fixture();
+    try {
+      const table = breakingPerReleaseTable(collectChangelogs(undefined, baseDir));
+      const rows = table.filter((line) => /^\| 0\./.test(line));
+      expect(rows).toHaveLength(10);
+      expect(rows[0]).toBe("| 0.12.0 | 2 |");
+      expect(rows[1]).toBe("| 0.11.0 | 1 |");
+      expect(rows[2]).toBe("| 0.10.0 | 0 |");
+      expect(rows[9]).toBe("| 0.3.0 | 0 |");
+    } finally {
+      rmSync(baseDir, { recursive: true, force: true });
+    }
   });
 });
