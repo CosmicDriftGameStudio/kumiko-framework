@@ -2,7 +2,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import { BroadcastState, type PersonResult, RecipientState } from "./constants.ts";
 import { loadMailPerUser, mailResultOf } from "./results.ts";
-import { isEnded } from "./rules.ts";
+import { isEnded, isFinished } from "./rules.ts";
 import { broadcastDb } from "./store.ts";
 import {
   type BroadcastRecipientRow,
@@ -42,9 +42,14 @@ export async function settleBroadcastResults(ctx: JobContext): Promise<void> {
       const mail = mailByUser.get(person.userId);
       // skip: no mail on record, the row keeps what an earlier run settled
       if (mail === undefined) continue;
-      const result = mailResultOf(mail, isEnded(broadcast));
-      // skip: still in the queue, or already stored
-      if (result === "on-the-way" || result === person.settledResult) continue;
+      const result = mailResultOf(mail, {
+        ended: isEnded(broadcast),
+        finished: isFinished(broadcast),
+      });
+      // skip: still in the queue or open, or already stored
+      if (result === "on-the-way" || result === "waiting" || result === person.settledResult) {
+        continue;
+      }
       changed.set(result, [...(changed.get(result) ?? []), person.userId]);
     }
     for (const [settledResult, userIds] of changed) {

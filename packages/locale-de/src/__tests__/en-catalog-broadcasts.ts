@@ -138,7 +138,7 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
     "End for good? Everyone without this message will not get it any more. This cannot be undone.",
   "broadcasts.remove.confirm": "Delete this draft?",
   "broadcasts.submit.needsSecondAdmin":
-    "Only one operator exists. A second person is needed to approve, so this cannot be sent yet.",
+    "Only someone who has not written or changed this text can approve it, and nobody like that is available right now, so it cannot be sent yet.",
   "broadcasts.count.frozen": "{n} people (checked at approval)",
   "broadcasts.count.now": "{n} people (current count)",
   "broadcasts.who.count": "{n} people",

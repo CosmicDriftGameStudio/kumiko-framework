@@ -23,6 +23,7 @@ export function blankBroadcast(id: string, userId: string, content: BroadcastCon
     approvedAt: null,
     stoppedByUserId: null,
     stoppedAt: null,
+    resumedAt: null,
     rejectedByUserId: null,
     rejectedAt: null,
     approvalWithdrawnByUserId: null,

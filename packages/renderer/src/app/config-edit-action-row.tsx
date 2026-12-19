@@ -41,6 +41,8 @@ export function ConfigEditActionRow({
   const dispatcher = useDispatcher();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // An outcome describes the stored values; once the form is edited it must not return after saving.
+  if (dirty && outcome !== null) setOutcome(null);
 
   const run = async (): Promise<void> => {
     setBusy(true);

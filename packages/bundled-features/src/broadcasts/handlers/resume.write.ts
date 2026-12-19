@@ -1,14 +1,15 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../../delivery/index.ts";
 import {
   BroadcastErrors,
   BroadcastState,
   broadcastKeyPrefix,
   RecipientState,
-  WITHDRAWN_ERROR,
 } from "../constants.ts";
 import { failBroadcast } from "../rules.ts";
+import { skipMeaningOf } from "../skip-reasons.ts";
 import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
 import { type BroadcastRecipientRow, broadcastRecipientsTable } from "../tables.ts";
 
@@ -36,7 +37,7 @@ function summarizeAttempts(attempts: readonly AttemptRow[]): Map<string, Attempt
     if (attempt.channel === EMAIL_CHANNEL_NAME) {
       if (attempt.status === DeliveryStatus.sent || attempt.status === DeliveryStatus.failed)
         entry.mailFinal = true;
-      if (attempt.status === DeliveryStatus.skipped && attempt.error !== WITHDRAWN_ERROR)
+      if (attempt.status === DeliveryStatus.skipped && skipMeaningOf(attempt.error) === "final")
         entry.mailOptedOut = true;
     }
     byUser.set(attempt.recipientId, entry);
@@ -113,6 +114,7 @@ export const resumeBroadcastWrite = defineWriteHandler({
           stopReason: null,
           stoppedByUserId: null,
           stoppedAt: null,
+          resumedAt: Temporal.Now.instant(),
         },
       },
       systemUser,

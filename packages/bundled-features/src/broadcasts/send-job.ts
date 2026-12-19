@@ -2,6 +2,7 @@ import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   type JobContext,
+  type NotifyResult,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
@@ -21,6 +22,7 @@ import {
 } from "./constants.ts";
 import { mailTextOf } from "./notifications.ts";
 import { isRunning } from "./rules.ts";
+import { isTenantWideHold } from "./skip-reasons.ts";
 import { broadcastDb, broadcastExecutor, loadBroadcast } from "./store.ts";
 import {
   type BroadcastRecipientRow,
@@ -35,6 +37,29 @@ function laterOf(a: Temporal.Instant | null, b: Temporal.Instant | null): Tempor
   if (a === null) return b;
   if (b === null) return a;
   return Temporal.Instant.compare(a, b) >= 0 ? a : b;
+}
+
+function mailHeldBackForTenant(result: NotifyResult): boolean {
+  return (
+    result.kind === "dispatched" &&
+    result.deliveries.some(
+      (delivery) =>
+        delivery.channel === EMAIL_CHANNEL_NAME &&
+        delivery.status === DeliveryStatus.skipped &&
+        isTenantWideHold(delivery.error),
+    )
+  );
+}
+
+function appEntryWasGiven(result: NotifyResult): boolean {
+  return (
+    result.kind === "dispatched" &&
+    result.deliveries.some(
+      (delivery) =>
+        delivery.channel !== EMAIL_CHANNEL_NAME &&
+        (delivery.status === DeliveryStatus.sent || delivery.status === DeliveryStatus.queued),
+    )
+  );
 }
 
 function isDue(row: BroadcastRow, now: Temporal.Instant): boolean {
@@ -78,11 +103,17 @@ async function handOver(
     // Stop must catch the very next person: the state is read again before every hand-over.
     const fresh = await loadBroadcast(db, broadcast.id);
     if (fresh === undefined || !isRunning(fresh) || fresh.round !== broadcast.round) break;
+    let result: NotifyResult;
     try {
-      await io.notify(BroadcastNotifications.message, {
+      result = await io.notify(BroadcastNotifications.message, {
         to: recipient.userId,
         subjectKey: broadcastSubjectKey(broadcast.id, fresh.round),
-        idempotencyKey: broadcastIdempotencyKey(broadcast.id, recipient.userId, fresh.round),
+        idempotencyKey: broadcastIdempotencyKey(
+          broadcast.id,
+          recipient.userId,
+          fresh.round,
+          recipient.mailOnly,
+        ),
         data: { subject: fresh.subject, text: mailTextOf(fresh) },
         ...(recipient.mailOnly && { channels: [EMAIL_CHANNEL_NAME] }),
       });
@@ -100,6 +131,14 @@ async function handOver(
     // decided from the attempts who is still missing.
     const current = await loadBroadcast(db, broadcast.id);
     if (current === undefined || current.round !== broadcast.round) break;
+    if (mailHeldBackForTenant(result)) {
+      // The limit or the stopped channel holds for the whole tenant: the person keeps waiting with
+      // the mail only, and the run ends instead of trying everyone else once per minute.
+      if (appEntryWasGiven(result) && !recipient.mailOnly) {
+        await db.updateMany(broadcastRecipientsTable, { mailOnly: true }, { id: recipient.id });
+      }
+      break;
+    }
     await db.updateMany(
       broadcastRecipientsTable,
       { state: RecipientState.handedOver },
@@ -149,7 +188,8 @@ async function finishWhenNothingIsOpen(
   const row = await loadBroadcast(db, broadcastId);
   if (row === undefined || !isRunning(row)) return;
   // The lifetime counts from when the sending could start: a date in the past (or none) means right after approval.
-  const startedAt = laterOf(row.sendAt, row.approvedAt);
+  // A resume starts the lifetime again, otherwise a message resumed after its 14 days ends after one batch.
+  const startedAt = laterOf(laterOf(row.sendAt, row.approvedAt), row.resumedAt);
   const expired =
     startedAt !== null &&
     Temporal.Instant.compare(

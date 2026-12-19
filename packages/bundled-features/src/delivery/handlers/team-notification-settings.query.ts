@@ -208,7 +208,11 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       tenantName,
       memberCount: members.length,
       role,
-      roles: [...roleCounts].map(([name, count]) => ({ role: name, count })),
+      roles: [...roleCounts].map(([name, count]) => ({
+        role: name,
+        count,
+        hasOwnDefault: allPolicies.some((row) => row.role === name),
+      })),
       categories,
       collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectionScheduleOf(ctx.registry)),
     };

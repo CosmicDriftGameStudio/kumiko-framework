@@ -25,6 +25,7 @@ import { userEntity } from "../../user/schema/user.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import {
+  deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryHoldsTable,
   deliveryWithdrawalsTable,
@@ -90,6 +91,7 @@ const outageApp = defineFeature("withdraw-probe", (r) => {
       category: "outages",
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: 24 * 60,
+      substitute: true,
     },
   });
 });
@@ -131,6 +133,7 @@ export async function setupQueuedOutageStack(
     notificationAddressBlocksTable,
     deliveryHoldsTable,
     deliveryWithdrawalsTable,
+    deliveryAbsencesTable,
     inAppMessagesTable,
   });
   if (service === undefined) throw new Error("delivery service was not built");

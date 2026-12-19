@@ -5,19 +5,22 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import {
   BROADCAST_HAND_OVER_JOB,
   BroadcastHandlers,
   BroadcastNotifications,
+  BroadcastScope,
   BroadcastState,
   RecipientState,
 } from "../constants.ts";
-import { broadcastRecipientsTable } from "../tables.ts";
+import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
 import {
   firstTenantId,
   type Operator,
+  sampleContent,
   secondTenantId,
   seedOperator,
 } from "./broadcasts-harness.ts";
@@ -37,8 +40,12 @@ import {
   runSettleJob,
   runStartJob,
   type SendStack,
+  seedExtraTenant,
+  sendLimits,
   setupSendStack,
   stopBroadcast,
+  stoppedChannels,
+  tenantMinute,
 } from "./broadcasts-send-harness.ts";
 
 let send: SendStack;
@@ -56,6 +63,15 @@ afterAll(async () => {
 });
 
 beforeEach(resetSendState);
+
+const moveApprovalBack = (id: string) =>
+  updateRows(
+    send.stack.db,
+    broadcastsTable,
+    { approvedAt: Temporal.Now.instant().subtract({ hours: 15 * 24 }) },
+    { id },
+    { projectionOnly: "test moves the approval beyond the lifetime of the message" },
+  );
 
 const resume = async (id: string) => {
   const stopped = await detailOf(send, id, reviewer);
@@ -247,5 +263,96 @@ describe("sending and resuming", () => {
       { id: secondTenantId },
       { projectionOnly: "test reopens the tenant" },
     );
+  });
+
+  test("a resume after the 14 days of the first run starts the lifetime again", async () => {
+    const north = await newMember(send, secondTenantId);
+    const id = await approvedBroadcast(send, author, reviewer);
+    await runSendJob(send, firstTenantId);
+    await stopBroadcast(send, id, reviewer);
+    await moveApprovalBack(id);
+    await resume(id);
+
+    // Only the first tenant's run came before the end check; the other tenant's person still waits.
+    await runSendJob(send, firstTenantId);
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.sending);
+    await oneMinute(send);
+    await oneMinute(send);
+    expect(mailsTo(north)).toBe(1);
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  });
+
+  test("someone still waiting when the 14 days end counts as not reached", async () => {
+    await newMember(send, secondTenantId);
+    const id = await approvedBroadcast(send, author, reviewer);
+    await moveApprovalBack(id);
+    await runSendJob(send, firstTenantId);
+
+    const detail = await detailOf(send, id, reviewer);
+    expect(detail.state).toBe(BroadcastState.done);
+    expect(detail.sums?.["waiting"]).toBe(0);
+    expect(detail.sums?.["not-reached"]).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// These two send to a tenant of their own and come last: a broadcast to all tenants in a later test
+// would wait for people that no minute run of this file hands over.
+describe("a mail the delivery holds back for the whole tenant", () => {
+  const chosenFor = (tenantId: string) => ({
+    ...sampleContent,
+    scope: BroadcastScope.chosen,
+    chosenTenantIds: [tenantId],
+  });
+
+  test("a limit below the audience holds the rest back, and once it is free everyone has one mail and one app entry", async () => {
+    const tenant = await seedExtraTenant(send);
+    const people = [
+      await newMember(send, tenant),
+      await newMember(send, tenant),
+      await newMember(send, tenant),
+    ];
+    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
+    sendLimits.maxPerHour = 1;
+
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    const early = await detailOf(send, id, reviewer);
+    expect(people.filter((person) => mailsTo(person) === 1)).toHaveLength(1);
+    expect(early.state).toBe(BroadcastState.sending);
+    expect(early.sums?.["only-app"]).toBe(0);
+    expect(early.sums?.["waiting"]).toBe(2);
+
+    sendLimits.maxPerHour = 1_000_000;
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    for (const person of people) {
+      expect(mailsTo(person)).toBe(1);
+      expect(await appEntriesOf(send, person)).toHaveLength(1);
+    }
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  });
+
+  test("a stopped mail channel leaves everyone with their mail still to come, and nobody gets a second app entry", async () => {
+    const tenant = await seedExtraTenant(send);
+    const people = [await newMember(send, tenant), await newMember(send, tenant)];
+    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
+    stoppedChannels.add("email");
+
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    const early = await detailOf(send, id, reviewer);
+    expect(people.map((person) => mailsTo(person))).toEqual([0, 0]);
+    expect(early.state).toBe(BroadcastState.sending);
+    expect(early.sums?.["only-app"]).toBe(0);
+
+    stoppedChannels.clear();
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    for (const person of people) {
+      expect(mailsTo(person)).toBe(1);
+      expect(await appEntriesOf(send, person)).toHaveLength(1);
+    }
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
   });
 });

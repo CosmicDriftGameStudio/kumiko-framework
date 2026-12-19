@@ -32,6 +32,7 @@ import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import {
+  deliveryAbsencesTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
   notificationPoliciesTable,
@@ -109,6 +110,7 @@ export async function setupCollectedMailStack(options: {
     notificationPoliciesTable,
     notificationAddressOptOutsTable,
     notificationAddressBlocksTable,
+    deliveryAbsencesTable,
     inAppMessagesTable,
   });
   await seedAuthMailTemplates(stack);

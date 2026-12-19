@@ -126,7 +126,7 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
     "¿Terminar definitivamente? Quien aún no tiene el mensaje ya no lo recibirá. No se puede deshacer.",
   "broadcasts.remove.confirm": "¿Eliminar este borrador?",
   "broadcasts.submit.needsSecondAdmin":
-    "Solo hay un operador. Hace falta una segunda persona para aprobar, así que aún no se puede enviar.",
+    "Solo puede aprobar quien no haya escrito ni modificado este texto. Ahora mismo no hay nadie así, por eso aún no se puede enviar.",
   "broadcasts.count.frozen": "{n} personas (comprobado al aprobar)",
   "broadcasts.count.now": "{n} personas (cifra actual)",
   "broadcasts.who.count": "{n} personas",

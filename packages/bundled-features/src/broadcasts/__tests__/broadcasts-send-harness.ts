@@ -10,7 +10,7 @@ import {
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -83,6 +83,10 @@ const mailProbe = defineFeature("broadcast-mail-probe", (r) => {
 });
 
 export const sentMails: string[] = [];
+// The delivery's hourly limit per channel and tenant; a new window starts with fresh counters.
+export const sendLimits = { maxPerHour: 1_000_000, window: 0 };
+// Channels an operator has stopped for every tenant.
+export const stoppedChannels = new Set<string>();
 // People the mail channel finds no address for.
 export const peopleWithoutAddress = new Set<string>();
 export const queuedJobs: DispatchedJob[] = [];
@@ -96,6 +100,9 @@ export function resetSendState(): void {
   queuedJobs.length = 0;
   failingPeople.clear();
   peopleWithoutAddress.clear();
+  stoppedChannels.clear();
+  sendLimits.maxPerHour = 1_000_000;
+  sendLimits.window += 1;
   beforeNotify.hook = undefined;
 }
 
@@ -125,6 +132,16 @@ export async function setupSendStack(
         jobRunner: createRecordingJobRunner(queuedJobs) as never, // @cast-boundary test-seam — the service only calls dispatch()
         idempotencyRedis: deps.redis,
         addressCipher: cipher,
+        rateLimit: {
+          redis: deps.redis,
+          get maxPerHour() {
+            return sendLimits.maxPerHour;
+          },
+          get keyPrefix() {
+            return `broadcast-send:rate:${sendLimits.window}`;
+          },
+        },
+        isChannelKilled: async (_tenantId, channelName) => stoppedChannels.has(channelName),
       });
       deliveryService = scopedForTest(ctx.deliveryService);
       return ctx;
@@ -299,6 +316,21 @@ export async function newMember(send: SendStack, tenant: string): Promise<string
 export async function oneMinute(send: SendStack): Promise<void> {
   await runSendJob(send, firstTenantId);
   await runSendJob(send, secondTenantId);
+  await deliverQueuedMails(send);
+}
+
+let extraTenantCounter = 0;
+
+// A tenant of its own, so a broadcast to this tenant alone reaches nobody a test before it left behind.
+export async function seedExtraTenant(send: SendStack): Promise<TenantId> {
+  extraTenantCounter += 1;
+  const id = testTenantId(8200 + extraTenantCounter);
+  await seedTenant(send.stack.db, { id, key: `t-${id}`, name: `Verwaltung ${extraTenantCounter}` });
+  return id;
+}
+
+export async function tenantMinute(send: SendStack, tenant: TenantId): Promise<void> {
+  await runSendJob(send, tenant);
   await deliverQueuedMails(send);
 }
 

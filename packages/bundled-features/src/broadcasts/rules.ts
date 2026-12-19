@@ -116,6 +116,10 @@ export function isEnded(row: Pick<BroadcastRow, "state">): boolean {
   return row.state === BroadcastState.stopped || row.state === BroadcastState.cancelled;
 }
 
+export function isFinished(row: Pick<BroadcastRow, "state">): boolean {
+  return row.state === BroadcastState.done;
+}
+
 // The second-person rule: whoever wrote, last changed or submitted the text cannot approve it.
 export function isOwnText(
   row: Pick<BroadcastRow, "writtenByUserId" | "lastChangedByUserId" | "submittedByUserId">,

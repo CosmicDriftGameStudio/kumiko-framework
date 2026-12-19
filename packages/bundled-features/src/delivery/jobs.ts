@@ -29,6 +29,7 @@ import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { isActiveSystemAdmin, USER_STATUS, userTable } from "../user/index.ts";
+import { wasSubstitutionEnded } from "./absence-substitutes.ts";
 import { isSecurityMail, mailAddressHash, selectBlockedAddressHashes } from "./address-block.ts";
 import {
   emailAttachmentRefSchema,
@@ -331,7 +332,9 @@ async function failAttempt(
     notificationType: p.notificationType,
     channel: p.channelName,
   });
-  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "failed", code, address));
+  // While the runner still retries, the mail is on its way: "failed" would read as the final answer.
+  const status = ctx.finalAttempt ? "failed" : "queued";
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, status, code, address));
   throw new Error(code);
 }
 
@@ -516,11 +519,20 @@ async function markHeldOnce(db: DbConnection, registry: Registry, p: JobBase): P
   await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", "held", null));
 }
 
-async function isWithdrawn(p: JobBase, db: DbConnection, tenantId: TenantId): Promise<boolean> {
+// Dropped after queueing: the sender took the message back, or the substitution it was copied for ended.
+async function isWithdrawn(
+  p: JobBase,
+  db: DbConnection,
+  tenantId: TenantId,
+  entry: ReturnType<typeof catalogEntryOf>,
+): Promise<boolean> {
+  if (p.queuedAt === undefined) return false;
+  if (p.subjectKey !== undefined && (await wasWithdrawn(db, tenantId, p.subjectKey, p.queuedAt))) {
+    return true;
+  }
   return (
-    p.subjectKey !== undefined &&
-    p.queuedAt !== undefined &&
-    (await wasWithdrawn(db, tenantId, p.subjectKey, p.queuedAt))
+    entry?.substitute === true &&
+    (await wasSubstitutionEnded(db, tenantId, p.deliveryAttemptId, p.queuedAt))
   );
 }
 
@@ -541,7 +553,7 @@ async function reasonToSkipBeforeSend(
   if (entry !== undefined && p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) {
     return "expired";
   }
-  if (await isWithdrawn(p, db, tenantId)) return "withdrawn";
+  if (await isWithdrawn(p, db, tenantId, entry)) return "withdrawn";
   const held = await holdGate(p, db, registry, tenantId, entry, canWait);
   if (held !== undefined) return held;
   if (entry === undefined) {

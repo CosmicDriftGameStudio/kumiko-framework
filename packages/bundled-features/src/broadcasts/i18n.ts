@@ -154,7 +154,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "broadcasts.remove.confirm": { en: "Delete this draft?" },
   "broadcasts.submit.needsSecondAdmin": {
-    en: "Only one operator exists. A second person is needed to approve, so this cannot be sent yet.",
+    en: "Only someone who has not written or changed this text can approve it, and nobody like that is available right now, so it cannot be sent yet.",
   },
   "broadcasts.count.frozen": { en: "{n} people (checked at approval)" },
   "broadcasts.count.now": { en: "{n} people (current count)" },

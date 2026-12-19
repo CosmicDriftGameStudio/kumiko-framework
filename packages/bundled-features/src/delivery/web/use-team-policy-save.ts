@@ -126,7 +126,9 @@ export function useTeamPolicySave({
     }
     toast({
       title: t("delivery.team.resetToAllDone", { role: roleLabel(role), count: memberCount }),
-      action: { label: t("delivery.settings.undo"), onSelect: () => void undo(category) },
+      ...(memberCount > 0 && {
+        action: { label: t("delivery.settings.undo"), onSelect: () => void undo(category) },
+      }),
       durationMs: UNDO_WINDOW_MS,
     });
     return true;

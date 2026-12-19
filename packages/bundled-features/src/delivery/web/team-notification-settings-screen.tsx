@@ -131,7 +131,7 @@ function TeamBody({
           : t("delivery.team.introRole", { role: roleLabel(data.role) })}
       </Text>
 
-      {data.roles.length > 1 && (
+      {(data.roles.length > 1 || data.role !== "" || data.roles.some((r) => r.hasOwnDefault)) && (
         <RoleSelector data={data} role={data.role} onChange={onRoleChange} />
       )}
 
@@ -223,6 +223,7 @@ function TeamRowCanChange({
   mode,
   locked,
   busy,
+  frozen,
   onSave,
   onResetToAll,
 }: {
@@ -231,6 +232,7 @@ function TeamRowCanChange({
   readonly mode: DeliveryMode;
   readonly locked: boolean;
   readonly busy: boolean;
+  readonly frozen: boolean;
   readonly onResetToAll: (category: TeamSettingsCategory) => Promise<boolean>;
   readonly onSave: (
     category: TeamSettingsCategory,
@@ -256,7 +258,7 @@ function TeamRowCanChange({
             id={`team-${category.category}-change`}
             name={`team-${category.category}-change`}
             value={!locked}
-            disabled={busy || category.lockedForAll}
+            disabled={busy || category.lockedForAll || frozen}
             onChange={(allow) => void onSave(category, mode, !allow)}
           />
         </Field>
@@ -315,6 +317,8 @@ function TeamRow({
       (candidate !== "collected" || category.collectedPossible),
   );
   const columnEmail = t("delivery.settings.columnEmail");
+  // Writing a default for a role nobody holds is refused, so only removing it stays possible.
+  const nobodyInRole = role !== "" && memberCount === 0;
   return (
     <TableRow grid={TEAM_GRID}>
       <TeamRowTopic category={category} memberCount={memberCount} role={role} locked={locked} />
@@ -332,7 +336,7 @@ function TeamRow({
               name={`team-${category.category}-email`}
               display="dropdown"
               value={mode}
-              disabled={busy || lockedForAll}
+              disabled={busy || lockedForAll || nobodyInRole}
               options={modes.map((candidate) => ({
                 value: candidate,
                 label: modeLabel(candidate),
@@ -350,6 +354,7 @@ function TeamRow({
         mode={mode}
         locked={locked}
         busy={busy}
+        frozen={nobodyInRole}
         onSave={onSave}
         onResetToAll={onResetToAll}
       />

@@ -1,13 +1,9 @@
 import { type DbRunner, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../delivery/index.ts";
 import { inactiveTenantIds } from "./audience.ts";
-import {
-  broadcastKeyPrefix,
-  type PersonResult,
-  RecipientState,
-  WITHDRAWN_ERROR,
-} from "./constants.ts";
-import { isEnded } from "./rules.ts";
+import { broadcastKeyPrefix, type PersonResult, RecipientState } from "./constants.ts";
+import { isEnded, isFinished } from "./rules.ts";
+import { skipMeaningOf } from "./skip-reasons.ts";
 import {
   type BroadcastRecipientRow,
   type BroadcastRow,
@@ -51,30 +47,43 @@ function bestMailPerUser(attempts: readonly AttemptRow[]): Map<string, AttemptRo
   return mailByUser;
 }
 
-function waitingResult(flags: { closed: boolean; ended: boolean }): PersonResult {
-  if (flags.closed) return "not-reached";
+type ResultFlags = { closed: boolean; ended: boolean; finished: boolean };
+
+// A finished broadcast does not hand over any more, so whoever still waits was not reached.
+function waitingResult(flags: ResultFlags): PersonResult {
+  if (flags.closed || flags.finished) return "not-reached";
   return flags.ended ? "stopped" : "waiting";
 }
 
-export function mailResultOf(mail: AttemptRow, ended: boolean): PersonResult {
+export function mailResultOf(
+  mail: AttemptRow,
+  flags: Pick<ResultFlags, "ended" | "finished">,
+): PersonResult {
   if (mail.status === DeliveryStatus.sent) return "sent";
   if (mail.status === DeliveryStatus.failed) return "bounced";
-  if (mail.status === DeliveryStatus.queued) return ended ? "stopped" : "on-the-way";
-  return mail.error === WITHDRAWN_ERROR ? "stopped" : "only-app";
+  if (mail.status === DeliveryStatus.queued) return flags.ended ? "stopped" : "on-the-way";
+  switch (skipMeaningOf(mail.error)) {
+    case "withdrawn":
+      return "stopped";
+    case "expired":
+      return "not-reached";
+    case "still-missing":
+      return waitingResult({ closed: false, ...flags });
+    case "final":
+      return "only-app";
+  }
 }
 
 function personResult(
   person: Pick<BroadcastRecipientRow, "state" | "settledResult">,
   mail: AttemptRow | undefined,
-  flags: { closed: boolean; ended: boolean },
+  flags: ResultFlags,
 ): PersonResult {
   if (mail?.status === DeliveryStatus.sent) return "sent";
   if (mail?.status === DeliveryStatus.failed) return "bounced";
   if (person.state === RecipientState.waiting) return waitingResult(flags);
   // Without a row in the log (pruned after its period) the copy taken before that counts.
-  return mail === undefined
-    ? (person.settledResult ?? "only-app")
-    : mailResultOf(mail, flags.ended);
+  return mail === undefined ? (person.settledResult ?? "only-app") : mailResultOf(mail, flags);
 }
 
 // The mail attempt that tells each person's story, per message and optionally for one tenant or person.
@@ -113,6 +122,7 @@ export async function frozenResultOf(
   const result = personResult(person, mailByUser.get(person.userId), {
     closed: false,
     ended: false,
+    finished: false,
   });
   return result === "on-the-way" ? "waiting" : result;
 }
@@ -126,7 +136,8 @@ function settledResult(frozen: PersonResult, ended: boolean): PersonResult {
 
 // Mail outcome per person from the delivery log: "sent" means handed to the mail provider, not
 // read or arrived. A person whose mail was skipped on their own choice only has the app entry; a mail
-// the stop dropped counts as stopped. Someone in a tenant closed after approval was not reached.
+// that only did not go out yet (limit, stopped channel, hold) is still open; a mail the stop dropped
+// counts as stopped. Someone in a tenant closed after approval was not reached.
 export async function loadResults(
   db: TenantDb,
   row: BroadcastRow,
@@ -147,6 +158,7 @@ export async function loadResults(
     tenantId: { in: [...new Set(people.map((person) => person.tenantId))] },
   });
   const ended = isEnded(row);
+  const finished = isFinished(row);
   const sums: Record<PersonResult, number> = {
     sent: 0,
     bounced: 0,
@@ -163,6 +175,7 @@ export async function loadResults(
         ? personResult(person, mailByUser.get(person.userId), {
             closed: closed.has(person.tenantId),
             ended,
+            finished,
           })
         : settledResult(person.result, ended);
     perUser.set(person.userId, result);

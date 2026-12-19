@@ -194,7 +194,8 @@ describe("a send job that runs twice", () => {
     transport.failNext = { message: "smtp down" };
     for (const job of jobs)
       await expect(deliverySendJob(job.payload, jobContext())).rejects.toThrow();
-    expect(await attemptOf(userId)).toMatchObject({ status: "failed", error: "send_failed" });
+    // The runner still retries: on its way with the reason, not failed.
+    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "send_failed" });
 
     await chooseCollected(userId);
     for (const job of jobs) await deliverySendJob(job.payload, jobContext());

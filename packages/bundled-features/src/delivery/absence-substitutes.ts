@@ -1,4 +1,4 @@
-import { type DbConnection, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
@@ -7,7 +7,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { tenantMembershipsTable } from "../tenant/index.ts";
 import { type AbsencePeriod, isAbsenceActive } from "./absence.ts";
 import { resolvePersonNames } from "./member-settings-data.ts";
-import { deliveryAbsencesTable } from "./tables.ts";
+import { deliveryAbsencesTable, deliveryAttemptsTable } from "./tables.ts";
 
 const TENANT_TIMEZONE_KEY = "tenant:config:timezone";
 
@@ -98,4 +98,26 @@ export async function resolveSubstituteCopies(args: {
     bySubstitute.set(absence.substituteUserId, entry);
   }
   return [...bySubstitute].map(([substituteUserId, entry]) => ({ substituteUserId, ...entry }));
+}
+
+// Ending a substitution also stops the copies already waiting for it; its regular end does not.
+export async function wasSubstitutionEnded(
+  db: DbConnection,
+  tenantId: TenantId,
+  deliveryAttemptId: string,
+  queuedAtEpochMs: number,
+): Promise<boolean> {
+  const attempt = await fetchOne<{ recipientId: string | null; onBehalfOfUserId: string | null }>(
+    db,
+    deliveryAttemptsTable,
+    { id: deliveryAttemptId },
+  );
+  if (attempt?.onBehalfOfUserId == null || attempt.recipientId === null) return false;
+  const ended = await fetchOne<{ id: string }>(db, deliveryAbsencesTable, {
+    tenantId,
+    userId: attempt.onBehalfOfUserId,
+    substituteUserId: attempt.recipientId,
+    cancelledAt: { gt: Temporal.Instant.fromEpochMilliseconds(queuedAtEpochMs) },
+  });
+  return ended !== undefined;
 }

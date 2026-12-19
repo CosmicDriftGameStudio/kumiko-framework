@@ -5,7 +5,7 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.subline": "Email to {name}, {when}",
   "delivery.proof.section.send": "Delivery proof",
   "delivery.proof.section.known": "What we know",
-  "delivery.proof.field.tenant": "Property management",
+  "delivery.proof.field.tenant": "Workspace",
   "delivery.proof.field.kind": "Kind of message",
   "delivery.proof.field.address": "Address",
   "delivery.proof.field.when": "Date and time",

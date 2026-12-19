@@ -70,8 +70,8 @@ const resolver = {
   subscribe: () => () => {},
 };
 
-function renderRow(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAction = action) {
-  return render(
+function rowTree(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAction = action) {
+  return (
     <LocaleProvider resolver={resolver}>
       <DispatcherProvider
         dispatcher={createMockDispatcher({
@@ -82,8 +82,12 @@ function renderRow(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAct
           <ConfigEditActionRow action={shown} dirty={dirty} />
         </PrimitivesProvider>
       </DispatcherProvider>
-    </LocaleProvider>,
+    </LocaleProvider>
   );
+}
+
+function renderRow(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAction = action) {
+  return render(rowTree(dirty, write, shown));
 }
 
 describe("ConfigEditActionRow", () => {
@@ -100,6 +104,22 @@ describe("ConfigEditActionRow", () => {
       ),
     );
     expect(write.mock.calls).toEqual([["helpdesk:write:send-test", {}]]);
+  });
+
+  test("editing the form clears the outcome, and it does not come back after saving", async () => {
+    const write = mock<MockWriteHandler>(async (..._args: unknown[]) => ({
+      isSuccess: true,
+      data: {},
+    }));
+    const view = renderRow(false, write);
+    fireEvent.click(view.getByTestId("config-edit-action-send-test-button"));
+    await waitFor(() =>
+      expect(view.queryByTestId("config-edit-action-send-test-outcome")).not.toBeNull(),
+    );
+    view.rerender(rowTree(true, write));
+    expect(view.queryByTestId("config-edit-action-send-test-outcome")).toBeNull();
+    view.rerender(rowTree(false, write));
+    expect(view.queryByTestId("config-edit-action-send-test-outcome")).toBeNull();
   });
 
   test("a value in the handler's result picks the longer message and fills it in", async () => {

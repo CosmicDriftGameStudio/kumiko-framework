@@ -244,7 +244,9 @@ describe("the proof of a mandatory mail", () => {
     });
 
     for (const job of jobs) {
-      await expect(deliverySendJob(job.payload, jobContext(brokenCipher))).rejects.toThrow();
+      await expect(
+        deliverySendJob(job.payload, { ...jobContext(brokenCipher), finalAttempt: true }),
+      ).rejects.toThrow();
     }
 
     expect(mailsTo(userId)).toHaveLength(0);

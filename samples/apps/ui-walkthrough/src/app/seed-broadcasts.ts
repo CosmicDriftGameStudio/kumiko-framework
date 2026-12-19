@@ -208,11 +208,7 @@ export const seedBroadcasts: SeedFn = async (stack) => {
     );
     await submit(stopped);
     await approve(stopped);
-    await write(
-      BroadcastHandlers.stop,
-      { id: stopped, version: (await detail(stopped)).version, reason: STOP_REASON },
-      second,
-    );
+    await write(BroadcastHandlers.stop, { id: stopped, reason: STOP_REASON }, second);
 
     const sent = await create(
       SENT_SUBJECT,

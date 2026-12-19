@@ -84,14 +84,11 @@ export const BroadcastErrors = {
 } as const;
 
 // Probe sends per person and hour.
-// Error code the delivery writes on an attempt a stop dropped; any other skip reason is the person's own choice.
-export const WITHDRAWN_ERROR = "withdrawn";
-
 export const PROBE_LIMIT_PER_HOUR = 10;
 // Probes use their own key space: the real prefix `broadcast:` belongs to the real send and its sums.
 export const PROBE_SUBJECT_KEY_PREFIX = "broadcast-probe:";
 
-// Recipients handed to the delivery per run of one tenant, and the pause between state re-reads.
+// Recipients handed to the delivery per run of one tenant.
 export const SEND_BATCH_SIZE = 500;
 
 export const BROADCAST_OPERATOR_NEWS_CATEGORY = "operator-news" as const;
@@ -108,12 +105,16 @@ export function broadcastSubjectKey(broadcastId: string, round: number): string 
   return `${broadcastKeyPrefix(broadcastId)}${round}`;
 }
 
+// The key of a hand-over that only owes the mail differs from the first one: the first one stays
+// claimed once the app entry went out, so reusing it would drop the mail as a duplicate.
 export function broadcastIdempotencyKey(
   broadcastId: string,
   userId: string,
   round: number,
+  mailOnly: boolean,
 ): string {
-  return `${BROADCAST_SUBJECT_PREFIX}${broadcastId}:${userId}:${round}`;
+  const key = `${BROADCAST_SUBJECT_PREFIX}${broadcastId}:${userId}:${round}`;
+  return mailOnly ? `${key}:mail` : key;
 }
 
 export function broadcastScreenQn(screenId: string): string {

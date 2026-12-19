@@ -59,6 +59,7 @@ export const probe = defineFeature("collected-probe", (r) => {
       category: "deadlines",
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: 24 * 60,
+      substitute: true,
     },
   });
   r.notification({
@@ -120,6 +121,7 @@ export const probe = defineFeature("collected-probe", (r) => {
       category: "deadlines",
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: 24 * 60,
+      substitute: true,
     },
     templates: {
       email: () => ({}),

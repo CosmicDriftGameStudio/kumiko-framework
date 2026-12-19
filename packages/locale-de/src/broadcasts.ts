@@ -138,7 +138,7 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
     "Endgültig beenden? Wer die Nachricht noch nicht hat, bekommt sie dann nicht mehr. Das lässt sich nicht rückgängig machen.",
   "broadcasts.remove.confirm": "Diesen Entwurf löschen?",
   "broadcasts.submit.needsSecondAdmin":
-    "Es gibt nur eine Betreiberperson. Zum Freigeben braucht es eine zweite, darum lässt sich das noch nicht verschicken.",
+    "Freigeben kann nur jemand, der den Text weder geschrieben noch geändert hat. So jemand fehlt gerade, darum lässt sich das noch nicht verschicken.",
   "broadcasts.count.frozen": "{n} Personen (bei der Freigabe geprüft)",
   "broadcasts.count.now": "{n} Personen (aktueller Stand)",
   "broadcasts.who.count": "{n} Personen",

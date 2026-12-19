@@ -126,7 +126,7 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
     "Terminer définitivement ? Ceux qui n’ont pas encore le message ne le recevront plus. Impossible de revenir en arrière.",
   "broadcasts.remove.confirm": "Supprimer ce brouillon ?",
   "broadcasts.submit.needsSecondAdmin":
-    "Il n'y a qu'un seul opérateur. Une deuxième personne est nécessaire pour valider, l'envoi est donc impossible pour l'instant.",
+    "Seule une personne qui n'a ni rédigé ni modifié ce texte peut le valider. Personne n'est disponible pour l'instant, l'envoi est donc impossible.",
   "broadcasts.count.frozen": "{n} personnes (vérifié à la validation)",
   "broadcasts.count.now": "{n} personnes (chiffre actuel)",
   "broadcasts.who.count": "{n} personnes",

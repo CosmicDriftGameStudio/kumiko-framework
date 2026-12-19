@@ -170,7 +170,7 @@ describe("defaults per role", () => {
 
   type TeamView = {
     role: string;
-    roles: { role: string; count: number }[];
+    roles: { role: string; count: number; hasOwnDefault: boolean }[];
     categories: {
       category: string;
       effectiveMode: string;
@@ -187,7 +187,7 @@ describe("defaults per role", () => {
     await resetTestTables(stack.db, [tenantMembershipsTable]);
 
     const listed = await teamView("Praktikum");
-    expect(listed.roles).toEqual([{ role: "Praktikum", count: 0 }]);
+    expect(listed.roles).toEqual([{ role: "Praktikum", count: 0, hasOwnDefault: true }]);
     expect(listed.role).toBe("Praktikum");
     expect(listed.categories.find((entry) => entry.category === "deadlines")?.policy?.mode).toBe(
       "when-unread",

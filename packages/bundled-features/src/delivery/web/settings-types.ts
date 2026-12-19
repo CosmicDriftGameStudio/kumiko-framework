@@ -40,8 +40,12 @@ export type TeamNotificationSettingsResult = {
   readonly memberCount: number;
   /** The role the view is for; empty means the defaults for everyone. */
   readonly role: string;
-  /** Roles that at least one person holds here, with how many. */
-  readonly roles: readonly { readonly role: string; readonly count: number }[];
+  /** Roles that at least one person holds here or that have a stored default, with how many hold them. */
+  readonly roles: readonly {
+    readonly role: string;
+    readonly count: number;
+    readonly hasOwnDefault: boolean;
+  }[];
   /** The same fixed send times for everyone in the team; `nextAt` is the next send as an ISO instant. */
   readonly collectedMail: {
     readonly hours: readonly number[];

@@ -7,7 +7,7 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.subline": { en: "Email to {name}, {when}" },
   "delivery.proof.section.send": { en: "Delivery proof" },
   "delivery.proof.section.known": { en: "What we know" },
-  "delivery.proof.field.tenant": { en: "Property management" },
+  "delivery.proof.field.tenant": { en: "Workspace" },
   "delivery.proof.field.kind": { en: "Kind of message" },
   "delivery.proof.field.address": { en: "Address" },
   "delivery.proof.field.when": { en: "Date and time" },

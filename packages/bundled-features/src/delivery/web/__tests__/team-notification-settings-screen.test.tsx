@@ -373,8 +373,8 @@ describe("TeamNotificationSettingsScreen", () => {
       {
         role: "Intern",
         roles: [
-          { role: "Intern", count: 3 },
-          { role: "Manager", count: 1 },
+          { role: "Intern", count: 3, hasOwnDefault: true },
+          { role: "Manager", count: 1, hasOwnDefault: false },
         ],
       },
     );
@@ -388,6 +388,50 @@ describe("TeamNotificationSettingsScreen", () => {
       locked: false,
       role: "Intern",
     });
+  });
+
+  test("the role choice stays with one role that has its own default, and is left out without one", async () => {
+    const own = {
+      mode: "never",
+      locked: false,
+      setBy: { kind: "person", displayName: "Thomas Berger" },
+    } as const;
+    mount([category("digest", { policy: own })], undefined, 3, async () => {}, {
+      roles: [{ role: "Intern", count: 3, hasOwnDefault: true }],
+    });
+    await screen.findByText("Weekly summary");
+    expect(screen.queryByTestId("combobox-team-role")).not.toBeNull();
+  });
+
+  test("one role without its own default gets no role choice", async () => {
+    mount([category("digest")], undefined, 3, async () => {}, {
+      roles: [{ role: "Intern", count: 3, hasOwnDefault: false }],
+    });
+    await screen.findByText("Weekly summary");
+    expect(screen.queryByTestId("combobox-team-role")).toBeNull();
+  });
+
+  test("a role nobody holds can only be taken back: no undo, and mode and lock stay off", async () => {
+    const own = {
+      mode: "never",
+      locked: false,
+      setBy: { kind: "person", displayName: "Thomas Berger" },
+    } as const;
+    const { writes, user } = mount(
+      [category("digest", { policy: own })],
+      undefined,
+      0,
+      async () => {},
+      {
+        role: "Intern",
+        roles: [{ role: "Intern", count: 0, hasOwnDefault: true }],
+      },
+    );
+    await screen.findByText("Weekly summary");
+    expect(screen.getByTestId("combobox-team-digest-email")).toHaveProperty("disabled", true);
+    await user.click(screen.getByRole("button", { name: "Same as for everyone" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   describe("together in one email", () => {

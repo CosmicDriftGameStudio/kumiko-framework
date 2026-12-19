@@ -56,6 +56,7 @@ import { supportsCollected } from "../notification-catalog.ts";
 import { catalogCategories } from "../notification-settings-view.ts";
 import { notificationPolicyTenantDestroyHook } from "../policy-tenant-destroy.ts";
 import {
+  deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
   notificationAddressBlocksTable,
@@ -1350,6 +1351,54 @@ describe("a type with its own email template", () => {
     const html = await mailOf(NO_TITLE, "Contract 8", "Secret 99 EUR");
     expect(html).toContain("Deadlines");
     expect(html).not.toContain("Secret 99 EUR");
+  });
+});
+
+describe("a substitution while the copy waits", () => {
+  const leader = () => createTestUser({ id: 9100, tenantId, roles: ["TenantAdmin"] });
+
+  async function substituteOf(): Promise<{ readonly anna: string; readonly ben: string }> {
+    const anna = await member();
+    const ben = await member();
+    setSystemTime(QUEUED_AT);
+    await stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: anna, substituteUserId: ben, startsOn: "2026-06-10", endsOn: "2026-06-30" },
+      leader(),
+    );
+    return { anna, ben };
+  }
+
+  test("ending it drops the copy that already waits, not the original", async () => {
+    const { anna, ben } = await substituteOf();
+    await queueItem(anna, { title: "Approve the budget" });
+    expect(await waiting(ben)).toHaveLength(1);
+
+    setSystemTime(new Date(QUEUED_AT.getTime() + 60 * 60_000));
+    const [absence] = await selectMany<{ id: string }>(stack.db, deliveryAbsencesTable, {
+      tenantId,
+      userId: anna,
+    });
+    await stack.http.writeOk(DeliveryHandlers.endAbsence, { id: absence?.id }, leader());
+    transport.sent.length = 0;
+    await runCollection();
+
+    expect(mailsTo(ben)).toHaveLength(0);
+    expect(await waiting(ben)).toHaveLength(0);
+    const [row] = await attemptsOf(ben, DEADLINE);
+    expect(`${row?.status}:${row?.error}`).toBe("skipped:withdrawn");
+    expect(mailsTo(anna)).toHaveLength(1);
+  });
+
+  test("a mail template without a title still tells the substitute who the copy is for", async () => {
+    const { anna, ben } = await substituteOf();
+    await queueItem(anna, { type: NO_TITLE });
+    transport.sent.length = 0;
+    await runCollection();
+
+    const html = mailsTo(ben)[0]?.html ?? "";
+    expect(html).toContain("Substitute for Collected");
+    expect(html).toContain(": Deadlines");
   });
 });
 
