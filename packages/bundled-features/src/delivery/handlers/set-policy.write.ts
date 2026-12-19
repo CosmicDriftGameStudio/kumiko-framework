@@ -2,6 +2,7 @@ import {
   access,
   defineWriteHandler,
   type NotificationCatalogEntry,
+  type Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { DELIVERY_MODES, type DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
@@ -13,19 +14,23 @@ import {
   isChannelAllowedByCatalog,
   isMemberEntry,
   supportsCollected,
-  supportsWhenUnread,
 } from "../notification-catalog.ts";
+import { canWaitForRead } from "../notification-settings-view.ts";
 import { roleCountsOfTenant } from "../team-roles.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
 function modeProblemOf(
+  registry: Registry,
   mode: DeliveryMode | null,
   entries: readonly NotificationCatalogEntry[],
   channel: string,
   collectedHours: ReturnType<typeof collectedMailHoursOf>,
 ): "whenUnreadNotPossible" | "collectedNotPossible" | undefined {
-  if (mode === "when-unread" && !entries.every((entry) => supportsWhenUnread(entry, channel))) {
+  if (
+    mode === "when-unread" &&
+    !entries.every((entry) => canWaitForRead(registry, entry, channel))
+  ) {
     return "whenUnreadNotPossible";
   }
   const collects = (entry: NotificationCatalogEntry) =>
@@ -81,7 +86,7 @@ export const setPolicyWrite = defineWriteHandler({
         { channel },
       );
     }
-    const modeProblem = modeProblemOf(mode, entries, channel, collectedHours);
+    const modeProblem = modeProblemOf(ctx.registry, mode, entries, channel, collectedHours);
     if (modeProblem !== undefined) {
       return unprocessable(DeliveryErrors[modeProblem], `delivery.errors.${modeProblem}`);
     }

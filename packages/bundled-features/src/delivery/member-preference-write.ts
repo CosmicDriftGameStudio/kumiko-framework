@@ -23,9 +23,9 @@ import {
   isSettingsEntryFor,
   kindOfCategory,
   supportsCollected,
-  supportsWhenUnread,
   teamDefaultFor,
 } from "./notification-catalog.ts";
+import { canWaitForRead } from "./notification-settings-view.ts";
 import { currentNotificationType } from "./notification-type-aliases.ts";
 import { notificationPreferencesTable } from "./tables.ts";
 import { namesInCategory, writeChoices } from "./unsubscribe-category.ts";
@@ -129,7 +129,7 @@ export function prepareMemberPreference(
   const entries = entriesDecidingMode(registry, notificationType, isOperator);
   if (
     requested === "when-unread" &&
-    !allSupport(entries, (entry) => supportsWhenUnread(entry, channel))
+    !allSupport(entries, (entry) => canWaitForRead(registry, entry, channel))
   ) {
     return unprocessable(
       DeliveryErrors.whenUnreadNotPossible,

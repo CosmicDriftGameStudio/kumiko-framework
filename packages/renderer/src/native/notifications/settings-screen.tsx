@@ -156,7 +156,6 @@ function SettingsBody({
       <ChoiceRoute
         category={choiceCategory}
         cell={cell}
-        appHasInbox={data.appHasInbox !== false}
         collectedHours={data.collectedMail.hours}
         onBack={() => setPage({ kind: "main" })}
         onPick={(mode) => {
@@ -386,14 +385,12 @@ function PushGroup({
 function ChoiceRoute({
   category,
   cell,
-  appHasInbox,
   collectedHours,
   onBack,
   onPick,
 }: {
   readonly category: SettingsCategory;
   readonly cell: CellOf;
-  readonly appHasInbox: boolean;
   readonly collectedHours: readonly number[];
   readonly onBack: () => void;
   readonly onPick: (mode: DeliveryMode) => void;
@@ -414,7 +411,6 @@ function ChoiceRoute({
               ? "off"
               : "on"
         }
-        appHasInbox={appHasInbox}
         collectedHours={collectedHours}
         busy={mail.busy}
         onPick={onPick}

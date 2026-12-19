@@ -26,7 +26,6 @@ export function MailChoicePage({
   entries,
   view,
   pushState,
-  appHasInbox,
   collectedHours,
   busy,
   onPick,
@@ -35,7 +34,6 @@ export function MailChoicePage({
   readonly entries: readonly CellEntry[];
   readonly view: CellView;
   readonly pushState: PushState;
-  readonly appHasInbox: boolean;
   /** Hours of the day (0 to 23) at which the collected mail goes out. */
   readonly collectedHours: readonly number[];
   readonly busy: boolean;
@@ -59,7 +57,7 @@ export function MailChoicePage({
         times: collectedTimesText(collectedHours, locale, t),
       });
     }
-    return t(neverMailHintKey(category, pushState, appHasInbox));
+    return t(neverMailHintKey(category, pushState));
   };
   // Under a fixed default the weaker options stay in the list, locked, so the person sees why.
   const options = DELIVERY_MODES.filter(

@@ -181,16 +181,12 @@ export type PushState = "off" | "on" | "none";
 const CHANNELS_NAMED_IN_HINT: readonly string[] = [EMAIL_CHANNEL, PUSH_CHANNEL, IN_APP_CHANNEL];
 
 /** What choosing Never for the mail means. Only ways this category really uses are named; with one the text does not know (a chat channel) it stays with "No email". */
-export function neverMailHintKey(
-  category: SettingsCategory,
-  pushState: PushState,
-  appHasInbox: boolean,
-): string {
+export function neverMailHintKey(category: SettingsCategory, pushState: PushState): string {
   if (pushState === "on") return "delivery.settings.modeHint.neverPushOn";
   if (category.channels.some((channel) => !CHANNELS_NAMED_IN_HINT.includes(channel))) {
     return "delivery.settings.modeHint.neverMailOnly";
   }
-  const isInInbox = appHasInbox && hasChannel(category, IN_APP_CHANNEL);
+  const isInInbox = hasChannel(category, IN_APP_CHANNEL);
   if (pushState === "off") {
     return isInInbox
       ? "delivery.settings.modeHint.neverPushOff"
@@ -201,11 +197,12 @@ export function neverMailHintKey(
     : "delivery.settings.modeHint.neverNowhere";
 }
 
-// Mail-only categories and marketing by mail are plain mail switches; everything with another channel is a row with a switch per channel.
+// Mail-only categories and marketing by mail are plain mail switches; everything with another channel, or a mail that can be collected, is a row with a choice per channel.
 export function isInstantCategory(category: SettingsCategory): boolean {
   return (
-    category.channels.some((channel) => channel !== EMAIL_CHANNEL) &&
-    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL))
+    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL)) &&
+    (category.channels.some((channel) => channel !== EMAIL_CHANNEL) ||
+      category.collectedChannels.includes(EMAIL_CHANNEL))
   );
 }
 

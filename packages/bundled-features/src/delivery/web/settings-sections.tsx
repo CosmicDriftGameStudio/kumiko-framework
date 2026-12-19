@@ -116,13 +116,11 @@ export function InstantSection({
   categories,
   context,
   collectedTimes,
-  appHasInbox,
   onSave,
 }: {
   readonly categories: readonly SettingsCategory[];
   readonly context: CellContext;
   readonly collectedTimes: string;
-  readonly appHasInbox: boolean;
   readonly onSave: SaveChoice;
 }): ReactNode {
   const t = useTranslation();
@@ -180,7 +178,7 @@ export function InstantSection({
                   whenUnreadPossible={category.whenUnreadChannels.includes(DeliveryChannels.email)}
                   collectedPossible={category.collectedChannels.includes(DeliveryChannels.email)}
                   collectedTimes={collectedTimes}
-                  neverHintKey={neverMailHintKey(category, pushState, appHasInbox)}
+                  neverHintKey={neverMailHintKey(category, pushState)}
                   busy={mail.busy}
                   onChange={(mode) => void onSave(category, DeliveryChannels.email, mode)}
                 />

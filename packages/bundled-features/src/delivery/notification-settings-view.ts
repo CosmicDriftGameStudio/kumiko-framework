@@ -30,6 +30,15 @@ export type CatalogCategoryInfo = {
   readonly rings: boolean;
 };
 
+// "Only if unread" needs a list in the app where the message can be read.
+export function canWaitForRead(
+  registry: Registry,
+  entry: NotificationCatalogEntry,
+  channel: string,
+): boolean {
+  return supportsWhenUnread(entry, channel) && appHasChannel(registry, IN_APP_CHANNEL_NAME);
+}
+
 // Categories in the order the catalog registered them; one category belongs to one kind.
 export function catalogCategories(
   registry: Registry,
@@ -56,7 +65,7 @@ export function catalogCategories(
         notifications,
         channels,
         whenUnreadChannels: channels.filter((channel) =>
-          notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
+          notifications.every(({ entry }) => canWaitForRead(registry, entry, channel)),
         ),
         collectedChannels: channels.filter((channel) =>
           notifications.every(({ entry }) => supportsCollected(entry, channel, collectedHours)),

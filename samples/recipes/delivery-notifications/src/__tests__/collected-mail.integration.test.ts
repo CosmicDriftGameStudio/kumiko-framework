@@ -55,11 +55,13 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { DEADLINE_NEAR, deadlineFeature } from "../deadlines";
+import { DEADLINE_NEAR, DEADLINE_SCREEN, deadlineFeature } from "../deadlines";
 
 const TENANT = testTenantId(1);
 const COLLECTED_MAIL = qn("delivery", QnTypes.notify, "collected-mail");
 const COLLECTED_MAIL_JOB = qn("delivery", QnTypes.job, "collected-mail");
+
+const DEADLINE_NAMES = new Map([["d-water", "Unit 4, Lime Street"]]);
 
 const emailTransport = createInMemoryTransport();
 const cipher = createTestEnvelopeCipher();
@@ -82,7 +84,13 @@ beforeAll(async () => {
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
+      createDeliveryFeature({
+        notificationLinkFor: ({ screenId, entityId }) =>
+          screenId === DEADLINE_SCREEN
+            ? `https://app.example.com/deadline?id=${entityId}`
+            : undefined,
+        notificationSubjectFor: ({ entityId }) => DEADLINE_NAMES.get(entityId ?? ""),
+      }),
       createChannelInAppFeature(),
       createChannelEmailFeature({
         transport: emailTransport,
@@ -152,10 +160,14 @@ const attemptsOf = (notificationType: string) =>
     channel: "email",
   });
 
-async function remind(title: string, priority: "critical" | "normal"): Promise<void> {
+async function remind(
+  title: string,
+  priority: "critical" | "normal",
+  deadlineId = "d-other",
+): Promise<void> {
   await stack.http.writeOk(
     "deadline-desk:write:deadline:remind",
-    { userId: personId, title, body: `${title}, please act`, priority },
+    { userId: personId, deadlineId, title, body: `${title}, please act`, priority },
     admin,
   );
 }
@@ -170,11 +182,26 @@ describe("collected mail", () => {
 
     await remind("Renew the lease", "normal");
     await remind("Approve the invoice", "normal");
-    await remind("Water damage in unit 4", "critical");
+    await remind("Water damage in unit 4", "critical", "d-water");
 
     // 1. critical: one mail now, alone
     await waitFor(() => emailTransport.sent.length === 1);
     expect(emailTransport.sent[0]?.html).toContain("Water damage in unit 4");
+    // it opens its record in the app, and the log names what it concerns
+    expect(emailTransport.sent[0]?.html).toContain(
+      'href="https://app.example.com/deadline?id=d-water"',
+    );
+    await waitFor(async () => {
+      const log = await stack.http.queryOk<{
+        rows: readonly { channel: string; status: string; notes: unknown }[];
+      }>("delivery:query:log", {}, admin);
+      return log.rows.some(
+        (row) =>
+          row.channel === "email" &&
+          row.status === "sent" &&
+          JSON.stringify(row.notes ?? null).includes("Unit 4, Lime Street"),
+      );
+    });
     // the other two wait in the queue instead of being mailed
     await waitFor(async () => {
       const waiting = await selectMany(stack.db, deliveryCollectedItemsTable, {

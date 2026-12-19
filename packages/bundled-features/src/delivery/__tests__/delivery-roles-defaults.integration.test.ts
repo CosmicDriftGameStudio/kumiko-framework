@@ -31,7 +31,7 @@ const otherTenantId = testTenantId(852);
 const lead = createTestUser({ id: 8501, tenantId, roles: ["TenantAdmin"] });
 const plainMember = createTestUser({ id: 8502, tenantId, roles: ["Member"] });
 const otherLead = createTestUser({ id: 8503, tenantId: otherTenantId, roles: ["TenantAdmin"] });
-// A notice with mail next to the app list, so the lead may choose "only when unread" for it.
+// The catalog allows the app list, but this app does not mount it: nothing can be read there.
 const probe = defineFeature("roles-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.translations({
@@ -98,7 +98,7 @@ const SET_POLICY = "delivery:write:set-policy";
 const rolePolicy = (role: string) => ({
   category: "deadlines",
   channel: "email",
-  mode: "when-unread",
+  mode: "never",
   locked: false,
   role,
 });
@@ -144,7 +144,7 @@ describe("defaults per role", () => {
       tenantId,
       [intern, clerk],
     );
-    expect(read.get(intern)?.map((row) => row.mode)).toEqual(["when-unread"]);
+    expect(read.get(intern)?.map((row) => row.mode)).toEqual(["never"]);
     expect(read.get(clerk) ?? []).toHaveLength(0);
   });
 
@@ -157,7 +157,7 @@ describe("defaults per role", () => {
       tenantId,
       [newcomer],
     );
-    expect(read.get(newcomer)?.[0]?.mode).toBe("when-unread");
+    expect(read.get(newcomer)?.[0]?.mode).toBe("never");
   });
 
   test("the team screen lists only roles that occur, with how many people hold them", async () => {
@@ -195,7 +195,7 @@ describe("defaults per role", () => {
     expect(listed.roles).toEqual([{ role: "Praktikum", count: 0, hasOwnDefault: true }]);
     expect(listed.role).toBe("Praktikum");
     expect(listed.categories.find((entry) => entry.category === "deadlines")?.policy?.mode).toBe(
-      "when-unread",
+      "never",
     );
 
     const removal = await stack.http.write(
@@ -222,5 +222,34 @@ describe("defaults per role", () => {
     expect(deadlines?.lockedForAll).toBe(true);
     expect(deadlines?.policy?.mode).toBe("never");
     expect(deadlines?.effectiveMode).toBe("immediate");
+  });
+});
+
+describe("an app without the list in the app", () => {
+  test("only if unread is neither offered nor accepted", async () => {
+    const member = createTestUser({
+      id: await newMember(["Member"]),
+      tenantId,
+      roles: ["Member"],
+    });
+    const offered = await stack.http.queryOk<{
+      categories: { category: string; whenUnreadChannels: string[] }[];
+    }>("delivery:query:notification-settings", {}, member);
+    expect(
+      offered.categories.find((entry) => entry.category === "deadlines")?.whenUnreadChannels,
+    ).toEqual([]);
+
+    const own = await stack.http.writeErr(
+      "delivery:write:set-preference",
+      { notificationType: "category:deadlines", channel: "email", mode: "when-unread" },
+      member,
+    );
+    expect(JSON.stringify(own)).toContain(DeliveryErrors.whenUnreadNotPossible);
+    const team = await stack.http.writeErr(
+      SET_POLICY,
+      { ...rolePolicy(""), mode: "when-unread" },
+      lead,
+    );
+    expect(JSON.stringify(team)).toContain(DeliveryErrors.whenUnreadNotPossible);
   });
 });

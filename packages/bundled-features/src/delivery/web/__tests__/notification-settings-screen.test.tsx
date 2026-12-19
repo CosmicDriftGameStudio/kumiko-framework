@@ -109,22 +109,19 @@ function fakeServer(options: {
     })),
   });
 
+  // Like the server: only channels the app has.
+  const instantChannels = [
+    ...(options.appHasInbox === false ? [] : ["inApp"]),
+    ...(options.withPush === false ? [] : ["push"]),
+    "email",
+  ];
+
   const query = (): NotificationSettingsResult => ({
     currentTenantId: BERGER.tenantId,
     tenants: options.tenants,
     categories: [
-      category(
-        "action",
-        "notice",
-        options.withPush === false ? ["inApp", "email"] : ["inApp", "push", "email"],
-        ["email"],
-      ),
-      category(
-        "reminder",
-        "notice",
-        options.withPush === false ? ["inApp", "email"] : ["inApp", "push", "email"],
-        ["email"],
-      ),
+      category("action", "notice", instantChannels, ["email"]),
+      category("reminder", "notice", instantChannels, ["email"]),
       category("briefing", "notice", ["email"], []),
       category("tips", "marketing", ["email"], []),
     ],
@@ -632,7 +629,13 @@ describe("NotificationSettingsScreen", () => {
 
   test("without list and phone the intro names only email and the Never hint promises no app", async () => {
     const user = mount(
-      fakeServer({ tenants: [BERGER], seeds: {}, appHasInbox: false, withPush: false }),
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {},
+        appHasInbox: false,
+        withPush: false,
+        collected: ["action"],
+      }),
     );
     await screen.findByText("Here you decide what comes by email.");
     await user.click(await screen.findByTestId("combobox-notification-action-email"));

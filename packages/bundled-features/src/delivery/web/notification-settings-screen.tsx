@@ -206,7 +206,6 @@ function SettingsBody({
           categories={instant}
           context={context}
           collectedTimes={collectedTimes}
-          appHasInbox={appHasInbox}
           onSave={save}
         />
       )}
