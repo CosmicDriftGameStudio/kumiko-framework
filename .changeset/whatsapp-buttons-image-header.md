@@ -6,7 +6,7 @@
 
 <!-- kumiko-changes
 feature: channel-whatsapp
-type: feature
+type: improvement
 title: Reply-button messages with an image
 detail: A message with reply buttons could not carry a picture, so apps sent a bare link or a second message. sendButtons now accepts headerImageLink (https, JPEG or PNG) and Meta shows the image above the text in the same bubble.
 migration: None.
