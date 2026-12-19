@@ -491,11 +491,9 @@ export type InputProps =
              *  without a group stay ungrouped and come before all groups. Options
              *  with description or group never render as a segmented control. */
             readonly group?: string;
-            /** Not choosable and visibly muted. A disabled option that is the
-             *  current `value` stays displayed as the selection. */
+            /** Not choosable and visibly muted. A disabled option that is the current `value` stays displayed as the selection. */
             readonly disabled?: boolean;
-            /** Right-aligned text at the top of a `radioVariant="card"` card (e.g. a
-             *  price); ignored by the other presentations. Ready text, not an i18n key. */
+            /** Right-aligned text at the top of a `radioVariant="card"` card (e.g. a price); ignored by the other presentations. Ready text, not an i18n key. */
             readonly aside?: string;
           }[];
       readonly disabled?: boolean;

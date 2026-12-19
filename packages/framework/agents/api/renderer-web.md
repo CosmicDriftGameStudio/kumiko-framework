@@ -1041,6 +1041,7 @@ type InputProps =
     hasError?: boolean;
     radioVariant?: "list" | "card"; // `"card"` renders the radio group as bordered cards with label plus optional description per option, always as radio group regardless of `display`.
     display?: "radio" | "dropdown"; // Requested presentation.
+    searchable?: boolean; // `false` hides the search field of the dropdown list, ignores typing and lets the list use the room the window has; for a short fixed list.
     optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>; // Tone per option value: colors the selected radio segment; cards show it as a dot.
     emptyLabel?: string;
   }

@@ -247,7 +247,7 @@ describe("TeamNotificationSettingsScreen", () => {
     expect(screen.queryByTestId("combobox-team-digest-email")).toBeNull();
     const toggle = screen.getByRole("switch", { name: "Weekly summary: Email" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText(/Whoever chose “On” keeps it\./)).toBeTruthy();
+    screen.getByText(/Whoever chose “On” keeps it\./);
 
     await user.click(toggle);
     await waitFor(() => expect(writes).toHaveLength(1));
@@ -296,7 +296,7 @@ describe("TeamNotificationSettingsScreen", () => {
       }),
     ]);
     await screen.findByTestId("combobox-team-digest-email");
-    expect(screen.getByText(/Whoever chose “Immediately” keeps it\./)).toBeTruthy();
+    screen.getByText(/Whoever chose “Immediately” keeps it\./);
   });
 
   test("a row stays locked until it shows the saved value, so a quick second click cannot undo the first", async () => {

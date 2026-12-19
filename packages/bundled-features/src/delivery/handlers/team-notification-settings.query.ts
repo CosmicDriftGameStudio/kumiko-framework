@@ -79,6 +79,48 @@ function deviatingPeopleOf(args: {
   return deviating;
 }
 
+type FoundCategory = {
+  readonly category: string;
+  readonly kind: "notice" | "alarm";
+  readonly defaultMode: TeamSettingsCategory["defaultMode"];
+  readonly info: CategoryInfo;
+  readonly policy: NotificationPolicyRow | undefined;
+  readonly lockedForAll: boolean;
+  readonly teamMode: TeamSettingsCategory["defaultMode"];
+  readonly deviating: readonly Omit<TeamSettingsPerson, "displayName">[];
+};
+
+function settingsCategoryOf(
+  item: FoundCategory,
+  names: Awaited<ReturnType<typeof resolvePersonNames>>,
+): TeamSettingsCategory {
+  const people = item.deviating.slice(0, MAX_NAMED_PEOPLE).flatMap((person) => {
+    const name = names.get(person.userId);
+    return name?.kind === "person" ? [{ ...person, displayName: name.displayName }] : [];
+  });
+  return {
+    category: item.category,
+    kind: item.kind,
+    defaultMode: item.defaultMode,
+    labelKey: `delivery.category.${item.category}.label`,
+    hintKey: `delivery.category.${item.category}.hint`,
+    whenUnreadPossible: item.info.whenUnreadChannels.includes(EMAIL_CHANNEL_NAME),
+    collectedPossible: item.info.collectedChannels.includes(EMAIL_CHANNEL_NAME),
+    plainSwitch: !isInstantCategory(item.info),
+    policy:
+      item.policy === undefined
+        ? null
+        : {
+            mode: item.policy.mode,
+            locked: item.policy.locked,
+            setBy: setterOf(names, item.policy.setByUserId),
+          },
+    lockedForAll: item.lockedForAll,
+    effectiveMode: item.teamMode,
+    deviating: { total: item.deviating.length, people },
+  };
+}
+
 export const teamNotificationSettingsQuery = defineQueryHandler({
   name: "team-notification-settings",
   schema: z.object({
@@ -131,16 +173,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       rowsByMember.set(row.userId, [...(rowsByMember.get(row.userId) ?? []), row]);
     }
 
-    const found: {
-      category: string;
-      kind: "notice" | "alarm";
-      defaultMode: TeamSettingsCategory["defaultMode"];
-      info: ReturnType<typeof catalogCategories>[number];
-      policy: NotificationPolicyRow | undefined;
-      lockedForAll: boolean;
-      teamMode: TeamSettingsCategory["defaultMode"];
-      deviating: Omit<TeamSettingsPerson, "displayName">[];
-    }[] = [];
+    const found: FoundCategory[] = [];
     for (const info of catalogCategories(ctx.registry, isMemberEntry)) {
       if (info.kind !== "notice" && info.kind !== "alarm") continue;
       if (!hasEmailChannel(info)) continue;
@@ -187,33 +220,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       ...named.map((person) => person.userId),
       ...found.map((item) => item.policy?.setByUserId ?? null),
     ]);
-    const categories = found.map((item): TeamSettingsCategory => {
-      const people = item.deviating.slice(0, MAX_NAMED_PEOPLE).flatMap((person) => {
-        const name = names.get(person.userId);
-        return name?.kind === "person" ? [{ ...person, displayName: name.displayName }] : [];
-      });
-      return {
-        category: item.category,
-        kind: item.kind,
-        defaultMode: item.defaultMode,
-        labelKey: `delivery.category.${item.category}.label`,
-        hintKey: `delivery.category.${item.category}.hint`,
-        whenUnreadPossible: item.info.whenUnreadChannels.includes(EMAIL_CHANNEL_NAME),
-        collectedPossible: item.info.collectedChannels.includes(EMAIL_CHANNEL_NAME),
-        plainSwitch: !isInstantCategory(item.info),
-        policy:
-          item.policy === undefined
-            ? null
-            : {
-                mode: item.policy.mode,
-                locked: item.policy.locked,
-                setBy: setterOf(names, item.policy.setByUserId),
-              },
-        lockedForAll: item.lockedForAll,
-        effectiveMode: item.teamMode,
-        deviating: { total: item.deviating.length, people },
-      };
-    });
+    const categories = found.map((item) => settingsCategoryOf(item, names));
     return {
       tenantId,
       tenantName,
