@@ -703,7 +703,8 @@ async function resolveClientTenants(
 // defaultTenantId: SYSTEM_TENANT_ID run every anonymous query under the system
 // tenant on purpose, so only this middleware tells the flagged ones apart.
 // The exemption applies only where resolveTenant answers tenant_required:
-// never on tenant_mismatch, never when the client named a tenant via X-Tenant,
+// never on tenant_mismatch, never when the client named a tenant via X-Tenant
+// (resolveClientTenants drops that header for a dead session beforehand),
 // never for a downgraded stale credential, except a flagged query: it only reads,
 // and flagged means it reads no tenant data, so a sign-in page whose session just
 // expired keeps working on the apex. A junk cookie gains nothing the same request
