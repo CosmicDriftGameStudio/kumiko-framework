@@ -34,7 +34,7 @@ A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" e
 
 ## The navigation bar of your own screen
 
-`useScreenBar({ title?, titleMode?, buttons?, menu? })` from `@cosmicdrift/kumiko-renderer/native` sets what the bar shows. It runs on mount, follows every render and clears the bar on unmount; outside a navigator (a sheet) it does nothing.
+`useScreenBar({ title?, titleMode?, buttons?, menu?, search? })` from `@cosmicdrift/kumiko-renderer/native` sets what the bar shows. It runs on mount, follows every render and clears the bar on unmount; outside a navigator (a sheet) it does nothing.
 
 | Option | Effect |
 | --- | --- |
@@ -42,6 +42,7 @@ A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" e
 | `titleMode` | `"large"` is the system's large title, `"inline"` keeps it small in the bar. |
 | `buttons` | `HeaderButtonSpec[]` (`key`, `label`, `symbol`, `emphasis`, `disabled`, `destructive`, `onPress`). `symbol: "checkmark"` with `emphasis: "prominent"` is the confirm button in the tint; `disabled: true` draws it locked. |
 | `menu` | Entries `{ key, label, symbol?, destructive?, disabled?, onPress }` of the "..." system menu, drawn as the last button. |
+| `search` | `{ placeholder, onChangeText, placement? }`: the search of a framework list. On iPhone the floating capsule at the bottom, on Android the search in the bar. The system field keeps the text, `onChangeText` reports every change; it is removed when the screen unmounts or the option goes away. Web has no navigation bar and ignores it. Only for a page without a framework list as its body: such a list sets its own search and buttons, and the two would overwrite each other. |
 
 ```tsx illustration
 useScreenBar({
@@ -50,6 +51,17 @@ useScreenBar({
   buttons: [{ key: "save", label: "Save", symbol: "checkmark", emphasis: "prominent", disabled: !valid, onPress: save }],
   menu: [{ key: "discard", label: "Discard draft", destructive: true, onPress: discard }],
 });
+```
+
+`titleMode: "large"` is switched on before the first paint, so a list in a `FlatList` with `contentInsetAdjustmentBehavior="automatic"` starts below the large title even when its rows come from the cache.
+
+With `search` the last rows must clear the floating capsule: `useSearchCapsuleInset(hasSearch)` returns the bottom room in points (0 without a capsule), `useSearchCapsuleContentInset(hasSearch)` the same as a `contentInset`.
+
+```tsx illustration
+const [query, setQuery] = useState("");
+useScreenBar({ title: "Reports", titleMode: "large", search: { placeholder: "Search", onChangeText: setQuery } });
+const bottom = useSearchCapsuleInset(true);
+return <FlatList data={rows.filter(matches(query))} contentContainerStyle={{ paddingBottom: bottom }} contentInsetAdjustmentBehavior="automatic" renderItem={renderRow} />;
 ```
 
 ## Example: an inbox row and a form in a sheet

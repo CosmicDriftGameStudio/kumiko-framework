@@ -39,7 +39,7 @@ import {
 } from "./projection-detail-parts.tsx";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ActionGroup, detailStyles } from "./row-detail.tsx";
-import { ScreenHeaderContext } from "./screen-header.ts";
+import { ScreenHeaderContext, useLargeTitle } from "./screen-header.ts";
 import { useReloadOnReturn } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { isSystemLook } from "./system-look.ts";
@@ -429,9 +429,8 @@ function DetailPage({ model }: { readonly model: NativeDetailModel }): ReactNode
   const onEdit = editAction?.onPress;
   const editDisabled = editAction?.disabled === true;
   const editLabel = model.translate("kumiko.actions.edit");
-  // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
+  useLargeTitle(header);
   useEffect(() => {
-    header?.enableLargeTitle();
     if (title !== undefined) header?.setTitle?.(title);
   }, [header, title]);
   // Runs every render like the list's header buttons: the bridge only touches the navigator when the look changes.

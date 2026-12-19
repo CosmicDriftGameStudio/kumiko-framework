@@ -41,7 +41,7 @@ import { SearchEmpty, SearchResults, useCrossListSearch } from "./home-search.ts
 import { HomeSearchPage, useSearchPageState } from "./home-search-page.tsx";
 import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
-import { ScreenHeaderContext } from "./screen-header.ts";
+import { ScreenHeaderContext, useLargeTitle } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
 import { useSearchCapsuleContentInset } from "./search-capsule-inset.ts";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
@@ -64,9 +64,7 @@ function useStartPageHeader(
   const t = useTranslation();
   const [query, setQuery] = useState("");
   const placeholder = searchHintOf(t("kumiko.list.search-placeholder"));
-  useEffect(() => {
-    header?.enableLargeTitle();
-  }, [header]);
+  useLargeTitle(header);
   useEffect(() => {
     if (inList) return;
     header?.setSpec({

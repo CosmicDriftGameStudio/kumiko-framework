@@ -1,5 +1,5 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { createContext } from "react";
+import { createContext, useLayoutEffect } from "react";
 import { Platform } from "react-native";
 import type { HeaderButtonSpec, HeaderSpec } from "./header-bridge.ts";
 import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
@@ -17,6 +17,11 @@ export type ScreenHeaderControl = {
 };
 
 export const ScreenHeaderContext = createContext<ScreenHeaderControl | undefined>(undefined);
+
+/** Switches the large title on before the first paint: a list laid out under the small bar (rows from cache) would stay scrolled when the title grows afterwards. */
+export function useLargeTitle(header: ScreenHeaderControl | undefined): void {
+  useLayoutEffect(() => header?.enableLargeTitle(), [header]);
+}
 
 /** No rule under the bar: it shares the page's background, like the system apps; on iOS the bar has none of its own. */
 export function pageLookOptions(
