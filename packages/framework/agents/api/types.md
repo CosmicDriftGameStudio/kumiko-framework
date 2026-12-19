@@ -730,6 +730,7 @@ type AccessSide = "read" | "write";
 type PgErrorInfo = {
   code: string | undefined;
   constraint_name: string | undefined;
+  routine?: string | undefined;
 };
 ```
 

@@ -392,7 +392,7 @@ function runPublishOutcomeBranch(
 function extractAlreadyOnRegistryBranch(): string {
   const script = readFileSync(SCRIPT_PATH, "utf-8");
   const match = script.match(
-    /if \[ "\$version" = "\$exact_version" \]; then\n([\s\S]*?\n {4}continue)\n {2}fi/,
+    /if \[\[ "\$version" = "\$exact_version" \]\]; then\n([\s\S]*?\n {4}continue)\n {2}fi/,
   );
   if (!match) {
     throw new Error(
