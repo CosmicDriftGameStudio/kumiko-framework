@@ -92,6 +92,16 @@ const catalogFeature = defineFeature("unread-mail", (r) => {
     },
   });
   r.notification({
+    name: "overview-operator",
+    catalog: {
+      kind: "notice",
+      category: "overview",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+      audience: "operator",
+    },
+  });
+  r.notification({
     name: "overview",
     catalog: {
       kind: "notice",

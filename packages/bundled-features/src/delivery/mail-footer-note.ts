@@ -18,16 +18,13 @@ import { appHasInbox } from "./delivery-channels.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
+  isSettingsEntryFor,
   overridesOptOut,
   preferenceTypeNamesFor,
   teamDefaultFor,
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
-import {
-  type CatalogCategoryInfo,
-  catalogCategories,
-  categoryTeamDefault,
-} from "./notification-settings-view.ts";
+import { catalogCategories, categoryTeamDefault } from "./notification-settings-view.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { loadTenantNames } from "./tenant-names.ts";
 import type { ChannelMessage } from "./types.ts";
@@ -124,10 +121,6 @@ export function substituteFooterNote(
   };
 }
 
-function categoryInfoOf(registry: Registry, category: string): CatalogCategoryInfo | undefined {
-  return catalogCategories(registry).find((candidate) => candidate.category === category);
-}
-
 // The topic link acts on the whole category, and its page refuses where the team holds it on.
 function isTopicHeldOnByTeam(
   registry: Registry,
@@ -135,7 +128,7 @@ function isTopicHeldOnByTeam(
   channelName: string,
   policies: readonly NotificationPolicyRow[],
 ): boolean {
-  const info = categoryInfoOf(registry, category);
+  const info = catalogCategories(registry).find((candidate) => candidate.category === category);
   if (info === undefined) return false;
   const teamDefault = categoryTeamDefault(info, channelName, policies);
   return teamDefault?.locked === true && teamDefault.mode !== "never";
@@ -189,7 +182,10 @@ export async function mailFooterNoteFor(args: {
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);
   const locked = teamDefault?.locked === true && teamDefault.mode === mode;
-  const info = categoryInfoOf(registry, entry.category);
+  // The category as the recipient's settings page builds it, without entries only the operator sees.
+  const info = catalogCategories(registry, (candidate) =>
+    isSettingsEntryFor(candidate, entry.audience === "operator"),
+  ).find((candidate) => candidate.category === entry.category);
   const params = { topic, minutes: String(WHEN_UNREAD_WAIT_MINUTES) };
 
   // A locked "collected" default reaches a mail only when it is urgent: say why it came at once.
