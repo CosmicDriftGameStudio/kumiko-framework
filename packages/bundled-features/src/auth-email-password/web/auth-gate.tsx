@@ -15,6 +15,7 @@ import {
   useFreshSignInHandler,
   useLocale,
 } from "@cosmicdrift/kumiko-renderer";
+import { NOTIFICATION_TENANT_PARAM } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { DEFAULT_LOGIN_PATH } from "./auth-paths.ts";
 import { assertNavigableUrl, buildLoginRedirectUrl, followAfterLogin } from "./auth-redirect.ts";
@@ -250,6 +251,11 @@ export function isDeepLinkPath(appPath: string): boolean {
   return trimmed !== "" && trimmed !== DEFAULT_LOGIN_PATH;
 }
 
+// A mail link may open the app root; leaving it for a landing would drop the question before a switch.
+function namesPageToOpen(appPath: string, search: string): boolean {
+  return isDeepLinkPath(appPath) || new URLSearchParams(search).has(NOTIFICATION_TENANT_PARAM);
+}
+
 export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
   children: ReactNode;
 }> {
@@ -291,7 +297,8 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
     // Without loginUrl the gate renders the login in place on whatever URL was requested; with it the
     // screen only shows on the login route itself, where the landing is wanted.
     const keepCurrentPageAfterLogin =
-      loginUrl === undefined && isDeepLinkPath(stripBasePath(pathname, basePath) ?? pathname);
+      loginUrl === undefined &&
+      namesPageToOpen(stripBasePath(pathname, basePath) ?? pathname, search);
     const loginRedirect = useMemo(
       () =>
         loginUrl !== undefined && status === "unauthenticated" && !loginOverApp

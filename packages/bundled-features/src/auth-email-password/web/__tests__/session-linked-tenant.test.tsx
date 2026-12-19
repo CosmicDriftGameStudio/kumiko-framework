@@ -100,6 +100,7 @@ describe("a link from a mail into another administration asks before it switches
   let sessionEnded = false;
   let pendingFactor: Record<string, unknown> | null = null;
   let tenantNames = true;
+  let landingPath: string | undefined;
   let membership = [HOME, OFFICE];
 
   function mockBackend(): void {
@@ -128,7 +129,9 @@ describe("a link from a mail into another administration asks before it switches
       if (url === "/api/auth/login") {
         setCsrfCookie("linked-tenant-after-login");
         const user = { id: "u1", tenantId: HOME, roles: [] };
-        return new Response(JSON.stringify({ isSuccess: true, token: "t", user }), { status: 200 });
+        return new Response(JSON.stringify({ isSuccess: true, token: "t", user, landingPath }), {
+          status: 200,
+        });
       }
       if (url === "/api/query") {
         const type = JSON.parse(String(init?.body)).type;
@@ -155,6 +158,7 @@ describe("a link from a mail into another administration asks before it switches
       activeTenantId = OFFICE;
     };
     tenantNames = true;
+    landingPath = undefined;
     membership = [HOME, OFFICE];
     reloadMock.mockClear();
     replaceMock.mockClear();
@@ -172,8 +176,8 @@ describe("a link from a mail into another administration asks before it switches
     window.history.replaceState(null, "", originalHref);
   });
 
-  function open(search: string, gateOptions: SessionAuthGateOptions = {}): void {
-    window.history.replaceState({ keep: "state" }, "", `/credit${search}`);
+  function open(search: string, gateOptions: SessionAuthGateOptions = {}, path = "/credit"): void {
+    window.history.replaceState({ keep: "state" }, "", `${path}${search}`);
     const Gate = makeSessionAuthGate(gateOptions);
     render(
       <PrimitivesProvider value={defaultPrimitives}>
@@ -325,21 +329,29 @@ describe("a link from a mail into another administration asks before it switches
     expect(switches).toEqual([]);
   });
 
-  test("a link opened with an ended session keeps its parameter through the sign-in, then asks", async () => {
-    clearCsrfCookie();
-    open(`?id=c-1&notificationTenant=${OFFICE}`);
-    await screen.findByLabelText(/^Email/);
-    expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
-    expect(appMounts).toEqual([]);
+  test.each([
+    ["a page", "/credit"],
+    ["the app root, despite a landing page", "/"],
+  ])(
+    "a link to %s opened with an ended session keeps its parameter through the sign-in, then asks",
+    async (_name, path) => {
+      clearCsrfCookie();
+      landingPath = "/dashboard";
+      open(`?id=c-1&notificationTenant=${OFFICE}`, {}, path);
+      await screen.findByLabelText(/^Email/);
+      expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
+      expect(appMounts).toEqual([]);
 
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "ines@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "ines@example.com" } });
+      fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    await screen.findByRole("button", { name: STAY_BUTTON });
-    expect(appMounts).toEqual([]);
-    expect(appRequests).toEqual([]);
-  });
+      await screen.findByRole("button", { name: STAY_BUTTON });
+      expect(appMounts).toEqual([]);
+      expect(appRequests).toEqual([]);
+      expect(replaceMock).not.toHaveBeenCalled();
+    },
+  );
 
   test("a gate that sends the visitor to a login page hands the parameter over in next", async () => {
     clearCsrfCookie();
