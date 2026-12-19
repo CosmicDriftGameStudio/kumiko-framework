@@ -333,4 +333,25 @@ describe("createJobRunLogger — run resolution", () => {
       "probe:job:wanted": "completed",
     });
   });
+
+  test("the daily jobs follow KUMIKO_MAINTENANCE_WINDOW, so an invalid value stops the start", async () => {
+    const saved = process.env["KUMIKO_MAINTENANCE_WINDOW"];
+    process.env["KUMIKO_MAINTENANCE_WINDOW"] = "25:00";
+    try {
+      const registry = createRegistry([probeFeature, createJobsFeature()]);
+      await expect(
+        startDevJobRunners({
+          registry,
+          db,
+          context: {},
+          redisUrl: testRedis.redisUrl,
+          queueNamePrefix: testRunQueueNamePrefix("test-maintenance-window"),
+          dispatcher: createDispatcher(registry, { db }),
+        }),
+      ).rejects.toThrow("KUMIKO_MAINTENANCE_WINDOW");
+    } finally {
+      if (saved === undefined) delete process.env["KUMIKO_MAINTENANCE_WINDOW"];
+      else process.env["KUMIKO_MAINTENANCE_WINDOW"] = saved;
+    }
+  });
 });

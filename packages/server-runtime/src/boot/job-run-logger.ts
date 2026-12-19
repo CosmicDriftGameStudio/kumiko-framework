@@ -3,7 +3,11 @@ import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { type Registry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import type { AppContext, JobRunIn } from "@cosmicdrift/kumiko-framework/engine/types";
-import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import {
+  createJobRunner,
+  type JobRunner,
+  maintenanceWindowFromEnv,
+} from "@cosmicdrift/kumiko-framework/jobs";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import {
   createLiveSources,
@@ -65,6 +69,7 @@ export async function startDevJobRunners(opts: {
       redisUrl: opts.redisUrl,
       queueNamePrefix: opts.queueNamePrefix,
       consumerLane: lane,
+      maintenanceWindow: maintenanceWindowFromEnv(),
       ...(opts.sseBroker && { sseBroker: opts.sseBroker }),
       ...logger,
     });

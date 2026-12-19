@@ -35,6 +35,7 @@ const ENV_KEYS = [
   "JWT_SECRET",
   "KUMIKO_SECRETS_MASTER_KEY_V1",
   "KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION",
+  "KUMIKO_MAINTENANCE_WINDOW",
 ] as const;
 const savedEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 
@@ -178,6 +179,9 @@ beforeAll(async () => {
   process.env["JWT_SECRET"] = PLAYWRIGHT_DEMO_ENV.JWT_SECRET;
   process.env["KUMIKO_SECRETS_MASTER_KEY_V1"] = PLAYWRIGHT_DEMO_ENV.KUMIKO_SECRETS_MASTER_KEY_V1;
   process.env["KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION"] = "1";
+  // The daily jobs change tenant rows. Half a day away they never run between two row snapshots.
+  const farFromNow = (new Date().getUTCHours() + 12) % 24;
+  process.env["KUMIKO_MAINTENANCE_WINDOW"] = `${String(farFromNow).padStart(2, "0")}:00`;
   const { clientEntry: _client, htmlPath: _html, watchDirs: _watch, ...options } = devAppOptions;
   handle = await runDevApp({
     ...options,
