@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-bundled-features": minor
+"@cosmicdrift/kumiko-bundled-features": patch
 ---
 
 `sendButtons` of the WhatsApp channel takes an optional `headerImageLink`: the image appears above the text and the reply buttons, in one message.
