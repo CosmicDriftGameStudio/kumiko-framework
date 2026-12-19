@@ -50,7 +50,7 @@ feature: delivery
 type: fix
 title: opted-in-user-ids follows the notification settings page and the team default
 detail: The settings page stores a choice per category. The query `delivery:query:opted-in-user-ids` only read rows of the single notification, so a person who switched a digest on there was missing from the job's recipients. A choice for the single notification still wins. A team default counts as well for whoever chose nothing, as it does at delivery.
-migration: None.
+migration: For a notification with a catalog entry the query now returns everyone whose effective choice on the channel is not "never". If the catalog says `email: "on"`, that is every member without an opt-out, no longer only those with an explicit row. A channel missing in `channels` returns nobody. Keep `email: "off"` for an opt-in digest. Notifications without a catalog entry behave as before.
 -->
 
 <!-- kumiko-changes
