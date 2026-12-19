@@ -144,7 +144,7 @@ export function validateNotificationCatalog(
 function roleSetKey(catalog: CatalogEntry): string {
   return catalog.recipientRoles === undefined
     ? ""
-    : [...new Set(catalog.recipientRoles)].sort().join(",");
+    : [...new Set(catalog.recipientRoles)].sort((a, b) => a.localeCompare(b)).join(",");
 }
 
 function describeRoles(catalog: CatalogEntry): string {
