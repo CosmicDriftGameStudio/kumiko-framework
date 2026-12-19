@@ -90,6 +90,58 @@ type FoundCategory = {
   readonly deviating: readonly Omit<TeamSettingsPerson, "displayName">[];
 };
 
+function adjustableCategoriesOf(args: {
+  readonly registry: Registry;
+  readonly role: string;
+  readonly policies: CategoryModeView["policies"];
+  readonly policiesForAll: readonly NotificationPolicyRow[];
+  readonly ownPolicies: readonly NotificationPolicyRow[];
+  readonly rowsByMember: ReadonlyMap<string, readonly NotificationPreferenceRow[]>;
+}): FoundCategory[] {
+  const { registry, role, policies, policiesForAll, ownPolicies, rowsByMember } = args;
+  const found: FoundCategory[] = [];
+  for (const info of catalogCategories(registry, isMemberEntry)) {
+    if (info.kind !== "notice" && info.kind !== "alarm") continue;
+    if (!hasEmailChannel(info)) continue;
+    const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, ownPolicies);
+    const lockedForAll =
+      role !== "" && categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policiesForAll)?.locked === true;
+    const view = {
+      registry,
+      info,
+      policies,
+      channel: EMAIL_CHANNEL_NAME,
+    };
+    // What applies to someone who never chose: the team default, else the catalog default.
+    const teamMode = effectiveCategoryMode({ ...view, rows: [] });
+    const deviating = deviatingPeopleOf({
+      registry,
+      info,
+      teamMode,
+      rowsByMember,
+      view,
+      isFixed: policy?.locked === true || lockedForAll,
+    });
+    // What the catalog alone would do, shown when no team default exists.
+    const defaultMode = effectiveCategoryMode({
+      ...view,
+      policies: role === "" ? [] : policiesForAll,
+      rows: [],
+    });
+    found.push({
+      category: info.category,
+      kind: info.kind,
+      defaultMode,
+      info,
+      policy,
+      lockedForAll,
+      teamMode,
+      deviating,
+    });
+  }
+  return found;
+}
+
 function settingsCategoryOf(
   item: FoundCategory,
   names: Awaited<ReturnType<typeof resolvePersonNames>>,
@@ -173,47 +225,14 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       rowsByMember.set(row.userId, [...(rowsByMember.get(row.userId) ?? []), row]);
     }
 
-    const found: FoundCategory[] = [];
-    for (const info of catalogCategories(ctx.registry, isMemberEntry)) {
-      if (info.kind !== "notice" && info.kind !== "alarm") continue;
-      if (!hasEmailChannel(info)) continue;
-      const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, ownPolicies);
-      const lockedForAll =
-        role !== "" &&
-        categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policiesForAll)?.locked === true;
-      const view = {
-        registry: ctx.registry,
-        info,
-        policies,
-        channel: EMAIL_CHANNEL_NAME,
-      };
-      // What applies to someone who never chose: the team default, else the catalog default.
-      const teamMode = effectiveCategoryMode({ ...view, rows: [] });
-      const deviating = deviatingPeopleOf({
-        registry: ctx.registry,
-        info,
-        teamMode,
-        rowsByMember,
-        view,
-        isFixed: policy?.locked === true || lockedForAll,
-      });
-      // What the catalog alone would do, shown when no team default exists.
-      const defaultMode = effectiveCategoryMode({
-        ...view,
-        policies: role === "" ? [] : policiesForAll,
-        rows: [],
-      });
-      found.push({
-        category: info.category,
-        kind: info.kind,
-        defaultMode,
-        info,
-        policy,
-        lockedForAll,
-        teamMode,
-        deviating,
-      });
-    }
+    const found = adjustableCategoriesOf({
+      registry: ctx.registry,
+      role,
+      policies,
+      policiesForAll,
+      ownPolicies,
+      rowsByMember,
+    });
 
     const named = found.flatMap((item) => item.deviating.slice(0, MAX_NAMED_PEOPLE));
     const names = await resolvePersonNames(db, [
