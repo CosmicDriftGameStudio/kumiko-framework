@@ -109,6 +109,28 @@ async function setTeamDefault(
   expect(res.ok()).toBe(true);
 }
 
+async function setOwnMail(
+  request: APIRequestContext,
+  csrf: string,
+  tenantId: string,
+  mode: "when-unread" | "never" | "default",
+): Promise<void> {
+  const res = await request.post("/api/write", {
+    headers: { "x-csrf-token": csrf },
+    data: {
+      type: "delivery:write:set-preference",
+      payload: {
+        notificationType: "category:action-required",
+        channel: "email",
+        mode,
+        scope: "all-memberships",
+        tenantIds: [tenantId],
+      },
+    },
+  });
+  expect(res.ok()).toBe(true);
+}
+
 type Phones = { readonly close: () => Promise<void> };
 
 // Anna's browser is the current device; every other session is ended first, so the list shows
@@ -276,6 +298,24 @@ test("team default: empty, then fixed for everyone", async ({ browser }) => {
   await context.close();
 });
 
+test("an own choice stands next to what the team has", async ({ page, browser }) => {
+  const { berger } = NOTICES_TENANTS;
+  const context = await browser.newContext({ locale: "de-DE", viewport: DESKTOP });
+  const thomas = await login(context.request, NOTICES_PEOPLE.thomas.email);
+  await setTeamDefault(context.request, thomas.csrf, { mode: "when-unread", locked: false });
+  const anna = await login(page.request, NOTICES_PEOPLE.anna.email);
+  await setOwnMail(page.request, anna.csrf, berger.tenantId, "never");
+  await openSettings(page);
+  await page.locator("#notification-scope").click();
+  await page.getByRole("option", { name: new RegExp(`Nur ${berger.tenantName}`) }).click();
+  await expect(page.getByText("Im Team gilt: Nur wenn ungelesen")).toBeVisible();
+  await shot(page, "eigene-neben-team");
+  // The next test looks at the fixed default without an own choice.
+  await setOwnMail(page.request, anna.csrf, berger.tenantId, "default");
+  await setTeamDefault(context.request, thomas.csrf, { mode: "when-unread", locked: true });
+  await context.close();
+});
+
 test("the fixed default shows in Anna's settings", async ({ page }) => {
   const { berger } = NOTICES_TENANTS;
   await login(page.request, NOTICES_PEOPLE.anna.email);
@@ -315,20 +355,7 @@ test("the mail's unsubscribe page", async ({ browser }) => {
   const context = await browser.newContext({ locale: "de-DE", viewport: DESKTOP });
   const { userId, csrf } = await login(context.request, NOTICES_PEOPLE.anna.email);
   // The undo button names the value from before, so the mail under test is an "only if unread" one.
-  const preference = await context.request.post("/api/write", {
-    headers: { "x-csrf-token": csrf },
-    data: {
-      type: "delivery:write:set-preference",
-      payload: {
-        notificationType: "category:action-required",
-        channel: "email",
-        mode: "when-unread",
-        scope: "all-memberships",
-        tenantIds: [nord.tenantId],
-      },
-    },
-  });
-  expect(preference.ok()).toBe(true);
+  await setOwnMail(context.request, csrf, nord.tenantId, "when-unread");
   const link = (tenantId: string, notificationType: string): string =>
     `/api/delivery/unsubscribe?token=${encodeURIComponent(
       signUnsubscribeLinkToken({ locale: "de", subscriber: userId, tenantId, notificationType }),
@@ -353,10 +380,14 @@ test("the mail's unsubscribe page", async ({ browser }) => {
   await expect(
     mailPage.getByText(/Aus dieser Verwaltung kommen diese E-Mails weiter/),
   ).toBeVisible();
-  await expect(mailPage.getByText(/^Überall sonst kommen sie dann nicht mehr/)).toBeVisible();
+  await expect(
+    mailPage.getByText(/^Aus deinen anderen Verwaltungen kommen sie dann nicht mehr/),
+  ).toBeVisible();
   await shot(mailPage, "abbestellen-hier-fest");
   await mailPage.getByRole("button", { name: "Nicht mehr per E-Mail" }).click();
-  await expect(mailPage.getByText(/^Überall sonst kommen sie nicht mehr/)).toBeVisible();
+  await expect(
+    mailPage.getByText(/^Aus deinen anderen Verwaltungen kommen sie nicht mehr/),
+  ).toBeVisible();
   await shot(mailPage, "abbestellt-hier-fest");
   await context.close();
 });

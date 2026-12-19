@@ -2059,7 +2059,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptMessage": "Vous n'avez rien modifié. Les e-mails arrivent comme avant.",
   "mail.unsubscribe.topicDoneTitle": "C'est fait. {topic} n'arrive plus par e-mail.",
   "mail.unsubscribe.undoButtonImmediate": "Réactiver",
-  "mail.unsubscribe.undoButtonWhenUnread": "Réactiver, seulement si non lu",
+  "mail.unsubscribe.undoButtonWhenUnread": "Réactiver comme avant : seulement si non lu",
   "mail.unsubscribe.undoButtonPrevious": "Réactiver comme avant",
   "mail.unsubscribe.resubscribedTitle": "Réabonné",
   "mail.unsubscribe.resubscribedMessage": "Vous êtes de nouveau abonné.",
@@ -2068,8 +2068,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici.",
   "mail.unsubscribe.scopeWorks": "Vous ne recevrez plus ces e-mails.",
   "mail.unsubscribe.scopeWorksDone": "Ces e-mails n’arrivent plus.",
-  "mail.unsubscribe.scopeWorksElsewhere": "Partout ailleurs, vous ne les recevrez plus.",
-  "mail.unsubscribe.scopeWorksElsewhereDone": "Partout ailleurs, ils n’arrivent plus.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Depuis vos autres administrations, vous ne les recevrez plus.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Depuis vos autres administrations, ils n’arrivent plus.",
   "mail.unsubscribe.scopeRestAppPhone": "Dans l’appli et sur le téléphone, rien ne change.",
   "mail.unsubscribe.scopeRestApp": "Dans l’appli, rien ne change.",
   "mail.unsubscribe.scopeRestPhone": "Sur le téléphone, rien ne change.",

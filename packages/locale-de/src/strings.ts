@@ -2043,7 +2043,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptMessage": "Du hast nichts geändert. Die E-Mails kommen wie bisher.",
   "mail.unsubscribe.topicDoneTitle": "Erledigt. {topic} kommt nicht mehr per E-Mail.",
   "mail.unsubscribe.undoButtonImmediate": "Wieder einschalten",
-  "mail.unsubscribe.undoButtonWhenUnread": "Wieder einschalten, nur wenn ungelesen",
+  "mail.unsubscribe.undoButtonWhenUnread": "Wieder einschalten wie vorher: nur wenn ungelesen",
   "mail.unsubscribe.undoButtonPrevious": "Wieder einschalten, wie vorher",
   "mail.unsubscribe.resubscribedTitle": "Wieder angemeldet",
   "mail.unsubscribe.resubscribedMessage": "Diese E-Mails kommen wieder.",
@@ -2053,8 +2053,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Diese Adresse kann hier nicht erneut angemeldet werden.",
   "mail.unsubscribe.scopeWorks": "Diese E-Mails kommen dann nicht mehr.",
   "mail.unsubscribe.scopeWorksDone": "Diese E-Mails kommen nicht mehr.",
-  "mail.unsubscribe.scopeWorksElsewhere": "Überall sonst kommen sie dann nicht mehr.",
-  "mail.unsubscribe.scopeWorksElsewhereDone": "Überall sonst kommen sie nicht mehr.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Aus deinen anderen Verwaltungen kommen sie dann nicht mehr.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Aus deinen anderen Verwaltungen kommen sie nicht mehr.",
   "mail.unsubscribe.scopeRestAppPhone": "In der App und auf dem Handy bleibt alles wie bisher.",
   "mail.unsubscribe.scopeRestApp": "In der App bleibt alles wie bisher.",
   "mail.unsubscribe.scopeRestPhone": "Auf dem Handy bleibt alles wie bisher.",

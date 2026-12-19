@@ -201,7 +201,7 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     await notice(NoticeKinds.actionRequired, "Bitte Abrechnung prüfen");
     await report(second.id, "undeliverable", "seed-bounce-1");
     await daysAgo(SKIPPED_DAYS_AGO, () =>
-      notice(NoticeKinds.reminder, "Erinnerung: Eigentümerversammlung am 20.01."),
+      notice(NoticeKinds.reminder, "Erinnerung: Eigentümerversammlung am 20.01.", "", "flat-12"),
     );
   };
   void tell().catch((error: unknown) => {

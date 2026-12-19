@@ -642,6 +642,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
   "mail.unsubscribe.alwaysOnMessage":
     "Es wurde nichts geändert. Diese E-Mails schützen Ihr Konto und lassen sich deshalb nicht abschalten.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Aus Ihren anderen Verwaltungen kommen sie dann nicht mehr.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Aus Ihren anderen Verwaltungen kommen sie nicht mehr.",
   "mail.unsubscribe.scopeAddress":
     "Gilt für {address}. Sie können es jederzeit in Ihren Einstellungen wieder einschalten.",
   "mail.unsubscribe.keptMessage": "Sie haben nichts geändert. Die E-Mails kommen wie bisher.",
