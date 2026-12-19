@@ -233,18 +233,7 @@ describe("isInstantCategory", () => {
     kind: "marketing" | "notice",
     channels: readonly string[],
     collectedChannels: readonly string[] = [],
-  ) =>
-    isInstantCategory({
-      category: "offers",
-      kind,
-      labelKey: "offers.label",
-      hintKey: "offers.hint",
-      channels,
-      whenUnreadChannels: [],
-      collectedChannels,
-      rings: false,
-      perTenant: [],
-    });
+  ) => isInstantCategory({ kind, channels, collectedChannels });
 
   test("marketing without mail is a row of its channel, never a mail switch", () => {
     expect(of("marketing", ["push"])).toBe(true);

@@ -5,7 +5,10 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
-import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
+import {
+  isInstantCategory,
+  WHEN_UNREAD_WAIT_MINUTES,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
@@ -15,13 +18,16 @@ import { appHasInbox } from "./delivery-channels.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
-  IN_APP_CHANNEL_NAME,
   overridesOptOut,
   preferenceTypeNamesFor,
   teamDefaultFor,
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
-import { catalogCategories, categoryTeamDefault } from "./notification-settings-view.ts";
+import {
+  type CatalogCategoryInfo,
+  catalogCategories,
+  categoryTeamDefault,
+} from "./notification-settings-view.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { loadTenantNames } from "./tenant-names.ts";
 import type { ChannelMessage } from "./types.ts";
@@ -64,13 +70,13 @@ function choiceReasonKey(args: {
   readonly mode: string;
   readonly entry: NotificationCatalogEntry;
   readonly channelName: string;
+  readonly isPlainSwitch: boolean;
 }): NoteReason {
   if (args.mode === "when-unread") return "mail.footerNote.reasonWhenUnread";
   // Only a critical mail reaches this branch in collected mode: it is the one that skips the wait.
   if (args.mode === "collected") return "mail.footerNote.reasonUrgentDespiteCollected";
-  // Without a place in the app the settings page offers a plain switch, no "right away" to point to.
-  if (args.entry.channels[IN_APP_CHANNEL_NAME] === undefined)
-    return "mail.footerNote.reasonDefault";
+  // The settings page offers a plain switch here, no "right away" to point to.
+  if (args.isPlainSwitch) return "mail.footerNote.reasonDefault";
   const ownChoice = args.rows.some(
     (row) =>
       row.channel === args.channelName &&
@@ -118,6 +124,10 @@ export function substituteFooterNote(
   };
 }
 
+function categoryInfoOf(registry: Registry, category: string): CatalogCategoryInfo | undefined {
+  return catalogCategories(registry).find((candidate) => candidate.category === category);
+}
+
 // The topic link acts on the whole category, and its page refuses where the team holds it on.
 function isTopicHeldOnByTeam(
   registry: Registry,
@@ -125,7 +135,7 @@ function isTopicHeldOnByTeam(
   channelName: string,
   policies: readonly NotificationPolicyRow[],
 ): boolean {
-  const info = catalogCategories(registry).find((candidate) => candidate.category === category);
+  const info = categoryInfoOf(registry, category);
   if (info === undefined) return false;
   const teamDefault = categoryTeamDefault(info, channelName, policies);
   return teamDefault?.locked === true && teamDefault.mode !== "never";
@@ -179,6 +189,7 @@ export async function mailFooterNoteFor(args: {
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);
   const locked = teamDefault?.locked === true && teamDefault.mode === mode;
+  const info = categoryInfoOf(registry, entry.category);
   const params = { topic, minutes: String(WHEN_UNREAD_WAIT_MINUTES) };
 
   // A locked "collected" default reaches a mail only when it is urgent: say why it came at once.
@@ -187,7 +198,14 @@ export async function mailFooterNoteFor(args: {
       ? mode === "when-unread"
         ? "mail.footerNote.reasonLockedWhenUnread"
         : "mail.footerNote.reasonLocked"
-      : choiceReasonKey({ rows, names, mode, entry, channelName });
+      : choiceReasonKey({
+          rows,
+          names,
+          mode,
+          entry,
+          channelName,
+          isPlainSwitch: info !== undefined && !isInstantCategory(info),
+        });
   const reason = withWorkspaceSentence(
     mailT(lang, reasonKey, params),
     await workspaceSentenceFor({ ...args, lang }),
