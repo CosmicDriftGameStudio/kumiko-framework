@@ -10,7 +10,7 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
-import { selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { type NotificationPolicyRow, selectPoliciesOfMember } from "./db/queries/policies.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
@@ -113,6 +113,19 @@ export function substituteFooterNote(
   };
 }
 
+// The topic link acts on the whole category, and its page refuses where the team holds it on.
+function isTopicHeldOnByTeam(
+  registry: Registry,
+  category: string,
+  channelName: string,
+  policies: readonly NotificationPolicyRow[],
+): boolean {
+  const info = catalogCategories(registry).find((candidate) => candidate.category === category);
+  if (info === undefined) return false;
+  const teamDefault = categoryTeamDefault(info, channelName, policies);
+  return teamDefault?.locked === true && teamDefault.mode !== "never";
+}
+
 // The same reading of the stored choices as the send gate, so the sentence never contradicts what
 // the gate just decided.
 export async function mailFooterNoteFor(args: {
@@ -173,11 +186,6 @@ export async function mailFooterNoteFor(args: {
     mailT(lang, reasonKey, params),
     await workspaceSentenceFor({ ...args, lang }),
   );
-  // The link acts on the whole topic, and its page refuses where the team holds it on.
-  const category = catalogCategories(registry).find((info) => info.category === entry.category);
-  const topicDefault =
-    category === undefined ? undefined : categoryTeamDefault(category, channelName, policies);
-  const isTopicHeldOn = topicDefault?.locked === true && topicDefault.mode !== "never";
   const settingsLabel = locked
     ? "mail.footerNote.settingsLinkLocked"
     : "mail.footerNote.settingsLink";
@@ -186,8 +194,10 @@ export async function mailFooterNoteFor(args: {
     ...(args.settingsUrl !== undefined && {
       settings: { label: mailT(lang, settingsLabel), url: args.settingsUrl },
     }),
-    ...(!isTopicHeldOn &&
-      args.hasUnsubscribeLink && { topicLink: mailT(lang, "mail.footerNote.topicLink", params) }),
+    ...(args.hasUnsubscribeLink &&
+      !isTopicHeldOnByTeam(registry, entry.category, channelName, policies) && {
+        topicLink: mailT(lang, "mail.footerNote.topicLink", params),
+      }),
   };
 }
 
