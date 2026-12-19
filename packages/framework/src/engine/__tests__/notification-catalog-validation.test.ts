@@ -266,10 +266,8 @@ describe("r.notification catalog entry", () => {
       ).not.toThrow();
     });
 
-    test("it is refused for kind security", () => {
-      expect(register({ catalog: { ...security, recipientRoles: ["TenantAdmin"] } })).toThrow(
-        /recipientRoles has no effect for kind "security"/,
-      );
+    test("kind security takes it too, for a message only some members ever receive", () => {
+      expect(register({ catalog: { ...security, recipientRoles: ["TenantAdmin"] } })).not.toThrow();
     });
 
     test("it cannot be combined with audience", () => {
