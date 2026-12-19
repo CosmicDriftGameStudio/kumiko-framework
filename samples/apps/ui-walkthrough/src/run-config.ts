@@ -36,7 +36,7 @@ import { NOTICES_TENANTS } from "./app/auth-constants";
 import { demoMailTransport, demoResolveEmail } from "./app/mail-demo";
 import { alarmsFeature } from "./features/alarms";
 import { billingFeature } from "./features/billing";
-import { noticesFeature } from "./features/notices";
+import { NOTICE_FLATS, noticesFeature } from "./features/notices";
 import { noticesResolveFeature } from "./features/notices-resolve";
 import { rentalFeature } from "./features/rental";
 import {
@@ -132,6 +132,7 @@ export const APP_FEATURES = [
   createDeliveryFeature({
     // Same address the notices already put in their mail links (notice:send, `data.url`).
     notificationLinkFor: (target) => `https://app.example.com/${target.screenId}`,
+    notificationSubjectFor: (target) => NOTICE_FLATS.get(target.entityId ?? ""),
   }),
   // One list for every administration a person works in; the bell shows its unread count.
   createChannelInAppFeature({ acrossMemberships: true }),
