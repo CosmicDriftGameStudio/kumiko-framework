@@ -150,6 +150,6 @@ export function categoryTeamDefault(
   if (!isBoundByTeam) return undefined;
   const policy = policies.find((row) => row.category === info.category && row.channel === channel);
   // Stored before the app lost its list, or before this was refused: it sends at once, so say so.
-  const cannotWait = policy?.mode === "when-unread" && !info.whenUnreadChannels.includes(channel);
+  const cannotWait = policy?.mode === "when-unread" && !info.channels.includes(IN_APP_CHANNEL_NAME);
   return policy !== undefined && cannotWait ? { ...policy, mode: "immediate" } : policy;
 }
