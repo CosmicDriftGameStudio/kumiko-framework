@@ -86,6 +86,18 @@ describe("the session tells the dispatcher which administration the page belongs
     expect("X-Tenant" in (dispatcherCalls.requestHeaders[1] ?? {})).toBe(false);
   });
 
+  test("a public page reached without a page load names none", async () => {
+    const { unmount } = render(
+      <SessionProvider>
+        <Page />
+      </SessionProvider>,
+    );
+    await screen.findByTestId("page");
+    unmount();
+    await sendFromPage();
+    expect("X-Tenant" in (dispatcherCalls.requestHeaders[0] ?? {})).toBe(false);
+  });
+
   test("after a switch the old page keeps naming its own administration until it reloads", async () => {
     render(
       <SessionProvider>

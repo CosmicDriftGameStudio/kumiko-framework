@@ -285,12 +285,21 @@ describe("anonymous queries on a host that resolves no tenant", () => {
           { target: target(), headers: named },
         );
         expect(flagged.status).toBe(200);
-        const write = await postAnonymous(
+      },
+    );
+
+    test.each([
+      ["an app anchored at another tenant", () => stack],
+      ["a host whose tenant is gone", () => goneTenantStack],
+    ])(
+      "a flagged write keeps the tenant it names and stays refused on %s",
+      async (_name, target) => {
+        const res = await postAnonymous(
           "/api/write",
           { type: SYSTEM_INTAKE, payload: {} },
-          { target: stack, headers: named },
+          { target: target(), headers: { ...staleCookie, "X-Tenant": crypto.randomUUID() } },
         );
-        expect(write.status).toBe(401);
+        expect(res.status).toBe(401);
       },
     );
 

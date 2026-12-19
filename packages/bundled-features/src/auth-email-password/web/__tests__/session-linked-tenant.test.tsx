@@ -9,11 +9,13 @@ import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
 import {
+  type MfaSetupComponentProps,
   type MfaVerifyComponentProps,
   makeSessionAuthGate,
   type SessionAuthGateOptions,
 } from "../auth-gate.tsx";
 import { defaultTranslations } from "../i18n.ts";
+import { useSession } from "../session.tsx";
 import { clearCsrfCookie, setCsrfCookie } from "./test-utils.tsx";
 
 const HOME = "t-home";
@@ -39,6 +41,46 @@ function App(): ReactNode {
   }, []);
   return <div data-testid="app">app</div>;
 }
+
+let acceptFactor = (): void => {};
+
+// Like the real pages: the code page reads the session again before onSuccess, the setup page does not.
+function CodePage({ challengeToken, onSuccess, onCancel }: MfaVerifyComponentProps): ReactNode {
+  const { refresh } = useSession();
+  const confirm = async (): Promise<void> => {
+    acceptFactor();
+    await refresh();
+    onSuccess?.();
+  };
+  return (
+    <>
+      <p>{`code ${challengeToken}`}</p>
+      <button type="button" onClick={() => void confirm()}>
+        Confirm
+      </button>
+      <button type="button" onClick={() => onCancel?.()}>
+        Back
+      </button>
+    </>
+  );
+}
+function SetupPage({ preauthSetupToken, onSuccess, onCancel }: MfaSetupComponentProps): ReactNode {
+  return (
+    <>
+      <p>{`setup ${preauthSetupToken}`}</p>
+      <button type="button" onClick={() => onSuccess?.()}>
+        Confirm
+      </button>
+      <button type="button" onClick={() => onCancel?.()}>
+        Back
+      </button>
+    </>
+  );
+}
+const factorScreens: SessionAuthGateOptions = {
+  mfaVerifyScreen: CodePage,
+  mfaSetupScreen: SetupPage,
+};
 
 describe("a link from a mail into another administration asks before it switches", () => {
   const switches: unknown[] = [];
@@ -98,6 +140,9 @@ describe("a link from a mail into another administration asks before it switches
     switchStatus = 200;
     sessionEnded = false;
     pendingFactor = null;
+    acceptFactor = () => {
+      activeTenantId = OFFICE;
+    };
     tenantNames = true;
     membership = [HOME, OFFICE];
     reloadMock.mockClear();
@@ -209,26 +254,6 @@ describe("a link from a mail into another administration asks before it switches
     expect(screen.queryByText("The switch did not work. Please try again.")).toBeNull();
   });
 
-  const factorStep = (
-    token: string,
-    props: Pick<MfaVerifyComponentProps, "onSuccess" | "onCancel">,
-  ) => (
-    <>
-      <p>{token}</p>
-      <button type="button" onClick={() => props.onSuccess?.()}>
-        Confirm
-      </button>
-      <button type="button" onClick={() => props.onCancel?.()}>
-        Back
-      </button>
-    </>
-  );
-  const factorScreens: SessionAuthGateOptions = {
-    mfaVerifyScreen: ({ challengeToken, ...props }) => factorStep(`code ${challengeToken}`, props),
-    mfaSetupScreen: ({ preauthSetupToken, ...props }) =>
-      factorStep(`setup ${preauthSetupToken}`, props),
-  };
-
   test.each([
     ["a code", { mfaRequired: true, challengeToken: "c" }, "code c"],
     ["a factor to set up", { mfaSetupRequired: true, preauthSetupToken: "p" }, "setup p"],
@@ -246,8 +271,9 @@ describe("a link from a mail into another administration asks before it switches
       fireEvent.click(screen.getByRole("button", { name: `Switch to ${OFFICE_NAME}` }));
       await screen.findByText(step);
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-      expect(reloadMock).toHaveBeenCalledTimes(1);
-      expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
+      await waitFor(() => expect(reloadMock).toHaveBeenCalled());
+      expect(appMounts).toEqual([]);
+      expect(appRequests).toEqual([]);
     },
   );
 

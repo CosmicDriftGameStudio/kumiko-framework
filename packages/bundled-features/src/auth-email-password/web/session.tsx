@@ -238,7 +238,13 @@ async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionStat
   ) {
     return next;
   }
-  await switchTenantApi(identity.activeTenantId);
+  try {
+    await switchTenantApi(identity.activeTenantId);
+  } catch (error) {
+    if (!(error instanceof SecondFactorPendingError)) throw error;
+    // The session is readable, it just belongs to another tenant than the page.
+    return next;
+  }
   return refresh();
 }
 
@@ -329,7 +335,16 @@ export function SessionProvider({
     const openPageIdentity = confirmedPageIdentityRef.current;
     if (openPageIdentity !== null) return refreshOpenPage(openPageIdentity);
     try {
-      const next = askAboutLinkedTenant(await refresh());
+      const loaded = await refresh();
+      const { linkedTenantId } = latestStateRef.current;
+      // A second factor under the question signed the session over. Loading the page again keeps the
+      // app from mounting beside what still belongs to the old tenant.
+      if (linkedTenantId !== undefined && loaded.activeTenantId === linkedTenantId) {
+        removeLinkedTenantFromAddress();
+        window.location.reload();
+        return;
+      }
+      const next = askAboutLinkedTenant(loaded);
       const kept = keptIdentityRef.current;
       if (kept !== null && next.status === "authenticated") {
         keptIdentityRef.current = null;
@@ -348,6 +363,8 @@ export function SessionProvider({
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
     void doRefresh();
+    // A public page reached without a page load belongs to no tenant.
+    return () => setActiveTenant(null);
   }, [doRefresh]);
 
   const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {

@@ -40,8 +40,7 @@ export function LinkedTenantScreen({
     });
   };
 
-  // The factor signs the session over. The reload drops what still belongs to the old tenant, and
-  // the gate then takes the parameter off the address.
+  // The factor signs the session over; the reload drops what still belongs to the old tenant.
   const secondFactorProps = {
     onSuccess: () => window.location.reload(),
     onCancel: () => setSecondFactor(null),
