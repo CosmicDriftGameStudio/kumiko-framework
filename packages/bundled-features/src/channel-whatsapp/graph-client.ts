@@ -1,8 +1,8 @@
-import { BlockedHostError, egress } from "@cosmicdrift/kumiko-framework/http";
+import { BlockedHostError, egress, HostResolutionError } from "@cosmicdrift/kumiko-framework/http";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { errorCodeOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { checkChatWebhookTarget } from "../delivery/index.ts";
 import {
   WHATSAPP_BSUID_PATTERN,
@@ -28,6 +28,8 @@ export type WhatsappSendFailure =
   | { readonly code: "host_not_allowed" }
   | { readonly code: "timeout" }
   | { readonly code: "unreachable" }
+  // The request may already have been on the wire, so Meta may have accepted the message.
+  | { readonly code: "connection_lost" }
   | { readonly code: "invalid_response" }
   // Meta answered with an error; `metaCode` is its error code (e.g. 131047: outside the 24h window).
   | { readonly code: "rejected"; readonly httpStatus: number; readonly metaCode: number | null };
@@ -112,6 +114,13 @@ const MEDIA_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9_]{1,512}$/;
 const LANGUAGE_CODE_PATTERN = /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/;
 const SECRET_AUDIT_HANDLER = "channel-whatsapp:graph-client";
+const CONNECT_FAILURE_CODES: readonly string[] = [
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+];
 
 type GraphOutcome =
   | { readonly ok: true; readonly response: Response }
@@ -163,9 +172,16 @@ function isTimeout(err: unknown): boolean {
   return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
 }
 
+function failedBeforeSending(err: unknown): boolean {
+  if (err instanceof HostResolutionError) return true;
+  const code = errorCodeOf(err);
+  return code !== undefined && CONNECT_FAILURE_CODES.includes(code);
+}
+
 function classifyTransportError(err: unknown): WhatsappSendFailure {
   if (err instanceof BlockedHostError) return { code: "host_not_allowed" };
-  return { code: isTimeout(err) ? "timeout" : "unreachable" };
+  if (isTimeout(err)) return { code: "timeout" };
+  return { code: failedBeforeSending(err) ? "unreachable" : "connection_lost" };
 }
 
 function callbackDataContent(callbackData: string | undefined): {
