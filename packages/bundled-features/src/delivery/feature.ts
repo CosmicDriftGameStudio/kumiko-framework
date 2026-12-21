@@ -19,6 +19,7 @@ import {
 } from "./constants.ts";
 import {
   addressLookedUpSchema,
+  DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS,
   type DeliveryAttemptPayload,
   deliveryAttemptAddressErasedSchema,
   deliveryAttemptFeedbackSchema,
@@ -140,11 +141,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       piiFields: {
         recipientAddress: { personal: { of: "recipientId", whenAbsent: "tenant" } },
       },
-      // Since 0.429 the schema only grew: optional fields (addressHash, collectedIntoAttemptId,
-      // onBehalfOfUserId, onBehalfAbsenceIds, targetScreenId, targetEntityId) and new `error` codes.
-      // Stored events fit.
-      // A further schema change needs its own decision and a new entry (guarded by a test).
-      compatibleFingerprints: ["1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9"],
+      compatibleFingerprints: DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS,
     });
 
     // Written when the recipient is forgotten: clears the address on the projection row and, being

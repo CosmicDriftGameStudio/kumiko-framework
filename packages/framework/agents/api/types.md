@@ -507,6 +507,11 @@ type EventSchemaFingerprint = {
   version: number;
   fingerprint: string;
 };
+type EventSchemaFingerprintResult = {
+  fingerprints: EventSchemaFingerprints;
+  unfingerprintable: string[];
+  compatible: Readonly<Record<string, string[]>>;
+};
 type EventSchemaFingerprints = Readonly<Record<string, EventSchemaFingerprint>>;
 type UnversionedEventSchemaChange = {
   eventName: string;
@@ -635,6 +640,7 @@ type GenerateMigrationInput = {
   priorMigrationsSql?: string[]; // Raw SQL of all earlier migrations, in order — lets the generator decide whether a retired framework table still needs its executable drop.
   rowLevelSecurity?: RowLevelSecurityMode;
   eventSchemas?: EventSchemaFingerprints; // Fingerprints of the composed events; omitted when the app exports no FEATURES (the previous ones stay).
+  compatibleEventSchemas?: Readonly<Record<string, string[]>>; // Event name → fingerprints the event owner declared compatible; those changes need no version raise.
 };
 type GenerateMigrationOutput = {
   filename: string;

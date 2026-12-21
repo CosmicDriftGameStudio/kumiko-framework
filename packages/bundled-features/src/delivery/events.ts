@@ -11,6 +11,13 @@ import {
 import * as z from "zod";
 import { DeliveryStatus } from "./constants.ts";
 
+// Since 0.429 the schema only grew: optional fields (addressHash, collectedIntoAttemptId,
+// onBehalfOfUserId, onBehalfAbsenceIds, targetScreenId, targetEntityId) and new `error` codes.
+// Stored events fit. A further schema change needs its own decision and a new entry (guarded by a test).
+export const DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS = [
+  "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9",
+] as const;
+
 export const deliveryAttemptSchema = z.object({
   notificationType: z.string(),
   channel: z.string(),
