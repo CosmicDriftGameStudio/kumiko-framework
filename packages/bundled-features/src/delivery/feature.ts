@@ -19,6 +19,7 @@ import {
 } from "./constants.ts";
 import {
   addressLookedUpSchema,
+  DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS,
   type DeliveryAttemptPayload,
   deliveryAttemptAddressErasedSchema,
   deliveryAttemptFeedbackSchema,
@@ -140,6 +141,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       piiFields: {
         recipientAddress: { personal: { of: "recipientId", whenAbsent: "tenant" } },
       },
+      compatibleFingerprints: DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS,
     });
 
     // Written when the recipient is forgotten: clears the address on the projection row and, being

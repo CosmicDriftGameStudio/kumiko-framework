@@ -4,6 +4,7 @@ import {
   describeUnfingerprintableEvents,
   describeUnversionedEventSchemaChanges,
   eventSchemaFingerprintsOf,
+  findVouchedEventSchemaChanges,
   hasEventSchemaChanges,
 } from "../db/event-schema-fingerprint.ts";
 import { generateMigration, writeSnapshotJson } from "../db/index.ts";
@@ -198,7 +199,10 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
   const fingerprinted = features === undefined ? undefined : eventSchemaFingerprintsOf(features);
   if (fingerprinted !== undefined) reportUnfingerprintableEvents(out, fingerprinted);
   const result = generateMigration({
-    ...(fingerprinted !== undefined && { eventSchemas: fingerprinted.fingerprints }),
+    ...(fingerprinted !== undefined && {
+      eventSchemas: fingerprinted.fingerprints,
+      compatibleEventSchemas: fingerprinted.compatible,
+    }),
     metas: schemaMod.entityMetas,
     rowLevelSecurity: schemaMod.rowLevelSecurity,
     prevSnapshot,
@@ -210,6 +214,19 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
   if (result.unversionedEntityRenames.length > 0) {
     reportUnversionedEntityRenames(out, result.unversionedEntityRenames);
     return 1;
+  }
+
+  if (fingerprinted !== undefined) {
+    const vouched = findVouchedEventSchemaChanges(
+      prevSnapshot?.eventSchemas,
+      fingerprinted.fingerprints,
+      fingerprinted.compatible,
+    );
+    for (const change of vouched) {
+      out.log(
+        `  accepted event schema declared compatible by its definition: ${change.eventName} (version ${change.version})`,
+      );
+    }
   }
 
   if (!acceptOrRefuseEventSchemaChanges(out, result, parsed.acceptEventSchemas)) return 1;

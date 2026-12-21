@@ -295,6 +295,10 @@ export type FeatureRegistrar<TFeature extends string = string> = {
     options: {
       readonly version?: number;
       readonly piiFields: EventPiiStance;
+      // Schema fingerprints of this version whose stored events still fit the schema (e.g. only
+      // optional fields were added). An app that moves its recorded fingerprint to one of these
+      // does not need a version raise or `--accept-event-schemas`.
+      readonly compatibleFingerprints?: readonly string[];
       readonly migrations?: readonly {
         readonly fromVersion: number;
         readonly toVersion: number;

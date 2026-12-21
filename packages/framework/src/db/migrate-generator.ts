@@ -637,6 +637,8 @@ export type GenerateMigrationInput = {
   readonly rowLevelSecurity?: RowLevelSecurityMode;
   /** Fingerprints of the composed events; omitted when the app exports no FEATURES (the previous ones stay). */
   readonly eventSchemas?: EventSchemaFingerprints;
+  /** Event name → fingerprints the event owner declared compatible; those changes need no version raise. */
+  readonly compatibleEventSchemas?: Readonly<Record<string, readonly string[]>>;
 };
 
 export type GenerateMigrationOutput = {
@@ -718,6 +720,10 @@ export function generateMigration(input: GenerateMigrationInput): GenerateMigrat
     unversionedEventSchemaChanges:
       input.eventSchemas === undefined
         ? []
-        : findUnversionedEventSchemaChanges(input.prevSnapshot?.eventSchemas, input.eventSchemas),
+        : findUnversionedEventSchemaChanges(
+            input.prevSnapshot?.eventSchemas,
+            input.eventSchemas,
+            input.compatibleEventSchemas,
+          ),
   };
 }

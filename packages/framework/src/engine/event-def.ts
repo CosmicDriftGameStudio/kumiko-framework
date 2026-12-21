@@ -127,6 +127,7 @@ export type CreateEventDefOptions<TFeature extends string, TInner extends string
   readonly schema: ZodType<TPayload>;
   readonly version?: number;
   readonly piiFields: EventPiiStance;
+  readonly compatibleFingerprints?: readonly string[];
 };
 
 /**
@@ -179,5 +180,13 @@ export function createEventDef<
     TFeature,
     TInner
   >;
-  return { name: qualified, schema, version, piiFields };
+  return {
+    name: qualified,
+    schema,
+    version,
+    piiFields,
+    ...(options.compatibleFingerprints !== undefined && {
+      compatibleFingerprints: options.compatibleFingerprints,
+    }),
+  };
 }

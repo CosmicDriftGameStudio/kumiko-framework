@@ -76,6 +76,7 @@ function encodeKeysetCursor(sortValue: string | null, id: string): string;
 function entityEventName(entityName: string, verb: EntityLifecycleVerb): string;
 function entityTableFromRegistry(registry: Registry, entityName: string, entity: EntityDefinition): SchemaTable;
 function enumerateFeatureTableSources(feature: FeatureDefinition): FeatureTableSource[];
+function eventSchemaFingerprintsOf(features: FeatureDefinition[]): EventSchemaFingerprintResult;
 function executeRawQuery<T = Record<string, unknown>>(db: AnyDb, sqlText: string, params?: unknown[]): Promise<T[]>; // Escape hatch for caller-built SQL that may write (or lock).
 function extractPgError(e: unknown): PgErrorInfo | null;
 function extractTableInfo(table: unknown): TableInfo;

@@ -62,6 +62,7 @@ export {
   defineUnmanagedTable,
   deriveEntityTableMeta,
 } from "./entity-table-meta.ts";
+export { eventSchemaFingerprintsOf } from "./event-schema-fingerprint.ts";
 export type {
   EventStoreExecutor,
   WritePurpose,
