@@ -31,6 +31,7 @@ afterEach(() => {
 
 // The delivery and channel-push texts come from their features; the masks only name the keys.
 const featureTexts = {
+  "delivery.settings.quietHours.zone": "Times in your time zone: {zone}.",
   "delivery.settings.undo": "Undo",
   "delivery.settings.nothingToSet": "There is nothing for you to set here right now.",
   "delivery.settings.savedSingle": "Saved",
@@ -80,6 +81,8 @@ const state = (own: Mode | null, effective: Mode): SettingsChannelState => ({
 
 function settings(tenants = [mine], effective: "immediate" | "never" = "immediate", rings = true) {
   return {
+    quietHours: undefined as { from: string; to: string } | null | undefined,
+    quietHoursTimeZone: undefined as string | undefined,
     currentTenantId: "t-1",
     tenants,
     categories: [
@@ -227,6 +230,33 @@ function DevicesScreen({ hasAlarms = false }: { readonly hasAlarms?: boolean }):
 }
 
 describe("notification settings", () => {
+  test("the quiet hours switch saves the night window and names the time zone", async () => {
+    const writes: Calls = [];
+    const base = settings();
+    mount(<SettingsScreen />, {
+      writes,
+      settings: {
+        ...base,
+        // Alarms never wait, so the group only shows when the app has something that does.
+        categories: base.categories.map((entry) => ({ ...entry, kind: "notice" })),
+        quietHours: null,
+        quietHoursTimeZone: "Asia/Tokyo",
+      },
+    });
+    expect((await screen.findByTestId("notification-quiet-hours-note")).textContent).toContain(
+      "Asia/Tokyo",
+    );
+    fireEvent.click(screen.getByTestId("notification-quiet-hours-switch"));
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          type: "delivery:write:set-quiet-hours",
+          payload: { enabled: true, from: "22:00", to: "07:00" },
+        },
+      ]),
+    );
+  });
+
   test("a push switch writes the category for the current administration and offers undo", async () => {
     const writes: Calls = [];
     mount(<SettingsScreen />, { writes });

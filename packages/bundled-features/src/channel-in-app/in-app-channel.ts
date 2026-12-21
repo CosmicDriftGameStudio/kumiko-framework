@@ -3,7 +3,7 @@ import { tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { IN_APP_NOTIFICATION_DELIVERED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import type { DeliveryChannel } from "../delivery/index.ts";
-import { targetOfNotificationData } from "./in-app-target.ts";
+import { targetOfNotificationData, withoutPushData } from "./in-app-target.ts";
 import { encryptMessageTexts } from "./message-pii.ts";
 import { inAppMessagesTable } from "./tables.ts";
 
@@ -27,7 +27,7 @@ export const inAppChannel: DeliveryChannel = {
     const storedData =
       message.data === undefined
         ? null
-        : JSON.stringify({ ...message.data, target: target ?? undefined });
+        : JSON.stringify({ ...withoutPushData(message.data), target: target ?? undefined });
 
     const texts = await encryptMessageTexts(userId, {
       title: message.title,

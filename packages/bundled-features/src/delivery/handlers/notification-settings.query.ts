@@ -28,6 +28,7 @@ import {
   ownCategoryMode,
 } from "../notification-settings-view.ts";
 import { readOwnEmail } from "../own-address.ts";
+import { quietHoursZone, readQuietHours } from "../quiet-hours.ts";
 import { notificationAddressBlocksTable, notificationPreferencesTable } from "../tables.ts";
 
 export const notificationSettingsQuery = defineQueryHandler({
@@ -83,6 +84,9 @@ export const notificationSettingsQuery = defineQueryHandler({
             })
           ).map((block) => block.tenantId),
     );
+
+    const quietHours = (await readQuietHours(prefDb, userId))?.quietHours ?? null;
+    const quietZone = await quietHoursZone(prefDb, ctx.registry, userId, () => ctx.tz.tenant);
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
@@ -153,6 +157,8 @@ export const notificationSettingsQuery = defineQueryHandler({
       always,
       emailBlockedTenantIds: [...blockedTenants],
       appHasInbox: appHasInbox(ctx.registry),
+      quietHours,
+      quietHoursTimeZone: quietZone,
       collectedMail: await collectedMailByTenant({
         db: prefDb,
         registry: ctx.registry,

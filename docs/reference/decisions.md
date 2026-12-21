@@ -910,3 +910,7 @@ A middleware resolves `dispatcher.resolveAuthClaims` on every request authentica
 ### 2026-12-18 The text of a mandatory mail is kept for three years and goes with the account
 
 **A catalog entry with `proof` keeps subject and text of the sent mail for 1,096 days (three years including a leap day) by default; an app sets another period per kind. The text is sealed in a store table (`store_delivery_proofs`), never written into an event, and is deleted with the account and with the tenant; kind, time and result of the delivery stay.** An office has to show what it sent and when, and the delivery log alone held neither subject nor text. Rejected: keeping the text of every mail, because most kinds carry no duty to prove anything. Rejected: keeping the text after the account is deleted, because it is the person's data and the remaining row still shows that and when a mail was sent. Rejected: the text in the event, because an event cannot be deleted. The page says "sent", "accepted by the mail provider" and "came back" and never claims a mail was read. The text is shown only inside the tenant that sent it, to a SystemAdmin of another tenant as little as to anyone else. No contradiction with an earlier entry found.
+
+### 2026-12-21 Quiet hours per person
+
+**Ruhezeit je Person: notice und marketing warten, alarm und security nicht, Glocke nie.** Details in `docs/reference/quiet-hours.md`.

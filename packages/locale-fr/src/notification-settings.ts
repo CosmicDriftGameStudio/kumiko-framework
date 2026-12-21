@@ -77,6 +77,13 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
     "Si cela est levé, votre choix « {mode} » s'applique de nouveau.",
   "delivery.settings.lockedLine": "{workspace} : fixé par {person}",
   "delivery.settings.lockedLineFixed": "{workspace} : fixé pour tous",
+  "delivery.settings.quietHours.title": "Heures calmes",
+  "delivery.settings.quietHours.switch": "Activer les heures calmes",
+  "delivery.settings.quietHours.from": "De",
+  "delivery.settings.quietHours.to": "À",
+  "delivery.settings.quietHours.hint":
+    "Les e-mails et notifications qui peuvent attendre arrivent à la fin des heures calmes. Les alarmes et les messages de sécurité arrivent tout de même aussitôt.",
+  "delivery.settings.quietHours.zone": "Les heures sont dans votre fuseau horaire : {zone}.",
   "delivery.settings.marketingNote": "S'applique à tout votre compte.",
   "delivery.settings.alwaysTitle": "Arrive toujours par e-mail",
   "delivery.settings.alwaysIntro": "Cela protège votre compte et ne peut donc pas être désactivé.",

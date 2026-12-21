@@ -3,6 +3,7 @@
 import type { DeviceRow, TestAnswer } from "@cosmicdrift/kumiko-types/notification-settings";
 
 export const DELIVERY_HANDLER_SET_PREFERENCE = "delivery:write:set-preference";
+export const DELIVERY_HANDLER_SET_QUIET_HOURS = "delivery:write:set-quiet-hours";
 export const DELIVERY_QUERY_NOTIFICATION_SETTINGS = "delivery:query:notification-settings";
 export const PUSH_QUERY_MY_DEVICES = "channel-push:query:my-devices";
 export const PUSH_HANDLER_SEND_TEST = "channel-push:write:send-test";

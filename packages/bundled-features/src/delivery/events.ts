@@ -16,6 +16,7 @@ import { DeliveryStatus } from "./constants.ts";
 // Stored events fit. A further schema change needs its own decision and a new entry (guarded by a test).
 export const DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS = [
   "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9",
+  "19242557d37e1587e52dff4141b57584b07d7c2bdfae8c3bf782cb3045d4be9a",
 ] as const;
 
 export const deliveryAttemptSchema = z.object({

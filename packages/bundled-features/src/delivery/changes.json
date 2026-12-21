@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Quiet hours per person: non-urgent messages wait until they end",
+    "detail": "A signed-in person sets quiet hours on the notification settings page (web and native). Notifications of kind notice and marketing then wait on every channel except the in-app list and go out when the window ends, unless their time to live runs out first. Alarms, security messages and notifications without a catalog entry are sent at once. Without quiet hours nothing changes.",
+    "migration": "New entity delivery-quiet-hours: run `kumiko-schema generate` and apply the migration. Test stacks that push delivery tables by hand also need deliveryQuietHoursTable."
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "notification templates render in the recipient's language"

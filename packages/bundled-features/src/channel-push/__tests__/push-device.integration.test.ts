@@ -116,12 +116,31 @@ const probeFeature = defineFeature("push-probe", (r) => {
   // The only kind of message that reaches devices signed in to another tenant.
   r.notification({
     name: "alarm",
-    templates: { push: () => ({ title: "Alarm" }) },
+    templates: {
+      push: (data) => ({ title: "Alarm", target: data["target"], pushData: data["pushData"] }),
+    },
     catalog: {
       kind: "alarm",
       category: "outages",
       channels: { push: "on" },
       timeToLiveMinutes: 10,
+    },
+  });
+  r.writeHandler({
+    name: "raise",
+    schema: z.object({ userId: z.string() }),
+    access: { roles: ["User"] },
+    handler: async (event, ctx) => {
+      if (ctx.notify === undefined) throw new Error("mount the delivery feature");
+      await ctx.notify("push-probe:notify:alarm", {
+        to: event.payload.userId,
+        data: {
+          customerName: "Ada Lovelace",
+          target: { screenId: "push-probe:screen:monitor", entityId: "7" },
+          pushData: { screen: "monitors", id: "7", BEFORE_START: true, target: "overwritten" },
+        },
+      });
+      return { isSuccess: true as const, data: {} };
     },
   });
   r.writeHandler({
@@ -280,6 +299,27 @@ describe("channel-push devices", () => {
     transport.sent.length = 0;
     await ping(tablet.token, userId);
     expect(transport.sent.map((message) => message.token)).toEqual(["token-tablet"]);
+  });
+
+  test("a catalog push reaches the transport with the named fields next to the unchanged target", async () => {
+    const { userId } = await h.seedUser("push-data@example.com", PASSWORD);
+    const session = await h.login("push-data@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-push-data");
+
+    const res = await h.authedPost("/api/write", session.token, {
+      type: "push-probe:write:raise",
+      payload: { userId },
+    });
+    expect(res.status).toBe(200);
+
+    expect(transport.sent.map((message) => message.data)).toEqual([
+      {
+        screen: "monitors",
+        id: "7",
+        BEFORE_START: true,
+        target: { screenId: "push-probe:screen:monitor", entityId: "7" },
+      },
+    ]);
   });
 
   test("registering again from the same session replaces the token", async () => {

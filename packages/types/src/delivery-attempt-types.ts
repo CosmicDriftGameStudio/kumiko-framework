@@ -38,6 +38,7 @@ export const DELIVERY_SKIP_REASONS = [
   "address_blocked",
   "blocked_address_daily_limit",
   "held",
+  "quiet_hours",
   "withdrawn",
   "collected",
   "collected_into",

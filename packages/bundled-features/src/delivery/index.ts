@@ -129,6 +129,8 @@ export {
   deliveryCollectedItemsTable,
   deliveryHoldsTable,
   deliveryProofsTable,
+  deliveryQuietHoursEntity,
+  deliveryQuietHoursTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutEntity,

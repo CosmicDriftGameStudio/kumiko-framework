@@ -715,6 +715,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.error.address_blocked": "L'adresse est bloquée parce que des e-mails ont été renvoyés",
   "delivery.error.blocked_address_daily_limit":
     "Limite quotidienne atteinte pour une adresse bloquée",
+  "delivery.error.quiet_hours": "En attente de la fin des heures calmes",
   "delivery.error.held": "L'envoi est suspendu",
   "delivery.error.withdrawn": "Retiré",
   "delivery.error.collected": "En attente de l'e-mail groupé",
@@ -4087,6 +4088,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "notes-history:write:add-note:field:entityId": "Enregistrement",
   "notes-history:write:add-note:field:body": "Note",
   "notes-history:write:add-note:field:mentions": "Utilisateurs mentionnés",
+  "delivery:write:set-quiet-hours:title": "Définir les heures calmes",
+  "delivery:write:set-quiet-hours:field:enabled": "Activé",
+  "delivery:write:set-quiet-hours:field:from": "De",
+  "delivery:write:set-quiet-hours:field:to": "À",
   "delivery:write:set-preference:title": "Définir la préférence de notification",
   "delivery:write:set-preference:field:notificationType": "Type de notification",
   "delivery:write:set-preference:field:channel": "Canal",
