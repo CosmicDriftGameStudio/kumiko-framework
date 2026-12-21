@@ -150,6 +150,36 @@ function escapedPatternEmitter(
   };
 }
 
+function usableBlindIndex(
+  target: WhereColumn,
+): { key: NonNullable<ReturnType<typeof configuredBlindIndexKey>>; column: string } | undefined {
+  const key = configuredBlindIndexKey();
+  const column = `${target.column}_bidx`;
+  if (key === undefined || target.column.endsWith("_bidx") || !target.info.hasColumn(column)) {
+    return undefined;
+  }
+  return { key, column };
+}
+
+// Empty when the column has no usable index or no value is a string.
+function blindIndexMatch(
+  target: WhereColumn,
+  values: readonly unknown[],
+): { column: string; hashes: string[] } | undefined {
+  const bidx = usableBlindIndex(target);
+  const strings = values.filter((value) => typeof value === "string");
+  if (bidx === undefined || strings.length === 0) return undefined;
+  const hashes = strings.map((value) => target.bind(computeBlindIndex(bidx.key, value)));
+  return { column: target.ref(bidx.column), hashes };
+}
+
+function inCondition(target: WhereColumn, values: readonly unknown[]): string {
+  const plaintextArm = `${target.ref(target.column)} IN (${valueList(target, values)})`;
+  const match = blindIndexMatch(target, values);
+  if (match === undefined) return plaintextArm;
+  return `(${plaintextArm} OR ${match.column} IN (${match.hashes.join(", ")}))`;
+}
+
 // Mirrors applyMultiSelectFilter: an array `ne` means "does not contain all of these".
 function jsonbNotEqualCondition(target: WhereColumn, operand: unknown): string | undefined {
   const { column, ref, bind } = target;
@@ -179,7 +209,11 @@ function emitNotEqual(target: WhereColumn, operator: WhereOperator): string | un
     const jsonbCondition = jsonbNotEqualCondition(target, operand);
     if (jsonbCondition !== undefined) return jsonbCondition;
   }
-  return comparisonCondition(target, "<>", operand);
+  const plaintextArm = comparisonCondition(target, "<>", operand);
+  const match = target.pgType === "jsonb" ? undefined : blindIndexMatch(target, [operand]);
+  if (match === undefined) return plaintextArm;
+  // Plaintext legacy rows have no hash and must survive the exclusion.
+  return `(${plaintextArm} AND (${match.column} IS NULL OR ${match.column} <> ${match.hashes.join()}))`;
 }
 
 function emitIn(target: WhereColumn, operator: WhereOperator): string | undefined {
@@ -189,7 +223,7 @@ function emitIn(target: WhereColumn, operator: WhereOperator): string | undefine
     throw new Error(`where: in on column "${target.column}" needs an array`);
   if (target.pgType === "jsonb") return jsonbContainsAny(target, operand);
   if (operand.length === 0) return "FALSE";
-  return `${target.ref(target.column)} IN (${valueList(target, operand)})`;
+  return inCondition(target, operand);
 }
 
 function emitNotIn(target: WhereColumn, operator: WhereOperator): string | undefined {
@@ -202,7 +236,10 @@ function emitNotIn(target: WhereColumn, operator: WhereOperator): string | undef
     throw new Error(`where: notIn is not supported on jsonb column "${target.column}"`);
   }
   if (operand.length === 0) return "TRUE";
-  return `${target.ref(target.column)} NOT IN (${valueList(target, operand)})`;
+  const plaintextArm = `${target.ref(target.column)} NOT IN (${valueList(target, operand)})`;
+  const match = blindIndexMatch(target, operand);
+  if (match === undefined) return plaintextArm;
+  return `(${plaintextArm} AND (${match.column} IS NULL OR ${match.column} NOT IN (${match.hashes.join(", ")})))`;
 }
 
 function emitEqualsIgnoreCase(target: WhereColumn, operator: WhereOperator): string | undefined {
@@ -252,18 +289,12 @@ function operatorConditions(target: WhereColumn, operator: WhereOperator): strin
 // via the HMAC. The `kumiko-pii:` prefix on ciphertexts makes
 // a random match on the plaintext arm practically impossible.
 function equalityCondition(target: WhereColumn, value: unknown): string {
-  const { info, column, pgType, ref, bind } = target;
+  const { column, pgType, ref, bind } = target;
   const p = prepareValue(value, pgType);
   if (p.kind === "literal") return `${ref(column)} = ${p.literal}`;
-  const bidxKey = configuredBlindIndexKey();
-  const bidxCol = `${column}_bidx`;
-  if (
-    bidxKey !== undefined &&
-    typeof value === "string" &&
-    !column.endsWith("_bidx") &&
-    info.hasColumn(bidxCol)
-  ) {
-    return `(${ref(column)} = ${bind(p.bound)} OR ${ref(bidxCol)} = ${bind(computeBlindIndex(bidxKey, value))})`;
+  const bidx = usableBlindIndex(target);
+  if (bidx !== undefined && typeof value === "string") {
+    return `(${ref(column)} = ${bind(p.bound)} OR ${ref(bidx.column)} = ${bind(computeBlindIndex(bidx.key, value))})`;
   }
   return `${ref(column)} = ${bind(p.bound)}${p.sql}`;
 }
@@ -271,7 +302,7 @@ function equalityCondition(target: WhereColumn, value: unknown): string {
 function arrayCondition(target: WhereColumn, values: readonly unknown[]): string {
   if (values.length === 0) return "FALSE";
   if (target.pgType === "jsonb") return jsonbContainsAny(target, values);
-  return `${target.ref(target.column)} IN (${valueList(target, values)})`;
+  return inCondition(target, values);
 }
 
 function conditionsForValue(target: WhereColumn, value: unknown): string[] {
