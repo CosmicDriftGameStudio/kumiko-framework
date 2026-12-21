@@ -707,11 +707,11 @@ export async function collectedMailJob(
   const boundary = lastCollectionTime(ctx.tz.nowIn(ctx.tz.tenant), hours);
   const due = { tenantId, queuedAt: { lt: boundary } };
   // Ids first, then one person at a time: a long hold can leave far more waiting than fits at once.
-  const recipients = await selectMany<CollectedItemRow>(
+  const recipients = await selectMany<Pick<CollectedItemRow, "recipientId">>(
     tenantDb,
     deliveryCollectedItemsTable,
     due,
-    { distinctOn: ["recipientId"] },
+    { fields: ["recipientId"], distinctOn: ["recipientId"] },
   );
   if (recipients.length === 0) return;
 

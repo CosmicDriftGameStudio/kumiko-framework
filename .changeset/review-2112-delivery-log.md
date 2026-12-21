@@ -8,5 +8,6 @@ Delivery log: a provider report that arrives while the send job writes no longer
 feature: delivery
 type: fix
 title: Delivery log stays correct when a provider report arrives early
-detail: An early report no longer leaves an attempt queued or sent, and a confirmed delivery stays confirmed. A failed send is retried after seconds first. The reason of a delivery hold is stored encrypted.
+detail: An early report no longer leaves an attempt queued or sent, and a confirmed delivery stays confirmed. A failed send is retried after seconds first. The reason of a delivery hold is stored encrypted and no longer part of `delivery-hold` webhooks.
+migration: Webhook receivers that read `reason` of a `delivery-hold` get it from `delivery:query:holds` instead.
 -->

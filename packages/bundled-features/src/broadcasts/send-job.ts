@@ -187,8 +187,6 @@ async function handOver(
   mailStopped: boolean,
 ): Promise<void> {
   for (const recipient of waiting) {
-    // A stopped channel would only log one more skipped mail per minute for someone who already has the app entry.
-    if (mailStopped && recipient.mailOnly) continue;
     // Stop must catch the very next person: the state is read again before every hand-over.
     const fresh = await loadBroadcast(db, broadcast.id);
     if (fresh === undefined || !isRunning(fresh) || fresh.round !== broadcast.round) break;
@@ -200,9 +198,11 @@ async function handOver(
     const current = await loadBroadcast(db, broadcast.id);
     if (current === undefined || current.round !== broadcast.round) break;
     if (mailHeldBackForTenant(result)) {
-      // The run ends instead of trying everyone else once per minute.
       await keepWaitingForMail(db, recipient, result, io.now());
-      break;
+      // The run ends instead of trying everyone else once per minute. A stopped channel is the
+      // exception: the others still get their app entry.
+      if (!mailStopped || hitHourlyLimit(result)) break;
+      continue;
     }
     await db.updateMany(
       broadcastRecipientsTable,
@@ -235,7 +235,14 @@ export async function sendBroadcasts(ctx: JobContext): Promise<void> {
     const waiting = await selectMany<BroadcastRecipientRow>(
       db,
       broadcastRecipientsTable,
-      { broadcastId: broadcast.id, tenantId, state: RecipientState.waiting },
+      {
+        broadcastId: broadcast.id,
+        tenantId,
+        state: RecipientState.waiting,
+        // A stopped channel would only log one more skipped mail per minute for someone who already
+        // has the app entry, and those rows must not fill the batch.
+        ...(mailStopped && { mailOnly: false }),
+      },
       { limit: SEND_BATCH_SIZE, orderBy: { col: "id" } },
     );
     if (waiting.length > 0 && broadcast.state === BroadcastState.approved) {

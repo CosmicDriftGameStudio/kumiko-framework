@@ -91,15 +91,13 @@ function mountFeatureHttpRoute(
       hostTenantId: makeHostTenantId(c, wiring.options.anonymousAccess),
       clientIp: clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
     });
-  const readsBody = route.method === "POST" || route.method === "PUT" || route.method === "PATCH";
   mountHonoRoute(app, route.method, route.path, honoHandler, [
     ...buildRouteRateLimitGuards(route, wiring),
-    ...(readsBody
-      ? bodyLimitForRoutePath(
-          route.path,
-          wiring.options.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES,
-        )
-      : []),
+    // Every method: a DELETE may carry a body too, and a request without one passes untouched.
+    ...bodyLimitForRoutePath(
+      route.path,
+      wiring.options.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES,
+    ),
     ...(route.anonymous ? [] : sessionOnlyHttpRouteGuards),
   ]);
 }

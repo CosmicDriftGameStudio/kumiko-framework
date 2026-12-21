@@ -19,7 +19,7 @@ Pfade mehr, nur eine Liste der Ausnahmen.
 | `files` | `/api/files` | `BODY_LIMIT_OPT_OUT_PATHS` (`api-constants.ts`): kein Default-Limit, stattdessen ein eigenes `bodyLimit` in `file-routes.ts` vor `parseBody`, abgeleitet aus `maxUploadSize` und den Feld-`maxSize`; anonyme Aufrufer nur nach den Feldern mit Anonym-Upload |
 | `clientErrors` | `/api/client-errors` | Default plus eigenes, kleineres `bodyLimit` in `client-error-route.ts` |
 | Signatur-Routes außerhalb von `/api` (Webhook-Empfänger, OAuth-Callbacks) | beliebig | `bodyLimitForRoutePath` setzt dasselbe Limit auf die eigene Handler-Kette, weil `/api/*` sie nicht erfasst |
-| `r.httpRoute` mit `POST`, `PUT` oder `PATCH` | außerhalb von `/api` | Default (`maxRequestBytes`) über `bodyLimitForRoutePath`; kein Opt-out pro Route |
+| `r.httpRoute`, jede Methode | außerhalb von `/api` | Default (`maxRequestBytes`) über `bodyLimitForRoutePath`; kein Opt-out pro Route |
 
 Eine Route auf `BODY_LIMIT_OPT_OUT_PATHS` zu setzen ist nur für Routes mit eigenem,
 bewusst anderem Größenvertrag richtig. Ein vergessener Eintrag ist ungefährlich

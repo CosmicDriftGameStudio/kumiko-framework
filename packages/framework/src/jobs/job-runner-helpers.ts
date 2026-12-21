@@ -289,7 +289,15 @@ export async function startQueueDepthPolling(
   let lastWarnAt: number | undefined;
   const pollQueueDepth = async (): Promise<void> => {
     try {
-      const counts = await queue.getJobCounts("waiting", "active", "delayed", "failed", "paused");
+      // BullMQ keeps jobs with a priority in their own set; "waiting" does not count them.
+      const counts = await queue.getJobCounts(
+        "waiting",
+        "prioritized",
+        "active",
+        "delayed",
+        "failed",
+        "paused",
+      );
       emitJobQueueDepth(meter, lane, counts);
     } catch (err) {
       // Next poll retries; the warn is throttled so a Redis outage logs once per interval, not once per poll.

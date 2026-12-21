@@ -179,6 +179,34 @@ describe("sending", () => {
     await tenantMinute(send, tenant);
     expect(await mailAttemptsOf(send, person)).toHaveLength(logged);
   });
+
+  test("a stopped mail channel still gives everyone the app entry at once, and one mail later", async () => {
+    const tenant = await seedExtraTenant(send);
+    const people = [
+      await newMember(send, tenant),
+      await newMember(send, tenant),
+      await newMember(send, tenant),
+    ];
+    await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
+    const attempts = async () =>
+      (await Promise.all(people.map((person) => mailAttemptsOf(send, person)))).flat().length;
+    stoppedChannels.add("email");
+
+    await tenantMinute(send, tenant);
+    for (const person of people) expect(await appEntriesOf(send, person)).toHaveLength(1);
+    const logged = await attempts();
+
+    await tenantMinute(send, tenant);
+    await tenantMinute(send, tenant);
+    expect(await attempts()).toBe(logged);
+
+    stoppedChannels.clear();
+    for (let minute = 0; minute < 3; minute += 1) await tenantMinute(send, tenant);
+    for (const person of people) {
+      expect(mailsTo(person)).toBe(1);
+      expect(await appEntriesOf(send, person)).toHaveLength(1);
+    }
+  });
 });
 
 describe("the delivery's hourly limit", () => {

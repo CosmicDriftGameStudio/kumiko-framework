@@ -11,7 +11,7 @@ feature: personal-access-tokens
 type: breaking
 title: System API can pre-check, list unrevoked tokens and delete ended ones
 detail: New `PatSystemApi.canIssue`, `unrevokedIds` and `deleteEnded`; `PatErrors` and `PAT_FIND_BY_RAW_TOKEN_MAX_LENGTH` are exported. `pat-issued` (version 2) carries kind, scopes and expiry, and issue and rekey events of one token share its stream.
-migration: `PatSystemApi.isActive` is removed; call `unrevokedIds` with `{ userId, tokenIds }`. A `systemDispatch.allow` list names the new qualified names. Version 1 `pat-issued` events are upcast with `scopes` and `expiresAt` set to null.
+migration: `PatSystemApi.isActive` is removed; call `unrevokedIds` with `{ userId, tokenIds }`. `unrevokedIds` keeps expired tokens, so it is no validity check. A `systemDispatch.allow` list names the new qualified names. Version 1 `pat-issued` events are upcast with `scopes` and `expiresAt` set to null.
 affects: PatSystemApi, PatSystemIsActivePayload, PatSystemIsActiveResult
 -->
 
@@ -19,7 +19,7 @@ affects: PatSystemApi, PatSystemIsActivePayload, PatSystemIsActiveResult
 feature: framework
 type: fix
 title: r.httpRoute bodies outside /api are limited
-detail: POST, PUT and PATCH routes of `r.httpRoute` get the `maxRequestBytes` limit (default 1 MiB) and answer 413 above it. New `readResponseCapped` in `@cosmicdrift/kumiko-framework/http`.
+detail: Routes of `r.httpRoute` outside `/api` get the `maxRequestBytes` limit for every method (default 1 MiB) and answer 413 above it. New `readResponseCapped` in `@cosmicdrift/kumiko-framework/http`.
 migration: A route that needs larger bodies has to move to an extra route with its own limit.
 -->
 
@@ -43,13 +43,13 @@ affects: NotificationCatalogEntry
 feature: data-retention
 type: fix
 title: A slow failing purge backend no longer keeps one run busy for hours
-detail: Row operations of one entity stop after one minute per run; the run then reports `time_budget_exhausted` for that entity. Rows that keep failing are paged past, so they do not block the expired rows behind them. `runRetentionCleanup` accepts a `clock` for measuring that budget.
+detail: Row operations of one entity stop after one minute per run; the run then reports `time_budget_exhausted` for that entity. Rows that fail fast are paged past and no longer block the expired rows behind them; a backend that fails slowly can use up the minute before those rows are reached, and the next run starts from the beginning again. `runRetentionCleanup` accepts a `clock` for measuring that budget.
 -->
 
 <!-- kumiko-changes
 feature: framework
 type: improvement
 title: selectMany offset, TenantDb.insertMany and job definition priority
-detail: `SelectOptions.offset` pages in the database. `ctx.db.insertMany` applies the rules of `insertOne` and splits large inputs below the bind-parameter limit. `JobDefinition.priority` applies to every run, perTenant children included; `skip`, `replace` and the `maxPerTenant` count now see prioritized jobs.
+detail: `SelectOptions.offset` pages in the database. `ctx.db.insertMany` applies the rules of `insertOne` and splits large inputs below the bind-parameter limit. `JobDefinition.priority` applies to every run, perTenant children included; `skip`, `replace` and the `maxPerTenant` count now see prioritized jobs. The `kumiko_job_queue_depth` metric has a new state `prioritized`; alerts on `waiting` should count it too.
 migration: Hand-written `TenantDb` implementations need `insertMany`.
 -->

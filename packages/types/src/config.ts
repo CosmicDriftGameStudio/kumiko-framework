@@ -471,7 +471,8 @@ export type JobDefinition = {
   readonly maxPerTenant?: number | MaxPerTenantOptions | undefined;
   readonly debounceMs?: number | undefined;
   // BullMQ priority (1 runs first) for every run of this job, perTenant children included; a
-  // dispatch's own `priority` wins. Jobs without one run before all prioritized jobs.
+  // dispatch's own `priority` wins, except for perTenant jobs, which always use this one. Jobs
+  // without one run before all prioritized jobs.
   readonly priority?: number | undefined;
   // Upper bound on `ctx.defer` re-runs per job (default 100); exceeding it fails the run.
   readonly maxDefers?: number | undefined;
