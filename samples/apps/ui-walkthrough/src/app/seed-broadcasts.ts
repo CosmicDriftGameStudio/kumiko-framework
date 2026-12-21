@@ -20,7 +20,12 @@ import {
   BroadcastScope,
   BroadcastState,
 } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
+import {
+  DeliveryHandlers,
+  deliveryAttemptsTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   type SessionUser,
@@ -228,7 +233,8 @@ export const seedBroadcasts: SeedFn = async (stack) => {
       if (person === undefined) throw new Error(`seed-broadcasts: ${name} is not a recipient`);
       return person.id;
     };
-    peopleWithGoneMailbox.add(idOf(NOTICES_PEOPLE.markus.displayName));
+    const gonePersonId = idOf(NOTICES_PEOPLE.markus.displayName);
+    peopleWithGoneMailbox.add(gonePersonId);
     await write(
       "delivery:write:set-preference",
       { notificationType: BroadcastNotifications.message, channel: "email", mode: "never" },
@@ -254,6 +260,23 @@ export const seedBroadcasts: SeedFn = async (stack) => {
     if (state !== BroadcastState.done || mail === undefined) {
       throw new Error(`seed-broadcasts: the sent message did not go out (state ${state})`);
     }
+    const attempt = await fetchOne<{ id: string }>(stack.db, deliveryAttemptsTable, {
+      recipientId: gonePersonId,
+      channel: "email",
+      status: "sent",
+      idempotencyKey: { startsWith: `broadcast:${sent}:` },
+    });
+    if (attempt === undefined) throw new Error("seed-broadcasts: no mail to report as came back");
+    await write(
+      DeliveryHandlers.recordMailFeedback,
+      {
+        deliveryAttemptId: attempt.id,
+        outcome: "undeliverable",
+        blocksAddress: true,
+        providerEventId: `seed-broadcasts:${attempt.id}`,
+      },
+      first,
+    );
     const subjectLine = `<p style="font:14px sans-serif;margin:0;padding:12px 16px;background:#f1f5f9">Betreff: <strong>${mail.subject}</strong></p>`;
     await Bun.write(mailFile, `${subjectLine}${mail.html}`);
   };
