@@ -526,8 +526,8 @@ function remainingLifetimeMs(
   return p.queuedAt + entry.timeToLiveMinutes * 60_000 - Date.now();
 }
 
-// Notices and marketing wait for the end of the person's quiet hours; alarms, security messages and
-// the bell do not. A job that cannot wait sends at once, so the message is never lost.
+// Notices and marketing wait for the end of the person's quiet hours; alarms, security messages,
+// critical priority and the bell do not. A job that cannot wait sends at once, so the message is never lost.
 async function quietHoursGate(
   p: JobBase,
   db: DbConnection,
@@ -537,7 +537,9 @@ async function quietHoursGate(
   canWait: boolean,
   tenantZone: () => string,
 ): Promise<SendGate> {
-  if (!canWait || p.channelName === IN_APP_CHANNEL_NAME) return undefined;
+  if (!canWait || p.channelName === IN_APP_CHANNEL_NAME || p.priority === "critical") {
+    return undefined;
+  }
   if (entry.kind !== "notice" && entry.kind !== "marketing") return undefined;
   const own = await readQuietHours(systemTenantReadRunner(db), recipientId);
   if (own === undefined) return undefined;
@@ -546,7 +548,9 @@ async function quietHoursGate(
   const quietMs = quietHoursRemainingMs(now, zone, own.quietHours);
   if (quietMs === undefined) return undefined;
   const remainingMs = remainingLifetimeMs(p, entry) ?? quietMs;
-  return { waitMs: Math.max(1000, Math.min(quietMs, remainingMs)), mark: "quiet_hours" };
+  // Rechecked like a hold, so a window the person switches off or shortens takes effect.
+  const waitMs = Math.max(1000, Math.min(HOLD_RECHECK_MS, quietMs, remainingMs));
+  return { waitMs, mark: "quiet_hours" };
 }
 
 // The first wait shows its reason in the log; later rechecks write nothing.

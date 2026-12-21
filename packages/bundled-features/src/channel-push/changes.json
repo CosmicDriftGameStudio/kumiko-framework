@@ -1,11 +1,5 @@
 [
   {
-    "version": "0.430.0",
-    "type": "improvement",
-    "title": "A catalog push carries the fields its push template returns under pushData",
-    "detail": "templates.push returning { title, body, target, pushData: { screen, id } } hands those fields to the transport and into the push payload next to target. Other fields still stay on the server."
-  },
-  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Audible push alerts, direct APNs and FCM transports, retry on transient failure"

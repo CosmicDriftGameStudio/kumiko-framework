@@ -913,4 +913,10 @@ A middleware resolves `dispatcher.resolveAuthClaims` on every request authentica
 
 ### 2026-12-21 Quiet hours per person
 
-**Ruhezeit je Person: notice und marketing warten, alarm und security nicht, Glocke nie.** Details in `docs/reference/quiet-hours.md`.
+**A person sets one quiet-hours window, stored as an event-sourced entity (`delivery-quiet-hours`) once per person, not per tenant; only `notice` and `marketing` wait, and never longer than their remaining time to live.** One window per person, because sleep does not depend on which administration writes; event-sourced like other personal settings, so export and erasure cover it. `alarm` and `security` go at once, because an outage or a login code that waits for the morning is useless, and the bell makes no sound. A message past its lifetime ends as `expired` instead of arriving stale. The waiting job looks again every 10 minutes, as a hold does, so a window that is switched off or shortened does not keep messages back. `priority: "critical"` does not wait either. This narrows "A message's kind and channels live in the code, at its catalog entry" for timing only: as with the collected mail, `critical` ends a delay, but still overrides no opt-out or unsubscribe. Rejected: a window per tenant, because the person would have to repeat it everywhere. Details in `docs/reference/quiet-hours.md`.
+
+**A catalog push hands app data fields to the transport only when its template returns them under `pushData`.** Push payloads pass through Apple and Google, and notification data often holds names or amounts. Rejected: forwarding all data fields, because every existing app would start sending them without asking for it. No contradiction with an earlier entry found.
+
+### 2026-12-21 The delivery attempt event gains the `error` code `quiet_hours`
+
+**The attempt event schema grows by one `error` code, `quiet_hours`, and its new fingerprint is added to `DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS`.** The log has to say why a message is still queued. Stored events stay valid because the schema only grew, so no upcaster is needed. Rejected: reusing `held`, because it names an operator hold and would send an admin looking for one. No contradiction with an earlier entry found.

@@ -2,6 +2,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
 import { userTable } from "../../user/schema/user.ts";
@@ -20,6 +21,7 @@ const ALARM = "fb:notify:outage";
 const HALF_AN_HOUR_BEFORE_END = new Date("2027-01-09T21:30:00Z");
 const END = new Date("2027-01-09T22:00:00Z");
 const EARLY_IN_THE_NIGHT = new Date("2027-01-09T13:30:00Z");
+const RECHECK_MS = 10 * 60 * 1000;
 
 let harness: FeedbackHarness;
 let counter = 0;
@@ -72,7 +74,7 @@ describe("quiet hours", () => {
     await notifyMember(harness, tenant, NOTICE, userId);
     await harness.runSendJobs(tenant);
     expect(sentMails).toHaveLength(0);
-    expect(harness.delays).toEqual([30 * 60 * 1000]);
+    expect(harness.delays).toEqual([RECHECK_MS]);
     expect(await attempt(tenant, NOTICE)).toMatchObject({ status: "queued", error: "quiet_hours" });
 
     setSystemTime(END);
@@ -93,6 +95,37 @@ describe("quiet hours", () => {
     expect(harness.delays).toEqual([]);
   });
 
+  test("a waiting notice goes out at the next check after the window is switched off", async () => {
+    const { tenant, userId, user } = await scenario();
+    await setQuietHours(user, night);
+
+    setSystemTime(EARLY_IN_THE_NIGHT);
+    await notifyMember(harness, tenant, NOTICE, userId);
+    await harness.runSendJobs(tenant);
+    expect(sentMails).toHaveLength(0);
+
+    await setQuietHours(user, { enabled: false });
+    setSystemTime(new Date(EARLY_IN_THE_NIGHT.getTime() + RECHECK_MS));
+    await harness.runSendJobs(tenant);
+    expect(sentMails).toHaveLength(1);
+  });
+
+  test("a notice sent with critical priority does not wait", async () => {
+    const { tenant, userId, user } = await scenario();
+    await setQuietHours(user, night);
+
+    setSystemTime(EARLY_IN_THE_NIGHT);
+    await harness.service.notify(
+      NOTICE,
+      { to: userId, data: { title: "T", body: "B" }, priority: "critical" },
+      createSystemUser(tenant),
+      tenant,
+    );
+    await harness.runSendJobs(tenant);
+    expect(sentMails).toHaveLength(1);
+    expect(harness.delays).toEqual([]);
+  });
+
   test("a notice whose lifetime ends inside the window is dropped", async () => {
     const { tenant, userId, user } = await scenario();
     await setQuietHours(user, night);
@@ -100,7 +133,7 @@ describe("quiet hours", () => {
     setSystemTime(EARLY_IN_THE_NIGHT);
     await notifyMember(harness, tenant, NOTICE, userId);
     await harness.runSendJobs(tenant);
-    expect(harness.delays).toEqual([60 * 60 * 1000]);
+    expect(harness.delays).toEqual([RECHECK_MS]);
 
     setSystemTime(new Date(EARLY_IN_THE_NIGHT.getTime() + 61 * 60 * 1000));
     await harness.runSendJobs(tenant);

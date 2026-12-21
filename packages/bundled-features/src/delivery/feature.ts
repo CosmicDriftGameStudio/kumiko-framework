@@ -234,7 +234,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       trigger: { manual: true },
       // A push device the provider reports as unregistered is removed; the app registers it again on its next start.
       irreversibleWithoutEntryHandler: "rebuildable-derived-data",
-      // A hold defers the job every 10 minutes: 1100 deferrals cover about 7 days.
+      // A hold or quiet hours defer the job every 10 minutes: 1100 deferrals cover about 7 days.
       maxDefers: 1100,
       retries: 3,
       backoff: "exponential",
