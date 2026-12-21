@@ -55,6 +55,7 @@ function serviceWith(options: {
   withSecrets: boolean;
   jobRunner?: ReturnType<typeof recordingDispatcher>;
   maxPerHour?: number;
+  rateLimitRedis?: ChatHarness["stack"]["redis"]["redis"];
 }) {
   return createDeliveryService({
     db: harness.stack.db,
@@ -65,7 +66,7 @@ function serviceWith(options: {
     ...(options.jobRunner && { jobRunner: options.jobRunner }),
     ...(options.maxPerHour !== undefined && {
       rateLimit: {
-        redis: harness.stack.redis.redis,
+        redis: options.rateLimitRedis ?? harness.stack.redis.redis,
         maxPerHour: options.maxPerHour,
         keyPrefix: "test:notify-result:rate",
       },
@@ -173,6 +174,27 @@ describe("DeliveryService.notify result and delivery paths", () => {
     expect(await send("normal")).toEqual([["sent", null]]);
     expect(await send("normal")).toEqual([["skipped", "rate_limited"]]);
     expect(await send("critical")).toEqual([["sent", null]]);
+  });
+
+  test("a Redis failure at the hourly limit does not cost anyone the message", async () => {
+    await harness.setSecret(SLACK_SECRET_KEY, `${stub.origin}${WEBHOOK_PATH}`);
+    // A closed connection rejects every command, like a Redis that went away.
+    const unreachable = harness.stack.redis.redis.duplicate();
+    unreachable.disconnect();
+    const service = serviceWith({ withSecrets: true, maxPerHour: 1, rateLimitRedis: unreachable });
+    const send = async () => {
+      const result = await service.notify(
+        "app:notify:limiter-down",
+        { route: { slack: "ops" }, data: { title: "hello" } },
+        tenantAdmin,
+        tenantAdmin.tenantId,
+      );
+      return result.deliveries.map((d) => [d.status, d.error]);
+    };
+
+    // With a working limiter the second one would be rate_limited.
+    expect(await send()).toEqual([["sent", null]]);
+    expect(await send()).toEqual([["sent", null]]);
   });
 
   test("the delivery log listens to the attempt stream and a notify signals it", async () => {

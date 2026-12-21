@@ -4,6 +4,7 @@
 // The mock is restored in afterAll — see smtp-transport-pinning.test.ts.
 
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { sanitizeMailDisplayName } from "../../foundation-shared/mail-display-name.ts";
 
 // A snapshot, not the namespace: mock.module rewrites the namespace object in
 // place, so both the lookup inside the mock and the afterAll restore would hit
@@ -70,6 +71,17 @@ describe("createSmtpTransport — fromName", () => {
     await transport.send({ ...mail, fromName: 'Evil" <attacker@y.test>' });
     expect(headerLines("From")).toEqual(['From: "Evil\\"  attacker y.test" <noreply@x.test>']);
     expect(headerBlock()).not.toContain("attacker@y.test");
+  });
+
+  test("a fullwidth @ and a direction override in the name are neutralised", async () => {
+    const transport = createSmtpTransport({ host: "localhost", from: "noreply@x.test" });
+    await transport.send({ ...mail, fromName: "service\uFF20bank\u202Edesk" });
+    expect(headerLines("From")).toEqual(["From: service bank desk <noreply@x.test>"]);
+  });
+
+  test("trademark signs and composed emoji reach the header unchanged", () => {
+    const name = "M\u00FCller GmbH \u2122 \u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    expect(sanitizeMailDisplayName(name)).toBe(name);
   });
 
   test("CR/LF in the name cannot add a Bcc or any other header", async () => {

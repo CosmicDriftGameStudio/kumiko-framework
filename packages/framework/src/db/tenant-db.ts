@@ -21,6 +21,7 @@ import {
   countWhere as bunCountWhere,
   deleteMany as bunDeleteMany,
   fetchOne as bunFetchOne,
+  insertMany as bunInsertMany,
   insertOne as bunInsertOne,
   selectMany as bunSelectMany,
   updateMany as bunUpdateMany,
@@ -380,6 +381,15 @@ function createTenantDbChecks(scope: TenantDbBuildScope) {
     return bunInsertOne<T>(db, table, values);
   }
 
+  function insertRowList<T>(
+    table: Table | EntityTableMeta,
+    rows: ReadonlyArray<Record<string, unknown>>,
+  ): Promise<readonly T[]> {
+    if (hasExecutorManagedWriteCapability(db)) return bunInsertMany<T>(db, table, rows);
+    assertWritableTable(table);
+    return bunInsertMany<T>(db, table, rows);
+  }
+
   function updateRows<T>(
     table: Table | EntityTableMeta,
     set: Record<string, unknown>,
@@ -405,6 +415,7 @@ function createTenantDbChecks(scope: TenantDbBuildScope) {
     tenantWriteOnGlobalTable,
     tenantIdInSetDenied,
     insertRow,
+    insertRowList,
     updateRows,
     deleteRows,
   };
@@ -615,45 +626,63 @@ function createTenantDbReads(
 function createTenantDbWrites(
   scope: TenantDbBuildScope,
   checks: TenantDbChecks,
-): Pick<TenantDb, "insertOne" | "upsert" | "updateMany" | "deleteMany"> {
+): Pick<TenantDb, "insertOne" | "insertMany" | "upsert" | "updateMany" | "deleteMany"> {
   const { db, mode, tenantId, withDbSpan } = scope;
   const {
     writesDenied,
     personalDataDenied,
     insertValues,
     insertRow,
+    insertRowList,
     updateRows,
     deleteRows,
     tenantWriteOnGlobalTable,
     tenantIdInSetDenied,
     writeWhere,
   } = checks;
+  function insertDenied(
+    operation: string,
+    table: Table | EntityTableMeta,
+    keys: readonly string[],
+  ): Error | undefined {
+    const writeDenied = writesDenied(operation);
+    if (writeDenied) return writeDenied;
+    if (
+      mode === "tenant" &&
+      hasTenantColumn(table) &&
+      asEntityTableMeta(table)?.tenancy === "global"
+    ) {
+      const denied = foreignTenantOnGlobalWrite(
+        table,
+        tenantId,
+        `${operation}(${tableNameOf(table)}): "global" table rows must carry SYSTEM_TENANT_ID; ` +
+          "use db.global(table) with escapeHatch instead.",
+      );
+      if (denied) return denied;
+    }
+    return personalDataDenied(table, keys) ?? executorManagedWriteDenied(db, table, operation);
+  }
+
   return {
     insertOne<T = Record<string, unknown>>(
       table: Table | EntityTableMeta,
       values: Record<string, unknown>,
     ): Promise<T | undefined> {
-      const writeDenied = writesDenied("ctx.db.insertOne");
-      if (writeDenied) return Promise.reject(writeDenied);
-      if (
-        mode === "tenant" &&
-        hasTenantColumn(table) &&
-        asEntityTableMeta(table)?.tenancy === "global"
-      ) {
-        const denied = foreignTenantOnGlobalWrite(
-          table,
-          tenantId,
-          `insertOne(${tableNameOf(table)}): "global" table rows must carry SYSTEM_TENANT_ID; ` +
-            "use db.global(table) with escapeHatch instead.",
-        );
-        if (denied) return Promise.reject(denied);
-      }
-      const personalDenied = personalDataDenied(table, Object.keys(values));
-      if (personalDenied) return Promise.reject(personalDenied);
-      const managedDenied = executorManagedWriteDenied(db, table, "ctx.db.insertOne");
-      if (managedDenied) return Promise.reject(managedDenied);
+      const denied = insertDenied("ctx.db.insertOne", table, Object.keys(values));
+      if (denied) return Promise.reject(denied);
       const data = insertValues(table, values);
       return withDbSpan("insert", table, async () => insertRow<T>(table, data));
+    },
+
+    insertMany<T = Record<string, unknown>>(
+      table: Table | EntityTableMeta,
+      rows: ReadonlyArray<Record<string, unknown>>,
+    ): Promise<readonly T[]> {
+      const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+      const denied = insertDenied("ctx.db.insertMany", table, keys);
+      if (denied) return Promise.reject(denied);
+      const data = rows.map((row) => insertValues(table, row));
+      return withDbSpan("insert", table, async () => insertRowList<T>(table, data));
     },
 
     upsert<T = Record<string, unknown>>(

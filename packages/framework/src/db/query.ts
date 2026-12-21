@@ -39,13 +39,13 @@ import {
   logClosedConnection,
   poolMaxOf,
 } from "./closed-connection.ts";
-import { buildDistinctOnClause } from "./distinct-on.ts";
 import { coerceDriverRow } from "./driver-row-coercion.ts";
 import { type PreparedValue, prepareValue } from "./driver-value-preparation.ts";
 import type { EntityTableMeta } from "./entity-table-meta.ts";
 import { executorManagedWriteDenied } from "./executor-managed-tables.ts";
 import type { InnerJoinRow, InnerJoinSpec } from "./inner-join-types.ts";
 import { extractPgError } from "./pg-error.ts";
+import { buildSelectSql } from "./select-sql.ts";
 import { quoteIdent } from "./sql-identifier.ts";
 import { extractTableInfo, type TableInfo } from "./table-info.ts";
 import { asEntityTableMeta, requireEntityTableMeta } from "./table-introspection.ts";
@@ -387,21 +387,6 @@ export async function unsafeReadRetrying<TRow>(
   }
 }
 
-function selectColumnList(info: TableInfo, fields: readonly string[] | undefined): string {
-  if (fields === undefined) return "*";
-  if (fields.length === 0) {
-    throw new Error(`selectMany: fields must not be empty for "${info.name}"`);
-  }
-  return fields
-    .map((field) => {
-      if (!info.hasColumn(field)) {
-        throw new Error(`selectMany: fields entry "${field}" is not a column of "${info.name}"`);
-      }
-      return quoteIdent(info.columnOf(field));
-    })
-    .join(", ");
-}
-
 export function selectMany<TTable extends TableLike>(
   db: AnyDb,
   table: TTable,
@@ -425,36 +410,7 @@ export async function selectMany<TRow = AnyRow>(
     return scoped.selectMany<TRow>(table, where, options);
   }
   const info = extractTableInfo(table);
-  const distinctOn = buildDistinctOnClause(info, options?.distinctOn, options?.orderBy);
-  const distinctPrefix =
-    distinctOn === undefined
-      ? ""
-      : `DISTINCT ON (${distinctOn.columns.map(quoteIdent).join(", ")}) `;
-  let sqlText = `SELECT ${distinctPrefix}${selectColumnList(info, options?.fields)} FROM ${quoteIdent(info.name)}`;
-  let values: unknown[] = [];
-  if (where && Object.keys(where).length > 0) {
-    const w = buildWhereClause(info, where, 1);
-    sqlText += ` WHERE ${w.sqlText}`;
-    values = w.values;
-  }
-  const orderBy = distinctOn?.orderBy ?? options?.orderBy;
-  if (orderBy) {
-    const clauses = Array.isArray(orderBy) ? orderBy : [orderBy];
-    const parts = clauses.map((c) => {
-      const col = info.columnOf(c.col);
-      const dir = c.direction === "desc" ? "DESC" : "ASC";
-      return `${quoteIdent(col)} ${dir}`;
-    });
-    if (parts.length > 0) sqlText += ` ORDER BY ${parts.join(", ")}`;
-  }
-  if (options?.limit !== undefined) {
-    // Interpolated, not bound — guard against a non-integer slipping in via an
-    // `any`-typed call site and injecting SQL.
-    if (!Number.isInteger(options.limit) || options.limit < 0) {
-      throw new Error(`selectMany: limit must be a non-negative integer, got ${options.limit}`);
-    }
-    sqlText += ` LIMIT ${options.limit}`;
-  }
+  const { sqlText, values } = buildSelectSql(info, where, options);
   const raw = await unsafeReadRetrying<Record<string, unknown>>(db, sqlText, values);
   return coerceRows<TRow>(raw, info);
 }
@@ -595,6 +551,25 @@ export async function insertMany<TRow = AnyRow>(
     info.hasColumn(k),
   );
   if (fields.length === 0) throw new Error("insertMany: empty row object");
+  // Above the bind-parameter limit the rows go in several statements; callers that need all or
+  // nothing run inside a transaction.
+  const rowsPerStatement = Math.floor(MAX_BIND_PARAMETERS / fields.length);
+  const inserted: TRow[] = [];
+  for (let start = 0; start < rows.length; start += rowsPerStatement) {
+    const block = rows.slice(start, start + rowsPerStatement);
+    inserted.push(...(await insertRowBlock<TRow>(db, info, fields, block)));
+  }
+  return inserted;
+}
+
+const MAX_BIND_PARAMETERS = 65_535;
+
+async function insertRowBlock<TRow>(
+  db: WriteDb,
+  info: TableInfo,
+  fields: readonly string[],
+  rows: ReadonlyArray<Record<string, unknown>>,
+): Promise<readonly TRow[]> {
   const cols = fields.map((k) => quoteIdent(info.columnOf(k))).join(", ");
   const params: unknown[] = [];
   const valuesClauses: string[] = [];

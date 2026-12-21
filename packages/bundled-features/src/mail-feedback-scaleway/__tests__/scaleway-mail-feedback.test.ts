@@ -279,6 +279,15 @@ describe("scaleway mail feedback route", () => {
     expect(parsed.every((c) => c.ca)).toBe(true);
   });
 
+  test("the per-address limit leaves room for a bulk send and can be changed", () => {
+    const routeWith = (requestsPerMinutePerIp?: number) =>
+      createScalewayMailFeedbackRoutes({ topicArns: [TOPIC], requestsPerMinutePerIp })[0];
+    expect(routeWith()).toMatchObject({
+      rateLimit: { per: "ip+handler", limit: 6000, windowSeconds: 60 },
+    });
+    expect(routeWith(100)).toMatchObject({ rateLimit: { limit: 100 } });
+  });
+
   test("a valid delivered event reaches the handler as a system write", async () => {
     const h = harness();
     const res = await h.post(notification(scalewayEvent("email_delivered")));

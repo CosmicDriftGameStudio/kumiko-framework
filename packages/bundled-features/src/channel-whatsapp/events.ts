@@ -24,6 +24,21 @@ export const WHATSAPP_STATUS_UPDATED_EVENT_QN =
 export const WHATSAPP_THROTTLED_EVENT_QN =
   `${CHANNEL_WHATSAPP_FEATURE}:event:${WHATSAPP_THROTTLED_EVENT_SHORT}` as const;
 
+// The optional business-scoped user id fields came after events were already stored; those still fit.
+// A further schema change needs its own decision.
+export const WHATSAPP_MESSAGE_RECEIVED_COMPATIBLE_FINGERPRINTS = {
+  from: ["7fc57c8d9c2b7664b7bd68caed8c68fc2450814dd8f7c4e75c11b879ff0a7e63"],
+  to: "dd4ced14a911630e9c1b0593f620a118e2ba968e7d849bde1dc8a35155f8cc56",
+} as const;
+export const WHATSAPP_STATUS_UPDATED_COMPATIBLE_FINGERPRINTS = {
+  from: ["cba016188aec7fd0c95709bfd1941f7fc3e5e6d6e10cb459edafae16c49c519e"],
+  to: "7877955b5c393244522e51cb18ecf5ec6ddf44745d2a49b777e4f5c29f89b0a7",
+} as const;
+export const WHATSAPP_THROTTLED_COMPATIBLE_FINGERPRINTS = {
+  from: ["94d843414cdfcac985fbd084dab890a81f8ae4c8d6ccabb01d252fba1c7040d9"],
+  to: "5edbbee26fe5f7b4f0d2ec449a76e3fa4a8de5a8fd0819b22f0086a1dd75aee9",
+} as const;
+
 const E164_MAX_CHARS = 32;
 export const WAMID_MAX_CHARS = 256;
 export const PHONE_NUMBER_ID_MAX_CHARS = 64;
@@ -93,7 +108,14 @@ export const messageReceivedPayloadSchema = z.object({
   mediaId: receiveMessageInputSchema.shape.mediaId,
   mimeType: receiveMessageInputSchema.shape.mimeType,
 });
-export type MessageReceivedPayload = z.infer<typeof messageReceivedPayloadSchema>;
+// Events stored before a field existed lack it, and no upcaster fills it in.
+type AddedLater<TPayload, TKey extends keyof TPayload> = Omit<TPayload, TKey> &
+  Partial<Pick<TPayload, TKey>>;
+
+export type MessageReceivedPayload = AddedLater<
+  z.infer<typeof messageReceivedPayloadSchema>,
+  "fromUserId" | "sharedPhone"
+>;
 
 export const statusUpdatedPayloadSchema = z.object({
   phoneNumberId: recordStatusInputSchema.shape.phoneNumberId,
@@ -109,7 +131,10 @@ export const statusUpdatedPayloadSchema = z.object({
     .default(null),
   errorCode: recordStatusInputSchema.shape.errorCode,
 });
-export type StatusUpdatedPayload = z.infer<typeof statusUpdatedPayloadSchema>;
+export type StatusUpdatedPayload = AddedLater<
+  z.infer<typeof statusUpdatedPayloadSchema>,
+  "recipientUserId"
+>;
 
 export const throttledPayloadSchema = z.object({
   phoneNumberId: receiveMessageInputSchema.shape.phoneNumberId,
@@ -124,4 +149,4 @@ export const throttledPayloadSchema = z.object({
   timestampIso: z.string().min(1),
   retryAfterSeconds: z.number().int().min(0),
 });
-export type ThrottledPayload = z.infer<typeof throttledPayloadSchema>;
+export type ThrottledPayload = AddedLater<z.infer<typeof throttledPayloadSchema>, "fromUserId">;

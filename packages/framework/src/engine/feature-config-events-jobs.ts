@@ -26,6 +26,7 @@ import type {
   AuthClaimsFn,
   ClaimKeyHandle,
   ClaimKeyType,
+  CompatibleFingerprints,
   DeclarativeEventMigration,
   EventDef,
   EventUpcastFn,
@@ -297,7 +298,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
       options: {
         readonly version?: number;
         readonly piiFields: EventPiiStance;
-        readonly compatibleFingerprints?: readonly string[];
+        readonly compatibleFingerprints?: CompatibleFingerprints;
         // Step-wise upcast chain for this event, folded in from the former
         // standalone r.eventMigration() call — an event and
         // its schema evolution are one lifecycle, not two registrar

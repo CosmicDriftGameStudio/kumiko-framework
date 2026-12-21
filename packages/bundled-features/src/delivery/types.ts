@@ -88,6 +88,15 @@ export type ChannelResult = {
   readonly address?: string;
 };
 
+// Thrown by send() when the provider asks to come back later. The send job waits `delayMs` without
+// using up a retry; where nothing can wait (inline send) it counts as a failed send.
+export class ChannelDeferredError extends Error {
+  constructor(readonly delayMs: number) {
+    super("send_failed");
+    this.name = "ChannelDeferredError";
+  }
+}
+
 // Output of a channel's render step, passed into send(). Only channels that
 // declare render() (email) produce one; inline channels (inApp) and channels
 // without an expensive render step (in-memory or test channels) receive `undefined`.

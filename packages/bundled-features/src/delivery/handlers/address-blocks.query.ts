@@ -1,6 +1,11 @@
 import type { WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { definePagedQueryHandler, MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  access,
+  definePagedQueryHandler,
+  hasAccess,
+  MAX_LIST_LIMIT,
+} from "@cosmicdrift/kumiko-framework/engine";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { deliveryAttemptsTable, notificationAddressBlocksTable } from "../tables.ts";
@@ -31,7 +36,7 @@ export function createAddressBlocksQuery(roles: readonly string[]) {
       "Lists the mail addresses that are blocked because mails to them came back, with the person's name or the masked address from the latest attempt, for the caller's tenant or across all tenants for a SystemAdmin.",
     systemScope: true,
     handler: async (query, ctx) => {
-      const isSystemAdmin = query.user.roles.includes("SystemAdmin");
+      const isSystemAdmin = hasAccess(query.user, { roles: access.systemAdmin });
       const db = isSystemAdmin
         ? ctx.systemDb.acknowledgeCrossTenant(
             "SystemAdmin lists blocked mail addresses across all tenants",

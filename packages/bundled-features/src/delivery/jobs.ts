@@ -9,7 +9,7 @@
 // not fail. deliveryRenderJob and the legacy send payload shape drain them; new jobs never use them.
 
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { deleteMany, fetchOne, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   type DeliveryErrorCode,
   type JobContext,
@@ -88,12 +88,13 @@ import {
   type RecipientAddressField,
   recipientAddressFieldSchema,
 } from "./recipient-address-seal.ts";
-import { deliveryAttemptsTable } from "./tables.ts";
-import type {
-  ChannelMessage,
-  DeliveryChannel,
-  DeliveryLogEntry,
-  RenderedMessage,
+import { deliveryAttemptsTable, deliveryCollectedItemsTable } from "./tables.ts";
+import {
+  ChannelDeferredError,
+  type ChannelMessage,
+  type DeliveryChannel,
+  type DeliveryLogEntry,
+  type RenderedMessage,
 } from "./types.ts";
 
 const jobBaseSchema = z.object({
@@ -208,11 +209,9 @@ async function withCatalogFooterNote(
     return withCollectedMailFooterNote(message);
   }
   const entry = catalogEntryOf(ctx.registry, p.notificationType);
-  const { systemDb } = ctx;
   // skip: not a catalog mail to a user, nothing to explain
   if (
     entry === undefined ||
-    systemDb === undefined ||
     ctx.registry === undefined ||
     p.channelName !== EMAIL_CHANNEL_NAME ||
     p.recipientIsUser !== true ||
@@ -224,7 +223,6 @@ async function withCatalogFooterNote(
   const substituteNames = message.data?.[SUBSTITUTE_NAMES_DATA_KEY];
   const note = await mailFooterNoteFor({
     db: requireTenantScopedDeps(ctx, tenantId).db,
-    systemDb,
     registry: ctx.registry,
     tenantId,
     userId: p.recipientId,
@@ -371,8 +369,8 @@ async function openSendContent(
   };
 }
 
-async function isRecipientDeleted(
-  db: DbConnection,
+export async function isRecipientDeleted(
+  db: DbConnection | TenantDb,
   registry: Registry,
   userId: string,
 ): Promise<boolean> {
@@ -384,7 +382,7 @@ async function isRecipientDeleted(
   return row === undefined || row.isDeleted || row.status === USER_STATUS.Deleted;
 }
 
-type SendSkipReason = Extract<
+export type SendSkipReason = Extract<
   DeliveryErrorCode,
   | "expired"
   | "recipient_deleted"
@@ -401,6 +399,16 @@ type SendSkipReason = Extract<
 // `mark` is the reason the log shows while the job waits.
 type WaitMark = "held" | "quiet_hours";
 type SendGate = SendSkipReason | { readonly waitMs: number; readonly mark?: WaitMark } | undefined;
+
+type GateSubject = Pick<
+  JobBase,
+  | "notificationType"
+  | "channelName"
+  | "queuedAt"
+  | "subjectKey"
+  | "deliveryAttemptId"
+  | "recipientId"
+>;
 
 const HOLD_RECHECK_MS = 10 * 60 * 1000;
 
@@ -419,7 +427,7 @@ export async function wasReadInApp(
   return read === true;
 }
 
-export async function recipientBlockReason(
+async function recipientBlockReason(
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
@@ -495,7 +503,7 @@ async function preferenceGate(
 // An operator hold keeps the mail waiting, but never longer than its own lifetime: the expiry
 // check above then ends the wait.
 async function holdGate(
-  p: JobBase,
+  p: GateSubject,
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
@@ -519,7 +527,7 @@ async function holdGate(
 }
 
 function remainingLifetimeMs(
-  p: JobBase,
+  p: Pick<GateSubject, "queuedAt">,
   entry: NotificationCatalogEntry | undefined,
 ): number | undefined {
   if (entry === undefined || p.queuedAt === undefined) return undefined;
@@ -569,7 +577,7 @@ async function markWaitingOnce(
 
 // Dropped after queueing: the sender took the message back, or the substitution it was copied for ended.
 async function isWithdrawn(
-  p: JobBase,
+  p: GateSubject,
   db: DbConnection,
   tenantId: TenantId,
   entry: ReturnType<typeof catalogEntryOf>,
@@ -581,6 +589,37 @@ async function isWithdrawn(
   return (
     entry?.substitute === true && (await wasSubstitutionEnded(db, tenantId, p.deliveryAttemptId))
   );
+}
+
+// The one order of checks for a single send and for a line of the collected mail. `userId` is only
+// set for a recipient with an account; `preference` judges the person's own choice last.
+export async function judgeBeforeSend<TVerdict>(args: {
+  readonly subject: GateSubject;
+  readonly db: DbConnection;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly userId: string | undefined;
+  readonly canWait: boolean;
+  readonly preference: (entry: NotificationCatalogEntry, userId: string) => Promise<TVerdict>;
+}): Promise<SendGate | TVerdict> {
+  const { subject, db, registry, tenantId, userId, canWait } = args;
+  const entry = catalogEntryOf(registry, subject.notificationType);
+  const { queuedAt } = subject;
+  if (entry !== undefined && queuedAt !== undefined && isExpired(entry, queuedAt, Date.now())) {
+    return "expired";
+  }
+  if (await isWithdrawn(subject, db, tenantId, entry)) return "withdrawn";
+  const held = await holdGate(subject, db, registry, tenantId, entry, canWait);
+  if (held !== undefined) return held;
+  // The collected mail has no catalog entry but still goes to a person who must exist and belong.
+  if (entry === undefined && subject.notificationType !== COLLECTED_MAIL_NOTIFICATION) {
+    return undefined;
+  }
+  // skip: no user recipient (route address) or payload from before the re-check
+  if (userId === undefined) return undefined;
+  const blocked = await recipientBlockReason(db, registry, tenantId, userId, entry);
+  if (blocked !== undefined || entry === undefined) return blocked;
+  return args.preference(entry, userId);
 }
 
 // Time, membership and preferences change between queueing and sending; the same gate as at
@@ -597,39 +636,42 @@ async function reasonToSkipBeforeSend(
   if (await isDeliveryChannelStopped(extensions, tenantId, p.channelName)) {
     return "channel_disabled";
   }
-  const entry = catalogEntryOf(registry, p.notificationType);
-  if (entry !== undefined && p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) {
-    return "expired";
-  }
-  if (await isWithdrawn(p, db, tenantId, entry)) return "withdrawn";
-  const held = await holdGate(p, db, registry, tenantId, entry, canWait);
-  if (held !== undefined) return held;
-  if (entry === undefined) {
-    // The collected mail has no catalog entry but still goes to a person who must exist and belong.
-    if (p.notificationType !== COLLECTED_MAIL_NOTIFICATION) return undefined;
-    if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
-    return recipientBlockReason(db, registry, tenantId, p.recipientId, undefined);
-  }
-  // skip: no user recipient (route address) or payload from before the re-check
-  if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
-  return recipientGate(p, db, registry, tenantId, p.recipientId, entry, canWait, tenantZone);
+  return judgeBeforeSend({
+    subject: p,
+    db,
+    registry,
+    tenantId,
+    userId: p.recipientIsUser === true ? (p.recipientId ?? undefined) : undefined,
+    canWait,
+    preference: async (entry, userId) =>
+      (await preferenceGate(p, db, registry, tenantId, userId, entry, canWait)) ??
+      quietHoursGate(p, db, registry, userId, entry, canWait, tenantZone),
+  });
 }
 
-async function recipientGate(
-  p: JobBase,
+// Waiting notices end only once the mail that carries them is known to be out.
+export async function settleCollectedItems(
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
-  recipientId: string,
-  entry: NotificationCatalogEntry,
-  canWait: boolean,
-  tenantZone: () => string,
-): Promise<SendGate> {
-  const blocked = await recipientBlockReason(db, registry, tenantId, recipientId, entry);
-  if (blocked !== undefined) return blocked;
-  const preference = await preferenceGate(p, db, registry, tenantId, recipientId, entry, canWait);
-  if (preference !== undefined) return preference;
-  return quietHoursGate(p, db, registry, recipientId, entry, canWait, tenantZone);
+  mailKey: string,
+  collectedIntoAttemptId: string | undefined,
+): Promise<void> {
+  const rows = await selectMany<{
+    id: string;
+    recipientId: string;
+    deliveryAttemptId: string;
+    notificationType: string;
+    priority: JobBase["priority"];
+  }>(db, deliveryCollectedItemsTable, { tenantId, mailKey });
+  for (const row of rows) {
+    const identity = { ...row, tenantId, channelName: EMAIL_CHANNEL_NAME };
+    await appendAttemptEvent(db, registry, row.deliveryAttemptId, {
+      ...entryFor(identity, "skipped", "collected_into", null),
+      ...(collectedIntoAttemptId !== undefined && { collectedIntoAttemptId }),
+    });
+    await deleteMany(db, deliveryCollectedItemsTable, { id: row.id });
+  }
 }
 
 // The block gate at queueing already let security mails through and counted them; here only the
@@ -732,12 +774,14 @@ function sendChannelContext(
     tenantId,
     ctx.services.secrets,
     ctx.config,
-    (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
-    p.notifyIdempotencyKey,
-    ctx.obs.log,
-    undefined,
-    undefined,
-    ctx.tenants?.config?.(SYSTEM_TENANT_ID),
+    {
+      filesForTenant: (fileTenantId) =>
+        fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
+      idempotencyKey: p.notifyIdempotencyKey,
+      log: ctx.obs.log,
+      notifyCallId: p.notifyCallId,
+      platformConfig: ctx.tenants?.config?.(SYSTEM_TENANT_ID),
+    },
   );
   const channelCtx = {
     ...withSystemDbFor(tenantCtx, db, p.channelName),
@@ -746,6 +790,37 @@ function sendChannelContext(
     deliveryAttemptId: p.deliveryAttemptId,
   };
   return channelCtx;
+}
+
+async function recordSendOutcome(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  address: string,
+  result: Awaited<ReturnType<DeliveryChannel["send"]>>,
+): Promise<void> {
+  // The message is out: rethrowing here would make BullMQ retry and send it again.
+  try {
+    await appendAttemptEvent(
+      db,
+      registry,
+      p.deliveryAttemptId,
+      entryFor(p, result.status, result.error ?? null, result.address ?? address, result.confirmed),
+    );
+  } catch (err) {
+    ctx.obs.log.error(
+      `delivery.${p.channelName} sent but attempt log failed: ${errorKindOf(err)}`,
+      { notificationType: p.notificationType, channel: p.channelName },
+    );
+  }
+  if (p.notificationType === COLLECTED_MAIL_NOTIFICATION && result.status === "sent") {
+    await settleAfterSend(p, ctx, db, registry, tenantId);
+  }
+  // A soft failure ends the job successfully, so no retry follows and the caller's
+  // retry must not be skipped as a duplicate.
+  if (result.status === "failed") await releaseIdempotencyKey(ctx, p);
 }
 
 async function sendStep(
@@ -812,33 +887,31 @@ async function sendStep(
   try {
     result = await channel.send(content.address, message, channelCtx, rendered);
   } catch (err) {
+    // The attempt stays queued; the gate ends it as expired if its validity runs out meanwhile.
+    if (err instanceof ChannelDeferredError && ctx.canDefer) return ctx.defer(err.delayMs);
     return failAttempt(ctx, db, registry, p, content.address, "send_failed", err);
   }
 
-  // The message is out: rethrowing here would make BullMQ retry and send it again.
-  try {
-    await appendAttemptEvent(
-      db,
-      registry,
-      p.deliveryAttemptId,
-      entryFor(
-        p,
-        result.status,
-        result.error ?? null,
-        result.address ?? content.address,
-        result.confirmed,
-      ),
-    );
-  } catch (err) {
-    ctx.obs.log.error(
-      `delivery.${p.channelName} sent but attempt log failed: ${errorKindOf(err)}`,
-      { notificationType: p.notificationType, channel: p.channelName },
-    );
-  }
-  // A soft failure ends the job successfully, so no retry follows and the caller's
-  // retry must not be skipped as a duplicate.
-  if (result.status === "failed") await releaseIdempotencyKey(ctx, p);
+  await recordSendOutcome(p, ctx, db, registry, tenantId, content.address, result);
   return undefined;
+}
+
+// Never throws, the mail is out: items left behind are closed by the next collection run.
+async function settleAfterSend(
+  p: JobBase,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+): Promise<void> {
+  if (p.notifyIdempotencyKey === undefined) return;
+  try {
+    await settleCollectedItems(db, registry, tenantId, p.notifyIdempotencyKey, p.deliveryAttemptId);
+  } catch (err) {
+    ctx.obs.log.error(`delivery: collected items not closed: ${errorKindOf(err)}`, {
+      notificationType: p.notificationType,
+    });
+  }
 }
 
 // A payload from before sealing carries plain content and keeps being sent at once: the waiting
@@ -929,12 +1002,14 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     tenantId,
     ctx.services.secrets,
     ctx.config,
-    (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
-    p.notifyIdempotencyKey,
-    ctx.obs.log,
-    undefined,
-    undefined,
-    ctx.tenants?.config?.(SYSTEM_TENANT_ID),
+    {
+      filesForTenant: (fileTenantId) =>
+        fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
+      idempotencyKey: p.notifyIdempotencyKey,
+      log: ctx.obs.log,
+      notifyCallId: p.notifyCallId,
+      platformConfig: ctx.tenants?.config?.(SYSTEM_TENANT_ID),
+    },
   );
   const channelCtx = withSystemDbFor(tenantCtx, db, p.channelName);
 

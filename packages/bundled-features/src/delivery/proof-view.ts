@@ -2,10 +2,8 @@ import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import { HTTP_ERROR_CODE_PATTERN } from "@cosmicdrift/kumiko-types/handlers";
 import { convert as htmlToText } from "html-to-text";
 import type { ProofContent } from "./proofs.ts";
+import { isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 import type { ProofNote } from "./web/proof-names.ts";
-
-// What the provider sends back for a mail it first accepted: these three codes are the only proof of a return.
-const BOUNCE_CODES: readonly string[] = ["undeliverable", "mailbox_full", "marked_as_spam"];
 
 export type ProofStageInput = {
   readonly status: "queued" | "sent" | "failed" | "skipped";
@@ -30,7 +28,7 @@ export type ProofStages = {
 const OWN_SENTENCE_SKIP_REASONS: readonly string[] = [
   "address_blocked",
   "blocked_address_daily_limit",
-];
+] satisfies DeliveryErrorCode[];
 
 // A mail row never carries an http_NNN code (chat channels do), so that case reads as a channel error.
 function reasonKey(error: DeliveryErrorCode | null): string {
@@ -64,8 +62,7 @@ function nextStepOf(row: ProofStageInput, cameBack: boolean): ProofNote | null {
 // Three stages, each with only what the log really knows: a bounced mail was sent, a confirmed one was
 // accepted, and nothing says "read". The log keeps one time per attempt, so no stage carries its own.
 export function proofStages(row: ProofStageInput): ProofStages {
-  const cameBack =
-    row.status === "failed" && row.error !== null && BOUNCE_CODES.includes(row.error);
+  const cameBack = row.status === "failed" && isProviderFeedbackFailure(row.error);
   const wasSent = row.status === "sent" || cameBack;
   const accepted: ProofNote =
     row.confirmed === true

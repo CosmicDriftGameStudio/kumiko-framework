@@ -8,6 +8,6 @@ describe("delivery attempt event schema", () => {
     const { fingerprints, compatible } = eventSchemaFingerprintsOf([feature]);
     const current = fingerprints["delivery:event:attempt"]?.fingerprint;
     expect(current).toBeDefined();
-    expect(compatible["delivery:event:attempt"]).toContain(current);
+    expect(compatible["delivery:event:attempt"]?.to).toBe(current);
   });
 });

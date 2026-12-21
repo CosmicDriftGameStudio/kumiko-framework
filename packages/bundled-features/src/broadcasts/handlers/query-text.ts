@@ -8,10 +8,6 @@ import type { BroadcastResults } from "../results.ts";
 import { isEnded } from "../rules.ts";
 import type { BroadcastRow } from "../tables.ts";
 
-// One page: the result of each row reads its recipients and delivery attempts.
-export const MAX_ROWS = 25;
-export const MAX_RECIPIENT_ROWS = 500;
-
 export type Text = (key: string, params?: Record<string, string>) => string;
 
 export function textOf(ctx: {

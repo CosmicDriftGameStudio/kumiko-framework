@@ -128,7 +128,17 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   ): Promise<boolean> {
     if (rateLimit === undefined || channelName === IN_APP_CHANNEL_NAME) return true;
     if (isSecurityMail(registry, notificationType, priority)) return true;
-    return checkDeliveryRateLimit(rateLimit, tenantId, channelName);
+    try {
+      return await checkDeliveryRateLimit(rateLimit, tenantId, channelName);
+    } catch (err) {
+      // Redis down: a mail over the limit is the smaller harm than a lost one.
+      logError.warn("rate limit unavailable, sending without it", {
+        channel: channelName,
+        notificationType,
+        error: errorKindOf(err),
+      });
+      return true;
+    }
   }
 
   const tenantRecipientDeps = { registry, tenantUserIdsQuery, escapeHatchAuditSink, log: logError };
@@ -141,6 +151,16 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const stamped = withIdempotencyKey(run, entry);
     const attemptId = await logAttempt(run.db, registry, stamped, chosenAttemptId);
     recordDelivery(run, stamped, attemptId);
+  }
+
+  async function logSkip(
+    run: NotifyRun,
+    skip: Omit<DeliveryLogEntry, "status" | "error" | "recipientAddress"> & {
+      readonly recipientAddress?: string;
+    },
+    error: DeliveryErrorCode,
+  ): Promise<void> {
+    await logDelivery(run, { recipientAddress: null, ...skip, status: "skipped", error });
   }
 
   // The stored/returned error is only the code; the redacted message goes to the log.
@@ -355,17 +375,18 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       await enqueueSend(args);
     } else if (await heldWithoutJobRunner(args)) {
       const addressHash = mailAddressHash(args.channel.name, args.address);
-      await logDelivery(args.run, {
-        tenantId: args.tenantId,
-        notificationType: args.notificationType,
-        channel: args.channel.name,
-        recipientId: args.recipientId,
-        recipientAddress: null,
-        status: "skipped",
-        error: "held",
-        priority: args.priority,
-        ...(addressHash !== undefined && { addressHash }),
-      });
+      await logSkip(
+        args.run,
+        {
+          tenantId: args.tenantId,
+          notificationType: args.notificationType,
+          channel: args.channel.name,
+          recipientId: args.recipientId,
+          priority: args.priority,
+          ...(addressHash !== undefined && { addressHash }),
+        },
+        "held",
+      );
     } else {
       await sendInline(args);
     }
@@ -532,12 +553,14 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       tenantId,
       secrets,
       tenantConfigFor?.(tenantId),
-      run.filesForTenant,
-      run.idempotencyKey,
-      logError,
-      run.callId,
-      run.subjectKey,
-      tenantConfigFor?.(SYSTEM_TENANT_ID),
+      {
+        filesForTenant: run.filesForTenant,
+        idempotencyKey: run.idempotencyKey,
+        log: logError,
+        notifyCallId: run.callId,
+        subjectKey: run.subjectKey,
+        platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
+      },
     );
     for (const userId of userIds) {
       for (const channel of channels) {
@@ -663,12 +686,14 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       tenantId,
       secrets,
       tenantConfigFor?.(tenantId),
-      run.filesForTenant,
-      run.idempotencyKey,
-      logError,
-      run.callId,
-      run.subjectKey,
-      tenantConfigFor?.(SYSTEM_TENANT_ID),
+      {
+        filesForTenant: run.filesForTenant,
+        idempotencyKey: run.idempotencyKey,
+        log: logError,
+        notifyCallId: run.callId,
+        subjectKey: run.subjectKey,
+        platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
+      },
     );
 
     for (const channel of channels) {
@@ -676,49 +701,38 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
       const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
 
+      const skip = {
+        tenantId,
+        notificationType,
+        channel: channel.name,
+        recipientId: userId,
+        priority,
+      };
       const prefetchKey = recipientChannelKey(userId, channel.name);
-      const gate =
-        prefetched.gates.get(prefetchKey) ??
-        (await evaluateChannelGate(
-          run,
-          prefetched.preferences,
-          prefetched.policies,
-          userId,
-          tenantId,
-          notificationType,
-          channel.name,
-          priority,
-        ));
-      if (gate !== "open") {
-        await logDelivery(run, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId: userId,
-          recipientAddress: null,
-          status: "skipped",
-          error: gate,
-          priority,
-        });
-        continue;
-      }
-
       try {
+        const gate =
+          prefetched.gates.get(prefetchKey) ??
+          (await evaluateChannelGate(
+            run,
+            prefetched.preferences,
+            prefetched.policies,
+            userId,
+            tenantId,
+            notificationType,
+            channel.name,
+            priority,
+          ));
+        if (gate !== "open") {
+          await logSkip(run, skip, gate);
+          continue;
+        }
+
         const wasPrefetched = prefetched.addresses.has(prefetchKey);
         const address = wasPrefetched
           ? prefetched.addresses.get(prefetchKey)
           : await channel.resolve(userId, channelCtx);
         if (!address) {
-          await logDelivery(run, {
-            tenantId,
-            notificationType,
-            channel: channel.name,
-            recipientId: userId,
-            recipientAddress: null,
-            status: "skipped",
-            error: "no_address",
-            priority,
-          });
+          await logSkip(run, skip, "no_address");
           continue;
         }
 
@@ -732,16 +746,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           !isSecurityMail(registry, notificationType, priority) &&
           isAddressSuppressed(suppressedForAddress, address, channel.name)
         ) {
-          await logDelivery(run, {
-            tenantId,
-            notificationType,
-            channel: channel.name,
-            recipientId: userId,
-            recipientAddress: null,
-            status: "skipped",
-            error: "unsubscribed",
-            priority,
-          });
+          await logSkip(run, skip, "unsubscribed");
           continue;
         }
 
@@ -807,12 +812,14 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       tenantId,
       secrets,
       tenantConfigFor?.(tenantId),
-      run.filesForTenant,
-      run.idempotencyKey,
-      logError,
-      run.callId,
-      run.subjectKey,
-      tenantConfigFor?.(SYSTEM_TENANT_ID),
+      {
+        filesForTenant: run.filesForTenant,
+        idempotencyKey: run.idempotencyKey,
+        log: logError,
+        notifyCallId: run.callId,
+        subjectKey: run.subjectKey,
+        platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
+      },
     );
     const suppressed = await loadSuppressedAddresses(
       registry,
@@ -830,64 +837,29 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       const address = route[channel.name];
       if (!address) continue;
       const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
+      const skip = { tenantId, notificationType, channel: channel.name, recipientId, priority };
       const catalogEntry = catalogEntryOf(registry, notificationType);
       if (catalogEntry !== undefined && !isChannelAllowedByCatalog(catalogEntry, channel.name)) {
-        await logDelivery(run, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId,
-          recipientAddress: null,
-          status: "skipped",
-          error: "channel_not_allowed",
-          priority,
-        });
+        await logSkip(run, skip, "channel_not_allowed");
         continue;
       }
       if (await killSwitchVerdict(run, tenantId, channel.name)) {
-        await logDelivery(run, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId,
-          recipientAddress: null,
-          status: "skipped",
-          error: "channel_disabled",
-          priority,
-        });
+        await logSkip(run, skip, "channel_disabled");
         continue;
       }
       // An address without an account can never have given the explicit consent.
       if (requiresOptIn(notificationType)) {
-        await logDelivery(run, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId,
-          recipientAddress: null,
-          status: "skipped",
-          error: "preference_disabled",
-          priority,
-        });
+        await logSkip(run, skip, "preference_disabled");
         continue;
       }
 
-      // Address opt-out; the same override rule as user preferences.
+      // Address opt-out; the same override rule as user preferences. A suppressed attempt records no
+      // address: the recipient withdrew.
       if (
         !isSecurityMail(registry, notificationType, priority) &&
         isAddressSuppressed(suppressed, address, channel.name)
       ) {
-        await logDelivery(run, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId,
-          // The recipient withdrew — suppressed attempts must not keep recording the address.
-          recipientAddress: null,
-          status: "skipped",
-          error: "unsubscribed",
-          priority,
-        });
+        await logSkip(run, skip, "unsubscribed");
         continue;
       }
 
@@ -905,16 +877,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       }
 
       if (!(await withinRateLimit(tenantId, channel.name, notificationType, priority))) {
-        await logDelivery(run, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId,
-          recipientAddress: address,
-          status: "skipped",
-          error: "rate_limited",
-          priority,
-        });
+        await logSkip(run, { ...skip, recipientAddress: address }, "rate_limited");
         continue;
       }
 
@@ -1067,6 +1030,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         tenantId,
         recipientIds: userIds,
         today: await tenantToday(tenantConfigFor?.(tenantId)),
+        entry,
       });
     } catch (err) {
       logError.warn("substitute lookup failed, the normal delivery goes on", {

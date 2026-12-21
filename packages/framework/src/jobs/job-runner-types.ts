@@ -178,6 +178,8 @@ export type JobInvocation = {
   readonly name: string;
   readonly data: Record<string, unknown>;
   readonly attemptsMade: number;
+  /** What BullMQ stored on the job when it was enqueued; absent for inline invocations. */
+  readonly opts?: { readonly attempts?: number | undefined };
   /** False for inline invocations (boot gates): nothing retries a throw. */
   readonly retryable?: boolean;
   moveToDelayed?(timestamp: number, token?: string): Promise<void>;

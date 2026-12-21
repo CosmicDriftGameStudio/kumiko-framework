@@ -1,15 +1,16 @@
 import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import type { NotificationCatalogEntry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
+import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { tenantMembershipsTable } from "../tenant/index.ts";
 import { type AbsencePeriod, isAbsenceActive } from "./absence.ts";
 import { resolvePersonNames } from "./member-settings-data.ts";
+import { isEntryReachableWithRoles } from "./notification-catalog.ts";
 import { deliveryAbsencesTable, deliveryAttemptsTable } from "./tables.ts";
-
-const TENANT_TIMEZONE_KEY = "tenant:config:timezone";
+import { zoneOrUtc } from "./tenant-zone.ts";
 
 export type AbsenceRow = AbsencePeriod & {
   readonly id: string;
@@ -26,14 +27,13 @@ export type SubstituteCopy = {
   readonly absentNames: readonly string[];
 };
 
-// A missing or invalid zone falls back to UTC, like the tenant's own jobs.
 export async function tenantToday(
   tenantConfig: ConfigAccessor | undefined,
 ): Promise<Temporal.PlainDate> {
-  const zone = tenantConfig === undefined ? undefined : await tenantConfig(TENANT_TIMEZONE_KEY);
-  const timeZone = typeof zone === "string" && isValidIanaTimeZone(zone) ? zone : "UTC";
+  const zone =
+    tenantConfig === undefined ? undefined : await tenantConfig(TENANT_TIMEZONE_CONFIG_KEY);
   return Temporal.Instant.fromEpochMilliseconds(Date.now())
-    .toZonedDateTimeISO(timeZone)
+    .toZonedDateTimeISO(zoneOrUtc(zone))
     .toPlainDate();
 }
 
@@ -57,8 +57,9 @@ export async function resolveSubstituteCopies(args: {
   readonly tenantId: TenantId;
   readonly recipientIds: readonly string[];
   readonly today: Temporal.PlainDate;
+  readonly entry: NotificationCatalogEntry;
 }): Promise<readonly SubstituteCopy[]> {
-  const { db, tenantId, recipientIds, today } = args;
+  const { db, tenantId, recipientIds, today, entry } = args;
   if (recipientIds.length === 0) return [];
   const absences = await selectMany<AbsenceRow>(db, deliveryAbsencesTable, {
     tenantId,
@@ -72,14 +73,18 @@ export async function resolveSubstituteCopies(args: {
   ).filter((absence) => !recipients.has(absence.substituteUserId));
   if (running.length === 0) return [];
 
-  const members = await selectMany<{ userId: string }>(
+  const members = await selectMany<{ userId: string; roles: string }>(
     db,
     tenantMembershipsTable,
     { tenantId, userId: [...new Set(running.map((absence) => absence.substituteUserId))] },
-    { fields: ["userId"] },
+    { fields: ["userId", "roles"] },
   );
-  const stillMembers = new Set(members.map((member) => member.userId));
-  const active = running.filter((absence) => stillMembers.has(absence.substituteUserId));
+  const reachableMembers = new Set(
+    members
+      .filter((member) => isEntryReachableWithRoles(entry, parseRoles(member.roles)))
+      .map((member) => member.userId),
+  );
+  const active = running.filter((absence) => reachableMembers.has(absence.substituteUserId));
   if (active.length === 0) return [];
 
   const names = await resolvePersonNames(

@@ -124,6 +124,13 @@ export function normalizeEventPiiSubject(spec: EventPiiSubject): NormalizedEvent
 // the payload carries no personal data.
 export type EventPiiStance = EventPiiFields | "none";
 
+// One release of a changed payload schema: stored events written under a `from` fingerprint still
+// fit the schema whose fingerprint is `to`. Any other origin stays a strict stop.
+export type CompatibleFingerprints = {
+  readonly from: readonly string[];
+  readonly to: string;
+};
+
 export type EventDef<TPayload = unknown, TName extends string = string> = {
   readonly name: TName;
   readonly schema: ZodType<TPayload>;
@@ -133,9 +140,8 @@ export type EventDef<TPayload = unknown, TName extends string = string> = {
   // need to run before the payload hits consumer code.
   readonly version: number;
   readonly piiFields: EventPiiStance;
-  // Fingerprints of this version that the owner vouches for (stored events still fit); see
-  // defineEvent. Read by the schema drift gate only.
-  readonly compatibleFingerprints?: readonly string[];
+  // Declared by the owner, see defineEvent. Read by the schema drift gate only.
+  readonly compatibleFingerprints?: CompatibleFingerprints;
 };
 
 // Every append states what it expects of the stream. expectedVersion pins the version the caller's

@@ -20,6 +20,7 @@ import { type AnonymousAccessResolved, getUser } from "./auth-middleware.ts";
 import { type ClientIpResolver, clientIpSourceFromHonoContext } from "./client-ip.ts";
 import { requestContext } from "./request-context.ts";
 import { buildRequestContextData } from "./request-id-middleware.ts";
+import { bodyLimitForRoutePath, DEFAULT_MAX_REQUEST_BYTES } from "./route-registrars.ts";
 import type { ServerWiring } from "./server-wiring.ts";
 
 export function mountFeatureHttpRoutes(
@@ -92,6 +93,11 @@ function mountFeatureHttpRoute(
     });
   mountHonoRoute(app, route.method, route.path, honoHandler, [
     ...buildRouteRateLimitGuards(route, wiring),
+    // Every method: a DELETE may carry a body too, and a request without one passes untouched.
+    ...bodyLimitForRoutePath(
+      route.path,
+      wiring.options.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES,
+    ),
     ...(route.anonymous ? [] : sessionOnlyHttpRouteGuards),
   ]);
 }

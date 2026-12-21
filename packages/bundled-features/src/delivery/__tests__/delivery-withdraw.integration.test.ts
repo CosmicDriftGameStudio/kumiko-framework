@@ -25,6 +25,7 @@ import {
   outageCipher,
   type QueuedOutageStack,
   queuedJobs,
+  sentCallIds,
   setupQueuedOutageStack,
 } from "./queued-outage-harness.ts";
 
@@ -102,6 +103,14 @@ const lastMailAttempt = (inTenant: TenantId = tenantId) =>
   lastOutageMailAttempt(outage.stack, inTenant);
 
 describe("withdrawing an occasion", () => {
+  test("a queued send hands the channel the id of its notify call", async () => {
+    const userId = await member();
+    const payload = await notifyAndQueueOutageMail(outage.service, tenantId, { to: userId });
+    await deliverySendJob(payload, jobContext(tenantId));
+    expect(payload["notifyCallId"]).toEqual(expect.any(String));
+    expect(sentCallIds.at(-1)).toBe(String(payload["notifyCallId"]));
+  });
+
   test("a waiting mail is not sent and the log says withdrawn", async () => {
     const userId = await member();
     const payload = await notifyAndQueueMail({ to: userId }, { subjectKey: SUBJECT });

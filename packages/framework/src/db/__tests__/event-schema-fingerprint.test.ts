@@ -84,9 +84,10 @@ describe("event schema fingerprints", () => {
     const recorded = fingerprintsFor(z.object({ id: z.string() }));
     const changed = fingerprintsFor(z.object({ id: z.string(), note: z.string().optional() }));
     const changedFingerprint = changed[EVENT]?.fingerprint ?? "";
+    const release = { from: [recorded[EVENT]?.fingerprint ?? ""], to: changedFingerprint };
 
     test("a change to a declared fingerprint is not reported, but listed as vouched", () => {
-      const compatible = { [EVENT]: [changedFingerprint] };
+      const compatible = { [EVENT]: release };
       expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([]);
       expect(findVouchedEventSchemaChanges(recorded, changed, compatible)).toEqual([
         { eventName: EVENT, version: 1 },
@@ -94,7 +95,15 @@ describe("event schema fingerprints", () => {
     });
 
     test("a change to a fingerprint that is not declared is still reported", () => {
-      const compatible = { [EVENT]: ["not-the-new-fingerprint"] };
+      const compatible = { [EVENT]: { ...release, to: "not-the-new-fingerprint" } };
+      expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([
+        { eventName: EVENT, version: 1 },
+      ]);
+      expect(findVouchedEventSchemaChanges(recorded, changed, compatible)).toEqual([]);
+    });
+
+    test("a change from an unknown origin is still reported", () => {
+      const compatible = { [EVENT]: { ...release, from: ["not-the-recorded-fingerprint"] } };
       expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([
         { eventName: EVENT, version: 1 },
       ]);
@@ -102,7 +111,7 @@ describe("event schema fingerprints", () => {
     });
 
     test("a declaration only covers its own event", () => {
-      const compatible = { "other:event:thing": [changedFingerprint] };
+      const compatible = { "other:event:thing": release };
       expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([
         { eventName: EVENT, version: 1 },
       ]);
@@ -112,10 +121,12 @@ describe("event schema fingerprints", () => {
       const feature = defineFeature("fp", (r) => {
         r.defineEvent("thing-happened", z.object({ id: z.string() }), {
           piiFields: "none",
-          compatibleFingerprints: ["abc"],
+          compatibleFingerprints: { from: ["abc"], to: "def" },
         });
       });
-      expect(eventSchemaFingerprintsOf([feature]).compatible).toEqual({ [EVENT]: ["abc"] });
+      expect(eventSchemaFingerprintsOf([feature]).compatible).toEqual({
+        [EVENT]: { from: ["abc"], to: "def" },
+      });
     });
   });
 });

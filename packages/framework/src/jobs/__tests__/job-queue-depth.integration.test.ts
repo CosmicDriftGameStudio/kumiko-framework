@@ -5,11 +5,13 @@ import {
   type TestRedis,
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { Queue } from "bullmq";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
 import type { AppContext, Registry } from "../../engine/types/index.ts";
 import { createPrometheusMeter } from "../../observability/index.ts";
 import { registerStandardMetrics } from "../../observability/standard-metrics.ts";
 import { createJobRunner } from "../job-runner.ts";
+import { startQueueDepthPolling } from "../job-runner-helpers.ts";
 import { purgeRawRedisKeys } from "./purge-raw-redis-keys.ts";
 
 let testRedis: TestRedis;
@@ -65,6 +67,28 @@ describe("job-runner — kumiko_job_queue_depth", () => {
     } finally {
       await runner.stop();
       await purgeRawRedisKeys(testRedis.redisUrl, `bull:${queueNamePrefix}-worker:*`);
+    }
+  });
+
+  test("a waiting job with a priority shows up as backlog under state prioritized", async () => {
+    const meter = createPrometheusMeter();
+    registerStandardMetrics(meter);
+    const queueName = `${testRunQueueNamePrefix("kumiko-test-qd")}-worker`;
+    const { host, port, db } = testRedis.redis.options;
+    const queue = new Queue(queueName, { connection: { host, port, db } });
+
+    try {
+      await queue.add("noop", {}, { priority: 5 });
+      clearInterval(await startQueueDepthPolling(queue, "worker", meter));
+
+      const slot = meter
+        .snapshot()
+        .get("kumiko_job_queue_depth")
+        ?.slots.find((s) => s.labels?.["state"] === "prioritized");
+      expect((slot as { value: number } | undefined)?.value).toBe(1);
+    } finally {
+      await queue.close();
+      await purgeRawRedisKeys(testRedis.redisUrl, `bull:${queueName}:*`);
     }
   });
 

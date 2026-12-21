@@ -42,6 +42,7 @@ import { scopedForTest } from "./scoped-delivery-service.ts";
 export const OUTAGE = "withdraw-probe:notify:outage";
 export const outageCipher = createTestEnvelopeCipher();
 export const mailsSent: string[] = [];
+export const sentCallIds: (string | undefined)[] = [];
 export const queuedJobs: DispatchedJob[] = [];
 
 const mailProbe = defineFeature("withdraw-mail-probe", (r) => {
@@ -52,8 +53,9 @@ const mailProbe = defineFeature("withdraw-mail-probe", (r) => {
     mode: "queued",
     resolve: async (userId: string) => `${userId}@mail.test`,
     render: async () => ({ html: "<p>x</p>", subject: "x" }),
-    send: async (address: string): Promise<ChannelResult> => {
+    send: async (address, _message, ctx): Promise<ChannelResult> => {
       mailsSent.push(address);
+      sentCallIds.push(ctx.notifyCallId);
       return { status: "sent" };
     },
   });

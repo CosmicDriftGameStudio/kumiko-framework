@@ -24,6 +24,8 @@ extraRoutes: createScalewayMailFeedbackRoutes({
 
 Import it from `@cosmicdrift/kumiko-bundled-features/mail-feedback-scaleway`. Only topics listed in `topicArns` are accepted: any Scaleway customer can publish validly signed messages to a topic of their own, so a signature alone does not prove the message is yours. The signing certificate must also chain to Scaleway's CA, be downloaded from Scaleway's own host and the message must be at most 24 hours old.
 
+The route accepts 6000 requests per minute from one sender address, since Scaleway delivers from few addresses; change it with `requestsPerMinutePerIp`.
+
 The mail is matched to its delivery attempt by the `x-kumiko-attempt` header the mail channel adds. Events without it are answered 200 and ignored.
 
 ## How events are recorded

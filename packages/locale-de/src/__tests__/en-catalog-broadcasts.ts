@@ -50,12 +50,12 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.form.help.linkUrl":
     "Optional. Only https links. It appears as the last line of the text.",
   "broadcasts.form.help.reach":
-    "Leadership means whoever manages the team in their administration. How many people that is shows in the draft afterwards.",
+    "Leaders are whoever manages the team. How many people that is shows in the draft afterwards.",
   "broadcasts.form.help.sendAt": "Empty means right after approval.",
   "broadcasts.form.submitCreate": "Save draft",
   "broadcasts.form.submitChange": "Save changes",
   "broadcasts.form.saved": "Saved. A changed message needs approval again.",
-  "broadcasts.reach.leaders": "Management only",
+  "broadcasts.reach.leaders": "Only the leaders",
   "broadcasts.reach.allMembers": "All members",
   "broadcasts.noteForm.field": "Reason",
   "broadcasts.noteForm.help": "The author reads this sentence.",
@@ -97,8 +97,11 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.version.frozen": "Approved text. It can no longer be changed.",
   "broadcasts.detail.field.versionText": "Version",
   "broadcasts.detail.field.withdrawnText": "Approval withdrawn",
+  "broadcasts.detail.field.resumedText": "Continued by",
   "broadcasts.detail.field.nextStepText": "What happens next",
   "broadcasts.action.copyStopped": "Copy and correct",
+  "broadcasts.stopped.mailFailed":
+    "Some emails could not be sent, for example because the mail provider was not reachable. “Continue” sends them again.",
   "broadcasts.stopped.next":
     "“Continue” sends the same text to everyone who has nothing yet. If the text is wrong: copy and correct it, have the copy approved, then end this message for good.",
   "broadcasts.detail.field.stoppedResultText": "Result so far",
@@ -185,5 +188,5 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.errors.broadcast_no_address":
     "The test could not reach you: no email address is stored or mail is switched off",
   "broadcasts.recipients.deletedAccount": "Deleted account",
-  "broadcasts.recipients.deletedTenant": "Deleted workspace",
+  "broadcasts.recipients.deletedTenant": "Deleted team",
 };

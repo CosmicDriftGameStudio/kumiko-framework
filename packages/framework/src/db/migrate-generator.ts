@@ -15,6 +15,7 @@
 // never drop automatically.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import type { CompatibleFingerprints } from "@cosmicdrift/kumiko-types/handlers";
 import { errorCodeOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { compareByCodepoint } from "../utils/compare.ts";
 
@@ -513,6 +514,7 @@ function renderChangedIndex(td: TableDiff, idxChange: IndexChange): string[] {
   }
   return [
     `-- index ${quoteIdent(idxChange.name)} changed (${describeIndexChange(idxChange)}) — recreated`,
+    ...renderReplacedIndexHint(td, nextIdxMeta),
     // needsManualWhere renders CREATE as a commented WARN (renderIndex),
     // since the generator can't express the new WHERE — the DROP has to
     // stay commented too, or the live index gets dropped with no
@@ -536,11 +538,41 @@ function renderDroppedColumn(tableName: string, colName: string): string[] {
   ];
 }
 
+// An index on a column this migration adds cannot be built before it, so no hint may tell the reader to.
+function isBuildableBeforehand(td: TableDiff, index: IndexMeta): boolean {
+  const added = new Set(td.newColumns.map((col) => col.name));
+  return index.needsManualWhere !== true && !index.columns.some((column) => added.has(column));
+}
+
+// The migrate runner wraps each file in a transaction, so CONCURRENTLY cannot be emitted here.
+function renderNewIndexHint(td: TableDiff): string[] {
+  const names = td.newIndexes
+    .filter((index) => isBuildableBeforehand(td, index))
+    .map((index) => quoteIdent(index.name));
+  if (names.length === 0) return [];
+  return [
+    `-- HINT: building ${names.join(", ")} blocks writes to the table. For a large table, run`,
+    "-- CREATE INDEX CONCURRENTLY with the same name by hand, outside this transaction, before applying",
+    "-- and check that the index is valid. IF NOT EXISTS then skips the statement below.",
+  ];
+}
+
+// Building the replacement beforehand under the old name is useless: the DROP would remove it again.
+function renderReplacedIndexHint(td: TableDiff, index: IndexMeta): string[] {
+  if (!isBuildableBeforehand(td, index)) return [];
+  return [
+    "-- HINT: replacing an index under its name blocks writes while it is rebuilt. For a large table, give",
+    "-- the index a new name in its definition and generate again: a new index can be built with",
+    "-- CREATE INDEX CONCURRENTLY beforehand.",
+  ];
+}
+
 function renderInPlaceTableChanges(td: TableDiff): string[] {
   return [
     ...td.newColumns.map((col) => renderAddColumn(td.tableName, col)),
     ...td.changedColumns.flatMap((ch) => renderColumnChange(td.tableName, ch)),
     ...renderPrimaryKeyChange(td.tableName, td.primaryKeyChanged),
+    ...renderNewIndexHint(td),
     ...td.newIndexes.map((idx) => renderIndex(td.tableName, idx)),
     ...td.changedIndexes.flatMap((idxChange) => renderChangedIndex(td, idxChange)),
     ...td.droppedIndexes.map((name) => `-- (review) DROP INDEX IF EXISTS ${quoteIdent(name)};`),
@@ -637,8 +669,8 @@ export type GenerateMigrationInput = {
   readonly rowLevelSecurity?: RowLevelSecurityMode;
   /** Fingerprints of the composed events; omitted when the app exports no FEATURES (the previous ones stay). */
   readonly eventSchemas?: EventSchemaFingerprints;
-  /** Event name → fingerprints the event owner declared compatible; those changes need no version raise. */
-  readonly compatibleEventSchemas?: Readonly<Record<string, readonly string[]>>;
+  /** Event name → the fingerprint change its owner declared compatible; it needs no version raise. */
+  readonly compatibleEventSchemas?: Readonly<Record<string, CompatibleFingerprints>>;
 };
 
 export type GenerateMigrationOutput = {

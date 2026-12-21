@@ -28,7 +28,7 @@ export const deliverySenderIt: Readonly<Record<string, string>> = {
   "delivery.sender.test.sentReply":
     "Inviata al tuo indirizzo. Rispondi: la risposta deve arrivare a {value}. Niente? Controlla anche nella cartella spam.",
   "delivery.sender.error.tooLong": "È troppo lungo",
-  "delivery.sender.error.controlCharacter": "Solo una riga, senza a capo",
+  "delivery.sender.error.controlCharacter": "Solo una riga, senza a capo né caratteri invisibili",
   "delivery.sender.error.containsAddress": "Il nome non può contenere un indirizzo né una @",
   "delivery.sender.error.invalidAddress": "Non è un indirizzo e-mail valido",
   "screen:sender-settings.title": "Mittente",

@@ -30,6 +30,7 @@ import {
   deliverQueuedMails,
   detailOf,
   failingPeople,
+  jobClock,
   mailAttemptsOf,
   mailsTo,
   newMember,
@@ -323,6 +324,7 @@ describe("a mail the delivery holds back for the whole tenant", () => {
     expect(early.sums?.["waiting"]).toBe(2);
 
     sendLimits.maxPerHour = 1_000_000;
+    jobClock.aheadMinutes = 61;
     await tenantMinute(send, tenant);
     await tenantMinute(send, tenant);
     for (const person of people) {

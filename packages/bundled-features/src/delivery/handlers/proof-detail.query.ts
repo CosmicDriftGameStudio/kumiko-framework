@@ -1,19 +1,17 @@
-import { fetchOne, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineQueryHandler,
   type HandlerContext,
   isUuid,
   parseTenantId,
-  type Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError } from "@cosmicdrift/kumiko-framework/errors";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { errorKindOf } from "../../shared/index.ts";
-import { USER_STATUS, userTable } from "../../user/index.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
-import { hasUserFeature } from "../member-settings-data.ts";
+import { isRecipientDeleted } from "../jobs.ts";
 import { catalogEntryOf, proofKeepDaysOf } from "../notification-catalog.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
 import { type NotificationLinkFor, notificationLinkOf } from "../notification-link.ts";
@@ -40,19 +38,6 @@ type AttemptRow = DeliveryLogRow & { addressHash: string | null };
 type ProofRow = { content: string; keepUntil: Temporal.Instant };
 
 const NOT_READ_NOTE: ProofNote = { key: "delivery.proof.notRead" };
-
-async function isPersonDeleted(
-  db: TenantDb,
-  registry: Registry,
-  recipientId: string | null,
-): Promise<boolean> {
-  // skip: no account, or no user feature to ask
-  if (recipientId === null || !isUuid(recipientId) || !hasUserFeature(registry)) return false;
-  const row = await fetchOne<{ status: string; isDeleted: boolean }>(db, userTable, {
-    id: recipientId,
-  });
-  return row === undefined || row.isDeleted || row.status === USER_STATUS.Deleted;
-}
 
 // Loaded on demand: a static import would close the cycle delivery -> audit -> channel-in-app -> delivery.
 async function recordProofOpened(ctx: HandlerContext, attemptId: string): Promise<void> {
@@ -123,7 +108,7 @@ type ProofSubjectOptions = {
 };
 
 // "Betrifft": the record the mail is about, linked when the app has a page for it.
-async function subjectNoteOf(
+async function linkedSubjectNoteOf(
   ctx: HandlerContext,
   db: TenantDb,
   row: AttemptRow,
@@ -150,6 +135,41 @@ async function subjectNoteOf(
   };
 }
 
+type SealedMail = {
+  readonly proof: ProofRow | undefined;
+  readonly personDeleted: boolean;
+  readonly content: Awaited<ReturnType<typeof openProofContent>>;
+};
+
+async function openSealedMail(
+  ctx: HandlerContext,
+  db: TenantDb,
+  row: AttemptRow,
+): Promise<SealedMail> {
+  const { tenantId } = row;
+  const [proof] = await selectMany<ProofRow>(db, deliveryProofsTable, {
+    deliveryAttemptId: row.id,
+    tenantId,
+  });
+  // A route recipient has no account that could be deleted.
+  const personDeleted =
+    row.recipientId !== null &&
+    isUuid(row.recipientId) &&
+    (await isRecipientDeleted(db, ctx.registry, row.recipientId));
+  // The text goes with the account, whichever key sealed it.
+  const content =
+    proof === undefined || personDeleted
+      ? null
+      : await openProofContent(proof.content, { tenantId }, ctx.services.configEncryption);
+  if (content !== null) await recordProofOpened(ctx, row.id);
+  return { proof, personDeleted, content };
+}
+
+function isKeepTimeOver(row: AttemptRow, keepDays: number | undefined, now: Temporal.Instant) {
+  if (keepDays === undefined) return false;
+  return row.createdAt.add({ hours: keepDays * 24 }).epochMilliseconds < now.epochMilliseconds;
+}
+
 export function createProofDetailQuery(roles: readonly string[], options: ProofSubjectOptions) {
   return defineQueryHandler({
     name: "proof-detail",
@@ -168,17 +188,7 @@ export function createProofDetailQuery(roles: readonly string[], options: ProofS
 
       const entry = catalogEntryOf(ctx.registry, row.notificationType);
       const keepDays = entry === undefined ? undefined : proofKeepDaysOf(entry);
-      const [proof] = await selectMany<ProofRow>(db, deliveryProofsTable, {
-        deliveryAttemptId: row.id,
-        tenantId,
-      });
-      const personDeleted = await isPersonDeleted(db, ctx.registry, row.recipientId);
-      // The text goes with the account, whichever key sealed it.
-      const content =
-        proof === undefined || personDeleted
-          ? null
-          : await openProofContent(proof.content, { tenantId }, ctx.services.configEncryption);
-      if (content !== null) await recordProofOpened(ctx, row.id);
+      const { proof, personDeleted, content } = await openSealedMail(ctx, db, row);
 
       const displayNames = await loadDisplayNames(db, ctx.registry, [row]);
       const shown = await toClientRow(
@@ -188,14 +198,10 @@ export function createProofDetailQuery(roles: readonly string[], options: ProofS
       );
       const stages = proofStages({ ...row, error: toClientError(row.error) });
       const onBehalfNote = onBehalfNoteOf(row, displayNames);
-      const subjectNote = await subjectNoteOf(ctx, db, row, options);
+      const subjectNote = await linkedSubjectNoteOf(ctx, db, row, options);
       const tenantNames = await loadTenantNames(db, [tenantId]);
       const times = timesOf(ctx, row);
       const address = content?.address ?? shown.recipient;
-      const expired =
-        keepDays !== undefined &&
-        row.createdAt.add({ hours: keepDays * 24 }).epochMilliseconds <
-          ctx.tz.now().epochMilliseconds;
 
       return {
         id: row.id,
@@ -232,7 +238,7 @@ export function createProofDetailQuery(roles: readonly string[], options: ProofS
           proof,
           keepsProof: keepDays !== undefined,
           personDeleted,
-          expired,
+          expired: isKeepTimeOver(row, keepDays, ctx.tz.now()),
           locale: ctx.locale,
           timeZone: ctx.tz.tenant,
         }),

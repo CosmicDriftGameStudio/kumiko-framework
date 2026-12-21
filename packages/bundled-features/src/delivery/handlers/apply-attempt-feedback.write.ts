@@ -3,6 +3,7 @@ import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/e
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { activeBlockSetAt, setAddressBlock } from "../address-block.ts";
+import { ATTEMPT_STREAM_LOCK_NAMESPACE } from "../attempt-log.ts";
 import {
   DELIVERY_ATTEMPT_AGGREGATE_TYPE,
   DELIVERY_ATTEMPT_FEEDBACK_EVENT,
@@ -40,6 +41,9 @@ export const applyAttemptFeedbackWrite = defineWriteHandler<
   handler: async (event, ctx) => {
     const { deliveryAttemptId, outcome, blocksAddress, providerEventId } = event.payload;
     const { tenantId } = event.user;
+    const db = ctx.systemDb.scopedTo(tenantId);
+    // Held until commit; without it the send job appends on the version this report has read.
+    await db.advisoryXactLockByKey(ATTEMPT_STREAM_LOCK_NAMESPACE, deliveryAttemptId);
     const stream = await ctx.events.fetchForWriting({
       aggregateId: deliveryAttemptId,
       aggregateType: DELIVERY_ATTEMPT_AGGREGATE_TYPE,
@@ -65,7 +69,6 @@ export const applyAttemptFeedbackWrite = defineWriteHandler<
       payload: { outcome, blocksAddress, providerEventId },
     });
 
-    const db = ctx.systemDb.scopedTo(tenantId);
     const row = await fetchOne<{
       addressHash: string | null;
       channel: string;

@@ -1,5 +1,5 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { defineQueryHandler, MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -9,11 +9,11 @@ import {
   inactiveTenantIds,
   resolveAudience,
 } from "../audience.ts";
-import { BroadcastState } from "../constants.ts";
+import { BroadcastState, LIST_PAGE_SIZE } from "../constants.ts";
 import { loadResults } from "../results.ts";
 import { broadcastDb } from "../store.ts";
 import { type BroadcastRow, broadcastsTable } from "../tables.ts";
-import { listFilter, MAX_ROWS, moment, resultColumnText, textOf } from "./query-text.ts";
+import { listFilter, moment, resultColumnText, textOf } from "./query-text.ts";
 import { operator } from "./shared.ts";
 
 const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}/;
@@ -36,6 +36,8 @@ export const listBroadcastsQuery = defineQueryHandler({
     from: z.string().optional(),
     to: z.string().optional(),
     filters: z.array(listFilter).max(2).optional(),
+    offset: z.number().int().min(0).default(0),
+    limit: z.number().int().min(1).max(MAX_LIST_LIMIT).default(LIST_PAGE_SIZE),
   }),
   access: operator,
   agent: { expose: false },
@@ -48,9 +50,9 @@ export const listBroadcastsQuery = defineQueryHandler({
     const needle = query.payload.search?.toLowerCase();
     const from = dayStart(query.payload.from, ctx.tz.user);
     const toEnd = dayStart(query.payload.to, ctx.tz.user, 1);
-    // State and period narrow the query itself, so the newest 25 are taken from what matches.
+    // State and period narrow the query itself, so the pages are cut from what matches.
     const where = {
-      ...(states.length > 0 && { state: { in: states } }),
+      ...(states.length > 0 && { state: states }),
       ...((from !== undefined || toEnd !== undefined) && {
         insertedAt: {
           ...(from !== undefined && { gte: from }),
@@ -58,32 +60,38 @@ export const listBroadcastsQuery = defineQueryHandler({
         },
       }),
     };
-    const newestFirst = { col: "insertedAt", direction: "desc" } as const;
+    const newestFirst = [
+      { col: "insertedAt", direction: "desc" },
+      { col: "id", direction: "desc" },
+    ] as const;
+    const { offset, limit } = query.payload;
+    let total: number;
     let rows: readonly BroadcastRow[];
     if (needle === undefined || needle === "") {
+      total = await db.count(broadcastsTable, where);
       rows = await selectMany<BroadcastRow>(db, broadcastsTable, where, {
         orderBy: newestFirst,
-        limit: MAX_ROWS,
+        limit,
+        offset,
       });
     } else {
-      // The subject search ignores case, which the query cannot: find the matches first, then cut to 25.
+      // The subject search ignores case, which the query cannot: find the matches first, then cut the page.
       const subjects = await selectMany<Pick<BroadcastRow, "id" | "subject">>(
         db,
         broadcastsTable,
         where,
         { fields: ["id", "subject"], orderBy: newestFirst },
       );
-      const ids = subjects
-        .filter((row) => row.subject.toLowerCase().includes(needle))
-        .slice(0, MAX_ROWS)
-        .map((row) => row.id);
+      const matches = subjects.filter((row) => row.subject.toLowerCase().includes(needle));
+      total = matches.length;
+      const ids = matches.slice(offset, offset + limit).map((row) => row.id);
       rows =
         ids.length === 0
           ? []
           : await selectMany<BroadcastRow>(
               db,
               broadcastsTable,
-              { id: { in: ids } },
+              { id: ids },
               { orderBy: newestFirst },
             );
     }
@@ -103,11 +111,13 @@ export const listBroadcastsQuery = defineQueryHandler({
       return resolving;
     };
     return {
+      total,
+      nextCursor: null,
       rows: await Promise.all(
         rows.map(async (row) => {
           const started =
             row.state !== BroadcastState.draft && row.state !== BroadcastState.inReview;
-          // ponytail: reads every recipient of up to 25 messages; store the sums once done if lists get slow.
+          // ponytail: reads every recipient of one page of messages; store the sums once done if lists get slow.
           const results = started ? await loadResults(db, row, await inactiveOnce()) : undefined;
           const recipientCount = row.recipientCount ?? (await audienceOf(row)).recipients.length;
           return {

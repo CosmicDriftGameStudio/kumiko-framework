@@ -26,6 +26,8 @@ export type ScalewayMailFeedbackRouteOptions = Pick<
   "topicArns" | "trustedCaPems" | "fetchCertificate" | "now"
 > & {
   readonly path?: string;
+  /** Requests one sender address may make per minute; defaults to 6000. */
+  readonly requestsPerMinutePerIp?: number;
   /** Resolves true when the subscription was confirmed; defaults to a guarded GET. */
   readonly confirmSubscription?: (subscribeUrl: string) => Promise<boolean>;
 };
@@ -113,7 +115,7 @@ export function createScalewayMailFeedbackRoutes(
       method: "POST",
       path: options.path ?? SCALEWAY_MAIL_FEEDBACK_DEFAULT_PATH,
       entry: "signature",
-      rateLimit: RATE_LIMIT,
+      rateLimit: { ...RATE_LIMIT, limit: options.requestsPerMinutePerIp ?? RATE_LIMIT.limit },
       verify: async ({ rawBody }) => toVerified(await verifyEnvelope(rawBody)),
       handler: async (c, verified, deps) => {
         if (verified.kind === "ignore") return c.json({ status: "ignored" }, 200);

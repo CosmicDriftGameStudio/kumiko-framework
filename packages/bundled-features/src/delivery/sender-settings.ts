@@ -17,11 +17,11 @@ export const SenderConfigKeys = {
 
 // Same limits as the mail template meta (senderName 80, replyTo 254), plus: a name holding an
 // address ("@") would show a different sender than the real one.
-const hasControlCharacter = (value: string): boolean =>
-  [...value].some((char) => {
-    const code = char.charCodeAt(0);
-    return code < 0x20 || code === 0x7f;
-  });
+// Format characters include the invisible ones and the bidi overrides that reorder the shown name.
+const CONTROL_OR_INVISIBLE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+// The zero width joiner is one of them, but composed emoji are made of it.
+const EMOJI_JOINER =
+  /(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F)\u200D(?=\p{Extended_Pictographic})/gu;
 
 export type SenderField = keyof typeof SenderConfigKeys;
 
@@ -31,9 +31,11 @@ export type SenderIssue = "tooLong" | "controlCharacter" | "containsAddress" | "
 export function senderIssue(field: SenderField, value: string): SenderIssue | null {
   if (value.trim() === "") return null;
   if (value.length > (field === "senderName" ? 80 : 254)) return "tooLong";
-  if (hasControlCharacter(value)) return "controlCharacter";
+  const checked = field === "senderName" ? value.replace(EMOJI_JOINER, "") : value;
+  if (CONTROL_OR_INVISIBLE_CHARACTER.test(checked)) return "controlCharacter";
   if (field === "senderName") {
-    return value.includes("@") ? "containsAddress" : null;
+    // NFKC folds look-alikes such as the fullwidth @; only the check uses it, the name stays as typed.
+    return value.normalize("NFKC").includes("@") ? "containsAddress" : null;
   }
   return z.email().safeParse(value.trim()).success ? null : "invalidAddress";
 }

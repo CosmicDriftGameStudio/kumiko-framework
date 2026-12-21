@@ -212,6 +212,23 @@ describe("hold", () => {
     expect(setter.id).not.toBe(releaser.id);
   });
 
+  test("an old active hold stays listed behind more released ones than the history shows", async () => {
+    const active = await hold({ heldTenantId: testTenantId(995) });
+    for (let index = 0; index < 201; index += 1) {
+      const released = await hold({ heldTenantId: testTenantId(996) });
+      await release(released.id, "discard");
+    }
+
+    const listed = await harness.stack.http.queryOk<{ rows: { id: string; state: string }[] }>(
+      DeliveryQueries.holds,
+      {},
+      operator,
+    );
+    expect(listed.rows.map((row) => row.id)).toContain(active.id);
+    expect(listed.rows.filter((row) => row.state !== "active")).toHaveLength(200);
+    await release(active.id, "discard");
+  });
+
   test("the hold form offers only what a hold can stop", async () => {
     const options = (kind: "message" | "channel") =>
       harness.stack.http.queryOk<{ rows: { value: string; label: string }[] }>(

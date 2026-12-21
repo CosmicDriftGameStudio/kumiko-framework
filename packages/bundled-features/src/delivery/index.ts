@@ -17,6 +17,7 @@ export {
   withoutDeliveryEnvelopeKeys,
 } from "./attachment-ref.ts";
 export { createDeliveryAttemptLogFactory } from "./attempt-log-factory.ts";
+export { isProviderFeedbackFailure } from "./attempt-log-projection.ts";
 export {
   type AttemptLogRetentionOptions,
   DEFAULT_ATTEMPT_LOG_RETENTION_DAYS,
@@ -84,10 +85,7 @@ export {
   unsubscribeAddressPayloadSchema,
 } from "./handlers/unsubscribe-address.write.ts";
 export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
-export {
-  SUBSTITUTE_NAMES_DATA_KEY,
-  SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
-} from "./mail-footer-note.ts";
+export { SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY } from "./mail-footer-note.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
 export type { NotificationLinkFor } from "./notification-link.ts";
 export { isPlatformNotification } from "./notification-sender.ts";
@@ -99,23 +97,9 @@ export {
   DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
   notificationPolicyTenantDestroyHook,
 } from "./policy-tenant-destroy.ts";
-export {
-  deleteExpiredProofs,
-  openProofContent,
-  type ProofContent,
-  proofContentSchema,
-  type StoreProofInput,
-  sealProofContent,
-  storeProof,
-} from "./proofs.ts";
+export { openProofContent } from "./proofs.ts";
 export { resolveDefaultForRoles } from "./role-default.ts";
-export {
-  mergeSender,
-  SenderConfigKeys,
-  senderIssue,
-  type TenantSender,
-  tenantSenderFor,
-} from "./sender-settings.ts";
+export { mergeSender, SenderConfigKeys, tenantSenderFor } from "./sender-settings.ts";
 export { SENDER_TEST_MAIL_EN } from "./sender-test-strings.ts";
 export {
   buildSystemChannelContext,
@@ -127,11 +111,13 @@ export {
   deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
+  deliveryHoldEntity,
   deliveryHoldsTable,
   deliveryProofsTable,
   deliveryQuietHoursEntity,
   deliveryQuietHoursTable,
   deliveryWithdrawalsTable,
+  notificationAddressBlockEntity,
   notificationAddressBlocksTable,
   notificationAddressOptOutEntity,
   notificationAddressOptOutsTable,
@@ -145,6 +131,7 @@ export { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from
 export {
   type AttachmentOrigin,
   type ChannelContext,
+  ChannelDeferredError,
   type ChannelMessage,
   type ChannelResult,
   type DeliveryChannel,

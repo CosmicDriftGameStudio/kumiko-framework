@@ -40,7 +40,9 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Sent to your address. Reply to it: the reply has to arrive at {value}. Nothing there? Check your spam folder too.",
   },
   "delivery.sender.error.tooLong": { en: "This is too long" },
-  "delivery.sender.error.controlCharacter": { en: "One line only, without line breaks" },
+  "delivery.sender.error.controlCharacter": {
+    en: "One line only, without line breaks or invisible characters",
+  },
   "delivery.sender.error.containsAddress": { en: "The name must not contain an address or an @" },
   "delivery.sender.error.invalidAddress": { en: "This is not a valid email address" },
   "screen:sender-settings.title": { en: "Sender" },

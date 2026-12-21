@@ -1,8 +1,10 @@
+import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import { deleteMany } from "@cosmicdrift/kumiko-framework/db";
 import type {
   TenantDataHookCtx,
   TenantDestroyHookResult,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { systemTenantReadDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import {
   archiveAndDeleteTenantRowsInBatches,
   archiveOutcomeToHookResult,
@@ -10,6 +12,7 @@ import {
 import {
   deliveryAbsencesTable,
   deliveryCollectedItemsTable,
+  deliveryHoldsTable,
   deliveryProofsTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
@@ -29,12 +32,31 @@ const TENANT_ROWS = [
   { table: deliveryAbsencesTable, aggregateType: "delivery-absence" },
 ] as const;
 
+// Holds that name the tenant stay on the system tenant; erasing their record key makes the reason
+// unreadable in the row and in the events.
+async function eraseHoldReasons(ctx: TenantDataHookCtx): Promise<void> {
+  const kms = configuredPiiSubjectKms();
+  // skip: without a KMS no record key exists to erase
+  if (!kms) return;
+  const holds = await systemTenantReadDb(ctx.db).selectMany<{ readonly id: string }>(
+    deliveryHoldsTable,
+    { heldTenantId: ctx.tenantId },
+  );
+  for (const hold of holds) {
+    await kms.eraseKey(
+      { kind: "record", entity: "delivery-hold", id: hold.id },
+      { requestId: `tenant-destroy:${ctx.tenantId}`, eraseReason: "tenant-destroy delivery holds" },
+    );
+  }
+}
+
 // Registered by tenant-lifecycle (delivery cannot require it), so a tenant without delivery must no-op.
 export async function notificationPolicyTenantDestroyHook(
   ctx: TenantDataHookCtx,
 ): Promise<TenantDestroyHookResult> {
   // skip: delivery is optional for tenant-lifecycle, without it the table does not exist
   if (!ctx.registry.getFeature(DELIVERY_FEATURE)) return { done: true };
+  await eraseHoldReasons(ctx);
   // Waiting items and proofs have no event stream, a direct delete is rebuild-safe.
   await deleteMany(ctx.db, deliveryCollectedItemsTable, { tenantId: ctx.tenantId });
   await deleteMany(ctx.db, deliveryProofsTable, { tenantId: ctx.tenantId });

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import type { ChannelContext, ChannelMessage } from "../../delivery/index.ts";
+import {
+  type ChannelContext,
+  ChannelDeferredError,
+  type ChannelMessage,
+} from "../../delivery/index.ts";
 import { createWhatsappDeliveryChannel, type PhoneNumberIdOf } from "../delivery-channel.ts";
 import type { WhatsappClient, WhatsappSendResult } from "../graph-client.ts";
 
@@ -44,32 +48,50 @@ describe("whatsapp delivery channel on transient failures", () => {
   for (const code of ["timeout", "unreachable", "connection_lost"] as const) {
     test(`${code} throws so the job tries again with the same attempt id`, async () => {
       const { channel, calls } = channelAnswering({ ok: false, code });
-      await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
-      await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+      for (const _ of [1, 2]) {
+        const failure = channel.send("+4915100000043", message, context);
+        await expect(failure).rejects.toThrow("send_failed");
+        await expect(failure).rejects.not.toBeInstanceOf(ChannelDeferredError);
+      }
       expect(calls.map((call) => call.callbackData)).toEqual([ATTEMPT_ID, ATTEMPT_ID]);
     });
   }
 
-  for (const httpStatus of [429, 503]) {
-    test(`HTTP ${httpStatus} from Meta throws so the job tries again`, async () => {
-      const { channel } = channelAnswering({
-        ok: false,
-        code: "rejected",
-        httpStatus,
-        metaCode: null,
-      });
-      await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+  test("HTTP 503 from Meta throws so the job sends it again at once", async () => {
+    const { channel } = channelAnswering({
+      ok: false,
+      code: "rejected",
+      httpStatus: 503,
+      metaCode: null,
     });
-  }
+    const failure = channel.send("+4915100000043", message, context);
+    await expect(failure).rejects.toThrow("send_failed");
+    await expect(failure).rejects.not.toBeInstanceOf(ChannelDeferredError);
+  });
 
-  test("a Meta throttle code on HTTP 400 throws so the job tries again", async () => {
+  test("HTTP 429 from Meta asks the job to wait minutes", async () => {
+    const { channel } = channelAnswering({
+      ok: false,
+      code: "rejected",
+      httpStatus: 429,
+      metaCode: null,
+    });
+    const failure = channel.send("+4915100000043", message, context);
+    await expect(failure).rejects.toBeInstanceOf(ChannelDeferredError);
+    await expect(failure).rejects.toMatchObject({ delayMs: 5 * 60_000 });
+  });
+
+  test("a Meta throttle code on HTTP 400 asks the job to wait minutes", async () => {
     const { channel } = channelAnswering({
       ok: false,
       code: "rejected",
       httpStatus: 400,
       metaCode: 130429,
     });
-    await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+    await expect(channel.send("+4915100000043", message, context)).rejects.toMatchObject({
+      name: "ChannelDeferredError",
+      delayMs: 5 * 60_000,
+    });
   });
 
   test("a tenant without a sending number fails as missing_credentials and sends nothing", async () => {

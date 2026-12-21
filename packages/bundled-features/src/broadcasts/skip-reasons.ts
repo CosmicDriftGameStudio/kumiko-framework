@@ -2,6 +2,7 @@ import {
   DELIVERY_SKIP_REASONS,
   type DeliverySkipReason,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { DeliveryStatus, isProviderFeedbackFailure } from "../delivery/index.ts";
 
 // What a skipped mail attempt means for the person.
 // - final: the mail will not come and the person has nothing to catch up (own choice or no way to reach them)
@@ -39,6 +40,12 @@ function isSkipReason(error: string): error is DeliverySkipReason {
 // A code the vocabulary does not know (a row older than the vocabulary) counts as final, as before.
 export function skipMeaningOf(error: string | null): SkipMeaning {
   return error !== null && isSkipReason(error) ? SKIP_MEANING[error] : "final";
+}
+
+// Only the provider's own feedback means the mail came back. Any other failure (provider down,
+// timeout) says nothing about the person: the mail is still owed: the broadcast is stopped instead of done, and a resume hands it over again.
+export function isReturnedMail(status: string, error: string | null): boolean {
+  return status === DeliveryStatus.failed && isProviderFeedbackFailure(error);
 }
 
 // The skips notify() reports on the spot that the same person can be handed over again after:

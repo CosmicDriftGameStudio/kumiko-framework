@@ -17,10 +17,10 @@ export const PUSH_DEVICE_NAME_MAX_LENGTH = 100;
 export const PUSH_DEVICE_PERMISSIONS = ["granted", "denied"] as const;
 export type PushDevicePermission = (typeof PUSH_DEVICE_PERMISSIONS)[number];
 
-// "too_late": the job ran long after the person pressed the button, so nothing was sent; an alarm
-// that rings minutes later would only confuse.
 export const PUSH_CHANNEL_NAME = "push" as const;
 
+// "too_late": the job ran long after the person pressed the button, so nothing was sent; an alarm
+// that rings minutes later would only confuse.
 export const PUSH_TEST_OUTCOMES = ["accepted", "rejected", "too_late"] as const;
 export type PushTestOutcome = (typeof PUSH_TEST_OUTCOMES)[number];
 

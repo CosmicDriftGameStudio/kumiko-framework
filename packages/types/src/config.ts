@@ -470,6 +470,10 @@ export type JobDefinition = {
   // A plain number means `{ limit, onLimit: "skip" }`.
   readonly maxPerTenant?: number | MaxPerTenantOptions | undefined;
   readonly debounceMs?: number | undefined;
+  // BullMQ priority (1 runs first) for every run of this job, perTenant children included; a
+  // dispatch's own `priority` wins, except for perTenant jobs, which always use this one. Jobs
+  // without one run before all prioritized jobs.
+  readonly priority?: number | undefined;
   // Upper bound on `ctx.defer` re-runs per job (default 100); exceeding it fails the run.
   readonly maxDefers?: number | undefined;
   readonly retries?: number | undefined;
@@ -652,8 +656,13 @@ export type NotificationCatalogEntry = {
   // Push only: rings and breaks through a sleep focus the person allowed. Alarms only.
   readonly sound?: true;
   // Mandatory mail whose text and log line stay as proof of what was sent; 3 years unless keepDays says
-  // otherwise. Never for messages that carry codes or sign-in links: the stored text would stay valid.
-  readonly proof?: { readonly keepDays?: number };
+  // otherwise. Not allowed for kind "marketing". Never for messages that carry codes or sign-in links:
+  // the stored text would stay valid. Kind "security" therefore needs noCredentials, whose reason says
+  // why this message carries neither.
+  readonly proof?: {
+    readonly keepDays?: number;
+    readonly noCredentials?: { readonly reason: string };
+  };
   // Also goes to the substitute of a person who is absent.
   readonly substitute?: true;
   /**

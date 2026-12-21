@@ -34,6 +34,7 @@ const tenantA = testTenantId(931);
 const tenantB = testTenantId(932);
 const tenantC = testTenantId(933);
 const tenantD = testTenantId(934);
+const tenantE = testTenantId(935);
 const jobUserA = createSystemUser(tenantA);
 const tenantAdminA = createTestUser({ id: 931, roles: ["TenantAdmin"], tenantId: tenantA });
 
@@ -193,6 +194,30 @@ describe("delivery:query:opted-in-user-ids", () => {
     });
     expect(stored.isSuccess).toBe(true);
     expect((await listed()).userIds).toEqual(["silent"]);
+  });
+
+  test("explicitOptInOnly leaves out members who get a cataloged notification only by team default", async () => {
+    const admin = createTestUser({ id: 935, roles: ["TenantAdmin"], tenantId: tenantE });
+    await seedTenantMembership(stack.db, { userId: "quiet", tenantId: tenantE, roles: ["User"] });
+    await setPreference(tenantE, "ordered", BRIEFING_TYPE, "email", true);
+    const stored = await upsertPolicy(createTenantDb({ db: stack.db, tenantId: tenantE }), admin, {
+      tenantId: tenantE,
+      category: "daily-briefing",
+      channel: "email",
+      mode: "immediate",
+      locked: false,
+      setByUserId: admin.id,
+    });
+    expect(stored.isSuccess).toBe(true);
+    const caller = createSystemUser(tenantE);
+
+    expect((await optedIn(BRIEFING_TYPE, "email", caller)).userIds).toEqual(["ordered", "quiet"]);
+    const explicit = await stack.dispatcher.query(
+      DeliveryQueries.optedInUserIds,
+      { notificationType: BRIEFING_TYPE, channel: "email", explicitOptInOnly: true },
+      caller,
+    );
+    expect(explicit).toEqual({ userIds: ["ordered"] });
   });
 
   test("a notification for some roles lists only members holding one of them, whatever they chose", async () => {

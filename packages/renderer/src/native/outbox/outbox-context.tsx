@@ -242,7 +242,7 @@ export function OutboxProvider({
       if (item === undefined || !isOutboxItemOf(item, userId, tenantId)) return;
       if (item.unreadable === true) await store.reread(id);
       else {
-        await store.update(id, ({ errorKey: _errorKey, ...current }) => ({
+        await store.update(id, ({ errorKey: _errorKey, cutOffs: _cutOffs, ...current }) => ({
           ...current,
           state: "waiting",
           attempts: 0,

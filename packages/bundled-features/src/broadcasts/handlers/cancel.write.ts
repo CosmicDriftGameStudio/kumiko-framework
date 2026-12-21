@@ -1,26 +1,26 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { BroadcastErrors, BroadcastState } from "../constants.ts";
-import { failBroadcast } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
+import { BroadcastState } from "../constants.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
 
-import { hidden, operator, seen, systemUser } from "./shared.ts";
+import { hidden, openBroadcast, operator, seen } from "./shared.ts";
 
 export const cancelBroadcastWrite = defineWriteHandler({
   name: "cancel",
   schema: seen,
   access: operator,
   agent: hidden,
-  description: "Ends a stopped or approved broadcast for good; it cannot be resumed afterwards.",
+  description:
+    "Ends a broadcast for good; it cannot be resumed afterwards. The detail page offers this for a stopped broadcast, the handler also accepts an approved one that has not started.",
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (row.state !== BroadcastState.stopped && row.state !== BroadcastState.approved) {
-      return failBroadcast(BroadcastErrors.wrongState);
-    }
-    if (row.version !== event.payload.version) return failBroadcast(BroadcastErrors.versionChanged);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: (broadcast) =>
+        broadcast.state === BroadcastState.stopped || broadcast.state === BroadcastState.approved,
+      version: event.payload.version,
+    });
+    if ("isSuccess" in row) return row;
     const cancelled = await broadcastExecutor.update(
       {
         id: row.id,
@@ -31,7 +31,7 @@ export const cancelBroadcastWrite = defineWriteHandler({
           cancelledAt: Temporal.Now.instant(),
         },
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!cancelled.isSuccess) return cancelled;

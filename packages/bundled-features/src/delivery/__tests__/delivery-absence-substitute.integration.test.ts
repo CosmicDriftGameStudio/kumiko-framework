@@ -44,6 +44,7 @@ const tenantId: TenantId = testTenantId(793);
 const CATALOG = "absence-probe:notify:deadline";
 const NO_SUBSTITUTE = "absence-probe:notify:plain-notice";
 const SECURITY = "absence-probe:notify:security";
+const ADMINS_ONLY = "absence-probe:notify:admins-only";
 
 type Mail = { to: string; title: string; data: Readonly<Record<string, unknown>> | undefined };
 const mails: Mail[] = [];
@@ -69,6 +70,8 @@ const probe = defineFeature("absence-probe", (r) => {
     keys: {
       "delivery.category.deadlines.label": { en: "Deadlines", de: "Fristen" },
       "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+      "delivery.category.admin-deadlines.label": { en: "Admin deadlines" },
+      "delivery.category.admin-deadlines.hint": { en: "Deadlines for administrators." },
       "delivery.category.account.label": { en: "Account", de: "Konto" },
       "delivery.category.account.hint": { en: "Sign-in and security." },
     },
@@ -91,6 +94,18 @@ const probe = defineFeature("absence-probe", (r) => {
       category: "deadlines",
       channels: { email: "on" },
       timeToLiveMinutes: 24 * 60,
+    },
+    templates: { email: (data) => ({ title: String(data["title"]) }) },
+  });
+  r.notification({
+    name: "admins-only",
+    catalog: {
+      kind: "notice",
+      category: "admin-deadlines",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
+      substitute: true,
+      recipientRoles: ["TenantAdmin"],
     },
     templates: { email: (data) => ({ title: String(data["title"]) }) },
   });
@@ -176,7 +191,7 @@ beforeEach(async () => {
   );
 });
 
-async function member(displayName: string, locale = "de"): Promise<string> {
+async function member(displayName: string, locale = "de", roles = ["Member"]): Promise<string> {
   counter += 1;
   const { id } = await seedUser(stack.db, {
     email: `absence-${counter}@example.com`,
@@ -185,7 +200,7 @@ async function member(displayName: string, locale = "de"): Promise<string> {
     emailVerified: true,
     locale,
   });
-  await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
+  await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
   return id;
 }
 
@@ -306,6 +321,21 @@ describe("the substitute gets the notification in the tenant's own calendar days
     await notify(SECURITY, anna);
     expect(mailsTo(anna)).toHaveLength(1);
     expect(mailsTo(ben)).toHaveLength(0);
+  });
+
+  test("a role-restricted notification reaches only a substitute holding one of the roles", async () => {
+    const anna = await member("Anna Berger", "de", ["TenantAdmin"]);
+    const ben = await member("Ben Weber");
+    const carl = await member("Carl Meier", "de", ["TenantAdmin"]);
+    const dora = await member("Dora Lang", "de", ["TenantAdmin"]);
+    await enterAbsence(anna, ben, "2026-12-20", "2026-12-31");
+    await enterAbsence(dora, carl, "2026-12-20", "2026-12-31");
+
+    await notify(ADMINS_ONLY, [anna, dora]);
+
+    expect(mailsTo(anna)).toHaveLength(1);
+    expect(mailsTo(ben)).toHaveLength(0);
+    expect(mailsTo(carl)).toHaveLength(1);
   });
 
   test("the absent person's unsubscribe link never reaches the substitute", async () => {

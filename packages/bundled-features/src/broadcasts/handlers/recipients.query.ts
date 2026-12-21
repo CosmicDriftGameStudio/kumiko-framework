@@ -1,30 +1,40 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { defineQueryHandler, MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { loadTenantNames } from "../../delivery/index.ts";
 import { resolveUserDisplayNames } from "../../user/index.ts";
 import { resolveAudience } from "../audience.ts";
+import { RECIPIENT_PAGE_SIZE } from "../constants.ts";
 import { loadResults, type PersonResult } from "../results.ts";
 import { broadcastDb, loadBroadcast } from "../store.ts";
 import { type BroadcastRecipientRow, broadcastRecipientsTable } from "../tables.ts";
-import { MAX_RECIPIENT_ROWS, textOf } from "./query-text.ts";
+import { textOf } from "./query-text.ts";
 import { operator } from "./shared.ts";
 
 export const broadcastRecipientsQuery = defineQueryHandler({
   name: "recipients",
-  schema: z.object({ id: z.string().uuid() }),
+  schema: z.object({
+    id: z.string().uuid(),
+    offset: z.number().int().min(0).default(0),
+    limit: z.number().int().min(1).max(MAX_LIST_LIMIT).default(RECIPIENT_PAGE_SIZE),
+  }),
   access: operator,
   agent: { expose: false },
   description:
-    "Lists the people of a broadcast, the first 500: counted now while open, as frozen after approval, then with what became of each message.",
+    "Lists the people of a broadcast page by page: counted now while open, as frozen after approval, then with what became of each message.",
   systemScope: true,
   handler: async (query, ctx) => {
     const db = broadcastDb(ctx);
     const text = textOf(ctx);
     const row = await loadBroadcast(db, query.payload.id);
-    if (row === undefined) return { rows: [] };
+    if (row === undefined) return { rows: [], total: 0, nextCursor: null };
     // Before approval nobody is frozen yet: the list is the same count the approval would freeze.
     const frozen = row.recipientCount !== null;
+    const { offset, limit } = query.payload;
+    const preview = frozen ? [] : (await resolveAudience(db, row)).recipients;
+    const total = frozen
+      ? await db.count(broadcastRecipientsTable, { broadcastId: row.id })
+      : preview.length;
     const people: readonly {
       readonly userId: string;
       readonly tenantId: string;
@@ -34,13 +44,9 @@ export const broadcastRecipientsQuery = defineQueryHandler({
           db,
           broadcastRecipientsTable,
           { broadcastId: row.id },
-          {
-            fields: ["userId", "tenantId", "result"],
-            orderBy: { col: "id" },
-            limit: MAX_RECIPIENT_ROWS,
-          },
+          { fields: ["userId", "tenantId", "result"], orderBy: { col: "id" }, limit, offset },
         )
-      : (await resolveAudience(db, row)).recipients.slice(0, MAX_RECIPIENT_ROWS);
+      : preview.slice(offset, offset + limit);
     const results = frozen ? await loadResults(db, row) : undefined;
     const names = await resolveUserDisplayNames(
       db,
@@ -55,6 +61,8 @@ export const broadcastRecipientsQuery = defineQueryHandler({
         ? text("broadcasts.person.not-approved")
         : text(`broadcasts.person.${result ?? "waiting"}`);
     return {
+      total,
+      nextCursor: null,
       rows: people.map((p) => ({
         id: p.userId,
         name:

@@ -11,4 +11,5 @@ export const SNS_CERTIFICATE_HOST = "messaging.s3.fr-par.scw.cloud";
 export const SNS_CERTIFICATE_PATH_PATTERN = /^\/(?:fr-par|nl-ams)\/sns\/[A-Za-z0-9._-]+\.pem$/;
 export const SUBSCRIBE_URL_HOST_SUFFIXES = [".scaleway.com", ".scw.cloud"] as const;
 
-export const RATE_LIMIT = { per: "ip+handler", limit: 600, windowSeconds: 60 } as const;
+// The provider delivers all feedback from few addresses, so a bulk send arrives as one busy caller.
+export const RATE_LIMIT = { per: "ip+handler", limit: 6000, windowSeconds: 60 } as const;

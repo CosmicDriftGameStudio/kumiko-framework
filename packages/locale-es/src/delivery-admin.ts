@@ -24,7 +24,7 @@ export const deliveryAdminEs: Readonly<Record<string, string>> = {
   "delivery.address.blocks.since": "Bloqueada desde",
   "delivery.address.attempts.title": "Mensajes a esta dirección",
   "delivery.address.attempts.empty":
-    "No hay mensajes a esta dirección en los últimos 90 días. Comprueba la ortografía.",
+    "No hay ningún mensaje guardado para esta dirección. Puede que los más antiguos ya se hayan borrado. Comprueba la ortografía.",
   "delivery.address.lift": "Levantar bloqueo",
   "delivery.address.lift.confirm":
     "Comprueba antes si la dirección es correcta. Después volverán a enviarse correos de {workspace} a esta dirección. Los perdidos no se reenvían. Si el buzón sigue sin existir, el bloqueo vuelve.",

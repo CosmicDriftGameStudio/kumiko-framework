@@ -13,7 +13,7 @@ import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
 import { DeliveryErrors } from "../constants.ts";
 import { countWaitingAttempts, type DeliveryHoldRow } from "../delivery-hold.ts";
-import { deliveryHoldEntity, deliveryHoldsTable } from "../tables.ts";
+import { deliveryHoldEntity, deliveryHoldsTable, HOLD_REASON_MAX_LENGTH } from "../tables.ts";
 import { holdableNotificationTypes, queuedChannelNames } from "./hold-options.query.ts";
 
 export const holdExecutor = createEventStoreExecutor(deliveryHoldsTable, deliveryHoldEntity, {
@@ -28,7 +28,7 @@ const holdPayloadSchema = z.object({
   channel: z.string().min(1).optional(),
   notificationType: z.string().min(1).optional(),
   everything: z.boolean().optional(),
-  reason: z.string().trim().min(3).max(200),
+  reason: z.string().trim().min(3).max(HOLD_REASON_MAX_LENGTH),
 });
 
 type HoldPayload = z.infer<typeof holdPayloadSchema>;

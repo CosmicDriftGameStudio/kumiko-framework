@@ -24,7 +24,7 @@ export const deliveryAdminFr: Readonly<Record<string, string>> = {
   "delivery.address.blocks.since": "Bloquée depuis",
   "delivery.address.attempts.title": "Messages à cette adresse",
   "delivery.address.attempts.empty":
-    "Aucun message à cette adresse au cours des 90 derniers jours. Vérifiez l'orthographe.",
+    "Aucun message à cette adresse n'est enregistré. Les plus anciens ont peut-être déjà été supprimés. Vérifiez l'orthographe.",
   "delivery.address.lift": "Lever le blocage",
   "delivery.address.lift.confirm":
     "Vérifiez d'abord que l'adresse est correcte. Ensuite, les e-mails de {workspace} partent de nouveau vers cette adresse. Les e-mails manqués ne sont pas renvoyés. Si la boîte n'existe toujours pas, le blocage revient.",

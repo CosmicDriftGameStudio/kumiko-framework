@@ -12,6 +12,7 @@ import {
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   createSystemUser,
   type SessionUser,
   SYSTEM_TENANT_ID,
@@ -79,13 +80,13 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     password: PLATFORM_ADMIN_PASSWORD,
     displayName: "Plattform-Admin",
     emailVerified: true,
-    globalRoles: ["SystemAdmin"],
+    globalRoles: [...access.systemAdmin],
     memberships: [],
   });
   const supportDesk: SessionUser = {
     id: platformAdmin.id as SessionUser["id"],
     tenantId: SYSTEM_TENANT_ID,
-    roles: ["SystemAdmin"],
+    roles: [...access.systemAdmin],
   };
   // Only the dev/e2e seed mode may back-date; plain `bun dev` writes everything "now".
   const daysAgo = <T>(days: number, write: () => Promise<T>): Promise<T> =>

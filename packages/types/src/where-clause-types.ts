@@ -41,6 +41,8 @@ export type OrderByClause = {
 
 export type SelectOptions = {
   readonly limit?: number;
+  // Rows to skip; pages are only stable with an `orderBy` that ends in a unique column.
+  readonly offset?: number;
   // Field names as in WhereObject/row; only these columns are read, so unselected columns (e.g. encrypted ciphertext) never leave the database.
   readonly fields?: readonly string[];
   // Single column or array for multi-column tie-breaks (e.g.

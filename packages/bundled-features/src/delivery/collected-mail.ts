@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   type DbConnection,
   deleteMany,
-  fetchOne,
   selectMany,
   updateMany,
 } from "@cosmicdrift/kumiko-framework/db";
@@ -13,6 +12,7 @@ import {
   type NotificationLocalizedTemplate,
   type NotificationTemplateContext,
   type NotifyDelivery,
+  type NotifyPriority,
   type Registry,
   type TemplateVariables,
   type TenantId,
@@ -29,28 +29,29 @@ import {
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
-import { wasSubstitutionEnded } from "./absence-substitutes.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
 import { DELIVERY_COLLECTED_HOURS_EXTENSION } from "./collected-mail-hours.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DEFAULT_COLLECTED_MAIL_HOURS,
+  deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
-import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
-import { wasWithdrawn } from "./delivery-withdrawal.ts";
+import { isHeldNow } from "./delivery-hold.ts";
 import { type DeliveryJobContent, openJobContent } from "./job-content-seal.ts";
 import {
   deliveryModeNow,
   entryFor,
-  recipientBlockReason,
+  judgeBeforeSend,
   requireTenantScopedDeps,
+  type SendSkipReason,
+  settleCollectedItems,
   wasReadInApp,
 } from "./jobs.ts";
 import { isDeliveryChannelStopped } from "./kill-switch.ts";
 import { SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY } from "./mail-footer-note.ts";
 import { hasUserFeature } from "./member-settings-data.ts";
-import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
+import { catalogEntryOf } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
 import { linkSourceOf, type NotificationLinkFor, notificationLinkOf } from "./notification-link.ts";
 import { readOwnEmail } from "./own-address.ts";
@@ -63,20 +64,26 @@ import {
 } from "./tables.ts";
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { loadTenantNames } from "./tenant-names.ts";
+import { isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 
 const SUBJECT_ONE_KEY = "mail.collected.subjectOne";
 
-type Priority = "critical" | "normal" | "low";
+// The mail lists this many entries; the rest is only counted.
+const MAIL_ENTRY_LIMIT = 50;
+
+// Longer than every retry of the send job: a mail still queued then never got its job.
+const ABANDONED_MAIL_MS = 24 * 60 * 60 * 1000;
 
 type CollectedItemRow = {
   readonly id: string;
   readonly recipientId: string;
   readonly deliveryAttemptId: string;
   readonly notificationType: string;
-  readonly priority: Priority;
+  readonly priority: NotifyPriority;
   readonly notifyCallId: string | null;
   readonly subjectKey: string | null;
   readonly queuedAt: Temporal.Instant;
+  readonly createdAt: Temporal.Instant;
   readonly mailKey: string | null;
   readonly content: string;
 };
@@ -90,22 +97,11 @@ const FINAL_MAIL_REFUSALS: ReadonlySet<DeliveryErrorCode> = new Set([
   "preference_disabled",
 ]);
 
-type SkipReason =
-  | "expired"
-  | "withdrawn"
-  | "recipient_deleted"
-  | "not_a_member"
-  | "preference_disabled"
-  | "already_read"
-  | "held"
-  | "unsubscribed";
-
 // Not an end: the item stays and is looked at again at the next collection.
 const STILL_HELD = "still_held";
 
 type OpenItem = {
   readonly row: CollectedItemRow;
-  readonly address: string;
   readonly title: string;
   readonly text: string | undefined;
   readonly link: string | undefined;
@@ -125,6 +121,8 @@ export const COLLECTED_MAIL_VARIABLES: TemplateVariables = {
     },
     { required: true },
   ),
+  more: templateVariable.text(),
+  moreUrl: templateVariable.link(),
 };
 
 // One column: per entry an optional category heading (where the category changes), title, text,
@@ -139,7 +137,12 @@ function bodyFor(locale: string): string {
     `<p data-if="link"><a href="{{link}}">${open}</a></p>`,
   ].join("");
   const introHtml = mailParagraph("{intro}");
-  return `${introHtml}<table><tbody><tr data-each="items"><td>${rowHtml}</td></tr></tbody></table>`;
+  const openInApp = escapeHtml(mailT(locale, "mail.footerNote.openInApp"));
+  const moreHtml = [
+    mailParagraph("{more}", { showIf: "more" }),
+    `<p data-if="moreUrl"><a href="{{moreUrl}}">${openInApp}</a></p>`,
+  ].join("");
+  return `${introHtml}<table><tbody><tr data-each="items"><td>${rowHtml}</td></tr></tbody></table>${moreHtml}`;
 }
 
 export function collectedMailTemplate(): NotificationLocalizedTemplate {
@@ -203,56 +206,50 @@ export function nextCollectionTime(
   return earliest.toInstant();
 }
 
-const PRIORITY_RANK: Readonly<Record<Priority, number>> = { critical: 0, normal: 1, low: 2 };
-
 // The same checks as before a single send; the reason is what the log then shows.
 async function skipReasonNow(
   row: CollectedItemRow,
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
-): Promise<SkipReason | typeof STILL_HELD | undefined> {
-  const entry = catalogEntryOf(registry, row.notificationType);
-  const queuedAtMs = row.queuedAt.epochMilliseconds;
+): Promise<SendSkipReason | typeof STILL_HELD | undefined> {
   // A type that left the catalog cannot be judged any more; it counts as expired, not as sendable.
-  if (entry === undefined || isExpired(entry, queuedAtMs, Date.now())) return "expired";
-  if (row.subjectKey !== null && (await wasWithdrawn(db, tenantId, row.subjectKey, queuedAtMs))) {
-    return "withdrawn";
-  }
-  if (
-    entry.substitute === true &&
-    (await wasSubstitutionEnded(db, tenantId, row.deliveryAttemptId))
-  ) {
-    return "withdrawn";
-  }
-  // The same operator hold that stops a single mail of this type stops its collected copy.
-  const heldMessage = {
-    tenantId,
-    channel: EMAIL_CHANNEL_NAME,
-    notificationType: row.notificationType,
-  };
-  if (await wasDiscardedByRelease(db, registry, heldMessage, queuedAtMs)) return "held";
-  if (await isHeldNow(db, registry, heldMessage)) return STILL_HELD;
-  const blocked = await recipientBlockReason(db, registry, tenantId, row.recipientId, entry);
-  if (blocked === "recipient_deleted" || blocked === "not_a_member") return blocked;
-  const mode = await deliveryModeNow(
-    {
+  if (catalogEntryOf(registry, row.notificationType) === undefined) return "expired";
+  const verdict = await judgeBeforeSend({
+    subject: {
       notificationType: row.notificationType,
       channelName: EMAIL_CHANNEL_NAME,
-      priority: row.priority,
+      recipientId: row.recipientId,
+      deliveryAttemptId: row.deliveryAttemptId,
+      queuedAt: row.queuedAt.epochMilliseconds,
+      subjectKey: row.subjectKey ?? undefined,
     },
     db,
     registry,
     tenantId,
-    row.recipientId,
-    entry,
-  );
-  if (mode === "never") return "preference_disabled";
-  const notifyCallId = row.notifyCallId ?? undefined;
-  if (await wasReadInApp(db, registry, { notifyCallId }, tenantId, row.recipientId)) {
-    return "already_read";
-  }
-  return undefined;
+    userId: row.recipientId,
+    canWait: true,
+    preference: async (entry, userId) => {
+      const mode = await deliveryModeNow(
+        {
+          notificationType: row.notificationType,
+          channelName: EMAIL_CHANNEL_NAME,
+          priority: row.priority,
+        },
+        db,
+        registry,
+        tenantId,
+        userId,
+        entry,
+      );
+      if (mode === "never") return "preference_disabled";
+      const notifyCallId = row.notifyCallId ?? undefined;
+      const read = await wasReadInApp(db, registry, { notifyCallId }, tenantId, userId);
+      return read ? "already_read" : undefined;
+    },
+  });
+  // Only an operator hold asks to wait here.
+  return typeof verdict === "object" ? STILL_HELD : verdict;
 }
 
 function logIdentity(row: CollectedItemRow, tenantId: TenantId) {
@@ -270,20 +267,25 @@ function itemIdsHash(rows: readonly CollectedItemRow[]): string {
   return createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16);
 }
 
-// A repeat of the same collection finds the mail it already queued instead of sending a second one.
-// A refused attempt (skipped, failed) does not count: the items still wait for a mail.
-async function existingMailAttempt(
+type MailAttempt = {
+  readonly id: string;
+  readonly status: string;
+  readonly error: string | null;
+  readonly createdAt: Temporal.Instant;
+};
+
+// Every collected mail ever logged under this key, refused and failed ones included.
+function mailAttempts(
   db: DbConnection,
   tenantId: TenantId,
   idempotencyKey: string,
-): Promise<string | undefined> {
-  const row = await fetchOne<{ id: string }>(db, deliveryAttemptsTable, {
+): Promise<readonly MailAttempt[]> {
+  return selectMany<MailAttempt>(db, deliveryAttemptsTable, {
     tenantId,
     idempotencyKey,
     notificationType: COLLECTED_MAIL_NOTIFICATION,
-    status: { in: ["queued", "sent"] },
+    channel: EMAIL_CHANNEL_NAME,
   });
-  return row?.id;
 }
 
 function linkOf(
@@ -387,54 +389,36 @@ function lineOf(
   return { title: basics.labelOf(row.notificationType), text: origin?.text ?? message.body };
 }
 
-// Turns one waiting row into a line, or ends/keeps it: null means "not in this mail".
+// Turns one waiting row into a line, or ends/keeps it: undefined means "not in this mail".
 async function openForMail(
   collection: Collection,
   basics: MailBasics,
   row: CollectedItemRow,
-  recheck: boolean,
 ): Promise<OpenItem | undefined> {
   const { ctx, db, registry, tenantId } = collection;
-  const reason = recheck ? await skipReasonNow(row, db, registry, tenantId) : undefined;
-  if (reason === STILL_HELD) return undefined;
-  if (reason !== undefined) {
+  const end = async (status: "skipped" | "failed", error: DeliveryErrorCode) => {
     await appendAttemptEvent(
       db,
       registry,
       row.deliveryAttemptId,
-      entryFor(logIdentity(row, tenantId), "skipped", reason, null),
+      entryFor(logIdentity(row, tenantId), status, error, null),
     );
     await removeItem(db, row);
     return undefined;
-  }
+  };
+  const reason = await skipReasonNow(row, db, registry, tenantId);
+  if (reason === STILL_HELD) return undefined;
+  if (reason !== undefined) return end("skipped", reason);
   const content = await openItem(collection, row);
   if (content === CONTENT_UNAVAILABLE) return undefined;
-  if (content === CONTENT_BROKEN) {
-    await appendAttemptEvent(
-      db,
-      registry,
-      row.deliveryAttemptId,
-      entryFor(logIdentity(row, tenantId), "failed", "send_failed", null),
-    );
-    await removeItem(db, row);
-    return undefined;
-  }
-  const { address } = content;
-  if (recheck && (await wasUnsubscribedSince(collection, row, [address, basics.currentAddress]))) {
-    await appendAttemptEvent(
-      db,
-      registry,
-      row.deliveryAttemptId,
-      entryFor(logIdentity(row, tenantId), "skipped", "unsubscribed", null),
-    );
-    await removeItem(db, row);
-    return undefined;
+  if (content === CONTENT_BROKEN) return end("failed", "send_failed");
+  if (await wasUnsubscribedSince(collection, row, [content.address, basics.currentAddress])) {
+    return end("skipped", "unsubscribed");
   }
   const entry = catalogEntryOf(registry, row.notificationType);
   const line = lineOf(row, content, basics);
   return {
     row,
-    address,
     title: line.title,
     text: line.text,
     link: linkOf(content, tenantId, collection.linkFor, ctx),
@@ -492,9 +476,7 @@ async function collectForRecipient(
     labelOf: createNotificationLabeller(registry, context.locale),
   };
 
-  // A run that stopped halfway left rows tied to a mail. Only a mail that really exists is finished
-  // here; a key without a mail means notify never accepted it, so those rows go through the full
-  // check again like fresh ones (hold, withdrawal, read state, membership, opt-out).
+  // Rows tied to a mail stay until that mail is known to be out.
   const assigned = Map.groupBy(
     rows.filter((row) => row.mailKey !== null),
     (row) => row.mailKey,
@@ -502,16 +484,7 @@ async function collectForRecipient(
   const reopened: CollectedItemRow[] = [];
   for (const [mailKey, group] of assigned) {
     if (mailKey === null) continue;
-    if ((await existingMailAttempt(db, collection.tenantId, mailKey)) === undefined) {
-      await clearMailKey(
-        db,
-        group.map((row) => row.id),
-      );
-      reopened.push(...group.map((row) => ({ ...row, mailKey: null })));
-      continue;
-    }
-    const items = await openAll(collection, basics, group, false);
-    if (items.length > 0) await sendMail(collection, basics, recipientId, items, mailKey);
+    reopened.push(...(await resumeMail(collection, recipientId, mailKey, group)));
   }
 
   // The collected mail never goes out under an operator hold: the items stay and the next run
@@ -523,12 +496,11 @@ async function collectForRecipient(
   };
   if (await isHeldNow(db, registry, heldMail)) return;
 
-  const kept = await openAll(
-    collection,
-    basics,
-    [...rows.filter((row) => row.mailKey === null), ...reopened],
-    true,
-  );
+  const kept: OpenItem[] = [];
+  for (const row of [...rows.filter((candidate) => candidate.mailKey === null), ...reopened]) {
+    const item = await openForMail(collection, basics, row);
+    if (item !== undefined) kept.push(item);
+  }
   if (kept.length === 0) return;
   const idempotencyKey = `collected-mail:${recipientId}:${collection.boundary.toString()}:${itemIdsHash(kept.map((item) => item.row))}`;
   await updateMany(
@@ -540,22 +512,56 @@ async function collectForRecipient(
   await sendMail(collection, basics, recipientId, kept, idempotencyKey);
 }
 
-async function openAll(
-  collection: Collection,
-  basics: MailBasics,
-  rows: readonly CollectedItemRow[],
-  recheck: boolean,
-): Promise<readonly OpenItem[]> {
-  const items: OpenItem[] = [];
-  for (const row of rows) {
-    const item = await openForMail(collection, basics, row, recheck);
-    if (item !== undefined) items.push(item);
-  }
-  return items;
-}
-
 async function clearMailKey(db: DbConnection, ids: readonly string[]): Promise<void> {
   await updateMany(db, deliveryCollectedItemsTable, { mailKey: null }, { id: { in: [...ids] } });
+}
+
+// What became of the mail these rows wait for. Returns the rows that need a new mail.
+async function resumeMail(
+  collection: Collection,
+  recipientId: string,
+  mailKey: string,
+  rows: readonly CollectedItemRow[],
+): Promise<readonly CollectedItemRow[]> {
+  const { db, registry, tenantId } = collection;
+  const attempts = await mailAttempts(db, tenantId, mailKey);
+  // A hold meeting the queued mail is its intended end: the notices do not come back.
+  // A bounce turns a sent mail into "failed": it went out all the same.
+  const done =
+    attempts.find((attempt) => attempt.status === "sent") ??
+    attempts.find(
+      (attempt) => attempt.status === "failed" && isProviderFeedbackFailure(attempt.error),
+    ) ??
+    attempts.find((attempt) => attempt.status === "skipped" && attempt.error === "held");
+  if (done !== undefined) {
+    await settleCollectedItems(db, registry, tenantId, mailKey, done.id);
+    return [];
+  }
+  const queued = attempts.find((attempt) => attempt.status === "queued");
+  if (queued !== undefined) {
+    if (Date.now() - queued.createdAt.epochMilliseconds < ABANDONED_MAIL_MS) return [];
+    const identity = {
+      tenantId,
+      notificationType: COLLECTED_MAIL_NOTIFICATION,
+      channelName: EMAIL_CHANNEL_NAME,
+      recipientId,
+      priority: "normal" as const,
+    };
+    await appendAttemptEvent(
+      db,
+      registry,
+      queued.id,
+      entryFor(identity, "failed", "channel_error", null),
+    );
+  } else if (attempts.length > 0 && mailKey.includes(`:${collection.boundary.toString()}:`)) {
+    // A refused or failed mail is replaced at the next collection time, not every quarter hour.
+    return [];
+  }
+  await clearMailKey(
+    db,
+    rows.map((row) => row.id),
+  );
+  return rows.map((row) => ({ ...row, mailKey: null }));
 }
 
 async function sendMail(
@@ -569,17 +575,21 @@ async function sendMail(
   const { locale } = basics;
   const kept = [...items].sort(
     (a, b) =>
-      PRIORITY_RANK[a.row.priority] - PRIORITY_RANK[b.row.priority] ||
+      deliveryPriorityRank[a.row.priority] - deliveryPriorityRank[b.row.priority] ||
       a.categoryLabel.localeCompare(b.categoryLabel) ||
-      a.row.queuedAt.epochMilliseconds - b.row.queuedAt.epochMilliseconds,
+      a.row.queuedAt.epochMilliseconds - b.row.queuedAt.epochMilliseconds ||
+      // One fan-out stamps many notices alike; without this the listed ones change per run.
+      Temporal.Instant.compare(a.row.createdAt, b.row.createdAt) ||
+      a.row.id.localeCompare(b.row.id),
   );
   const timeFormat = new Intl.DateTimeFormat(locale, {
     timeZone: ctx.tz.tenant,
     dateStyle: "medium",
     timeStyle: "short",
   });
-  const lines = kept.map((item, index) => ({
-    ...(item.categoryLabel !== kept[index - 1]?.categoryLabel && { heading: item.categoryLabel }),
+  const listed = kept.slice(0, MAIL_ENTRY_LIMIT);
+  const lines = listed.map((item, index) => ({
+    ...(item.categoryLabel !== listed[index - 1]?.categoryLabel && { heading: item.categoryLabel }),
     title: item.title,
     ...(item.text !== undefined && item.text !== "" && { text: item.text }),
     arrived: mailT(locale, "mail.collected.arrived", {
@@ -591,6 +601,7 @@ async function sendMail(
     collection.tenantName ??
     createDeclaredI18n(registry).t("delivery.settings.systemTenant", locale);
   const subjectParams = { workspace, count: String(kept.length) };
+  const more = kept.length - listed.length;
 
   const queued = await queueMail(collection, recipientId, idempotencyKey, locale, {
     subject: mailT(
@@ -604,6 +615,11 @@ async function sendMail(
       subjectParams,
     ),
     items: lines,
+    ...(more > 0 && {
+      more: mailT(locale, more === 1 ? "mail.collected.moreOne" : "mail.collected.moreMany", {
+        count: String(more),
+      }),
+    }),
   });
   if (queued.kind === "refused") {
     // A refusal that cannot change ends the waiting with its true reason; a passing one (channel
@@ -629,17 +645,15 @@ async function sendMail(
     }
     return;
   }
-  for (const item of kept) {
-    await appendAttemptEvent(db, registry, item.row.deliveryAttemptId, {
-      ...entryFor(logIdentity(item.row, tenantId), "skipped", "collected_into", null),
-      ...(queued.attemptId !== undefined && { collectedIntoAttemptId: queued.attemptId }),
-    });
-    await removeItem(db, item.row);
+  // A queued mail can still fail: its send job closes the items once it is out.
+  if (queued.kind === "sent") {
+    await settleCollectedItems(db, registry, tenantId, idempotencyKey, queued.attemptId);
   }
 }
 
 type MailOutcome =
-  | { readonly kind: "queued"; readonly attemptId: string | undefined }
+  | { readonly kind: "sent"; readonly attemptId: string | undefined }
+  | { readonly kind: "queued" }
   | { readonly kind: "refused"; readonly reason: DeliveryErrorCode | undefined };
 
 async function queueMail(
@@ -650,8 +664,11 @@ async function queueMail(
   data: Readonly<Record<string, unknown>>,
 ): Promise<MailOutcome> {
   const { ctx, db, tenantId } = collection;
-  const known = await existingMailAttempt(db, tenantId, idempotencyKey);
-  if (known !== undefined) return { kind: "queued", attemptId: known };
+  // A repeat of the same collection finds the mail it already queued instead of sending a second one.
+  const attempts = await mailAttempts(db, tenantId, idempotencyKey);
+  const sent = attempts.find((attempt) => attempt.status === "sent");
+  if (sent !== undefined) return { kind: "sent", attemptId: sent.id };
+  if (attempts.some((attempt) => attempt.status === "queued")) return { kind: "queued" };
   if (ctx.notify === undefined) {
     throw new InternalError({ message: "collected mail: job context has no notify" });
   }
@@ -672,12 +689,9 @@ async function queueMail(
   if (mail?.status === "skipped" || mail?.status === "failed") {
     return { kind: "refused", reason: mail.error ?? undefined };
   }
-  if (mail?.deliveryAttemptId !== undefined) {
-    return { kind: "queued", attemptId: mail.deliveryAttemptId };
-  }
-  // Delivered inline there is no attempt to point at, but the mail is out and must not be repeated.
-  return mail?.status === "sent"
-    ? { kind: "queued", attemptId: undefined }
+  if (mail?.status === "sent") return { kind: "sent", attemptId: mail.deliveryAttemptId };
+  return mail?.deliveryAttemptId !== undefined
+    ? { kind: "queued" }
     : { kind: "refused", reason: undefined };
 }
 
@@ -691,13 +705,15 @@ export async function collectedMailJob(
   if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME)) return;
   const tenantDb = ctx.systemDb?.assertTenantMatch(tenantId) ?? ctx.db;
   const boundary = lastCollectionTime(ctx.tz.nowIn(ctx.tz.tenant), hours);
-  const rows = await selectMany<CollectedItemRow>(
+  const due = { tenantId, queuedAt: { lt: boundary } };
+  // Ids first, then one person at a time: a long hold can leave far more waiting than fits at once.
+  const recipients = await selectMany<Pick<CollectedItemRow, "recipientId">>(
     tenantDb,
     deliveryCollectedItemsTable,
-    { tenantId, queuedAt: { lt: boundary } },
-    { orderBy: { col: "queuedAt", direction: "asc" } },
+    due,
+    { fields: ["recipientId"], distinctOn: ["recipientId"] },
   );
-  if (rows.length === 0) return;
+  if (recipients.length === 0) return;
 
   // Only now: the raw handle leaves an audit entry, and most runs of most tenants have nothing to collect.
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
@@ -711,10 +727,15 @@ export async function collectedMailJob(
     boundary,
     tenantName: names.get(tenantId),
   };
-  const byRecipient = Map.groupBy(rows, (row) => row.recipientId);
-  for (const [recipientId, recipientRows] of byRecipient) {
+  for (const { recipientId } of recipients) {
     try {
-      await collectForRecipient(collection, recipientId, recipientRows);
+      const rows = await selectMany<CollectedItemRow>(
+        tenantDb,
+        deliveryCollectedItemsTable,
+        { ...due, recipientId },
+        { orderBy: { col: "queuedAt", direction: "asc" } },
+      );
+      await collectForRecipient(collection, recipientId, rows);
     } catch (error) {
       // One person's failure must not hold back everyone else; the items stay and the next run retries.
       ctx.obs.log.error("collected mail failed for one recipient", {
@@ -765,6 +786,9 @@ export function registerCollectedMail(
     includeSystemTenant: true,
     // A run that outlasts the quarter hour must not overlap the next one for the same tenant.
     maxPerTenant: { limit: 1, onLimit: "defer" },
+    // Behind every delivery.send (deliveryPriorityRank.low is 3), so a fan-out over all tenants never
+    // delays a single mail. A literal for the feature scanner; a test holds it above that rank.
+    priority: 4,
     handler: (_payload, ctx) => collectedMailJob(ctx, hours, linkFor),
   });
   r.notification({

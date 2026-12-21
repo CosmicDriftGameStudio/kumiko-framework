@@ -66,6 +66,34 @@ async function membersReceiving(
   );
 }
 
+async function membersWithEnabledRow(
+  registry: Registry,
+  db: TenantDb,
+  tenantId: TenantId,
+  notificationType: string,
+  channelName: string,
+): Promise<readonly string[]> {
+  const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
+    tenantId,
+    channel: channelName,
+    notificationType: { in: [...notificationTypeNames(registry, notificationType)] },
+    ...STANDING_CHOICE,
+  });
+
+  const userIds = collapsePreferenceRows(registry, rows)
+    .filter((row) => row.notificationType === notificationType && row.enabled === true)
+    .map((row) => row.userId);
+  const candidateIds = [...new Set(userIds)];
+  if (candidateIds.length === 0) return [];
+
+  // Removed members keep their preference rows; only live memberships may receive tenant data.
+  const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
+    tenantId,
+    userId: { in: candidateIds },
+  });
+  return memberships.map((membership) => membership.userId).sort();
+}
+
 export const optedInUserIdsQuery = defineQueryHandler({
   name: "opted-in-user-ids",
   schema: z
@@ -75,51 +103,39 @@ export const optedInUserIdsQuery = defineQueryHandler({
         .min(1)
         .refine((type) => type !== "*", { message: "a wildcard is not a notification type" }),
       channel: z.string().min(1),
+      explicitOptInOnly: z.boolean().optional(),
     })
     .strict(),
   access: { roles: [SYSTEM_ROLE] },
   agent: { expose: false },
   description:
-    "Job-only: returns the ids of the calling tenant's members who get this notification on exactly this channel, so a job sending an opt-in notification such as a daily digest addresses only the members who ordered it. A notification with a catalog entry follows the settings page: the person's own choice for it or its category, else the team default. Without a catalog entry only an explicitly enabled row for exactly this type counts.",
+    "Job-only: returns the ids of the calling tenant's members who get this notification on exactly this channel. A notification with a catalog entry follows the settings page: the person's own choice for it or its category, else the team default, so members who never chose anything can be listed. Pass explicitOptInOnly to get only members with an explicitly enabled row for exactly this type, as a job sending an ordered digest or advertising needs. Without a catalog entry only such rows ever count.",
   systemScope: true,
   handler: async (query, ctx) => {
     const db = ctx.systemDb.scopedTo(query.user.tenantId);
     const { channel } = query.payload;
     const notificationType = currentNotificationType(ctx.registry, query.payload.notificationType);
 
+    const { tenantId } = query.user;
     const entry = catalogEntryOf(ctx.registry, notificationType);
-    if (entry !== undefined) {
-      if (!isChannelAllowedByCatalog(entry, channel)) return { userIds: [] };
+    if (entry === undefined) {
       return {
-        userIds: await membersReceiving(
-          ctx.registry,
-          db,
-          query.user.tenantId,
-          entry,
-          notificationType,
-          channel,
-        ),
+        userIds: await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel),
       };
     }
-
-    const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
-      tenantId: query.user.tenantId,
+    if (!isChannelAllowedByCatalog(entry, channel)) return { userIds: [] };
+    const receiving = await membersReceiving(
+      ctx.registry,
+      db,
+      tenantId,
+      entry,
+      notificationType,
       channel,
-      notificationType: { in: [...notificationTypeNames(ctx.registry, notificationType)] },
-      ...STANDING_CHOICE,
-    });
-
-    const userIds = collapsePreferenceRows(ctx.registry, rows)
-      .filter((row) => row.notificationType === notificationType && row.enabled === true)
-      .map((row) => row.userId);
-    const candidateIds = [...new Set(userIds)];
-    if (candidateIds.length === 0) return { userIds: [] };
-
-    // Removed members keep their preference rows; only live memberships may receive tenant data.
-    const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
-      tenantId: query.user.tenantId,
-      userId: { in: candidateIds },
-    });
-    return { userIds: memberships.map((membership) => membership.userId).sort() };
+    );
+    if (query.payload.explicitOptInOnly !== true) return { userIds: receiving };
+    const ordered = new Set(
+      await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel),
+    );
+    return { userIds: receiving.filter((userId) => ordered.has(userId)) };
   },
 });

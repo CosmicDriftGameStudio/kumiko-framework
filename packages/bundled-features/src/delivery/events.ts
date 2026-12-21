@@ -13,11 +13,20 @@ import { DeliveryStatus } from "./constants.ts";
 
 // Since 0.429 the schema only grew: optional fields (addressHash, collectedIntoAttemptId,
 // onBehalfOfUserId, onBehalfAbsenceIds, targetScreenId, targetEntityId) and new `error` codes.
-// Stored events fit. A further schema change needs its own decision and a new entry (guarded by a test).
-export const DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS = [
-  "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9",
-  "19242557d37e1587e52dff4141b57584b07d7c2bdfae8c3bf782cb3045d4be9a",
-] as const;
+// Stored events fit. A further schema change needs its own decision: move `to` and add the old
+// `to` to `from` (guarded by a test).
+export const DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS = {
+  from: [
+    // 0.429.0 and earlier
+    "a2667d7f6b2a22742bb089c2ae4edf37d38d70330dfef84e6fdb8e3b42687e54",
+    // 0.430.0-next builds apps recorded in between
+    "a110898fd11993f64fb633c6e08da5b3cc0a9fc0353dddd6909c7ed9137fa09d",
+    "6a155f96b2f67159ff267b04626370097ddf2e97a30082a00c5b5c1792f5a713",
+    "8e4ab4b771e06860d503e94b40e40d95f8921778c492814a6bdacf3d4ed81bde",
+    "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9",
+  ],
+  to: "19242557d37e1587e52dff4141b57584b07d7c2bdfae8c3bf782cb3045d4be9a",
+} as const;
 
 export const deliveryAttemptSchema = z.object({
   notificationType: z.string(),

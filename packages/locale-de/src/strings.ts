@@ -2043,6 +2043,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "{count} neue Mitteilungen in {workspace}. Was du schon gelesen hast oder was erledigt ist, steht hier nicht mehr.",
   "mail.collected.arrived": "Eingegangen {time}",
   "mail.collected.open": "Öffnen",
+  "mail.collected.moreOne": "1 weitere Mitteilung wartet in der App.",
+  "mail.collected.moreMany": "{count} weitere Mitteilungen warten in der App.",
   "mail.footerNote.settingsLinkLocked": "Mitteilungen ansehen",
   "mail.footerNote.topicLink": "{topic} nicht mehr per E-Mail",
   "mail.unsubscribe.confirmTitle": "Abbestellen",
