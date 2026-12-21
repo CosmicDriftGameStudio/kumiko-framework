@@ -7,3 +7,5 @@ export {
   resolvePublicHost,
   resolvePublicHostname,
 } from "./policy.ts";
+export type { CappedResponseBody } from "./read-capped.ts";
+export { readResponseCapped } from "./read-capped.ts";

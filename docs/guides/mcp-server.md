@@ -124,7 +124,7 @@ Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answ
 
 ## Sign-in discovery for OAuth clients
 
-A client that signs in with OAuth (MCP Authorization spec 2025-11-25) first asks the route who may sign it in. The discovery answers only for the host in `auth.publicOrigin`. Set `oauth` so the app answers:
+A client that signs in with OAuth (MCP Authorization spec 2025-11-25) first asks the route who may sign it in. The discovery answers on whatever host the request came in on, and always names the address from `auth.publicOrigin`. Set `oauth` so the app answers:
 
 ```ts illustration
 createMcpServerFeature({
@@ -165,7 +165,9 @@ r.httpRoute({
     );
     // refresh: PatSystemApi.rekey { tokenId, userId, ttlSeconds }
     // logout / reuse detected: PatSystemApi.revoke { tokenId, userId }
-    // lookups: PatSystemApi.isActive { tokenId, userId }, PatSystemApi.findByRawToken { rawToken } (answers { tokenId, userId } or null)
+    // lookups: PatSystemApi.unrevokedIds { userId, tokenIds }, PatSystemApi.findByRawToken { rawToken } (answers { tokenId, userId } or null)
+    // before the consent page: PatSystemApi.canIssue { userId } (answers { ok: true } or { ok: false, reason })
+    // cleanup: PatSystemApi.deleteEnded { userId, tokenIds } (deletes the revoked and expired ones)
     return c.json(issued);
   },
 });
@@ -173,7 +175,8 @@ r.httpRoute({
 
 - `systemDispatch` is the opt-in. Without it, `{ as: "system" }` throws at call time. With it, only the qualified names in `allow` are reachable, even if another handler is open to every caller. Boot fails on an empty `reason`, an empty `allow` or a name that is no registered handler, and each use is reported through the escape-hatch audit as an identity switch. The type of `deps.dispatch` still offers `as: "system"` on every route; the check is at runtime.
 - `issue` and `rekey` check that the user is an active member of the tenant and that the tenant has MCP switched on. `issue` also checks the scope catalog of the app, `mcpTokenMaxDays` and `mcpTokensPerUser` (only active tokens count). `rekey` swaps the secret of the same row: the old one stops working at once and the lifetime starts over, so one connection stays one row in "My tokens", shown with its `label`.
-- `rekey`, `revoke` and `isActive` take the `userId` that owns the token; a token of another user behaves like an unknown one (`tokenNotActive`, `{ revoked: false }`, `{ active: false }`), so a wrong `tokenId` cannot touch a foreign token. Take the `userId` from `findByRawToken` or from your own grant record.
+- `rekey`, `revoke`, `unrevokedIds` and `deleteEnded` take the `userId` that owns the tokens; a token of another user behaves like an unknown one (`tokenNotActive`, `{ revoked: false }`, left out of `tokenIds`, not deleted), so a wrong `tokenId` cannot touch a foreign token. Take the `userId` from `findByRawToken` or from your own grant record.
+- `unrevokedIds` keeps expired tokens, because `rekey` revives them. `canIssue` applies the member rules of `issue` (MCP on, active member, limit not reached) and writes nothing; `issue` checks again. `findByRawToken` rejects a `rawToken` longer than `PAT_FIND_BY_RAW_TOKEN_MAX_LENGTH`.
 - `revoke` ends one MCP token only; an API token with the given id is left alone and the answer is `{ revoked: false }`.
 - The handlers are `dispatchOnly` and reachable only by the `system` role: `/api/write`, `/api/query` and agents do not see them. Every call sees only the tokens of the given tenant.
 - A token issued this way is a normal `mcp` token: `/api/mcp` only, its own tenant only, revocable in "My tokens" and in the admin list. The event trail is `pat-issued` (issue), `pat-rekeyed` (rekey) and `pat-revoked` (revoke); `pat-rekeyed` and `pat-revoked` both end running SSE connections that opened with the old secret.

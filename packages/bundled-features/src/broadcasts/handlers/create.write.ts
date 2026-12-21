@@ -3,7 +3,7 @@ import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { BroadcastErrors } from "../constants.ts";
 import { contentSchema, failBroadcast, linkIsComplete } from "../rules.ts";
 import { broadcastDb, broadcastExecutor } from "../store.ts";
-import { blankBroadcast, hidden, operator, systemUser } from "./shared.ts";
+import { blankBroadcast, hidden, operator } from "./shared.ts";
 
 export const createBroadcastWrite = defineWriteHandler({
   name: "create",
@@ -18,7 +18,7 @@ export const createBroadcastWrite = defineWriteHandler({
     const id = generateId();
     const created = await broadcastExecutor.create(
       blankBroadcast(id, event.user.id, event.payload),
-      systemUser,
+      event.user,
       broadcastDb(ctx),
     );
     if (!created.isSuccess) return created;

@@ -110,6 +110,6 @@ describe("tenant deletion", () => {
       { id },
       reviewer,
     );
-    expect(listed.rows.map((row) => row.tenantName)).toContain("Deleted workspace");
+    expect(listed.rows.map((row) => row.tenantName)).toContain("Deleted team");
   });
 });

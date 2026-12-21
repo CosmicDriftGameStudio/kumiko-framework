@@ -1,5 +1,5 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler, hasAccess } from "@cosmicdrift/kumiko-framework/engine";
 import type {
   NotificationSettingsResult,
   SettingsCategory,
@@ -86,7 +86,7 @@ export const notificationSettingsQuery = defineQueryHandler({
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
-    const isOperator = query.user.roles.includes("SystemAdmin");
+    const isOperator = hasAccess(query.user, { roles: access.systemAdmin });
     for (const info of catalogCategories(ctx.registry, (entry) =>
       isSettingsEntryFor(entry, isOperator),
     )) {

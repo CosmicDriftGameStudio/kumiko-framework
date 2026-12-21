@@ -20,6 +20,7 @@ import { type AnonymousAccessResolved, getUser } from "./auth-middleware.ts";
 import { type ClientIpResolver, clientIpSourceFromHonoContext } from "./client-ip.ts";
 import { requestContext } from "./request-context.ts";
 import { buildRequestContextData } from "./request-id-middleware.ts";
+import { bodyLimitForRoutePath, DEFAULT_MAX_REQUEST_BYTES } from "./route-registrars.ts";
 import type { ServerWiring } from "./server-wiring.ts";
 
 export function mountFeatureHttpRoutes(
@@ -90,8 +91,15 @@ function mountFeatureHttpRoute(
       hostTenantId: makeHostTenantId(c, wiring.options.anonymousAccess),
       clientIp: clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
     });
+  const readsBody = route.method === "POST" || route.method === "PUT" || route.method === "PATCH";
   mountHonoRoute(app, route.method, route.path, honoHandler, [
     ...buildRouteRateLimitGuards(route, wiring),
+    ...(readsBody
+      ? bodyLimitForRoutePath(
+          route.path,
+          wiring.options.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES,
+        )
+      : []),
     ...(route.anonymous ? [] : sessionOnlyHttpRouteGuards),
   ]);
 }

@@ -1,9 +1,7 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { BroadcastErrors } from "../constants.ts";
-import { failBroadcast } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
-import { blankBroadcast, hidden, idSchema, operator, systemUser } from "./shared.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
+import { blankBroadcast, hidden, idSchema, openBroadcast, operator } from "./shared.ts";
 
 export const copyBroadcastWrite = defineWriteHandler({
   name: "copy",
@@ -15,8 +13,8 @@ export const copyBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
+    const row = await openBroadcast(db, event.payload.id);
+    if ("isSuccess" in row) return row;
     const id = generateId();
     const created = await broadcastExecutor.create(
       {
@@ -32,7 +30,7 @@ export const copyBroadcastWrite = defineWriteHandler({
         // A copy is a new message: the old date would be in the past by the time it is approved.
         sendAt: null,
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!created.isSuccess) return created;

@@ -6,9 +6,11 @@ import {
   type WhereObject,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   DELIVERY_FAILURE_CODES,
   type DeliveryErrorCode,
   definePagedQueryHandler,
+  hasAccess,
   isDeliveryErrorCode,
   isUuid,
   MAX_LIST_LIMIT,
@@ -259,7 +261,7 @@ function parseInstantFilter(path: string, value: string): Temporal.Instant {
 
 // A mail is "not arrived" when the send failed, the provider sent it back or the address was blocked.
 // Mail rows only: http_NNN codes belong to chat channels.
-const NOT_ARRIVED_ERRORS = [
+const NOT_ARRIVED_ERRORS: DeliveryErrorCode[] = [
   ...DELIVERY_FAILURE_CODES,
   "address_blocked",
   "blocked_address_daily_limit",
@@ -508,7 +510,7 @@ export function createLogQuery(
       // SystemAdmin acknowledges the cross-tenant read (PII-bearing delivery logs across all
       // tenants incl. SYSTEM_TENANT_ID); everyone else gets a tenant-filtered db via scopedTo, and
       // the explicit `where` below still covers the SYSTEM_TENANT_ID rows that filter lets through.
-      const isSystemAdmin = query.user.roles.includes("SystemAdmin");
+      const isSystemAdmin = hasAccess(query.user, { roles: access.systemAdmin });
       const db = isSystemAdmin
         ? ctx.systemDb.acknowledgeCrossTenant(
             "SystemAdmin reads delivery attempts across all tenants including SYSTEM_TENANT_ID",

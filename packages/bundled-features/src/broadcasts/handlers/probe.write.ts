@@ -13,7 +13,8 @@ import {
 } from "../constants.ts";
 import { mailTextOf } from "../notifications.ts";
 import { failBroadcast } from "../rules.ts";
-import { broadcastDb, loadBroadcast } from "../store.ts";
+import { broadcastDb } from "../store.ts";
+import { openBroadcast } from "./shared.ts";
 
 export const probeBroadcastWrite = defineWriteHandler({
   name: "probe",
@@ -25,8 +26,8 @@ export const probeBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
+    const row = await openBroadcast(db, event.payload.id);
+    if ("isSuccess" in row) return row;
     const keyPrefix = `${PROBE_SUBJECT_KEY_PREFIX}${event.user.id}:`;
     const lastHour = await selectMany<{ readonly id: string }>(
       db,
@@ -44,7 +45,7 @@ export const probeBroadcastWrite = defineWriteHandler({
     // skip: no delivery mounted, the probe cannot go anywhere
     if (ctx.notify === undefined) return failBroadcast(BroadcastErrors.noAddress);
     // immediate: inside the write the delivery would wait for the commit and report nothing back.
-    const sent = await ctx.notify(BroadcastNotifications.message, {
+    const sent = await ctx.notify(BroadcastNotifications.probe, {
       immediate: true,
       to: event.user.id,
       subjectKey: `${PROBE_SUBJECT_KEY_PREFIX}${row.id}`,

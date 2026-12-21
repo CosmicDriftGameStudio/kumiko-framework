@@ -3,7 +3,7 @@ import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../de
 import { inactiveTenantIds } from "./audience.ts";
 import { broadcastKeyPrefix, type PersonResult, RecipientState } from "./constants.ts";
 import { isEnded, isFinished } from "./rules.ts";
-import { skipMeaningOf } from "./skip-reasons.ts";
+import { isReturnedMail, skipMeaningOf } from "./skip-reasons.ts";
 import {
   type BroadcastRecipientRow,
   type BroadcastRow,
@@ -23,24 +23,21 @@ export type AttemptRow = {
   readonly error: string | null;
 };
 
-// Which attempt tells a person's story when several rounds left several: a sent mail beats a failed
-// one, a failed one beats one still on its way, and a skip counts last. Of two alike the later one tells it.
-const STATUS_RANK: Record<string, number> = {
-  [DeliveryStatus.sent]: 4,
-  [DeliveryStatus.failed]: 3,
-  [DeliveryStatus.queued]: 2,
-  [DeliveryStatus.skipped]: 1,
-};
+// Which attempt tells a person's story when several rounds left several: a sent mail beats a returned
+// one, a returned one beats one still on its way, and a skip or a failed try counts last. Of two alike
+// the later one tells it.
+function rankOf(attempt: AttemptRow): number {
+  if (attempt.status === DeliveryStatus.sent) return 4;
+  if (isReturnedMail(attempt.status, attempt.error)) return 3;
+  return attempt.status === DeliveryStatus.queued ? 2 : 1;
+}
 
 function bestMailPerUser(attempts: readonly AttemptRow[]): Map<string, AttemptRow> {
   const mailByUser = new Map<string, AttemptRow>();
   for (const attempt of attempts) {
     if (attempt.recipientId === null) continue;
     const before = mailByUser.get(attempt.recipientId);
-    if (
-      before === undefined ||
-      (STATUS_RANK[attempt.status] ?? 0) >= (STATUS_RANK[before.status] ?? 0)
-    ) {
+    if (before === undefined || rankOf(attempt) >= rankOf(before)) {
       mailByUser.set(attempt.recipientId, attempt);
     }
   }
@@ -60,7 +57,11 @@ export function mailResultOf(
   flags: Pick<ResultFlags, "ended" | "finished">,
 ): PersonResult {
   if (mail.status === DeliveryStatus.sent) return "sent";
-  if (mail.status === DeliveryStatus.failed) return "bounced";
+  if (mail.status === DeliveryStatus.failed) {
+    return isReturnedMail(mail.status, mail.error)
+      ? "bounced"
+      : waitingResult({ closed: false, ...flags });
+  }
   if (mail.status === DeliveryStatus.queued) return flags.ended ? "stopped" : "on-the-way";
   switch (skipMeaningOf(mail.error)) {
     case "withdrawn":
@@ -80,7 +81,7 @@ function personResult(
   flags: ResultFlags,
 ): PersonResult {
   if (mail?.status === DeliveryStatus.sent) return "sent";
-  if (mail?.status === DeliveryStatus.failed) return "bounced";
+  if (mail !== undefined && isReturnedMail(mail.status, mail.error)) return "bounced";
   if (person.state === RecipientState.waiting) return waitingResult(flags);
   // Without a row in the log (pruned after its period) the copy taken before that counts.
   return mail === undefined ? (person.settledResult ?? "only-app") : mailResultOf(mail, flags);
@@ -90,7 +91,7 @@ function personResult(
 export async function loadMailPerUser(
   db: DbRunner | TenantDb,
   broadcastId: string,
-  scope: { readonly tenantId: string | { readonly in: string[] }; readonly recipientId?: string },
+  scope: { readonly tenantId: string | string[]; readonly recipientId?: string },
 ): Promise<Map<string, AttemptRow>> {
   const attempts = await selectMany<AttemptRow>(
     db,
@@ -155,7 +156,7 @@ export async function loadResults(
   );
   const closed = new Set(inactiveIds ?? (await inactiveTenantIds(db)));
   const mailByUser = await loadMailPerUser(db, row.id, {
-    tenantId: { in: [...new Set(people.map((person) => person.tenantId))] },
+    tenantId: [...new Set(people.map((person) => person.tenantId))],
   });
   const ended = isEnded(row);
   const finished = isFinished(row);

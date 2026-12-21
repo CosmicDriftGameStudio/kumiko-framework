@@ -20,6 +20,7 @@ import {
   emitMcpAuditWriteFailure,
   type ObservabilityProvider,
 } from "@cosmicdrift/kumiko-framework/observability";
+import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import type { Redis } from "ioredis";
@@ -47,7 +48,6 @@ export type RowReservation = {
   readonly fits: (totalRows: number) => Promise<boolean>;
 };
 
-const TENANT_TIMEZONE_KEY = "tenant:config:timezone";
 const DEFAULT_TIMEZONE = "Europe/Berlin";
 // The counter outlives the tenant-timezone day by this much so a call that started before midnight can still settle.
 const BUDGET_KEY_GRACE_SECONDS = 3600;
@@ -111,7 +111,7 @@ async function readConfig(
 ): Promise<{ readonly timezone: string; readonly budget: number }> {
   const resolved = new Map<string, unknown>();
   if (config) {
-    for (const key of [TENANT_TIMEZONE_KEY, MCP_ROW_BUDGET_PER_DAY_KEY]) {
+    for (const key of [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY]) {
       const keyDef = config.registry.getConfigKey(key);
       if (keyDef) {
         resolved.set(key, await config.resolver.get(key, keyDef, tenantId, SYSTEM_USER_ID, db));
@@ -119,12 +119,12 @@ async function readConfig(
     }
   } else {
     const rows = await selectMany<ConfigValueRow>(db, configValuesTable, {
-      key: { in: [TENANT_TIMEZONE_KEY, MCP_ROW_BUDGET_PER_DAY_KEY] },
+      key: { in: [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY] },
       tenantId: [SYSTEM_TENANT_ID, tenantId],
       userId: null,
     });
     // A tenant row wins over the system row of the same key.
-    for (const key of [TENANT_TIMEZONE_KEY, MCP_ROW_BUDGET_PER_DAY_KEY]) {
+    for (const key of [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY]) {
       const own = rows.find((r) => r.key === key && r.tenantId === tenantId);
       const row = own ?? rows.find((r) => r.key === key);
       if (row?.value == null) continue;
@@ -135,7 +135,7 @@ async function readConfig(
       }
     }
   }
-  const tz = resolved.get(TENANT_TIMEZONE_KEY);
+  const tz = resolved.get(TENANT_TIMEZONE_CONFIG_KEY);
   const budget = Number(resolved.get(MCP_ROW_BUDGET_PER_DAY_KEY));
   return {
     timezone: typeof tz === "string" ? tz : DEFAULT_TIMEZONE,

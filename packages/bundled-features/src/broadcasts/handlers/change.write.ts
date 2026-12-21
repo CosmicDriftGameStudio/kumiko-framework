@@ -9,9 +9,9 @@ import {
   isEditable,
   linkIsComplete,
 } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
 import { broadcastRecipientsTable } from "../tables.ts";
-import { hidden, operator, systemUser } from "./shared.ts";
+import { hidden, openBroadcast, operator } from "./shared.ts";
 
 export const changeBroadcastWrite = defineWriteHandler({
   name: "change",
@@ -24,10 +24,11 @@ export const changeBroadcastWrite = defineWriteHandler({
   handler: async (event, ctx) => {
     if (!linkIsComplete(event.payload)) return failBroadcast(BroadcastErrors.incomplete);
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (!isEditable(row)) return failBroadcast(BroadcastErrors.wrongState);
-    if (row.version !== event.payload.version) return failBroadcast(BroadcastErrors.versionChanged);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: isEditable,
+      version: event.payload.version,
+    });
+    if ("isSuccess" in row) return row;
     const updated = await broadcastExecutor.update(
       {
         id: row.id,
@@ -41,7 +42,7 @@ export const changeBroadcastWrite = defineWriteHandler({
           rejectedAt: null,
         },
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!updated.isSuccess) return updated;

@@ -321,6 +321,7 @@ type SchemaTable = EntityTableMeta & {
 };
 type SelectOptions = {
   limit?: number;
+  offset?: number;
   fields?: string[];
   orderBy?: OrderByClause | OrderByClause[];
   distinctOn?: [ string, ...string[] ];

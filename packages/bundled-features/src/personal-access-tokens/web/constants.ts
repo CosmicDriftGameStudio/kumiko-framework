@@ -71,10 +71,12 @@ export const PatSystemHandlers = {
   issue: "personal-access-tokens:write:system-issue",
   rekey: "personal-access-tokens:write:system-rekey",
   revoke: "personal-access-tokens:write:system-revoke",
+  deleteEnded: "personal-access-tokens:write:system-delete-ended",
 } as const;
 
 export const PatSystemQueries = {
-  isActive: "personal-access-tokens:query:system-is-active",
+  unrevokedIds: "personal-access-tokens:query:system-unrevoked-ids",
+  canIssue: "personal-access-tokens:query:system-can-issue",
   findByRawToken: "personal-access-tokens:query:system-find-by-raw-token",
 } as const;
 
@@ -90,6 +92,8 @@ export const PatQueries = {
 // UI can show "kpat_ab12…" for recognition without ever holding the secret.
 export const PAT_PREFIX_DISPLAY_LENGTH = 12;
 export const MCP_TOKEN_PREFIX = "kmcp_";
+// Longer input is rejected by PatSystemApi.findByRawToken; no token of this feature is that long.
+export const PAT_FIND_BY_RAW_TOKEN_MAX_LENGTH = 256;
 
 export type PatRateLimit = { readonly maxRequests: number; readonly windowMs: number };
 

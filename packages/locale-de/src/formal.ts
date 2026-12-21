@@ -749,7 +749,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.search.help.reason":
     "Steht mit Ihrem Namen im Prüfprotokoll, zum Beispiel: Anruf, Mail nicht angekommen.",
   "delivery.address.attempts.empty":
-    "Zu dieser Adresse gibt es in den letzten 90 Tagen keine Nachricht. Prüfen Sie die Schreibweise.",
+    "Zu dieser Adresse ist keine Nachricht gespeichert. Ältere Nachrichten können bereits gelöscht sein. Prüfen Sie die Schreibweise.",
   "delivery.holds.empty.hint":
     "Mit „Versand anhalten“ stoppen Sie wartende Nachrichten, zum Beispiel wenn eine Mail falschen Inhalt hat.",
   "delivery.holds.notice":

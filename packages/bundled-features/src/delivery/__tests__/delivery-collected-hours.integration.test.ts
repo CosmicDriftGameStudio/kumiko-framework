@@ -219,12 +219,10 @@ describe("an app with the collection times 8, 12 and 16", () => {
     const userId = await newMember(stack);
     expect((await choose(stack, userId)).ok).toBe(true);
     const ctx = createDeliveryJobContext({ stack, tenantId, cipher });
-    const { systemDb } = ctx;
     const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
-    if (systemDb === undefined || entry === undefined) throw new Error("test stack incomplete");
+    if (entry === undefined) throw new Error("test stack incomplete");
     const note = await mailFooterNoteFor({
       db: requireTenantScopedDeps(ctx, tenantId).db,
-      systemDb,
       registry: stack.registry,
       tenantId,
       userId,
@@ -246,13 +244,11 @@ describe("an app with the collection times 8, 12 and 16", () => {
     await seedTenant(stack.db, { id: otherTenant, key: "hours-beta", name: "Beta" });
     await seedTenantMembership(stack.db, { userId, tenantId: otherTenant, roles: ["Member"] });
     const ctx = createDeliveryJobContext({ stack, tenantId, cipher });
-    const { systemDb } = ctx;
     const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
-    if (systemDb === undefined || entry === undefined) throw new Error("test stack incomplete");
+    if (entry === undefined) throw new Error("test stack incomplete");
     const noteFor = (substituteFor?: string) =>
       mailFooterNoteFor({
         db: requireTenantScopedDeps(ctx, tenantId).db,
-        systemDb,
         registry: stack.registry,
         tenantId,
         userId,
@@ -314,13 +310,11 @@ describe("an app with the collection times 8, 12 and 16", () => {
       ).ok,
     ).toBe(true);
     const ctx = createDeliveryJobContext({ stack, tenantId, cipher });
-    const { systemDb } = ctx;
     const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
-    if (systemDb === undefined || entry === undefined) throw new Error("test stack incomplete");
+    if (entry === undefined) throw new Error("test stack incomplete");
     const noteFor = (sentEntry: typeof entry) =>
       mailFooterNoteFor({
         db: requireTenantScopedDeps(ctx, tenantId).db,
-        systemDb,
         registry: stack.registry,
         tenantId,
         userId,

@@ -60,6 +60,7 @@ export const broadcastEntity = createEntity({
     stoppedByUserId: createTextField(userRef),
     stoppedAt: createTimestampField(),
     resumedAt: createTimestampField(),
+    resumedByUserId: createTextField(userRef),
     rejectedByUserId: createTextField(userRef),
     rejectedAt: createTimestampField(),
     approvalWithdrawnByUserId: createTextField(userRef),
@@ -95,6 +96,7 @@ export const broadcastsTable = pgTable("read_broadcasts", {
   stoppedByUserId: text("stopped_by_user_id"),
   stoppedAt: instant("stopped_at"),
   resumedAt: instant("resumed_at"),
+  resumedByUserId: text("resumed_by_user_id"),
   rejectedByUserId: text("rejected_by_user_id"),
   rejectedAt: instant("rejected_at"),
   approvalWithdrawnByUserId: text("approval_withdrawn_by_user_id"),
@@ -130,6 +132,7 @@ export type BroadcastRow = {
   readonly stoppedByUserId: string | null;
   readonly stoppedAt: Temporal.Instant | null;
   readonly resumedAt: Temporal.Instant | null;
+  readonly resumedByUserId: string | null;
   readonly rejectedByUserId: string | null;
   readonly rejectedAt: Temporal.Instant | null;
   readonly approvalWithdrawnByUserId: string | null;
@@ -161,6 +164,8 @@ export const broadcastRecipientsTable = pgTable(
     result: text("result").$type<PersonResult>(),
     // What the mail came to, copied from the delivery log while it still has the row.
     settledResult: text("settled_result").$type<PersonResult>(),
+    // Set on the person the delivery's hourly limit turned away: their tenant is not tried again before this.
+    heldUntil: instant("held_until"),
     createdAt: instant("created_at").default(sql`now()`).notNull(),
   },
   (t) => [
@@ -184,5 +189,6 @@ export type BroadcastRecipientRow = {
   readonly mailOnly: boolean;
   readonly result: PersonResult | null;
   readonly settledResult: PersonResult | null;
+  readonly heldUntil: Temporal.Instant | null;
   readonly createdAt: Temporal.Instant;
 };

@@ -1,22 +1,26 @@
-import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  SYSTEM_TENANT_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { inAppTarget } from "../../channel-in-app/index.ts";
 import {
   BroadcastErrors,
-  BroadcastNotifications,
-  BroadcastScreens,
+  BroadcastHandlers,
+  BroadcastLimits,
   BroadcastState,
-  broadcastScreenQn,
 } from "../constants.ts";
 import { backToDraft, failBroadcast, isOwnText } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
 
-import { hidden, operator, seen, systemUser } from "./shared.ts";
+import { hidden, openBroadcast, operator, seen } from "./shared.ts";
 
 export const rejectBroadcastWrite = defineWriteHandler({
   name: "reject",
-  schema: seen.extend({ note: z.string().trim().min(3).max(300) }),
+  schema: seen.extend({
+    note: z.string().trim().min(BroadcastLimits.reasonMin).max(BroadcastLimits.reasonMax),
+  }),
   access: operator,
   agent: hidden,
   description:
@@ -24,9 +28,10 @@ export const rejectBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (row.state !== BroadcastState.inReview) return failBroadcast(BroadcastErrors.wrongState);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: (broadcast) => broadcast.state === BroadcastState.inReview,
+    });
+    if ("isSuccess" in row) return row;
     if (isOwnText(row, event.user.id)) return failBroadcast(BroadcastErrors.sameAuthor);
     if (row.version !== event.payload.version) return failBroadcast(BroadcastErrors.versionChanged);
     const updated = await broadcastExecutor.update(
@@ -40,21 +45,23 @@ export const rejectBroadcastWrite = defineWriteHandler({
           rejectedAt: Temporal.Now.instant(),
         },
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!updated.isSuccess) return updated;
-    await ctx.notify?.(BroadcastNotifications.rejected, {
-      to: [row.lastChangedByUserId, row.writtenByUserId].filter(
-        (id, i, all) => all.indexOf(id) === i,
-      ),
-      idempotencyKey: `broadcast-rejected:${row.id}:${row.version}`,
-      data: {
+    const notified = await ctx.dispatch.writeAs(
+      createSystemUser(SYSTEM_TENANT_ID),
+      BroadcastHandlers.notifyOperators,
+      {
+        kind: "rejected",
+        broadcastId: row.id,
+        to: [...new Set([row.lastChangedByUserId, row.writtenByUserId])],
+        idempotencyKey: `broadcast-rejected:${row.id}:${row.version}`,
         subject: row.subject,
         note: event.payload.note,
-        target: inAppTarget(broadcastScreenQn(BroadcastScreens.detail), row.id),
       },
-    });
+    );
+    if (!notified.isSuccess) return notified;
     return { isSuccess: true, data: { id: row.id } };
   },
 });

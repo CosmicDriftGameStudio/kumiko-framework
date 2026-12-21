@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-19T00:31:39.585Z",
+  "generatedAt": "2026-12-21T21:55:56.609Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -350,6 +350,11 @@
         {
           "name": "resumed_at",
           "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "resumed_by_user_id",
+          "pgType": "text",
           "notNull": false
         },
         {
@@ -6429,6 +6434,11 @@
           "notNull": false
         },
         {
+          "name": "held_until",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
           "name": "created_at",
           "pgType": "timestamptz",
           "notNull": true,
@@ -9495,8 +9505,8 @@
       "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
     },
     "personal-access-tokens:event:pat-issued": {
-      "version": 1,
-      "fingerprint": "71fc885c3798abb7b8453adc8a8270faef686abea5552e71a0114ee1ce4aaaae"
+      "version": 2,
+      "fingerprint": "2ffa33be57bdead40e8feb578c0241b1d76f234079ad36dae64eb74c79cd717d"
     },
     "personal-access-tokens:event:pat-rekeyed": {
       "version": 1,

@@ -26,7 +26,7 @@ export const DELIVERY_ADMIN_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.address.blocks.since": { en: "Blocked since" },
   "delivery.address.attempts.title": { en: "Messages to this address" },
   "delivery.address.attempts.empty": {
-    en: "There is no message to this address in the last 90 days. Check the spelling.",
+    en: "No message to this address is stored. Older messages may already be deleted. Check the spelling.",
   },
   "delivery.address.lift": { en: "Lift block" },
   "delivery.address.lift.confirm": {

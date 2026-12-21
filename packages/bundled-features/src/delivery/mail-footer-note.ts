@@ -1,4 +1,4 @@
-import type { DbConnection, UncheckedSystemDb } from "@cosmicdrift/kumiko-framework/db";
+import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import type {
   NotificationCatalogEntry,
   Registry,
@@ -138,7 +138,6 @@ function isTopicHeldOnByTeam(
 // the gate just decided.
 export async function mailFooterNoteFor(args: {
   readonly db: DbConnection;
-  readonly systemDb: UncheckedSystemDb;
   readonly registry: Registry;
   readonly tenantId: TenantId;
   readonly userId: string;

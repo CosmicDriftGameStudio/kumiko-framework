@@ -25,6 +25,12 @@ const testFeature = defineFeature("blob", (r) => {
     handler: async (event) => ({ isSuccess: true, data: { body: event.payload.body } }),
     access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
   });
+  r.httpRoute({
+    method: "POST",
+    path: "/hooks/blob",
+    anonymous: true,
+    handler: async (c) => c.json({ length: (await c.req.text()).length }),
+  });
 });
 
 function buildApp(maxRequestBytes?: number) {
@@ -61,6 +67,12 @@ describe("request body limit", () => {
     const res = await postJson(app, "/api/write", 100);
     // No JWT → 401. Point is: NOT 413.
     expect(res.status).toBe(401);
+  });
+
+  test("limits an r.httpRoute POST outside /api too", async () => {
+    const app = buildApp(1024);
+    expect((await postJson(app, "/hooks/blob", 2048)).status).toBe(413);
+    expect((await postJson(app, "/hooks/blob", 100)).status).toBe(200);
   });
 
   test("default limit rejects absurdly large payloads", async () => {

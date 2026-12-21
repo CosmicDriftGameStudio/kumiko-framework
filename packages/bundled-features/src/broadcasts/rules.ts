@@ -3,6 +3,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { unprocessable } from "../shared/index.ts";
 import {
+  BroadcastLimits,
   BroadcastReach,
   BroadcastScope,
   BroadcastState,
@@ -13,7 +14,7 @@ import type { BroadcastRow } from "./tables.ts";
 const httpsUrl = z
   .string()
   .trim()
-  .max(500)
+  .max(BroadcastLimits.linkUrlMax)
   .refine((value) => {
     try {
       return new URL(value).protocol === "https:";
@@ -35,10 +36,10 @@ function blankAsNothing<T extends z.ZodType>(schema: T) {
 
 // What the author types; the same fields on create and change. An empty sendAt means "right after approval".
 export const contentSchema = z.object({
-  subject: z.string().trim().min(3).max(150),
-  text: z.string().trim().min(1).max(5000),
+  subject: z.string().trim().min(BroadcastLimits.subjectMin).max(BroadcastLimits.subjectMax),
+  text: z.string().trim().min(1).max(BroadcastLimits.textMax),
   linkUrl: blankAsNothing(httpsUrl),
-  linkLabel: blankAsNothing(z.string().trim().min(1).max(80)),
+  linkLabel: blankAsNothing(z.string().trim().min(1).max(BroadcastLimits.linkLabelMax)),
   scope: z.enum([BroadcastScope.all, BroadcastScope.chosen]),
   chosenTenantIds: z.array(z.string().refine(isUuid)).max(2000).nullish(),
   reach: z.enum([BroadcastReach.leaders, BroadcastReach.allMembers]),

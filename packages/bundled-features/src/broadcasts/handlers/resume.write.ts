@@ -2,18 +2,13 @@ import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../../delivery/index.ts";
-import {
-  BroadcastErrors,
-  BroadcastState,
-  broadcastKeyPrefix,
-  RecipientState,
-} from "../constants.ts";
-import { failBroadcast } from "../rules.ts";
-import { skipMeaningOf } from "../skip-reasons.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
+import { chunksOf } from "../chunks.ts";
+import { BroadcastState, broadcastKeyPrefix, RecipientState } from "../constants.ts";
+import { isReturnedMail, skipMeaningOf } from "../skip-reasons.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
 import { type BroadcastRecipientRow, broadcastRecipientsTable } from "../tables.ts";
 
-import { hidden, operator, seen, systemUser } from "./shared.ts";
+import { hidden, openBroadcast, operator, seen } from "./shared.ts";
 
 type AttemptRow = {
   readonly recipientId: string | null;
@@ -35,7 +30,7 @@ function summarizeAttempts(attempts: readonly AttemptRow[]): Map<string, Attempt
     };
     entry.any = true;
     if (attempt.channel === EMAIL_CHANNEL_NAME) {
-      if (attempt.status === DeliveryStatus.sent || attempt.status === DeliveryStatus.failed)
+      if (attempt.status === DeliveryStatus.sent || isReturnedMail(attempt.status, attempt.error))
         entry.mailFinal = true;
       if (attempt.status === DeliveryStatus.skipped && skipMeaningOf(attempt.error) === "final")
         entry.mailOptedOut = true;
@@ -45,7 +40,10 @@ function summarizeAttempts(attempts: readonly AttemptRow[]): Map<string, Attempt
   return byUser;
 }
 
-type SendListEntry = Pick<BroadcastRecipientRow, "id" | "userId" | "state" | "mailOnly" | "result">;
+type SendListEntry = Pick<
+  BroadcastRecipientRow,
+  "id" | "userId" | "tenantId" | "state" | "mailOnly" | "result"
+>;
 
 type NextTurn = Pick<BroadcastRecipientRow, "state" | "mailOnly">;
 
@@ -72,7 +70,9 @@ async function reclassify(
       .filter((p) => p.result === null && nextTurnOf(byUser.get(p.userId)) === next)
       .filter((p) => p.state !== next.state || p.mailOnly !== next.mailOnly)
       .map((p) => p.id);
-    if (ids.length > 0) await db.updateMany(broadcastRecipientsTable, next, { id: { in: ids } });
+    for (const chunk of chunksOf(ids)) {
+      await db.updateMany(broadcastRecipientsTable, next, { id: chunk });
+    }
   }
 }
 
@@ -86,23 +86,27 @@ export const resumeBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (row.state !== BroadcastState.stopped) return failBroadcast(BroadcastErrors.wrongState);
-    if (row.version !== event.payload.version) return failBroadcast(BroadcastErrors.versionChanged);
-    const attempts = await selectMany<AttemptRow>(
-      db,
-      deliveryAttemptsTable,
-      { idempotencyKey: { startsWith: broadcastKeyPrefix(row.id) } },
-      { fields: ["recipientId", "channel", "status", "error"] },
-    );
-    const byUser = summarizeAttempts(attempts);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: (broadcast) => broadcast.state === BroadcastState.stopped,
+      version: event.payload.version,
+    });
+    if ("isSuccess" in row) return row;
     const people = await selectMany<SendListEntry>(
       db,
       broadcastRecipientsTable,
       { broadcastId: row.id },
-      { fields: ["id", "userId", "state", "mailOnly", "result"] },
+      { fields: ["id", "userId", "tenantId", "state", "mailOnly", "result"] },
     );
+    const attempts = await selectMany<AttemptRow>(
+      db,
+      deliveryAttemptsTable,
+      {
+        tenantId: [...new Set(people.map((person) => person.tenantId))],
+        idempotencyKey: { startsWith: broadcastKeyPrefix(row.id) },
+      },
+      { fields: ["recipientId", "channel", "status", "error"] },
+    );
+    const byUser = summarizeAttempts(attempts);
     await reclassify(db, people, byUser);
     const resumed = await broadcastExecutor.update(
       {
@@ -115,9 +119,10 @@ export const resumeBroadcastWrite = defineWriteHandler({
           stoppedByUserId: null,
           stoppedAt: null,
           resumedAt: Temporal.Now.instant(),
+          resumedByUserId: event.user.id,
         },
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!resumed.isSuccess) return resumed;

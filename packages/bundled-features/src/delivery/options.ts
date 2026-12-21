@@ -17,6 +17,8 @@ export type DeliveryFeatureOptions = {
   readonly attemptLogRetentionDays?: number | false;
   // Local hours (0 to 23, tenant time zone) at which the collected mail goes out. Default 9 and 15.
   readonly collectedMailHours?: readonly number[];
+  // Base delay between the retries of a failed send, doubled each time. Default 3 seconds.
+  readonly sendRetryDelayMs?: number;
   // Page of the app for the in-app target of a notification: the link of its line in the collected
   // mail, the "Open in the app" button of a single mail to a person with an account, and the link
   // of the proof page. A `data.url` of the notification wins; only an absolute https address counts.
@@ -27,3 +29,7 @@ export type DeliveryFeatureOptions = {
   // limited to that row's administration; a failure or no answer leaves the line out.
   readonly notificationSubjectFor?: NotificationSubjectFor;
 };
+
+export const SEND_RETRY_DELAY_MS = 3_000;
+// Doubling from 3 s: the first retries come within seconds, the last one after about six minutes.
+export const SEND_RETRIES = 7;

@@ -1,6 +1,5 @@
 import { fetchOne, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
-import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { unprocessable } from "../../shared/index.ts";
 import { resolveLiveTenantRoles } from "../../tenant/index.ts";
@@ -13,8 +12,8 @@ import {
   mcpTokenCapFailure,
 } from "../mcp-token-rules.ts";
 import {
-  PAT_REKEYED_AGGREGATE_TYPE,
   PAT_REKEYED_EVENT_QN,
+  PAT_TOKEN_AGGREGATE_TYPE,
   patRekeyedSchema,
 } from "../pat-system-events.ts";
 import type { RevokedRow } from "../revoked-token-events.ts";
@@ -83,11 +82,12 @@ export const systemRekeyPatWrite = defineWriteHandler({
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");
     }
     await ctx.events.unsafeAppend({
-      aggregateId: generateId(),
-      aggregateType: PAT_REKEYED_AGGREGATE_TYPE,
+      aggregateId: tokenId,
+      aggregateType: PAT_TOKEN_AGGREGATE_TYPE,
       type: PAT_REKEYED_EVENT_QN,
       payload: patRekeyedSchema.parse({ userId: row.userId, tokenIds: [tokenId] }),
-      expectedVersion: 0,
+      // Read after the row update above, whose lock serializes rekeys of one token.
+      expectedVersion: await ctx.events.streamVersion(tokenId),
     });
     await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
     return { isSuccess: true as const, data: { rawToken: raw, expiresAt: expiresAt.toString() } };

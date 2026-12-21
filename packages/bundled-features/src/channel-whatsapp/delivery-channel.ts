@@ -1,6 +1,10 @@
 import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import type { ChannelContext, DeliveryChannel } from "../delivery/index.ts";
+import {
+  type ChannelContext,
+  ChannelDeferredError,
+  type DeliveryChannel,
+} from "../delivery/index.ts";
 import { WHATSAPP_CHANNEL_NAME, WHATSAPP_THROTTLE_META_CODES } from "./constants.ts";
 import type { WhatsappClient, WhatsappSendFailure } from "./graph-client.ts";
 
@@ -50,16 +54,21 @@ function failureCodeOf(failure: WhatsappSendFailure): DeliveryErrorCode {
   }
 }
 
-// Throttling and Meta server errors may pass on the next try; other rejections will not. Meta reports
-// most limits as HTTP 400 with a specific code, so the code counts as well as the status.
-function isTransientFailure(sent: WhatsappSendFailure): boolean {
-  if (sent.code === "timeout" || sent.code === "unreachable") return true;
+const THROTTLE_DELAY_MS = 5 * 60_000;
+
+// Meta reports most limits as HTTP 400 with a specific code, so the code counts as well as the status.
+function isThrottled(sent: WhatsappSendFailure): boolean {
   if (sent.code !== "rejected") return false;
   return (
     sent.httpStatus === 429 ||
-    sent.httpStatus >= 500 ||
     (sent.metaCode !== null && WHATSAPP_THROTTLE_META_CODES.includes(sent.metaCode))
   );
+}
+
+// Meta server errors may pass on the next try; other rejections will not.
+function isTransientFailure(sent: WhatsappSendFailure): boolean {
+  if (sent.code === "timeout" || sent.code === "unreachable") return true;
+  return sent.code === "rejected" && sent.httpStatus >= 500;
 }
 
 async function phoneNumberIdOf(
@@ -105,6 +114,10 @@ export function createWhatsappDeliveryChannel(args: {
           ...(ctx.deliveryAttemptId !== undefined && { callbackData: ctx.deliveryAttemptId }),
         },
       );
+      // A throttled account needs minutes, more than the job's retries cover.
+      if (!sent.ok && isThrottled(sent)) {
+        throw new ChannelDeferredError(THROTTLE_DELAY_MS);
+      }
       // Throwing makes the delivery job try again; the retry carries the same attempt id.
       if (!sent.ok && isTransientFailure(sent)) {
         throw new Error("send_failed");

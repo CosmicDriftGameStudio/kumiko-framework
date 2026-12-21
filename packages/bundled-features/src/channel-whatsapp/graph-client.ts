@@ -1,4 +1,4 @@
-import { BlockedHostError, egress } from "@cosmicdrift/kumiko-framework/http";
+import { BlockedHostError, egress, readResponseCapped } from "@cosmicdrift/kumiko-framework/http";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
@@ -251,33 +251,11 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
     | ({ readonly ok: false } & WhatsappMediaFailure);
 
   async function readBoundedBytes(response: Response, maxBytes: number): Promise<BoundedBytes> {
-    const announcedLength = Number(response.headers.get("content-length"));
-    if (announcedLength > maxBytes) return { ok: false, code: "too_large" };
     try {
-      if (!response.body) {
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        return bytes.byteLength > maxBytes ? { ok: false, code: "too_large" } : { ok: true, bytes };
-      }
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > maxBytes) {
-          await reader.cancel();
-          return { ok: false, code: "too_large" };
-        }
-        chunks.push(value);
-      }
-      const bytes = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return { ok: true, bytes };
+      const body = await readResponseCapped(response, maxBytes);
+      return body.kind === "too-large"
+        ? { ok: false, code: "too_large" }
+        : { ok: true, bytes: body.bytes };
     } catch (err) {
       return { ok: false, ...classifyTransportError(err) };
     }

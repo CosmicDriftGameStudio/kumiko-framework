@@ -26,6 +26,12 @@ import {
   deliveryCollectedItemExportHook,
 } from "./hooks/delivery-collected-item.userdata-hook.ts";
 import {
+  addressBlockDeleteHook,
+  addressBlockExportHook,
+  deliveryHoldDeleteHook,
+  deliveryHoldExportHook,
+} from "./hooks/delivery-operator.userdata-hook.ts";
+import {
   deliveryProofDeleteHook,
   deliveryProofExportHook,
 } from "./hooks/delivery-proof.userdata-hook.ts";
@@ -84,7 +90,7 @@ import {
 export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
   return defineFeature("user-data-rights-defaults", (r) => {
     r.describe(
-      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted), `delivery-proof` (the stored text of mails sent to the person is deleted, the log line stays) and `delivery-absence` (absences of the person, or naming them as substitute, are forgotten; the name of who entered one is removed), `broadcast-recipient` (the row stays with its outcome, the person's id is replaced) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
+      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-hold` and `notification-address-block` (only the id of the operator who set, released or lifted is removed), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted), `delivery-proof` (the stored text of mails sent to the person is deleted, the log line stays) and `delivery-absence` (absences of the person, or naming them as substitute, are forgotten; the name of who entered one is removed), `broadcast-recipient` (the row stays with its outcome, the person's id is replaced) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
     );
     r.uiHints({
       displayLabel: "User Data Rights · Default Hooks",
@@ -192,6 +198,20 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "notification-policy",
       export: notificationPolicyExportHook,
       delete: notificationPolicyDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "delivery-hold",
+      export: deliveryHoldExportHook,
+      delete: deliveryHoldDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "notification-address-block",
+      export: addressBlockExportHook,
+      delete: addressBlockDeleteHook,
     });
 
     r.applyExtension({

@@ -86,8 +86,11 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.version.frozen": "Testo approvato. Non si può più modificare.",
   "broadcasts.detail.field.versionText": "Versione",
   "broadcasts.detail.field.withdrawnText": "Approvazione ritirata",
+  "broadcasts.detail.field.resumedText": "Ripreso",
   "broadcasts.detail.field.nextStepText": "Come si prosegue",
   "broadcasts.action.copyStopped": "Copia e correggi",
+  "broadcasts.stopped.mailFailed":
+    "Non è stato possibile inviare alcune e-mail, per esempio perché il fornitore di posta non era raggiungibile. «Riprendi» le invia di nuovo.",
   "broadcasts.stopped.next":
     "«Riprendi» invia lo stesso testo a chi non ha ancora ricevuto nulla. Se il testo è sbagliato: copialo e correggilo, fai approvare la copia e termina definitivamente questo messaggio.",
   "broadcasts.detail.field.stoppedResultText": "Risultato finora",
@@ -187,5 +190,5 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.person.not-approved": "Non ancora approvato",
   "broadcasts.recipients.col.message": "Messaggio",
   "broadcasts.recipients.deletedAccount": "Account eliminato",
-  "broadcasts.recipients.deletedTenant": "Organizzazione eliminata",
+  "broadcasts.recipients.deletedTenant": "Team eliminato",
 };

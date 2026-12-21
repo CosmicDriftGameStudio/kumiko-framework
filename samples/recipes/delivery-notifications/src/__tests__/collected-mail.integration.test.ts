@@ -44,6 +44,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { QnTypes, qn } from "@cosmicdrift/kumiko-framework/engine";
 import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
   createManualClock,
   createTestEnvelopeCipher,
@@ -111,7 +112,7 @@ beforeAll(async () => {
         redisUrl,
         consumerLane: "worker",
         getActiveTenantIds: async () => [TENANT],
-        queueNamePrefix: `kumiko-collected-recipe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        queueNamePrefix: `kumiko-collected-recipe-${generateId()}`,
       });
       return createDeliveryTestContext(deps, {
         tenantUserIdsQuery: TenantQueries.resolveUserIds,

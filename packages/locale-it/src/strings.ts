@@ -2033,6 +2033,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "{count} nuove notifiche in {workspace}. Ciò che hai già letto o che è fatto non compare più qui.",
   "mail.collected.arrived": "Ricevuto {time}",
   "mail.collected.open": "Apri",
+  "mail.collected.moreOne": "Un’altra notifica ti aspetta nell’app.",
+  "mail.collected.moreMany": "Altre {count} notifiche ti aspettano nell’app.",
   "mail.footerNote.settingsLinkLocked": "Vedi le notifiche",
   "mail.footerNote.topicLink": "Non ricevere più {topic} via e-mail",
   "mail.unsubscribe.confirmTitle": "Annulla l'iscrizione",

@@ -99,8 +99,11 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
   "broadcasts.version.frozen": "Freigegebener Text. Er lässt sich nicht mehr ändern.",
   "broadcasts.detail.field.versionText": "Fassung",
   "broadcasts.detail.field.withdrawnText": "Freigabe zurückgenommen",
+  "broadcasts.detail.field.resumedText": "Fortgesetzt von",
   "broadcasts.detail.field.nextStepText": "Wie es weitergeht",
   "broadcasts.action.copyStopped": "Kopieren und korrigieren",
+  "broadcasts.stopped.mailFailed":
+    "Einige E-Mails konnten nicht verschickt werden, zum Beispiel weil der Mail-Anbieter nicht erreichbar war. „Fortsetzen“ schickt sie erneut.",
   "broadcasts.stopped.next":
     "„Fortsetzen“ schickt denselben Text an alle, die noch nichts haben. Ist der Text falsch: kopieren und korrigieren, die Kopie freigeben lassen und diese Nachricht endgültig beenden.",
   "broadcasts.detail.field.stoppedResultText": "Ergebnis bis dahin",

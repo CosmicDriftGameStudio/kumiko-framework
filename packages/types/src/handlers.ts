@@ -913,6 +913,7 @@ export type {
   AppendEventFn,
   ArchiveConcurrency,
   CamelToKebab,
+  CompatibleFingerprints,
   DeclarativeEventMigration,
   EventDef,
   EventMigrationDef,

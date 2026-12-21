@@ -82,7 +82,7 @@ export async function isOverPerTenantLimit(
 ): Promise<boolean> {
   const { queues } = scope;
   const { activatedBefore } = countFilter;
-  const types: JobType[] = activatedBefore ? ["active"] : ["active", "waiting"];
+  const types: JobType[] = activatedBefore ? ["active"] : ["active", "waiting", "prioritized"];
   const results = await Promise.all([queues.api.getJobs(types), queues.worker.getJobs(types)]);
   let count = 0;
   for (const list of results) {

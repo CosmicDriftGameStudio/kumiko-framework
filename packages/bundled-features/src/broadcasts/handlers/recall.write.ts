@@ -1,10 +1,10 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { BroadcastErrors, BroadcastState } from "../constants.ts";
-import { backToDraft, failBroadcast } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
+import { BroadcastState } from "../constants.ts";
+import { backToDraft } from "../rules.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
 import { broadcastRecipientsTable } from "../tables.ts";
 
-import { hidden, operator, seen, systemUser } from "./shared.ts";
+import { hidden, openBroadcast, operator, seen } from "./shared.ts";
 
 export const recallBroadcastWrite = defineWriteHandler({
   name: "recall",
@@ -15,12 +15,12 @@ export const recallBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (row.state !== BroadcastState.inReview && row.state !== BroadcastState.approved) {
-      return failBroadcast(BroadcastErrors.wrongState);
-    }
-    if (row.version !== event.payload.version) return failBroadcast(BroadcastErrors.versionChanged);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: (broadcast) =>
+        broadcast.state === BroadcastState.inReview || broadcast.state === BroadcastState.approved,
+      version: event.payload.version,
+    });
+    if ("isSuccess" in row) return row;
     const updated = await broadcastExecutor.update(
       {
         id: row.id,
@@ -32,7 +32,7 @@ export const recallBroadcastWrite = defineWriteHandler({
           rejectedAt: null,
         },
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!updated.isSuccess) return updated;

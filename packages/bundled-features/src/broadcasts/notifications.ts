@@ -64,22 +64,23 @@ const rejectedInApp: NotificationTemplateFn = (data, { t }) => ({
 export function registerBroadcastNotifications(
   r: FeatureRegistrar<typeof BROADCASTS_FEATURE>,
 ): void {
-  r.notification({
-    name: "message",
+  const message = {
     catalog: {
       kind: "notice",
       category: BROADCAST_OPERATOR_NEWS_CATEGORY,
       // The app entry shows for everyone; a person who switched mail off keeps that choice.
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: BROADCAST_TTL_MINUTES,
-      proof: {},
       // The operator writes it, so the mail wears the operator's look, not the recipient's administration.
       sender: "platform",
     },
     variables: MESSAGE_VARIABLES,
     localizedTemplate: messageTemplate,
     templates: { inApp: messageInApp },
-  });
+  } as const;
+  r.notification({ ...message, name: "message", catalog: { ...message.catalog, proof: {} } });
+  // The same mail without the three-year proof: a test to the author's own address proves nothing.
+  r.notification({ ...message, name: "probe" });
   r.notification({
     name: "approval-requested",
     catalog: {

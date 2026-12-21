@@ -15,7 +15,7 @@ export type OutboxSendOutcome =
   | "sent"
   /**
    * `noNetwork` ends the pass: the next items would only hit the same missing connection.
-   * `cutOff` (a timeout or abort with the network up) counts as an attempt and lets the younger items go on; after `OUTBOX_CUT_OFF_ATTEMPTS` the item fails.
+   * `cutOff` (a timeout or abort with the network up) lets the younger items go on; after `OUTBOX_CUT_OFF_ATTEMPTS` of them in a row the item fails.
    * `serverDown` (5xx, 408) names the server as the reason in the list.
    */
   | {
@@ -38,7 +38,7 @@ export type OutboxSendContext = {
 export type OutboxSender = (item: OutboxItem, ctx: OutboxSendContext) => Promise<OutboxSendOutcome>;
 
 export const OUTBOX_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
-/** Cut-off requests one item may collect before it is listed as not sent, so a request that always hangs cannot hold the queue forever. */
+/** Cut-off requests in a row one item may collect before it is listed as not sent, so a request that always hangs cannot hold the queue forever. */
 export const OUTBOX_CUT_OFF_ATTEMPTS = 5;
 export const OUTBOX_UNEXPECTED_ERROR_KEY = "kumiko.native.outbox.error.unexpected";
 export const OUTBOX_NO_CONNECTION_KEY = "kumiko.native.outbox.error.noConnection";
@@ -112,18 +112,23 @@ function outcomeOfThrown(error: unknown): OutboxSendOutcome {
   return { failed: OUTBOX_UNEXPECTED_ERROR_KEY };
 }
 
+function cutOffsInARow(item: OutboxItem): number {
+  return (item.cutOffs ?? 0) + 1;
+}
+
 // The reason stays on the waiting item, so the list can say why it has not gone out yet; 401 and 429 carry none, the server did answer.
 function retriedItem(
   current: OutboxItem,
   outcome: { readonly noNetwork?: true; readonly cutOff?: true; readonly serverDown?: true },
   exhausted: boolean,
 ): OutboxItem {
-  const { errorKey: _previous, ...rest } = current;
+  const { errorKey: _previous, cutOffs: _inARow, ...rest } = current;
   const errorKey = reasonKeyOf(outcome);
   return {
     ...rest,
     state: exhausted ? "failed" : "waiting",
     attempts: current.attempts + 1,
+    ...(outcome.cutOff === true && { cutOffs: cutOffsInARow(current) }),
     ...(errorKey !== undefined && { errorKey }),
     ...(exhausted && { errorKey: OUTBOX_SERVER_UNAVAILABLE_KEY }),
   };
@@ -251,7 +256,8 @@ export function createOutboxRunner(options: {
           await store.removeSent(item.id);
           retryStep = 0;
         } else if ("retry" in outcome) {
-          const exhausted = outcome.cutOff === true && item.attempts + 1 >= OUTBOX_CUT_OFF_ATTEMPTS;
+          const exhausted =
+            outcome.cutOff === true && cutOffsInARow(item) >= OUTBOX_CUT_OFF_ATTEMPTS;
           await store.update(item.id, (current) => retriedItem(current, outcome, exhausted));
           if (outcome.noNetwork === true) return "retry-later";
           if (!exhausted) result = "retry-later";

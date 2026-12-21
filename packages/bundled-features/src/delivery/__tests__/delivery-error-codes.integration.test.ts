@@ -106,7 +106,7 @@ async function buildStack(withJobs: boolean): Promise<TestStack> {
     features: [
       createConfigFeature(),
       createTenantFeature(),
-      createDeliveryFeature(),
+      createDeliveryFeature({ sendRetryDelayMs: 10 }),
       leakyChannelFeature("leaky-send", "send", "queued"),
       leakyChannelFeature("leaky-render", "render", "queued"),
       attemptIdProbeFeature,

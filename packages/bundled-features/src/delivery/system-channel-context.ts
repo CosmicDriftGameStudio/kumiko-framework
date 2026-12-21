@@ -28,11 +28,6 @@ export function buildSystemChannelContext(
     SYSTEM_TENANT_ID,
     options.secrets,
     options.config,
-    deps.filesForTenant,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    options.config,
+    { filesForTenant: deps.filesForTenant, platformConfig: options.config },
   );
 }

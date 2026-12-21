@@ -22,6 +22,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
 import {
+  access,
   type SessionUser,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -62,7 +63,7 @@ export const seedBroadcasts: SeedFn = async (stack) => {
   const operatorOf = (id: string): SessionUser => ({
     id: id as SessionUser["id"],
     tenantId: SYSTEM_TENANT_ID,
-    roles: ["SystemAdmin"],
+    roles: [...access.systemAdmin],
   });
   const first = operatorOf(
     (
@@ -71,7 +72,7 @@ export const seedBroadcasts: SeedFn = async (stack) => {
         password: PLATFORM_ADMIN_PASSWORD,
         displayName: "Plattform-Admin",
         emailVerified: true,
-        globalRoles: ["SystemAdmin"],
+        globalRoles: [...access.systemAdmin],
         memberships: [],
       })
     ).id,
@@ -83,7 +84,7 @@ export const seedBroadcasts: SeedFn = async (stack) => {
         password: SECOND_OPERATOR_PASSWORD,
         displayName: "Zweite Betreiberin",
         emailVerified: true,
-        globalRoles: ["SystemAdmin"],
+        globalRoles: [...access.systemAdmin],
         // The browser login needs a membership; the same one the first operator gets in seed-templates.
         memberships: [
           {

@@ -1,4 +1,5 @@
 import type {
+  CompatibleFingerprints,
   EventDef,
   EventPiiFields,
   QualifiedEventName,
@@ -127,7 +128,7 @@ export type CreateEventDefOptions<TFeature extends string, TInner extends string
   readonly schema: ZodType<TPayload>;
   readonly version?: number;
   readonly piiFields: EventPiiStance;
-  readonly compatibleFingerprints?: readonly string[];
+  readonly compatibleFingerprints?: CompatibleFingerprints;
 };
 
 /**

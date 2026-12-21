@@ -1,3 +1,4 @@
+import { piiCiphertextMaxLengthFor } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   boolean,
   buildBaseColumns,
@@ -319,6 +320,8 @@ export const notificationAddressBlocksTable = pgTable(
   ],
 );
 
+export const HOLD_REASON_MAX_LENGTH = 200;
+
 // A pause of queued mails for one tenant, channel or notification type (null = all). It lives on
 // the system tenant: only the operator sets it.
 export const deliveryHoldEntity = createEntity({
@@ -330,7 +333,14 @@ export const deliveryHoldEntity = createEntity({
     heldTenantId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
     channel: createTextField({ personal: false, reason: "technical_reference" }),
     notificationType: createTextField({ personal: false, reason: "technical_reference" }),
-    reason: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    // Free text of the operator, mostly about the held tenant. A hold lives on the system tenant, so
+    // only a key per hold can be erased when that tenant is destroyed.
+    reason: createTextField({
+      required: true,
+      personal: { of: "id" },
+      find: "none",
+      maxLength: piiCiphertextMaxLengthFor(HOLD_REASON_MAX_LENGTH),
+    }),
     status: createTextField({ required: true, personal: false, reason: "technical_reference" }),
     releaseMode: createTextField({ personal: false, reason: "technical_reference" }),
     releasedAt: createTimestampField(),
@@ -344,6 +354,8 @@ export const deliveryHoldEntity = createEntity({
 export const deliveryWithdrawalEntity = createEntity({
   name: "delivery-withdrawal",
   table: "read_delivery_withdrawals",
+  // Far longer than any message stays queued, so a pruned stop has nothing left to hold back.
+  streamRetention: { keepFor: "90d" },
   fields: {
     subjectKey: createTextField({
       required: true,

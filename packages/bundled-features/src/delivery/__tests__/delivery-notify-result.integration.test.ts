@@ -2,7 +2,7 @@
 // job dispatcher and `immediate`. Real stack + real secrets write path; a local
 // HTTP stub stands in for Slack.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelSlackFeature } from "../../channel-slack/feature.ts";
 import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, DeliveryJobs, DeliveryQueries } from "../constants.ts";
@@ -173,6 +173,28 @@ describe("DeliveryService.notify result and delivery paths", () => {
     expect(await send("normal")).toEqual([["sent", null]]);
     expect(await send("normal")).toEqual([["skipped", "rate_limited"]]);
     expect(await send("critical")).toEqual([["sent", null]]);
+  });
+
+  test("a Redis failure at the hourly limit does not cost anyone the message", async () => {
+    await harness.setSecret(SLACK_SECRET_KEY, `${stub.origin}${WEBHOOK_PATH}`);
+    const service = serviceWith({ withSecrets: true, maxPerHour: 1 });
+    const limiter = spyOn(
+      harness.stack.redis.redis as unknown as { deliveryRateLimitCheck: () => Promise<number> },
+      "deliveryRateLimitCheck",
+    ).mockRejectedValue(new Error("redis down"));
+    try {
+      const result = await service.notify(
+        "app:notify:limiter-down",
+        { route: { slack: "ops" }, data: { title: "hello" } },
+        tenantAdmin,
+        tenantAdmin.tenantId,
+      );
+
+      expect(limiter).toHaveBeenCalled();
+      expect(result.deliveries.map((d) => [d.status, d.error])).toEqual([["sent", null]]);
+    } finally {
+      limiter.mockRestore();
+    }
   });
 
   test("the delivery log listens to the attempt stream and a notify signals it", async () => {

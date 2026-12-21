@@ -14,7 +14,7 @@ reconstruct it. Details and failure modes: [entity write patterns](entity-write-
 | Kind | Declared with | Written via | Rebuild | Direct writes |
 |---|---|---|---|---|
 | Event-sourced | `r.entity`, `r.projection`, `r.multiStreamProjection`, `r.extendEntityProjection` | Executor, `ctx.events.append`, projection `apply` | Replays the event log into a shadow table and swaps it in | Forbidden: the rebuild drops them |
-| Store table | `r.storeTable(meta, { reason })` | `insertOne`, `updateMany`, `upsert` (with `increment` for counters), `deleteMany` on `ctx.db` | Not a rebuild target | Allowed; the feature owns tenant scoping and retention |
+| Store table | `r.storeTable(meta, { reason })` | `insertOne`, `insertMany`, `updateMany`, `upsert` (with `increment` for counters), `deleteMany` on `ctx.db` | Not a rebuild target | Allowed; the feature owns tenant scoping and retention |
 | Unmanaged table | `defineUnmanagedTable({ tableName, columns })` | Whatever the owning code does (no executor, no audit trail) | Not a rebuild target | Allowed; register it with `r.storeTable` if a feature owns it |
 
 `read_` is reserved for event-sourced tables. Store and unmanaged tables use another

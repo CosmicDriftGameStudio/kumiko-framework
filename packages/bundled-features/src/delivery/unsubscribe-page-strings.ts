@@ -21,6 +21,8 @@ export const UNSUBSCRIBE_PAGE_EN = {
     "{count} new notifications in {workspace}. What you have already read or what is done is left out.",
   "mail.collected.arrived": "Arrived {time}",
   "mail.collected.open": "Open",
+  "mail.collected.moreOne": "1 more notification is waiting in the app.",
+  "mail.collected.moreMany": "{count} more notifications are waiting in the app.",
   "mail.footerNote.reasonWhenUnread":
     'You get this email because you did not open the notice in the app for {minutes} minutes. It belongs to "{topic}".',
   "mail.footerNote.reasonDefault":

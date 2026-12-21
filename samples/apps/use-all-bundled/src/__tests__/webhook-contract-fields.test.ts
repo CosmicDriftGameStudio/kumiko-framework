@@ -28,7 +28,7 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "auth-passkey/user-passkey":
     "id userId credentialId publicKey signCount transports backedUp lastUsedAt",
   "broadcasts/broadcast":
-    "id subject text linkUrl linkLabel scope chosenTenantIds reach sendAt state round writtenByUserId lastChangedByUserId submittedByUserId submittedAt approvedByUserId approvedAt stoppedByUserId stoppedAt resumedAt rejectedByUserId rejectedAt approvalWithdrawnByUserId approvalWithdrawnAt cancelledByUserId cancelledAt stopReason rejectionNote recipientCount excludedJson",
+    "id subject text linkUrl linkLabel scope chosenTenantIds reach sendAt state round writtenByUserId lastChangedByUserId submittedByUserId submittedAt approvedByUserId approvedAt stoppedByUserId stoppedAt resumedAt resumedByUserId rejectedByUserId rejectedAt approvalWithdrawnByUserId approvalWithdrawnAt cancelledByUserId cancelledAt stopReason rejectionNote recipientCount excludedJson",
   "readiness/probe-run":
     "id status includePaid includeSystemProbes triggeredByUserId requestedAt startedAt finishedAt durationMs okCount failedCount skippedCount results",
   "delivery/notification-policy": "id category channel mode locked setByUserId role",
@@ -38,7 +38,7 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "delivery/notification-address-opt-out": "id notificationType channel",
   "delivery/notification-address-block": "id reason active liftedBy",
   "delivery/delivery-hold":
-    "id heldTenantId channel notificationType reason status releaseMode releasedAt setByUserId releasedByUserId",
+    "id heldTenantId channel notificationType status releaseMode releasedAt setByUserId releasedByUserId",
   "delivery/delivery-withdrawal": "id subjectKey withdrawnAt",
   "files/fileRef": "id mimeType size contentSha256 entityType entityId fieldName",
   "tier-engine/tier-assignment": "id tier source",

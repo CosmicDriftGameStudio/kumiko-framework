@@ -112,7 +112,7 @@ async function buildStack(withJobs: boolean): Promise<TestStack> {
     features: [
       createConfigFeature(),
       createTenantFeature(),
-      createDeliveryFeature(),
+      createDeliveryFeature({ sendRetryDelayMs: 10 }),
       idemProbeFeature,
     ],
     ...(withJobs && { jobs: { consumerLane: "worker" } }),
@@ -331,8 +331,8 @@ describe("job path", () => {
       (e: unknown) => e,
     );
     expect(drainError).toBeInstanceOf(Error);
-    // delivery.send declares retries: 3 — only the fourth, final attempt releases.
-    expect(queuedAttempts).toBe(4);
+    // delivery.send declares retries: 7 — only the eighth, final attempt releases.
+    expect(queuedAttempts).toBe(8);
     expect(await keyExists(stack, key)).toBe(false);
 
     failQueued = false;

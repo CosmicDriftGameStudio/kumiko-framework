@@ -173,7 +173,6 @@ describe("r.notification catalog entry", () => {
     test("a proof with or without keepDays and a substitute register", () => {
       expect(register({ catalog: { ...withMail, proof: {}, substitute: true } })).not.toThrow();
       expect(register({ catalog: { ...withMail, proof: { keepDays: 365 } } })).not.toThrow();
-      expect(register({ catalog: { ...security, proof: {} } })).not.toThrow();
     });
 
     test.each([0, -3, 1.5, Number.NaN])("proof.keepDays %p is refused", (keepDays) => {
@@ -186,6 +185,26 @@ describe("r.notification catalog entry", () => {
       expect(register({ catalog: { ...notice, channels: { inApp: "on" }, proof: {} } })).toThrow(
         /proof keeps the text of a mail, but the channels have no "email"/,
       );
+    });
+
+    test("a proof for security needs the noCredentials declaration", () => {
+      expect(register({ catalog: { ...security, proof: {} } })).toThrow(
+        /proof for kind "security" needs proof\.noCredentials/,
+      );
+    });
+
+    test("a placeholder reason in proof.noCredentials is refused", () => {
+      const proof = { noCredentials: { reason: "todo" } };
+      expect(register({ catalog: { ...security, proof } })).toThrow(
+        /proof\.noCredentials: the reason "todo" is a placeholder/,
+      );
+    });
+
+    test("a security proof with a stated reason registers", () => {
+      const proof = {
+        noCredentials: { reason: "confirms a contract and carries no code or sign-in link" },
+      };
+      expect(register({ catalog: { ...security, proof } })).not.toThrow();
     });
 
     test("a proof is not allowed for marketing", () => {

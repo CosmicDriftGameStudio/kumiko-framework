@@ -26,7 +26,8 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.sender.test.sentReply":
     "Sent to your address. Reply to it: the reply has to arrive at {value}. Nothing there? Check your spam folder too.",
   "delivery.sender.error.tooLong": "This is too long",
-  "delivery.sender.error.controlCharacter": "One line only, without line breaks",
+  "delivery.sender.error.controlCharacter":
+    "One line only, without line breaks or invisible characters",
   "delivery.sender.error.containsAddress": "The name must not contain an address or an @",
   "delivery.sender.error.invalidAddress": "This is not a valid email address",
   "screen:sender-settings.title": "Sender",

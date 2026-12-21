@@ -488,17 +488,9 @@ describe("channel-push devices", () => {
 
     async function channelSend(userId: string) {
       const ctx = withSystemDbFor(
-        buildChannelContext(
-          stack.db,
-          stack.registry,
-          undefined,
-          TENANT,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          recordingLogger,
-        ),
+        buildChannelContext(stack.db, stack.registry, undefined, TENANT, undefined, undefined, {
+          log: recordingLogger,
+        }),
         stack.db,
         "push",
       );
@@ -594,17 +586,9 @@ describe("channel-push devices", () => {
 
     function channelContext() {
       return withSystemDbFor(
-        buildChannelContext(
-          stack.db,
-          stack.registry,
-          undefined,
-          TENANT,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          recordingLogger,
-        ),
+        buildChannelContext(stack.db, stack.registry, undefined, TENANT, undefined, undefined, {
+          log: recordingLogger,
+        }),
         stack.db,
         "push",
       );
@@ -860,17 +844,9 @@ describe("push to the devices of every administration", () => {
 
   function acrossContext(tenantId = TENANT) {
     return withSystemDbFor(
-      buildChannelContext(
-        stack.db,
-        stack.registry,
-        undefined,
-        tenantId,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        recordingLogger,
-      ),
+      buildChannelContext(stack.db, stack.registry, undefined, tenantId, undefined, undefined, {
+        log: recordingLogger,
+      }),
       stack.db,
       "push",
     );
