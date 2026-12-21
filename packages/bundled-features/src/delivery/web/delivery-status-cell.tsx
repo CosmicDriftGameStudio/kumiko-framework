@@ -7,7 +7,7 @@ import { type ColumnRendererProps, useTranslation } from "@cosmicdrift/kumiko-re
 import { StatusBadge, type StatusTone } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
 import { translateOrRaw } from "../../shared/web/index.ts";
-import { isProviderFeedbackFailure } from "../feedback-failure.ts";
+import { isProviderFeedbackFailure } from "./feedback-failure.ts";
 import { DeliveryStatus } from "./public-names.ts";
 
 type StatusWord = "delivered" | "sent" | "queued" | "held" | "undeliverable" | "skipped" | "failed";

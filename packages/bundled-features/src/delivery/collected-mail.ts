@@ -38,7 +38,6 @@ import {
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import { isHeldNow } from "./delivery-hold.ts";
-import { isProviderFeedbackFailure } from "./feedback-failure.ts";
 import { type DeliveryJobContent, openJobContent } from "./job-content-seal.ts";
 import {
   deliveryModeNow,
@@ -65,6 +64,7 @@ import {
 } from "./tables.ts";
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { loadTenantNames } from "./tenant-names.ts";
+import { isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 
 const SUBJECT_ONE_KEY = "mail.collected.subjectOne";
 
@@ -786,8 +786,9 @@ export function registerCollectedMail(
     includeSystemTenant: true,
     // A run that outlasts the quarter hour must not overlap the next one for the same tenant.
     maxPerTenant: { limit: 1, onLimit: "defer" },
-    // Behind every delivery.send, so a fan-out over all tenants never delays a single mail.
-    priority: deliveryPriorityRank.low + 1,
+    // Behind every delivery.send (deliveryPriorityRank.low is 3), so a fan-out over all tenants never
+    // delays a single mail. A literal for the feature scanner; a test holds it above that rank.
+    priority: 4,
     handler: (_payload, ctx) => collectedMailJob(ctx, hours, linkFor),
   });
   r.notification({

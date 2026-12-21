@@ -1,6 +1,6 @@
-// No server imports: the web status cell reads the same codes.
+// Lives under web/ and imports types only: the status cell in the browser reads the same codes.
 import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
-import type { FeedbackOutcome } from "./events.ts";
+import type { FeedbackOutcome } from "../events.ts";
 
 export const FEEDBACK_FAILURE = {
   undeliverable: "undeliverable",

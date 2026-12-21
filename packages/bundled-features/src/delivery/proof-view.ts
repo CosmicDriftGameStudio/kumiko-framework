@@ -1,8 +1,8 @@
 import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import { HTTP_ERROR_CODE_PATTERN } from "@cosmicdrift/kumiko-types/handlers";
 import { convert as htmlToText } from "html-to-text";
-import { isProviderFeedbackFailure } from "./feedback-failure.ts";
 import type { ProofContent } from "./proofs.ts";
+import { isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 import type { ProofNote } from "./web/proof-names.ts";
 
 export type ProofStageInput = {

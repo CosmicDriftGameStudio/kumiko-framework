@@ -1,7 +1,7 @@
 import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import { projectedAttemptAddress } from "./attempt-log.ts";
 import type { DeliveryAttemptPayload, FeedbackOutcome } from "./events.ts";
-import { FEEDBACK_FAILURE, isProviderFeedbackFailure } from "./feedback-failure.ts";
+import { FEEDBACK_FAILURE, isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 
 export { isProviderFeedbackFailure };
 
