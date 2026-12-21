@@ -1220,6 +1220,11 @@ describe("tool hints and discovery off", () => {
     }[];
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) expect([tool.name, typeof tool.title]).toEqual([tool.name, "string"]);
+    for (const tool of tools)
+      expect([tool.name, tool.annotations.destructiveHint]).toEqual([
+        tool.name,
+        !tool.annotations.readOnlyHint,
+      ]);
     const write = tools.find((tool) => tool.name.includes("suggest_reply"));
     expect(write?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     const read = tools.find((tool) => tool.name === "list_ticket");
