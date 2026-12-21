@@ -1211,7 +1211,7 @@ describe("token audit under parallel calls", () => {
 });
 
 describe("tool hints and discovery off", () => {
-  test("every tool has a title; write tools are destructive, read tools read-only", async () => {
+  test("every tool has a title and an explicit destructive hint; write tools are destructive, read tools read-only", async () => {
     const { json } = await rpc(suggestToken, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tools = json["result"].tools as {
       name: string;
@@ -1225,7 +1225,7 @@ describe("tool hints and discovery off", () => {
     const read = tools.find((tool) => tool.name === "list_ticket");
     expect(read?.annotations.readOnlyHint).toBe(true);
     expect(read?.annotations.title).toMatch(/\S/);
-    expect(read?.annotations.destructiveHint).toBeUndefined();
+    expect(read?.annotations.destructiveHint).toBe(false);
   });
 
   test("without the oauth option a 401 has no WWW-Authenticate and no metadata is served", async () => {
