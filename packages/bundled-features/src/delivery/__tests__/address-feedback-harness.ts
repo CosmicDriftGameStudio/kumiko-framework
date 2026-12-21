@@ -26,6 +26,7 @@ import { deliverySendJob } from "../jobs.ts";
 import {
   deliveryAttemptsTable,
   deliveryHoldsTable,
+  deliveryQuietHoursEntity,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
   notificationPreferencesTable,
@@ -99,6 +100,15 @@ const catalogFeature = defineFeature("fb", (r) => {
   });
   r.notification({ name: "plain" });
   r.notification({
+    name: "outage",
+    catalog: {
+      kind: "alarm",
+      category: "outages",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
     name: "security",
     catalog: {
       kind: "security",
@@ -156,6 +166,7 @@ export async function setupFeedbackHarness(): Promise<FeedbackHarness> {
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
+  await unsafeCreateEntityTable(stack.db, deliveryQuietHoursEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,

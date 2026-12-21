@@ -2,7 +2,8 @@ import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { scopeTenantDbToTenant, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
-import { targetOfNotificationData } from "../channel-in-app/index.ts";
+import * as z from "zod";
+import { PUSH_DATA_KEY, targetOfNotificationData } from "../channel-in-app/index.ts";
 import {
   type ChannelContext,
   type ChannelMessage,
@@ -47,8 +48,19 @@ function remainingSeconds(timeToLiveSeconds: number, queuedAtEpochMs: number | u
   return Math.min(timeToLiveSeconds, Math.max(1, Math.ceil(timeToLiveSeconds - waitedSeconds)));
 }
 
-// A catalog message carries the lock screen text only and the link: names and amounts in `data`
-// would reach Apple and Google.
+const pushDataSchema = z.record(z.string(), z.unknown());
+
+// A catalog message carries the lock screen text, the link and what the app put under `pushData`:
+// any other name or amount in `data` would reach Apple and Google. `target` and `tenantId` are
+// the channel's own fields.
+function catalogPushData(data: ChannelMessage["data"]): PushContent["data"] {
+  const named = pushDataSchema.safeParse(data?.[PUSH_DATA_KEY]);
+  const { target: _target, tenantId: _tenantId, ...own } = named.success ? named.data : {};
+  const target = targetOfNotificationData(data);
+  const payload = target === null ? own : { ...own, target };
+  return Object.keys(payload).length === 0 ? undefined : payload;
+}
+
 function pushContentOf(
   message: ChannelMessage,
   ctx: Pick<ChannelContext, "registry" | "tenantId" | "queuedAtEpochMs" | "subjectKey">,
@@ -72,11 +84,10 @@ function pushContentWithoutCollapseKey(
       notificationType: message.notificationType,
     };
   }
-  const target = targetOfNotificationData(message.data);
   return {
     title: message.title,
     body: message.body,
-    data: target === null ? undefined : { target },
+    data: catalogPushData(message.data),
     notificationType: message.notificationType,
     sound: entry.sound === true,
     timeToLiveSeconds: remainingSeconds(entry.timeToLiveMinutes * 60, ctx.queuedAtEpochMs),

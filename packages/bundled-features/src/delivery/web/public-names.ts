@@ -4,6 +4,7 @@ export const DELIVERY_FEATURE = "delivery" as const;
 
 export const DeliveryHandlers = {
   setPreference: "delivery:write:set-preference",
+  setQuietHours: "delivery:write:set-quiet-hours",
   setPolicy: "delivery:write:set-policy",
   applyMemberPreference: "delivery:write:apply-member-preference",
   unsubscribeAddress: "delivery:write:unsubscribe-address",

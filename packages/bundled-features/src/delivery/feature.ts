@@ -50,6 +50,7 @@ import { resubscribeAddressWrite } from "./handlers/resubscribe-address.write.ts
 import { resubscribeUserWrite } from "./handlers/resubscribe-user.write.ts";
 import { setPolicyWrite } from "./handlers/set-policy.write.ts";
 import { setPreferenceWrite } from "./handlers/set-preference.write.ts";
+import { setQuietHoursWrite } from "./handlers/set-quiet-hours.write.ts";
 import { teamNotificationSettingsQuery } from "./handlers/team-notification-settings.query.ts";
 import {
   unsubscribeAddressPayloadSchema,
@@ -72,6 +73,7 @@ import {
   deliveryHoldEntity,
   deliveryHoldsTable,
   deliveryProofsTableMeta,
+  deliveryQuietHoursEntity,
   deliveryWithdrawalEntity,
   deliveryWithdrawalsTable,
   notificationAddressBlockEntity,
@@ -103,17 +105,15 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.systemScope();
     // delivery-log's tenantId column has refEntity: "tenant:tenant" (boot-checked).
     r.requires({ features: ["tenant"] });
-    // Backing table: the (tenant,user,type,channel) uniqueIndex lives only on
-    // the physical table, not on the entity fields, so the generator would
-    // otherwise omit it → duplicate preference rows on concurrent upserts.
+    // Backing table: the (tenant,user,type,channel) uniqueIndex lives only on the physical table,
+    // so the generator would otherwise omit it → duplicate preference rows on concurrent upserts.
     r.entity({ ...notificationPreferenceEntity, backingTable: notificationPreferencesTable });
     r.entity({ ...notificationPolicyEntity, backingTable: notificationPoliciesTable });
-    // Same ride-along reason as notification-preference above: the
-    // (tenant,addressHash,type,channel) uniqueIndex lives only on the
-    // physical table.
+    // Same reason as above for the (tenant,addressHash,type,channel) uniqueIndex.
     r.entity({ ...notificationAddressOptOutEntity, backingTable: notificationAddressOptOutsTable });
     r.entity({ ...notificationAddressBlockEntity, backingTable: notificationAddressBlocksTable });
     r.entity({ ...deliveryHoldEntity, backingTable: deliveryHoldsTable });
+    r.entity(deliveryQuietHoursEntity);
     // The unique (tenant, subjectKey) index lives only on the physical table, like the opt-outs above.
     r.entity({ ...deliveryWithdrawalEntity, backingTable: deliveryWithdrawalsTable });
     // Projection of the deliveryAttempt stream without r.entity, hence storeTable instead of a read_ entity table.
@@ -234,7 +234,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       trigger: { manual: true },
       // A push device the provider reports as unregistered is removed; the app registers it again on its next start.
       irreversibleWithoutEntryHandler: "rebuildable-derived-data",
-      // A hold defers the job every 10 minutes: 1100 deferrals cover about 7 days.
+      // A hold or quiet hours defer the job every 10 minutes: 1100 deferrals cover about 7 days.
       maxDefers: 1100,
       retries: 3,
       backoff: "exponential",
@@ -252,6 +252,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     const handlers = {
       setPreference: r.writeHandler(setPreferenceWrite),
       setPolicy: r.writeHandler(setPolicyWrite),
+      setQuietHours: r.writeHandler(setQuietHoursWrite),
       applyMemberPreference: r.writeHandler(applyMemberPreferenceWrite),
       unsubscribeAddress: r.writeHandler(unsubscribeAddressWrite),
       unsubscribeUser: r.writeHandler(unsubscribeUserWrite),

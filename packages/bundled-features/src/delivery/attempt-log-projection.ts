@@ -9,7 +9,12 @@ const FEEDBACK_FAILURE = {
 
 const FEEDBACK_FAILURE_CODES: ReadonlySet<string> = new Set(Object.values(FEEDBACK_FAILURE));
 
-const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set(["held", "collected", "collected_into"]);
+const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set([
+  "held",
+  "quiet_hours",
+  "collected",
+  "collected_into",
+]);
 
 // A failed row with one of these codes is the provider's verdict, not a send attempt that may be retried.
 export function isProviderFeedbackFailure(error: string | null | undefined): boolean {

@@ -39,6 +39,7 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "delivery/notification-address-block": "id reason active liftedBy",
   "delivery/delivery-hold":
     "id heldTenantId channel notificationType reason status releaseMode releasedAt setByUserId releasedByUserId",
+  "delivery/delivery-quiet-hours": "id userId startTime endTime",
   "delivery/delivery-withdrawal": "id subjectKey withdrawnAt",
   "files/fileRef": "id mimeType size contentSha256 entityType entityId fieldName",
   "tier-engine/tier-assignment": "id tier source",

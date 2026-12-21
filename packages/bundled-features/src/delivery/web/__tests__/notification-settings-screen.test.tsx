@@ -70,6 +70,7 @@ function fakeServer(options: {
   readonly appHasInbox?: boolean;
   readonly blockedTenantIds?: readonly string[];
   readonly beforeRead?: () => Promise<void>;
+  readonly quietHours?: NotificationSettingsResult["quietHours"];
   /** Ids of the categories that may be collected into one email. */
   readonly collected?: readonly string[];
   /** Categories the person only receives in some workspaces; the others have no row for them. */
@@ -133,6 +134,10 @@ function fakeServer(options: {
       category("tips", "marketing", ["email"], []),
     ].filter((entry) => options.onlyCategories?.includes(entry.category) ?? true),
     ...(options.appHasInbox !== undefined && { appHasInbox: options.appHasInbox }),
+    ...(options.quietHours !== undefined && {
+      quietHours: options.quietHours,
+      quietHoursTimeZone: "Asia/Tokyo",
+    }),
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
     collectedMail: {
       hours: [9, 15],
@@ -145,6 +150,9 @@ function fakeServer(options: {
   const write = (type: string, raw: unknown) => {
     const payload = raw as Record<string, unknown>;
     writes.push({ type, payload });
+    if (type === "delivery:write:set-quiet-hours") {
+      return { isSuccess: true as const, data: { enabled: payload["enabled"] } };
+    }
     if (options.failWrites === true) {
       return {
         isSuccess: false as const,
@@ -237,6 +245,22 @@ async function pick(
 }
 
 describe("NotificationSettingsScreen", () => {
+  test("switching quiet hours on saves the night window and the screen names the time zone", async () => {
+    const server = fakeServer({ tenants: [BERGER], seeds: {}, quietHours: null });
+    const user = mount(server);
+    const section = await screen.findByTestId("delivery-quiet-hours");
+    expect(section.textContent).toContain("Asia/Tokyo");
+    await user.click(within(section).getByRole("switch"));
+    await waitFor(() =>
+      expect(server.writes).toEqual([
+        {
+          type: "delivery:write:set-quiet-hours",
+          payload: { enabled: true, from: "22:00", to: "07:00" },
+        },
+      ]),
+    );
+  });
+
   test("shows each workspace's value when the two workspaces differ", async () => {
     const server = fakeServer({
       tenants: twoTenants,

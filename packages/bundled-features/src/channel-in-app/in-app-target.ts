@@ -53,3 +53,12 @@ export function parseStoredNotificationData(stored: string | null): unknown {
     return null;
   }
 }
+
+// The notification data key an app fills with the fields its push payload carries. They are meant
+// for the device only, so the inbox does not keep them.
+export const PUSH_DATA_KEY = "pushData";
+
+export function withoutPushData(data: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const { [PUSH_DATA_KEY]: _pushOnly, ...rest } = data;
+  return rest;
+}

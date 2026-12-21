@@ -7,6 +7,7 @@ import {
   earliestCollectedAt,
   entriesOf,
   hasChannel,
+  hasMessagesThatWait,
   isInstantCategory,
   isOn,
   latestCollectedAt,
@@ -45,6 +46,7 @@ import {
   useSubpageHeader,
   ValueText,
 } from "./parts.tsx";
+import { QuietHoursGroup } from "./quiet-hours-group.tsx";
 import { cellKey, useSettingsSave } from "./settings-save.ts";
 import { differenceLinesOf, lockNoteOf, useTestRowText } from "./settings-text.ts";
 import { TestAlarmFlow } from "./test-flow.tsx";
@@ -173,6 +175,7 @@ function SettingsBody({
       hasAlarm={hasAlarm}
       cell={cell}
       save={save}
+      refetch={refetch}
       extraGroups={extraGroups}
       openTest={() => setPage({ kind: "test" })}
       openChoice={(category) => setPage({ kind: "choice", category })}
@@ -480,6 +483,7 @@ function MainPage({
   hasAlarm,
   cell,
   save,
+  refetch,
   extraGroups,
   openTest,
   openChoice,
@@ -489,6 +493,7 @@ function MainPage({
   readonly hasAlarm: boolean;
   readonly cell: CellOf;
   readonly save: Save;
+  readonly refetch: () => Promise<void>;
   readonly extraGroups: ReactNode;
   readonly openTest: () => void;
   readonly openChoice: (category: string) => void;
@@ -539,6 +544,13 @@ function MainPage({
         <Note testID="notification-nothing-to-set">{t("delivery.settings.nothingToSet")}</Note>
       ) : null}
       <MailBlockedNote data={data} />
+      {data.quietHours !== undefined && hasMessagesThatWait(data) ? (
+        <QuietHoursGroup
+          quietHours={data.quietHours}
+          timeZone={data.quietHoursTimeZone ?? "UTC"}
+          refetch={refetch}
+        />
+      ) : null}
       {data.always.length > 0 ? (
         <Note testID="notification-always-note">{t("kumiko.native.notifications.mailAlways")}</Note>
       ) : null}

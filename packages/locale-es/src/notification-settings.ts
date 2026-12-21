@@ -70,6 +70,13 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.lockedLifted": "Si se levanta, vuelve a valer tu elección «{mode}».",
   "delivery.settings.lockedLine": "{workspace}: fijado por {person}",
   "delivery.settings.lockedLineFixed": "{workspace}: fijado para todos",
+  "delivery.settings.quietHours.title": "Horas de silencio",
+  "delivery.settings.quietHours.switch": "Activar las horas de silencio",
+  "delivery.settings.quietHours.from": "Desde",
+  "delivery.settings.quietHours.to": "Hasta",
+  "delivery.settings.quietHours.hint":
+    "Los correos y avisos que pueden esperar llegan cuando terminan las horas de silencio. Las alarmas y los avisos de seguridad llegan igualmente al instante.",
+  "delivery.settings.quietHours.zone": "Las horas son en tu zona horaria: {zone}.",
   "delivery.settings.marketingNote": "Se aplica a toda tu cuenta.",
   "delivery.settings.alwaysTitle": "Siempre llega por correo",
   "delivery.settings.alwaysIntro": "Esto protege tu cuenta y por eso no se puede desactivar.",

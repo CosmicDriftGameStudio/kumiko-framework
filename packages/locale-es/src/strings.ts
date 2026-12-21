@@ -698,6 +698,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery.error.address_blocked": "La dirección está bloqueada porque los correos rebotaron",
   "delivery.error.blocked_address_daily_limit":
     "Se alcanzó el límite diario para una dirección bloqueada",
+  "delivery.error.quiet_hours": "Esperando a que terminen las horas de silencio",
   "delivery.error.held": "El envío está retenido",
   "delivery.error.withdrawn": "Retirado",
   "delivery.error.collected": "Espera al correo reunido",
@@ -4039,6 +4040,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "notes-history:write:add-note:field:entityId": "Registro",
   "notes-history:write:add-note:field:body": "Nota",
   "notes-history:write:add-note:field:mentions": "Usuarios mencionados",
+  "delivery:write:set-quiet-hours:title": "Configurar horas de silencio",
+  "delivery:write:set-quiet-hours:field:enabled": "Activado",
+  "delivery:write:set-quiet-hours:field:from": "Desde",
+  "delivery:write:set-quiet-hours:field:to": "Hasta",
   "delivery:write:set-preference:title": "Configurar notificación",
   "delivery:write:set-preference:field:notificationType": "Tipo de notificación",
   "delivery:write:set-preference:field:channel": "Canal",
