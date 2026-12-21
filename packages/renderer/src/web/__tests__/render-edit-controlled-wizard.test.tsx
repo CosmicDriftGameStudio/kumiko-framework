@@ -1113,6 +1113,6 @@ describe("RenderEdit wizard mode", () => {
       await Promise.resolve();
     });
 
-    expect(submitSpy).toHaveBeenCalledWith({ entityId: "order-1" });
+    expect(submitSpy).toHaveBeenCalledWith({ entityId: "order-1", saveNow: false });
   });
 });
