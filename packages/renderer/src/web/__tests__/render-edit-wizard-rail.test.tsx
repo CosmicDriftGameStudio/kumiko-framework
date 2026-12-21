@@ -272,7 +272,10 @@ describe("wizard footer", () => {
       );
     }
 
-    function renderWithExtensionHandler(submitSpy: ReturnType<typeof mock>) {
+    function renderWithExtensionHandler(
+      submitSpy: ReturnType<typeof mock>,
+      options: { entityId?: string; dispatcher?: ReturnType<typeof makeDispatcher> } = {},
+    ) {
       // biome-ignore lint/correctness/noComponentHookFactories: closes over the test-local submitSpy
       const SaveNowProbe = (_: { entityName: string; entityId: string | null }) => {
         useExtensionFormSubmit({
@@ -285,7 +288,7 @@ describe("wizard footer", () => {
         return <div />;
       };
       render(
-        <DispatcherProvider dispatcher={makeDispatcher()}>
+        <DispatcherProvider dispatcher={options.dispatcher ?? makeDispatcher()}>
           <ExtensionSectionsProvider value={{ SaveNowProbe }}>
             <RenderEdit<TestValues>
               screen={wizardScreen(
@@ -303,7 +306,8 @@ describe("wizard footer", () => {
               entity={orderEntity}
               featureName="orders"
               initial={{ title: "Acme", count: 0 } as TestValues}
-              writeCommand="order:create"
+              writeCommand={options.entityId === undefined ? "order:create" : "order:update"}
+              {...(options.entityId !== undefined && { entityId: options.entityId })}
             />
           </ExtensionSectionsProvider>
         </DispatcherProvider>,
@@ -316,6 +320,20 @@ describe("wizard footer", () => {
       editTitle();
       fireEvent.click(screen.getByTestId("render-edit-wizard-save-close"));
       await waitFor(() => expect(submitSpy).toHaveBeenCalledWith({ entityId: "1", saveNow: true }));
+    });
+
+    test("an extension-only change on an existing record passes saveNow true and writes no entity", async () => {
+      const submitSpy = mock();
+      const writeSpy = mock(async () => ({ isSuccess: true as const, data: { id: "42" } }));
+      renderWithExtensionHandler(submitSpy, {
+        entityId: "42",
+        dispatcher: makeDispatcher(writeSpy),
+      });
+      fireEvent.click(screen.getByTestId("render-edit-wizard-save-close"));
+      await waitFor(() =>
+        expect(submitSpy).toHaveBeenCalledWith({ entityId: "42", saveNow: true }),
+      );
+      expect(writeSpy).not.toHaveBeenCalled();
     });
 
     test("the submit button on the last step passes saveNow false", async () => {
