@@ -261,7 +261,91 @@ describe("wizard footer", () => {
     });
     next();
     fireEvent.click(screen.getByTestId("render-edit-submit"));
-    await waitFor(() => expect(submitSpy).toHaveBeenCalledWith({ entityId: "1" }));
+    await waitFor(() => expect(submitSpy).toHaveBeenCalledWith({ entityId: "1", saveNow: false }));
+  });
+
+  describe("extension handler knows whether the save ran via Save and close", () => {
+    function editTitle(): void {
+      fireEvent.change(
+        screen.getByTestId("field-title").querySelector("input") as HTMLInputElement,
+        { target: { value: "Changed" } },
+      );
+    }
+
+    function renderWithExtensionHandler(
+      submitSpy: ReturnType<typeof mock>,
+      options: { entityId?: string; dispatcher?: ReturnType<typeof makeDispatcher> } = {},
+    ) {
+      // biome-ignore lint/correctness/noComponentHookFactories: closes over the test-local submitSpy
+      const SaveNowProbe = (_: { entityName: string; entityId: string | null }) => {
+        useExtensionFormSubmit({
+          dirty: true,
+          onSubmit: async (ctx) => {
+            submitSpy(ctx);
+            return { isSuccess: true as const };
+          },
+        });
+        return <div />;
+      };
+      render(
+        <DispatcherProvider dispatcher={options.dispatcher ?? makeDispatcher()}>
+          <ExtensionSectionsProvider value={{ SaveNowProbe }}>
+            <RenderEdit<TestValues>
+              screen={wizardScreen(
+                [
+                  { title: "Basics", columns: 1, fields: [{ field: "title" }] },
+                  {
+                    kind: "extension",
+                    title: "Probe",
+                    component: { react: { __component: "SaveNowProbe" } },
+                    contributesToFormSubmit: true,
+                  },
+                ],
+                { saveAndCloseOnCreate: true },
+              )}
+              entity={orderEntity}
+              featureName="orders"
+              initial={{ title: "Acme", count: 0 } as TestValues}
+              writeCommand={options.entityId === undefined ? "order:create" : "order:update"}
+              {...(options.entityId !== undefined && { entityId: options.entityId })}
+            />
+          </ExtensionSectionsProvider>
+        </DispatcherProvider>,
+      );
+    }
+
+    test("Save and close passes saveNow true", async () => {
+      const submitSpy = mock();
+      renderWithExtensionHandler(submitSpy);
+      editTitle();
+      fireEvent.click(screen.getByTestId("render-edit-wizard-save-close"));
+      await waitFor(() => expect(submitSpy).toHaveBeenCalledWith({ entityId: "1", saveNow: true }));
+    });
+
+    test("an extension-only change on an existing record passes saveNow true and writes no entity", async () => {
+      const submitSpy = mock();
+      const writeSpy = mock(async () => ({ isSuccess: true as const, data: { id: "42" } }));
+      renderWithExtensionHandler(submitSpy, {
+        entityId: "42",
+        dispatcher: makeDispatcher(writeSpy),
+      });
+      fireEvent.click(screen.getByTestId("render-edit-wizard-save-close"));
+      await waitFor(() =>
+        expect(submitSpy).toHaveBeenCalledWith({ entityId: "42", saveNow: true }),
+      );
+      expect(writeSpy).not.toHaveBeenCalled();
+    });
+
+    test("the submit button on the last step passes saveNow false", async () => {
+      const submitSpy = mock();
+      renderWithExtensionHandler(submitSpy);
+      editTitle();
+      next();
+      fireEvent.click(screen.getByTestId("render-edit-submit"));
+      await waitFor(() =>
+        expect(submitSpy).toHaveBeenCalledWith({ entityId: "1", saveNow: false }),
+      );
+    });
   });
 });
 

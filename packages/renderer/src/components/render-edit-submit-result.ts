@@ -28,6 +28,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   async function handleSubmitSuccess(
     isNoOp: boolean,
     createdEntityId: string | undefined,
+    saveNow: boolean,
   ): Promise<boolean> {
     state.setFormError(null);
     state.setExtraDeleteIssues([]);
@@ -36,7 +37,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
       submittedRef.current = true;
       await draftActions.discardDraft();
     }
-    const extensionsPersisted = await nav.persistExtensions(createdEntityId);
+    const extensionsPersisted = await nav.persistExtensions(createdEntityId, saveNow);
     if (extensionsPersisted) state.extensionDirtyRef.current = false;
     return extensionsPersisted;
   }
