@@ -30,7 +30,9 @@ const HALF_HOURS: readonly string[] = Array.from(
 
 // The times one end of the window offers: half hours plus the stored value, never the other end.
 export function quietHoursTimeOptions(current: string, otherEnd: string): readonly string[] {
-  const all = HALF_HOURS.includes(current) ? HALF_HOURS : [...HALF_HOURS, current].sort();
+  const all = HALF_HOURS.includes(current)
+    ? HALF_HOURS
+    : [...HALF_HOURS, current].sort((a, b) => a.localeCompare(b));
   return all.filter((time) => time !== otherEnd);
 }
 
