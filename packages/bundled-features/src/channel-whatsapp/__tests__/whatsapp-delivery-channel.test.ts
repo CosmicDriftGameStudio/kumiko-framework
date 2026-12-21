@@ -41,7 +41,7 @@ function channelAnswering(
 }
 
 describe("whatsapp delivery channel on transient failures", () => {
-  for (const code of ["timeout", "unreachable"] as const) {
+  for (const code of ["timeout", "unreachable", "connection_lost"] as const) {
     test(`${code} throws so the job tries again with the same attempt id`, async () => {
       const { channel, calls } = channelAnswering({ ok: false, code });
       await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");

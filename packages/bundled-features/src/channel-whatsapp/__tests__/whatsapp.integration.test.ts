@@ -6,6 +6,7 @@ import {
   isPiiCiphertext,
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
+import { HostResolutionError } from "@cosmicdrift/kumiko-framework/http";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
@@ -1126,6 +1127,55 @@ describe("secret store failure", () => {
     ).toEqual({ ok: false, code: "unreachable" });
     expect(await client.fetchMedia(failing, "MEDIA1")).toEqual({ ok: false, code: "unreachable" });
     expect(meta.requests).toHaveLength(0);
+  });
+});
+
+describe("transport failure", () => {
+  async function sendThrough(transport: ChannelWhatsappOptions["transport"]) {
+    return createWhatsappClient({ transport }).sendText(callContext(), {
+      phoneNumberId: PHONE_NUMBER_ID,
+      to: uniqueSender(),
+      text: "Hallo",
+    });
+  }
+
+  function errorWithCode(code: string): Error {
+    return Object.assign(new Error("fetch failed"), { code });
+  }
+
+  const cases = [
+    ["ECONNREFUSED", errorWithCode("ECONNREFUSED"), "unreachable"],
+    ["ENOTFOUND", errorWithCode("ENOTFOUND"), "unreachable"],
+    ["HostResolutionError", new HostResolutionError("no address"), "unreachable"],
+    ["ECONNRESET", errorWithCode("ECONNRESET"), "connection_lost"],
+    ["an error without a code", new Error("fetch failed"), "connection_lost"],
+    ["TimeoutError", new DOMException("timed out", "TimeoutError"), "timeout"],
+  ] as const;
+
+  for (const [name, error, code] of cases) {
+    test(`${name} is reported as ${code}`, async () => {
+      expect(await sendThrough(() => Promise.reject(error))).toEqual({ ok: false, code });
+    });
+  }
+
+  test("a socket closed after the request arrived is connection_lost", async () => {
+    const server = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        data(socket) {
+          socket.end();
+        },
+      },
+    });
+    try {
+      const result = await sendThrough((_url, init) =>
+        fetch(`http://127.0.0.1:${server.port}/`, init),
+      );
+      expect(result).toEqual({ ok: false, code: "connection_lost" });
+    } finally {
+      server.stop(true);
+    }
   });
 });
 
