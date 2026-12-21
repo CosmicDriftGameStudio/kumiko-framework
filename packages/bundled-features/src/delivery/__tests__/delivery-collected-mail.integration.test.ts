@@ -1287,6 +1287,17 @@ describe("what can be collected", () => {
     }
   });
 
+  test("a notification of the category that never goes by mail does not block the choice", async () => {
+    const userId = await member(undefined);
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType: "category:deadlines", channel: "email", mode: "collected" },
+      createTestUser({ id: userId, tenantId }),
+    );
+    await queueItem(userId);
+    expect(await waiting(userId)).toHaveLength(1);
+  });
+
   test("the lifetime must span the largest gap between collection times plus two hours", () => {
     const daily = entryOf(DEADLINE); // 24 h
     expect(supportsCollected(daily, "email", [9, 15])).toBe(true);

@@ -10,6 +10,7 @@ import {
   catalogDeliveryMode,
   categoryPreferenceType,
   IN_APP_CHANNEL_NAME,
+  isChannelAllowedByCatalog,
   supportsCollected,
   supportsWhenUnread,
   teamDefaultFor,
@@ -58,6 +59,14 @@ export function catalogCategories(
     const channels = [
       ...new Set(notifications.flatMap(({ entry }) => Object.keys(entry.channels))),
     ].filter((channel) => appHasChannel(registry, channel));
+    // A notification that never uses the channel has no say in how the channel sends.
+    const everyUserOf = (
+      channel: string,
+      supports: (entry: NotificationCatalogEntry) => boolean,
+    ): boolean =>
+      notifications.every(
+        ({ entry }) => !isChannelAllowedByCatalog(entry, channel) || supports(entry),
+      );
     return [
       {
         category,
@@ -65,10 +74,10 @@ export function catalogCategories(
         notifications,
         channels,
         whenUnreadChannels: channels.filter((channel) =>
-          notifications.every(({ entry }) => canWaitForRead(registry, entry, channel)),
+          everyUserOf(channel, (entry) => canWaitForRead(registry, entry, channel)),
         ),
         collectedChannels: channels.filter((channel) =>
-          notifications.every(({ entry }) => supportsCollected(entry, channel, collectedHours)),
+          everyUserOf(channel, (entry) => supportsCollected(entry, channel, collectedHours)),
         ),
         rings: notifications.some(({ entry }) => entry.sound === true),
       },

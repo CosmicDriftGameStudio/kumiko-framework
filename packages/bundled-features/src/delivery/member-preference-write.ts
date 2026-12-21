@@ -20,6 +20,7 @@ import {
   categoryOfPreferenceType,
   entriesOfCategory,
   IN_APP_CHANNEL_NAME,
+  isChannelAllowedByCatalog,
   isSettingsEntryFor,
   kindOfCategory,
   supportsCollected,
@@ -126,7 +127,10 @@ export function prepareMemberPreference(
   if (kind === "notice" && channel === IN_APP_CHANNEL_NAME && requested === "never") {
     return unprocessable(DeliveryErrors.inAppNoticeStays, "delivery.errors.inAppNoticeStays");
   }
-  const entries = entriesDecidingMode(registry, notificationType, isOperator);
+  // A notification that never uses this channel has no say in how the channel sends.
+  const entries = entriesDecidingMode(registry, notificationType, isOperator).filter((entry) =>
+    isChannelAllowedByCatalog(entry, channel),
+  );
   if (
     requested === "when-unread" &&
     !allSupport(entries, (entry) => canWaitForRead(registry, entry, channel))
