@@ -11,7 +11,11 @@
 
 import { createContext, useContext, useEffect, useId, useMemo, useRef } from "react";
 
-export type ExtensionSubmitContext = { readonly entityId: string };
+export type ExtensionSubmitContext = {
+  readonly entityId: string;
+  /** true when the save ran via "Save and close" or a host-driven saveNow submit. */
+  readonly saveNow: boolean;
+};
 
 export type ExtensionSubmitResult = {
   readonly isSuccess: boolean;
