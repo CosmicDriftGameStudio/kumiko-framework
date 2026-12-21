@@ -2,6 +2,7 @@ import { piiCiphertextMaxLengthFor } from "@cosmicdrift/kumiko-framework/crypto"
 import {
   boolean,
   buildBaseColumns,
+  buildEntityTable,
   type EntityTableMeta,
   index,
   instant,
@@ -348,6 +349,24 @@ export const deliveryHoldEntity = createEntity({
     releasedByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
   },
 });
+
+// One row per person who set quiet hours; no row means none. It follows the person across tenants.
+export const deliveryQuietHoursEntity = createEntity({
+  name: "delivery-quiet-hours",
+  description:
+    "The daily window in which one person gets no non-urgent messages: start and end as local wall-clock time (HH:MM) in the person's own time zone.",
+  table: "read_delivery_quiet_hours",
+  systemStream: true,
+  tenancy: "global",
+  fields: {
+    userId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
+    startTime: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    endTime: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+  },
+  indexes: [{ unique: true, columns: ["userId"], name: "read_delivery_quiet_hours_user_unique" }],
+});
+
+export const deliveryQuietHoursTable = buildEntityTable(deliveryQuietHoursEntity);
 
 // The moment the occasion of a notification (its subjectKey) fell away in one tenant; what was
 // queued before it is not sent. One row per (tenant, subjectKey), moved forward on every withdrawal.

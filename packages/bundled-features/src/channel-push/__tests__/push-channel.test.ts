@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createRegistry, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { withoutPushData } from "../../channel-in-app/index.ts";
 import type { ChannelContext, ChannelMessage } from "../../delivery/index.ts";
 import { createPushChannel } from "../push-channel.ts";
 import { createInMemoryPushTransport, PushPermanentError } from "../types.ts";
@@ -116,6 +117,10 @@ describe("push channel with resolveToken", () => {
         timeToLiveSeconds: 600,
       },
     ]);
+  });
+
+  test("the fields meant for the push payload are not kept in the inbox", () => {
+    expect(withoutPushData({ text: "a", pushData: { screen: "monitors" } })).toEqual({ text: "a" });
   });
 
   test("the time a message waited in the queue is taken off its time to live", async () => {

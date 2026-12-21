@@ -16,6 +16,7 @@ const SKIP_MEANING: Record<DeliverySkipReason, SkipMeaning> = {
   channel_disabled: "still-missing",
   rate_limited: "still-missing",
   held: "still-missing",
+  quiet_hours: "still-missing",
   expired: "expired",
   withdrawn: "withdrawn",
   preference_disabled: "final",

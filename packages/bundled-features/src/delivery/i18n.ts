@@ -44,6 +44,7 @@ const ERROR_LABELS = {
   address_blocked: "The address is blocked because mails bounced",
   blocked_address_daily_limit: "Daily limit for a blocked address reached",
   held: "Sending is on hold",
+  quiet_hours: "Waiting for the end of quiet hours",
   withdrawn: "Withdrawn",
   collected: "Waiting for the combined email",
   collected_into: "Sent combined: {when}",
@@ -80,6 +81,10 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.errors.tenantIdsNeedAllMemberships": {
     en: "A list of workspaces only works together with all workspaces",
   },
+  [handlerTitleKey(H.setQuietHours)]: { en: "Set quiet hours" },
+  [handlerFieldLabelKey(H.setQuietHours, "enabled")]: { en: "Enabled" },
+  [handlerFieldLabelKey(H.setQuietHours, "from")]: { en: "From" },
+  [handlerFieldLabelKey(H.setQuietHours, "to")]: { en: "To" },
   [handlerTitleKey(H.applyMemberPreference)]: {
     en: "Apply a notification preference for a member",
   },
@@ -252,6 +257,14 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.lockedLine": { en: "{workspace}: set by {person}" },
   "delivery.settings.lockedLineFixed": { en: "{workspace}: fixed for everyone" },
   "delivery.settings.marketingNote": { en: "Applies to your whole account." },
+  "delivery.settings.quietHours.title": { en: "Quiet hours" },
+  "delivery.settings.quietHours.switch": { en: "Turn on quiet hours" },
+  "delivery.settings.quietHours.from": { en: "From" },
+  "delivery.settings.quietHours.to": { en: "To" },
+  "delivery.settings.quietHours.hint": {
+    en: "Emails and notifications that can wait arrive when the quiet hours end. Alarms and security messages still arrive at once.",
+  },
+  "delivery.settings.quietHours.zone": { en: "Times are in your time zone: {zone}." },
   "delivery.settings.alwaysTitle": { en: "Always arrives by email" },
   "delivery.settings.alwaysIntro": {
     en: "This protects your account, so it cannot be switched off.",

@@ -179,6 +179,7 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "delivery:write:sendSenderTest expose=true risk=mid",
   "delivery:write:setPolicy expose=true risk=mid",
   "delivery:write:setPreference expose=true risk=mid",
+  "delivery:write:setQuietHours expose=true risk=high",
   "delivery:write:unsubscribeAddress expose=false risk=mid",
   "delivery:write:unsubscribeUser expose=false risk=mid",
   "delivery:write:withdraw expose=false risk=mid",

@@ -23,8 +23,9 @@ export const DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS = {
     "a110898fd11993f64fb633c6e08da5b3cc0a9fc0353dddd6909c7ed9137fa09d",
     "6a155f96b2f67159ff267b04626370097ddf2e97a30082a00c5b5c1792f5a713",
     "8e4ab4b771e06860d503e94b40e40d95f8921778c492814a6bdacf3d4ed81bde",
+    "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9",
   ],
-  to: "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9",
+  to: "19242557d37e1587e52dff4141b57584b07d7c2bdfae8c3bf782cb3045d4be9a",
 } as const;
 
 export const deliveryAttemptSchema = z.object({

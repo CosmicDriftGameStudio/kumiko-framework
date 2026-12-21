@@ -17,6 +17,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Bell } from "lucide-react";
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
 import { DeliveryChannels, DeliveryQueries } from "./public-names.ts";
+import { QuietHoursSection } from "./quiet-hours-section.tsx";
 import {
   ALL_SCOPE,
   AlwaysSection,
@@ -243,6 +244,7 @@ function SettingsBody({
         collectedTimes={collectedTimes}
         onSave={save}
       />
+      <QuietHoursSection data={data} refetch={refetch} />
       {data.always.length > 0 && <AlwaysSection always={data.always} />}
       {DevicesSummary !== undefined && <DevicesSummary />}
     </div>

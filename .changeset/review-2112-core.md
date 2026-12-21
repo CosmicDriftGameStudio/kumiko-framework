@@ -53,3 +53,17 @@ title: selectMany offset, TenantDb.insertMany and job definition priority
 detail: `SelectOptions.offset` pages in the database. `ctx.db.insertMany` applies the rules of `insertOne` and splits large inputs below the bind-parameter limit. `JobDefinition.priority` applies to every run, perTenant children included; `skip`, `replace` and the `maxPerTenant` count now see prioritized jobs. The `kumiko_job_queue_depth` metric has a new state `prioritized`; alerts on `waiting` should count it too.
 migration: Hand-written `TenantDb` implementations need `insertMany`.
 -->
+
+<!-- kumiko-changes
+feature: auth-foundation
+type: improvement
+title: credentialsChangedSince is exported
+detail: `credentialsChangedSince(redis, userId, sinceMs)` from `@cosmicdrift/kumiko-bundled-features/auth-foundation` tells whether a user's password or MFA state changed since a moment. Features that issue their own grants use it to refuse one whose request began before that change.
+-->
+
+<!-- kumiko-changes
+feature: auth-foundation
+type: fix
+title: A password or MFA change marks the moment before it revokes
+detail: `revokeAllUserCredentials` now stamps the per-user "credentials changed" marker before the revokers run, not only after. A grant that commits after a revoker looked for it (an authorization code, a login in flight) carries an issue time from before the marker and is refused when redeemed.
+-->

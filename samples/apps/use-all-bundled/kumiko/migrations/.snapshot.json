@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-21T21:55:56.609Z",
+  "generatedAt": "2026-12-21T23:04:38.029Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -1093,6 +1093,79 @@
       ],
       "indexes": [],
       "source": "unmanaged",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_delivery_quiet_hours",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "start_time",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "end_time",
+          "pgType": "text",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_delivery_quiet_hours_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "read_delivery_quiet_hours_user_unique",
+          "columns": ["user_id"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "tenancy": "global",
       "entityEventVersion": 1
     },
     {
@@ -8440,6 +8513,18 @@
         }
       ]
     },
+    "read_delivery_quiet_hours": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_delivery_withdrawals": {
       "policies": [
         {
@@ -9414,7 +9499,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "1cefd2c2b40dbe5b33b25024e5ca495111509c39959d33eb3ee03ecd2e5a67d9"
+      "fingerprint": "19242557d37e1587e52dff4141b57584b07d7c2bdfae8c3bf782cb3045d4be9a"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,

@@ -22,8 +22,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
+import { systemTenantReadRunner } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
@@ -80,6 +82,7 @@ import type { NotificationLinkFor } from "./notification-link.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { sealMailProof } from "./proofs.ts";
+import { quietHoursRemainingMs, quietHoursZone, readQuietHours } from "./quiet-hours.ts";
 import {
   openRecipientAddress,
   type RecipientAddressField,
@@ -393,8 +396,9 @@ export type SendSkipReason = Extract<
   | "collected"
 >;
 
-// `held` marks a wait caused by an operator hold, which the log shows as "On hold".
-type SendGate = SendSkipReason | { readonly waitMs: number; readonly held?: true } | undefined;
+// `mark` is the reason the log shows while the job waits.
+type WaitMark = "held" | "quiet_hours";
+type SendGate = SendSkipReason | { readonly waitMs: number; readonly mark?: WaitMark } | undefined;
 
 type GateSubject = Pick<
   JobBase,
@@ -518,20 +522,57 @@ async function holdGate(
   if (!(await isHeldNow(db, registry, message))) return undefined;
   // The collected mail summarises items that may be days old by the time a hold ends: it ends here.
   if (!canWait || p.notificationType === COLLECTED_MAIL_NOTIFICATION) return "held";
-  const remainingMs =
-    entry !== undefined && p.queuedAt !== undefined
-      ? p.queuedAt + entry.timeToLiveMinutes * 60_000 - Date.now()
-      : HOLD_RECHECK_MS;
-  return { waitMs: Math.max(1000, Math.min(HOLD_RECHECK_MS, remainingMs)), held: true };
+  const remainingMs = remainingLifetimeMs(p, entry) ?? HOLD_RECHECK_MS;
+  return { waitMs: Math.max(1000, Math.min(HOLD_RECHECK_MS, remainingMs)), mark: "held" };
 }
 
-// The first wait shows "On hold" in the log; later rechecks write nothing.
-async function markHeldOnce(db: DbConnection, registry: Registry, p: JobBase): Promise<void> {
+function remainingLifetimeMs(
+  p: Pick<GateSubject, "queuedAt">,
+  entry: NotificationCatalogEntry | undefined,
+): number | undefined {
+  if (entry === undefined || p.queuedAt === undefined) return undefined;
+  return p.queuedAt + entry.timeToLiveMinutes * 60_000 - Date.now();
+}
+
+// Notices and marketing wait for the end of the person's quiet hours; alarms, security messages,
+// critical priority and the bell do not. A job that cannot wait sends at once, so the message is never lost.
+async function quietHoursGate(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  recipientId: string,
+  entry: NotificationCatalogEntry,
+  canWait: boolean,
+  tenantZone: () => string,
+): Promise<SendGate> {
+  if (!canWait || p.channelName === IN_APP_CHANNEL_NAME || p.priority === "critical") {
+    return undefined;
+  }
+  if (entry.kind !== "notice" && entry.kind !== "marketing") return undefined;
+  const own = await readQuietHours(systemTenantReadRunner(db), recipientId);
+  if (own === undefined) return undefined;
+  const zone = await quietHoursZone(db, registry, recipientId, tenantZone);
+  const now = Temporal.Instant.fromEpochMilliseconds(Date.now());
+  const quietMs = quietHoursRemainingMs(now, zone, own.quietHours);
+  if (quietMs === undefined) return undefined;
+  const remainingMs = remainingLifetimeMs(p, entry) ?? quietMs;
+  // Rechecked like a hold, so a window the person switches off or shortens takes effect.
+  const waitMs = Math.max(1000, Math.min(HOLD_RECHECK_MS, quietMs, remainingMs));
+  return { waitMs, mark: "quiet_hours" };
+}
+
+// The first wait shows its reason in the log; later rechecks write nothing.
+async function markWaitingOnce(
+  db: DbConnection,
+  registry: Registry,
+  p: JobBase,
+  mark: WaitMark,
+): Promise<void> {
   const row = await fetchOne<{ error: string | null }>(db, deliveryAttemptsTable, {
     id: p.deliveryAttemptId,
   });
-  if (row?.error === "held") return;
-  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", "held", null));
+  if (row?.error === mark) return;
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", mark, null));
 }
 
 // Dropped after queueing: the sender took the message back, or the substitution it was copied for ended.
@@ -590,6 +631,7 @@ async function reasonToSkipBeforeSend(
   tenantId: TenantId,
   canWait: boolean,
   extensions: Readonly<Record<string, unknown>>,
+  tenantZone: () => string,
 ): Promise<SendGate> {
   if (await isDeliveryChannelStopped(extensions, tenantId, p.channelName)) {
     return "channel_disabled";
@@ -601,8 +643,9 @@ async function reasonToSkipBeforeSend(
     tenantId,
     userId: p.recipientIsUser === true ? (p.recipientId ?? undefined) : undefined,
     canWait,
-    preference: (entry, userId) =>
-      preferenceGate(p, db, registry, tenantId, userId, entry, canWait),
+    preference: async (entry, userId) =>
+      (await preferenceGate(p, db, registry, tenantId, userId, entry, canWait)) ??
+      quietHoursGate(p, db, registry, userId, entry, canWait, tenantZone),
   });
 }
 
@@ -661,7 +704,7 @@ async function stopAtGate(
   gate: NonNullable<SendGate>,
 ): Promise<JobDeferral | undefined> {
   if (typeof gate === "object") {
-    if (gate.held) await markHeldOnce(db, registry, p);
+    if (gate.mark !== undefined) await markWaitingOnce(db, registry, p, gate.mark);
     return ctx.defer(gate.waitMs);
   }
   await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "skipped", gate, null));
@@ -794,6 +837,7 @@ async function sendStep(
     tenantId,
     ctx.canDefer,
     ctx.services.extensions,
+    () => ctx.tz.tenant,
   );
   const stopped = await stopAtGateOrCollect(p, ctx, db, registry, gate);
   if (stopped !== undefined) return stopped.deferral;

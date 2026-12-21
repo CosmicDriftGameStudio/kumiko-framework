@@ -114,6 +114,8 @@ export {
   deliveryHoldEntity,
   deliveryHoldsTable,
   deliveryProofsTable,
+  deliveryQuietHoursEntity,
+  deliveryQuietHoursTable,
   deliveryWithdrawalsTable,
   notificationAddressBlockEntity,
   notificationAddressBlocksTable,

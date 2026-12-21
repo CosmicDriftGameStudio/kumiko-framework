@@ -12,6 +12,7 @@ export type StoredAttemptState = {
 
 const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set([
   "held",
+  "quiet_hours",
   "collected",
   "collected_into",
 ] satisfies DeliveryErrorCode[]);
