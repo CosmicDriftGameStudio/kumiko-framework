@@ -16,6 +16,8 @@ export type EventSchemaFingerprintResult = {
   readonly fingerprints: EventSchemaFingerprints;
   // Events whose schema has no JSON Schema form: the gate cannot protect them.
   readonly unfingerprintable: readonly string[];
+  // Event name → fingerprints its owner declared compatible (defineEvent compatibleFingerprints).
+  readonly compatible: Readonly<Record<string, readonly string[]>>;
 };
 
 export type UnversionedEventSchemaChange = {
@@ -52,16 +54,21 @@ export function eventSchemaFingerprintsOf(
 ): EventSchemaFingerprintResult {
   const entries: [string, EventSchemaFingerprint][] = [];
   const unfingerprintable: string[] = [];
+  const compatible: Record<string, readonly string[]> = {};
   for (const feature of features) {
     for (const eventDef of Object.values(feature.events)) {
       const fingerprint = fingerprintOf(eventDef.schema);
       if (fingerprint === undefined) unfingerprintable.push(eventDef.name);
       else entries.push([eventDef.name, { version: eventDef.version, fingerprint }]);
+      if (eventDef.compatibleFingerprints !== undefined) {
+        compatible[eventDef.name] = eventDef.compatibleFingerprints;
+      }
     }
   }
   return {
     fingerprints: Object.fromEntries(entries.sort(([a], [b]) => compareByCodepoint(a, b))),
     unfingerprintable,
+    compatible,
   };
 }
 
@@ -69,20 +76,53 @@ export function describeUnfingerprintableEvents(names: readonly string[]): reado
   return names.map((name) => `! event schema not fingerprintable, drift is not checked: ${name}`);
 }
 
-// A snapshot without fingerprints (apps that predate them) or an event it does not know yet passes:
-// the next generate records them.
-export function findUnversionedEventSchemaChanges(
+type CompatibleFingerprints = Readonly<Record<string, readonly string[]>>;
+
+function sameVersionChanges(
   previous: EventSchemaFingerprints | undefined,
   next: EventSchemaFingerprints,
-): readonly UnversionedEventSchemaChange[] {
+): readonly (UnversionedEventSchemaChange & { readonly fingerprint: string })[] {
   if (previous === undefined) return [];
   return Object.entries(next).flatMap(([eventName, current]) => {
     const recorded = previous[eventName];
     if (recorded === undefined) return [];
     const changed =
       recorded.version === current.version && recorded.fingerprint !== current.fingerprint;
-    return changed ? [{ eventName, version: current.version }] : [];
+    return changed
+      ? [{ eventName, version: current.version, fingerprint: current.fingerprint }]
+      : [];
   });
+}
+
+function isDeclaredCompatible(
+  compatible: CompatibleFingerprints,
+  change: { readonly eventName: string; readonly fingerprint: string },
+): boolean {
+  return compatible[change.eventName]?.includes(change.fingerprint) === true;
+}
+
+// A snapshot without fingerprints (apps that predate them) or an event it does not know yet passes:
+// the next generate records them. A change to a fingerprint the event's owner declared compatible
+// passes too.
+export function findUnversionedEventSchemaChanges(
+  previous: EventSchemaFingerprints | undefined,
+  next: EventSchemaFingerprints,
+  compatible: CompatibleFingerprints = {},
+): readonly UnversionedEventSchemaChange[] {
+  return sameVersionChanges(previous, next)
+    .filter((change) => !isDeclaredCompatible(compatible, change))
+    .map(({ eventName, version }) => ({ eventName, version }));
+}
+
+// The changes findUnversionedEventSchemaChanges lets through because the owner declared them compatible.
+export function findVouchedEventSchemaChanges(
+  previous: EventSchemaFingerprints | undefined,
+  next: EventSchemaFingerprints,
+  compatible: CompatibleFingerprints,
+): readonly UnversionedEventSchemaChange[] {
+  return sameVersionChanges(previous, next)
+    .filter((change) => isDeclaredCompatible(compatible, change))
+    .map(({ eventName, version }) => ({ eventName, version }));
 }
 
 export function hasEventSchemaChanges(

@@ -133,6 +133,9 @@ export type EventDef<TPayload = unknown, TName extends string = string> = {
   // need to run before the payload hits consumer code.
   readonly version: number;
   readonly piiFields: EventPiiStance;
+  // Fingerprints of this version that the owner vouches for (stored events still fit); see
+  // defineEvent. Read by the schema drift gate only.
+  readonly compatibleFingerprints?: readonly string[];
 };
 
 // Every append states what it expects of the stream. expectedVersion pins the version the caller's

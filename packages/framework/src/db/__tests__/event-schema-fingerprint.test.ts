@@ -5,6 +5,7 @@ import {
   describeUnfingerprintableEvents,
   eventSchemaFingerprintsOf,
   findUnversionedEventSchemaChanges,
+  findVouchedEventSchemaChanges,
 } from "../event-schema-fingerprint.ts";
 import { generateMigration, snapshotFromMetas } from "../migrate-generator.ts";
 
@@ -78,5 +79,43 @@ describe("event schema fingerprints", () => {
       eventSchemas: fingerprintsFor(z.object({ id: z.string(), count: z.number() })),
     });
     expect(second.unversionedEventSchemaChanges).toEqual([{ eventName: EVENT, version: 1 }]);
+  });
+  describe("fingerprints declared compatible by the event owner", () => {
+    const recorded = fingerprintsFor(z.object({ id: z.string() }));
+    const changed = fingerprintsFor(z.object({ id: z.string(), note: z.string().optional() }));
+    const changedFingerprint = changed[EVENT]?.fingerprint ?? "";
+
+    test("a change to a declared fingerprint is not reported, but listed as vouched", () => {
+      const compatible = { [EVENT]: [changedFingerprint] };
+      expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([]);
+      expect(findVouchedEventSchemaChanges(recorded, changed, compatible)).toEqual([
+        { eventName: EVENT, version: 1 },
+      ]);
+    });
+
+    test("a change to a fingerprint that is not declared is still reported", () => {
+      const compatible = { [EVENT]: ["not-the-new-fingerprint"] };
+      expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([
+        { eventName: EVENT, version: 1 },
+      ]);
+      expect(findVouchedEventSchemaChanges(recorded, changed, compatible)).toEqual([]);
+    });
+
+    test("a declaration only covers its own event", () => {
+      const compatible = { "other:event:thing": [changedFingerprint] };
+      expect(findUnversionedEventSchemaChanges(recorded, changed, compatible)).toEqual([
+        { eventName: EVENT, version: 1 },
+      ]);
+    });
+
+    test("eventSchemaFingerprintsOf collects the declarations of defineEvent", () => {
+      const feature = defineFeature("fp", (r) => {
+        r.defineEvent("thing-happened", z.object({ id: z.string() }), {
+          piiFields: "none",
+          compatibleFingerprints: ["abc"],
+        });
+      });
+      expect(eventSchemaFingerprintsOf([feature]).compatible).toEqual({ [EVENT]: ["abc"] });
+    });
   });
 });

@@ -88,9 +88,13 @@ function checkEventSchemas(
     return true;
   }
   if (features === undefined || prevSnapshot?.eventSchemas === undefined) return true;
-  const { fingerprints, unfingerprintable } = eventSchemaFingerprintsOf(features);
+  const { fingerprints, unfingerprintable, compatible } = eventSchemaFingerprintsOf(features);
   for (const line of describeUnfingerprintableEvents(unfingerprintable)) out.err(line);
-  const changes = findUnversionedEventSchemaChanges(prevSnapshot.eventSchemas, fingerprints);
+  const changes = findUnversionedEventSchemaChanges(
+    prevSnapshot.eventSchemas,
+    fingerprints,
+    compatible,
+  );
   if (changes.length === 0) {
     out.log("  ✓ events: payload schemas match their recorded versions");
     return true;

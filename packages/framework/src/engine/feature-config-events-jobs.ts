@@ -297,6 +297,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
       options: {
         readonly version?: number;
         readonly piiFields: EventPiiStance;
+        readonly compatibleFingerprints?: readonly string[];
         // Step-wise upcast chain for this event, folded in from the former
         // standalone r.eventMigration() call — an event and
         // its schema evolution are one lifecycle, not two registrar
@@ -315,6 +316,9 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         schema,
         piiFields: options?.piiFields,
         ...(options?.version !== undefined ? { version: options.version } : {}),
+        ...(options?.compatibleFingerprints !== undefined
+          ? { compatibleFingerprints: options.compatibleFingerprints }
+          : {}),
       });
       state.events[eventName] = def;
       const piiFieldNames = new Set(
