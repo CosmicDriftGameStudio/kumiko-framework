@@ -261,8 +261,8 @@ function answerInTime(
 /**
  * The session for the stored token, with the user as the server sees it now. A refusal deletes the
  * entries and reports "expired". With a stored device session an expired token is renewed first,
- * and no network, a server error or a server that stays silent opens the app from the stored user; without one these keep the
- * token (the next start tries again) and report "none".
+ * and no network, a server error or a server that stays silent opens the app from the stored user;
+ * without one these keep the token (the next start tries again) and report "none".
  */
 export async function restoreStoredSession(
   storage: NativeSecureStorage,
