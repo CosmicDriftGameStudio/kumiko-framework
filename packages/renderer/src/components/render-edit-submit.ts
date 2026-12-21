@@ -28,9 +28,9 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
 
   // Same discard as the main path: an extension-only save is still a
   // successful submit, so the draft must not survive it.
-  async function submitExtensionsOnly(): Promise<void> {
+  async function submitExtensionsOnly(saveNow: boolean): Promise<void> {
     // skip: an extension section failed, its error banner is showing
-    if (!(await nav.persistExtensions())) return;
+    if (!(await nav.persistExtensions(undefined, saveNow))) return;
     state.extensionDirtyRef.current = false;
     submittedRef.current = true;
     await draftActions.discardDraft();
@@ -151,7 +151,7 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     try {
       const payloadPatch = options?.payloadPatch;
       if (onlyExtensionsChanged(payloadPatch)) {
-        await submitExtensionsOnly();
+        await submitExtensionsOnly(options?.saveNow === true);
         // skip: extension-only save needs no entity write
         return;
       }
@@ -173,6 +173,7 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
         extensionsPersisted = await handleSubmitSuccess(
           result.isNoOp === true,
           createdEntityIdOf(result.data),
+          options?.saveNow === true,
         );
       else applySubmitFailure(result, options);
       // On entity-success-but-extension-failure the extension-error

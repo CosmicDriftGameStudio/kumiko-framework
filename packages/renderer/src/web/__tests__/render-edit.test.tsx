@@ -1296,7 +1296,7 @@ describe("RenderEdit — composed extension save", () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId("render-edit-submit"));
     });
-    expect(submitSpy).toHaveBeenCalledWith({ entityId: "order-99" });
+    expect(submitSpy).toHaveBeenCalledWith({ entityId: "order-99", saveNow: false });
     expect(writeSpy).not.toHaveBeenCalled();
   });
 });

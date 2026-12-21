@@ -32,7 +32,7 @@ import { TestUsers } from "../../seeding/seed-users.ts";
 import { nullBlindIndexesForSubject, subjectRowExistsInTenant } from "../blind-index-cleanup.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
 import { withEsMaintenance } from "../queries/es-maintenance.ts";
-import { asRawClient, fetchOne } from "../query.ts";
+import { asRawClient, fetchOne, selectMany } from "../query.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb } from "../tenant-db.ts";
 
@@ -209,6 +209,74 @@ describe("blind-index lookup (OR-rewrite)", () => {
       email: "legacy@example.com",
     });
     expect(hit?.["id"]).toBe(legacy.data.id);
+  });
+
+  async function createPerson(email: string) {
+    const created = await crud.create({ email }, adminUser, tdb);
+    if (!created.isSuccess) throw new Error("create failed");
+    return created.data.id;
+  }
+
+  async function idsMatching(where: Parameters<typeof selectMany>[2]) {
+    const rows = await selectMany<Record<string, unknown>>(tdb, personTable, where);
+    return rows.map((row) => String(row["id"])).sort();
+  }
+
+  test("selectMany with a list of plaintext emails finds the encrypted rows", async () => {
+    const first = await createPerson("first@example.com");
+    const second = await createPerson("second@example.com");
+    await createPerson("third@example.com");
+    const wanted = ["first@example.com", "second@example.com"];
+    const expected = [String(first), String(second)].sort();
+
+    expect(await idsMatching({ email: { in: wanted } })).toEqual(expected);
+    expect(await idsMatching({ email: wanted })).toEqual(expected);
+  });
+
+  test("a list matches encrypted and plaintext legacy rows together", async () => {
+    resetPiiSubjectKmsForTests();
+    resetBlindIndexKeyForTests();
+    const legacy = await createPerson("legacy@example.com");
+    configurePiiSubjectKms(kms);
+    configureBlindIndexKey(TEST_KEY_B64);
+    const encrypted = await createPerson("new@example.com");
+
+    expect(await idsMatching({ email: ["legacy@example.com", "new@example.com"] })).toEqual(
+      [String(legacy), String(encrypted)].sort(),
+    );
+  });
+
+  async function seedLegacyAndEncrypted() {
+    resetPiiSubjectKmsForTests();
+    resetBlindIndexKeyForTests();
+    const legacy = await createPerson("legacy@example.com");
+    configurePiiSubjectKms(kms);
+    configureBlindIndexKey(TEST_KEY_B64);
+    const excluded = await createPerson("excluded@example.com");
+    const kept = await createPerson("kept@example.com");
+    return { legacy: String(legacy), excluded: String(excluded), kept: String(kept) };
+  }
+
+  test("ne leaves out the encrypted row with that email and keeps legacy rows", async () => {
+    const ids = await seedLegacyAndEncrypted();
+
+    expect(await idsMatching({ email: { ne: "excluded@example.com" } })).toEqual(
+      [ids.legacy, ids.kept].sort(),
+    );
+    expect(await idsMatching({ email: { ne: "legacy@example.com" } })).toEqual(
+      [ids.excluded, ids.kept].sort(),
+    );
+  });
+
+  test("notIn leaves out the encrypted rows with those emails and keeps legacy rows", async () => {
+    const ids = await seedLegacyAndEncrypted();
+
+    expect(await idsMatching({ email: { notIn: ["excluded@example.com"] } })).toEqual(
+      [ids.legacy, ids.kept].sort(),
+    );
+    expect(
+      await idsMatching({ email: { notIn: ["legacy@example.com", "excluded@example.com"] } }),
+    ).toEqual([ids.kept]);
   });
 
   test("list filter eq matches the encrypted row and strips bidx", async () => {

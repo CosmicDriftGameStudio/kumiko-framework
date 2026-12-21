@@ -44,6 +44,7 @@ function failureCodeOf(failure: WhatsappSendFailure): DeliveryErrorCode {
     case "timeout":
       return failure.code;
     case "unreachable":
+    case "connection_lost":
       return "network_error";
     case "invalid_response":
       return "unexpected_response";
@@ -67,7 +68,9 @@ function isThrottled(sent: WhatsappSendFailure): boolean {
 
 // Meta server errors may pass on the next try; other rejections will not.
 function isTransientFailure(sent: WhatsappSendFailure): boolean {
-  if (sent.code === "timeout" || sent.code === "unreachable") return true;
+  if (sent.code === "timeout" || sent.code === "unreachable" || sent.code === "connection_lost") {
+    return true;
+  }
   return sent.code === "rejected" && sent.httpStatus >= 500;
 }
 

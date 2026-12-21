@@ -515,7 +515,7 @@ describe("RenderEdit — gated fields", () => {
     fireEvent.change(input("name"), { target: { value: "Owner GmbH" } });
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
 
-    await waitFor(() => expect(customFieldSubmits).toEqual([{ entityId: "c1" }]));
+    await waitFor(() => expect(customFieldSubmits).toEqual([{ entityId: "c1", saveNow: false }]));
     expect(writes.filter((w) => w.type === UPDATE)).toHaveLength(1);
     expect(writes.filter((w) => w.type === REQUEST_CHANGE)).toEqual([]);
   });
@@ -530,7 +530,7 @@ describe("RenderEdit — gated fields", () => {
     fireEvent.click(rtlScreen.getByTestId("custom-fields-touch"));
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
 
-    await waitFor(() => expect(customFieldSubmits).toEqual([{ entityId: "c1" }]));
+    await waitFor(() => expect(customFieldSubmits).toEqual([{ entityId: "c1", saveNow: false }]));
     expect(writes.filter((w) => w.type === UPDATE)).toEqual([]);
   });
 

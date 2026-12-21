@@ -395,7 +395,7 @@ describe("NotesSection — inside a form with one Save", () => {
     await waitFor(() => expect(latest()?.dirty).toBe(true));
     expect(hasUnsavedInput()).toBe(true);
 
-    const saved = await act(() => latest()?.handler({ entityId: "contact-1" }));
+    const saved = await act(() => latest()?.handler({ entityId: "contact-1", saveNow: false }));
     expect(saved).toEqual({ isSuccess: true });
     expect(writes).toEqual([
       {
@@ -412,7 +412,7 @@ describe("NotesSection — inside a form with one Save", () => {
     await waitFor(() => view.getByTestId("notes-section-new"));
 
     expect(latest()?.dirty).toBe(false);
-    const saved = await act(() => latest()?.handler({ entityId: "contact-1" }));
+    const saved = await act(() => latest()?.handler({ entityId: "contact-1", saveNow: false }));
     expect(saved).toEqual({ isSuccess: true });
     expect(writes).toEqual([]);
   });
