@@ -182,6 +182,22 @@ export function headerFieldKeysOf(
   return keys;
 }
 
+/** A row the header only repeats in text: the row can call, mail or open its record, the header part cannot unless it is a link. */
+export function rowActsBeyondHeader(
+  field: EditFieldViewModel,
+  header: ProjectionDetailScreenWithTarget["header"],
+): boolean {
+  const acts =
+    fieldContactHref(field) !== undefined ||
+    (field.type === "reference" && field.refEntity !== undefined);
+  if (!acts) return false;
+  const subtitle = header?.subtitle;
+  if (subtitle === undefined || typeof subtitle === "string") return true;
+  return !subtitle.some(
+    (part) => typeof part !== "string" && part.field === field.field && part.navigate !== undefined,
+  );
+}
+
 export function recordTitleOf(
   screen: ProjectionDetailScreenWithTarget,
   record: Record_,

@@ -50,7 +50,13 @@ const cellStyles = createThemedStyles((colors) => {
       paddingHorizontal: ROW_CONTENT_INSET,
       paddingVertical: 8,
     },
-    valueLabel: { fontSize: 17, color: colors.foreground, ...font },
+    valueLabel: {
+      flexShrink: 1,
+      maxWidth: "60%",
+      fontSize: 17,
+      color: colors.foreground,
+      ...font,
+    },
     valueText: {
       flex: 1,
       textAlign: "right",
@@ -150,7 +156,12 @@ const cellStyles = createThemedStyles((colors) => {
 });
 
 /** Tells a cell whether a rule stands above it; the group sets it, so a cell never draws its own style. */
-const RuledContext = createContext(false);
+// Undefined outside a group, so a row can tell "first in a group" from "on its own".
+const RuledContext = createContext<boolean | undefined>(undefined);
+
+function useRuledInGroup(): boolean {
+  return useContext(RuledContext) ?? false;
+}
 
 /** A group of cells on the grouped background: rounded and inset on iPhone, a plain list on Android. The title stands above, the footer below. */
 export function NativeGroup({
@@ -232,7 +243,7 @@ export function NativeCell({
   testID,
 }: NativeCellProps): ReactNode {
   const styles = useThemedStyles(homeStyles);
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   const figure = value ?? (count === undefined ? undefined : String(count));
   const leading = symbol === undefined ? undefined : <CellLeading symbol={symbol} tone={tone} />;
   return (
@@ -271,7 +282,7 @@ export function NativeValueCell({
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   return (
     <View
       accessible
@@ -305,7 +316,7 @@ export function NativeButtonCell({
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   const theme = useNativeTheme();
   const leading =
     symbol === undefined ? undefined : (
@@ -362,7 +373,7 @@ export function NativeTextCell({
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
   const theme = useNativeTheme();
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   return (
     <View>
       {ruled ? <RowRule /> : null}
@@ -406,7 +417,7 @@ export function NativeSwitchCell({
   readonly disabled?: boolean;
   readonly testID?: string;
 }): ReactNode {
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   return (
     <SwitchRow
       testID={testID ?? `switch-cell-${title}`}
@@ -440,7 +451,7 @@ export function NativeParagraphCell({
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   const reported = useRef<boolean | undefined>(undefined);
   // iOS counts only the lines inside the clamp, so the full count comes from an invisible copy without a limit.
   const reportTruncation = (event: TextLayoutEvent): void => {
@@ -521,7 +532,7 @@ export function NativeStatusCell({
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
   const theme = useNativeTheme();
-  const ruled = useContext(RuledContext);
+  const ruled = useRuledInGroup();
   return (
     <View testID={testID ?? `status-cell-${tone}`} style={styles.statusCell}>
       {ruled ? <RowRule /> : null}
@@ -561,7 +572,7 @@ export type NativeMailRowProps = {
   readonly urgent?: string;
   /** A warning mark after the title; the text is what screen readers say for it. */
   readonly flag?: string;
-  /** No rule above the first row. */
+  /** No rule above the first row. Default: the place in a `NativeGroup`, else a rule. */
   readonly ruled?: boolean;
   readonly onPress: () => void;
   readonly swipeActions?: readonly NativeSwipeAction[];
@@ -605,7 +616,7 @@ export function NativeMailRow({
   preview,
   urgent,
   flag,
-  ruled = true,
+  ruled,
   onPress,
   swipeActions = [],
   menuActions = [],
@@ -613,6 +624,8 @@ export function NativeMailRow({
 }: NativeMailRowProps): ReactNode {
   const styles = useThemedStyles(cellStyles);
   const theme = useNativeTheme();
+  const ruledInGroup = useContext(RuledContext);
+  const showsRule = ruled ?? ruledInGroup ?? true;
   const hasLead = avatarText !== undefined || symbol !== undefined;
   const spoken = [urgent, flag, title, time, subject, preview].filter(
     (part): part is string => part !== undefined && part !== "",
@@ -627,7 +640,7 @@ export function NativeMailRow({
           onPress={onPress}
           style={styles.mailRow}
         >
-          {ruled ? <RowRule inset={hasLead ? MAIL_TEXT_INSET : ROW_CONTENT_INSET} /> : null}
+          {showsRule ? <RowRule inset={hasLead ? MAIL_TEXT_INSET : ROW_CONTENT_INSET} /> : null}
           {avatarText !== undefined ? (
             <View aria-hidden style={styles.avatar}>
               <Text style={styles.avatarText}>{avatarText}</Text>

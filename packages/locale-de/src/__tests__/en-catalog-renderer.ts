@@ -462,6 +462,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
     "No connection to the server. It will be sent as soon as the network is back.",
   "kumiko.native.outbox.error.serverUnavailable":
     "The server is not answering. Trying again shortly.",
+  "kumiko.native.outbox.error.gaveUp":
+    "The server did not answer several times. Please send it again.",
   "kumiko.native.outbox.sendAgain": "Send again",
   "kumiko.list.selection.start": "Select",
   "kumiko.native.home.inWeb": "On the web",

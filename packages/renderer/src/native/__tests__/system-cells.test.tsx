@@ -127,6 +127,15 @@ describe("NativeGroup", () => {
   });
 });
 
+describe("NativeValueCell layout", () => {
+  test("a long label shrinks and leaves room for the value", () => {
+    render(<NativeValueCell label="A very long label" value="3" />);
+    const label = getComputedStyle(screen.getByText("A very long label"));
+    expect(label.flexShrink).toBe("1");
+    expect(label.maxWidth).toBe("60%");
+  });
+});
+
 describe("NativeCell", () => {
   test("runs onPress on a tap and names the count next to the title", async () => {
     const onPress = mock(() => {});
@@ -289,6 +298,25 @@ describe("NativeMailRow", () => {
     const preview = clampOf(`Vorschau ${long}`.trim());
     expect(preview).toContain("WebkitBoxOrient");
     expect(preview).not.toContain("r-whiteSpace");
+  });
+
+  test("the first mail row of a group has no rule, the next one and a lone row do", () => {
+    const row = (title: string) => (
+      <NativeMailRow title={title} time="21:52" subject="s" preview="p" onPress={noop} />
+    );
+    render(
+      <>
+        <NativeGroup>
+          {row("Eins")}
+          {row("Zwei")}
+        </NativeGroup>
+        {row("Drei")}
+      </>,
+    );
+    const childCount = (title: string): number =>
+      screen.getByTestId(`mail-row-${title}`).children.length;
+    expect(childCount("Zwei")).toBe(childCount("Eins") + 1);
+    expect(childCount("Drei")).toBe(childCount("Zwei"));
   });
 
   test("a symbol stands in for the avatar, and an avatar text wins over it", () => {

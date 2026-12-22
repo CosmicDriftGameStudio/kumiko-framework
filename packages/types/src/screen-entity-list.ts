@@ -108,7 +108,7 @@ export type ListColumnSpec =
       readonly cardTime?: true;
       /** Marks the column that names a person: iPhone rows draw its initials as a round monogram avatar (like Contacts). Without it a row draws no avatar. */
       readonly cardAvatar?: true;
-      /** Marks the column whose value picks the row's symbol: the map gives a symbol key per value (e.g. `{ iOS: "iphone" }`). iPhone rows draw it grey left of the title, like the device list in Settings; the column itself stays out of the row's lines. A value the map does not know draws no symbol. */
+      /** Marks the column whose value picks the row's symbol: the map gives a symbol key per value (e.g. `{ iOS: "iphone" }`). iPhone rows draw it grey left of the title, like the device list in Settings; where the symbol is drawn, the column's text stays out of the row's lines. A value the map does not know draws no symbol and reads as text, as in every other look. */
       readonly cardSymbol?: Readonly<Record<string, string>>;
       /** Timestamp or relativeTime column: a value older than this many days shows the date only, without the time. */
       readonly dateOnlyAfterDays?: number;

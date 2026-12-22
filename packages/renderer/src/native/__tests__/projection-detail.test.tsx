@@ -1095,6 +1095,27 @@ describe("NativeProjectionDetail in the iPhone system look", () => {
     screen.getByText("What we hold");
   });
 
+  test("an email the header only repeats as text keeps its row with the mail link, plain text does not", async () => {
+    setPlatformOs("ios");
+    const repeated: ProjectionDetailScreenDefinition = {
+      ...recordScreen,
+      header: { title: "name", subtitle: [{ field: "email" }, { field: "company" }] },
+      layout: {
+        sections: [{ title: "Contact", fields: [{ field: "email", format: "email" }, "company"] }],
+      },
+    };
+    render(
+      inNativeDetail(
+        newCalls(),
+        <NativeProjectionDetail schema={schema} screen={repeated} entityId="c-1" />,
+      ),
+    );
+    const row = await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+    expect(row.getAttribute("role")).toBe("link");
+    expect(row.textContent).toContain("ada@example.com");
+    expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
+  });
+
   test("a field a metric tile already shows is left out, and its group goes with it", async () => {
     setPlatformOs("ios");
     const withMetric: ProjectionDetailScreenDefinition = {

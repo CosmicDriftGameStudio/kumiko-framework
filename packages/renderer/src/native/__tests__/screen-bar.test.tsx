@@ -77,6 +77,11 @@ function Searching({ tag, typed }: { readonly tag: string; readonly typed: strin
   return null;
 }
 
+function InlineOnly(): ReactNode {
+  useScreenBar({ titleMode: "inline" });
+  return null;
+}
+
 describe("useScreenBar", () => {
   test("sets the title, the locked confirm button and the menu as the last button", () => {
     const seen = newSeen();
@@ -105,6 +110,28 @@ describe("useScreenBar", () => {
     expect(seen.largeTitle).toBe(0);
     cleanup();
     expect(() => render(<Inline />)).not.toThrow();
+  });
+
+  test("inline without an own title keeps the known title small, without a known one nothing happens", () => {
+    const titles: unknown[] = [];
+    const control = {
+      setSpec: () => {},
+      enableLargeTitle: () => {},
+      setTitle: (title: string, look?: "small") => titles.push({ title, look }),
+    };
+    render(
+      <ScreenHeaderContext value={control}>
+        <InlineOnly />
+      </ScreenHeaderContext>,
+    );
+    expect(titles).toEqual([]);
+    cleanup();
+    render(
+      <ScreenHeaderContext value={{ ...control, title: "Inbox" }}>
+        <InlineOnly />
+      </ScreenHeaderContext>,
+    );
+    expect(titles).toEqual([{ title: "Inbox", look: "small" }]);
   });
 
   test("the large title is on before passive effects run, i.e. before the first paint", () => {

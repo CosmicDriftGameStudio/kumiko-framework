@@ -1367,6 +1367,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Nessuna connessione al server. Verrà inviato appena la rete torna disponibile.",
   "kumiko.native.outbox.error.serverUnavailable":
     "Il server non risponde. Nuovo tentativo a breve.",
+  "kumiko.native.outbox.error.gaveUp": "Per più volte il server non ha risposto. Invia di nuovo.",
   "kumiko.native.outbox.sendAgain": "Invia di nuovo",
   "kumiko.list.selection.start": "Seleziona",
   "kumiko.native.signIn.rateLimitedRetry": "Troppi tentativi. Riprova tra {seconds} secondi.",

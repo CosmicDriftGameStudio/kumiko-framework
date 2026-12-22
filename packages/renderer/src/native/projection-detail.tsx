@@ -33,6 +33,7 @@ import {
   isEmptyField,
   MetricsGroup,
   recordTitleOf,
+  rowActsBeyondHeader,
   ScreenDescription,
   type SectionRowModel,
   SectionRows,
@@ -144,7 +145,8 @@ function shownGroupsOf(
             ...group,
             fields: group.fields.filter(
               (field) =>
-                !duplicates.has(field.field) && !isEmptyField(field, model.locale, model.translate),
+                (!duplicates.has(field.field) || rowActsBeyondHeader(field, model.screen.header)) &&
+                !isEmptyField(field, model.locale, model.translate),
             ),
           },
     )
