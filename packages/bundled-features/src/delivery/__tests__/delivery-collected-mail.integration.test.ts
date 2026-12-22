@@ -503,6 +503,27 @@ describe("the re-check before the mail", () => {
     }, "preference_disabled");
   });
 
+  test("two types of one person are each judged by their own setting", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Kept line" });
+    await queueItem(userId, { title: "Dropped line", type: REPORT });
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType: REPORT, channel: "email", mode: "never" },
+      createTestUser({ id: userId, tenantId }),
+    );
+    transport.sent.length = 0;
+
+    await runCollection();
+
+    const mails = JSON.stringify(mailsTo(userId));
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(mails).toContain("Kept line");
+    expect(mails).not.toContain("Dropped line");
+    const [dropped] = await attemptsOf(userId, REPORT);
+    expect(`${dropped?.status}:${dropped?.error}`).toBe("skipped:preference_disabled");
+  });
+
   test("expired while waiting: not in the mail", async () => {
     const userId = await member();
     await queueItem(userId);

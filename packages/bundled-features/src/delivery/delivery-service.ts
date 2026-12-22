@@ -62,7 +62,7 @@ import {
   withIdempotencyKey,
 } from "./delivery-run.ts";
 import type { DeliveryServiceOptions } from "./delivery-service-options.ts";
-import { assertSubjectKey } from "./delivery-withdrawal.ts";
+import { assertSubjectKey, wasWithdrawn } from "./delivery-withdrawal.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import { killSwitchVerdictOf } from "./kill-switch.ts";
 import { createMailLinks } from "./mail-links.ts";
@@ -255,6 +255,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ...(run.subjectKey !== undefined && { subjectKey: run.subjectKey }),
           // Every type: a hold released with "discard" drops by queue time, catalog entry or not.
           queuedAt: Date.now(),
+          notifiedAt: run.notifiedAtEpochMs,
           // The collected mail has no catalog entry, yet its send job re-checks the person too.
           ...(recipientIsUser === true &&
             (catalogEntryOf(registry, notificationType) !== undefined ||
@@ -300,6 +301,18 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       notificationType,
       priority,
     } = args;
+    if (
+      run.subjectKey !== undefined &&
+      (await wasWithdrawn(run.db, tenantId, run.subjectKey, run.notifiedAtEpochMs))
+    ) {
+      await logSkip(
+        run,
+        { tenantId, notificationType, channel: channel.name, recipientId, priority },
+        "withdrawn",
+      );
+      // skip: taken back while the call was still fanning out
+      return;
+    }
     // Inline (inApp), no job runner, or no address cipher: render and send synchronously so no
     // plaintext address lands in a job payload.
     // Chosen before the send: a mail carries it as a header and the log row is written under it.
@@ -469,8 +482,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     return killSwitchVerdictOf(isChannelKilled, run.killSwitchVerdicts, tenantId, channelName);
   }
 
-  // Catalog channel list, kill switch, then the user's preference, then the rate limit — the order
-  // deliverToUser reports skips in. The rate limit consumes a token, so each recipient/channel pair is evaluated once.
+  // Catalog channel list, kill switch, then the user's preference — the order deliverToUser reports
+  // skips in.
   async function evaluateChannelGate(
     run: NotifyRun,
     preferences: PreferencesByUser,
@@ -510,18 +523,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
               channelName,
               priority,
             );
-    if (verdict !== "open") return verdict;
-    // Per recipient and channel on purpose: every call consumes a rate-limit token.
-    if (!(await withinRateLimit(tenantId, channelName, notificationType, priority))) {
-      return "rate_limited";
-    }
-    return "open";
+    return verdict;
   }
 
   // Resolves every user's channel addresses up front so the opt-out lookup can
   // cover them all at once. A resolve that throws stays out of the address map:
   // the delivery loop resolves it again and reports channel_error as before.
-  // Channels that are gated (kill switch, preferences, rate limit) are never resolved
+  // Channels that are gated (kill switch, preferences) are never resolved
   // here: resolve may have side effects and deliverToUser skips those channels. The
   // gate verdict is kept so deliverToUser does not query it a second time.
   async function prefetchRecipients(
@@ -559,6 +567,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         log: logError,
         notifyCallId: run.callId,
         subjectKey: run.subjectKey,
+        notifiedAtEpochMs: run.notifiedAtEpochMs,
         platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
       },
     );
@@ -692,6 +701,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         log: logError,
         notifyCallId: run.callId,
         subjectKey: run.subjectKey,
+        notifiedAtEpochMs: run.notifiedAtEpochMs,
         platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
       },
     );
@@ -766,6 +776,12 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           continue;
         }
 
+        // Consumes a token, so it comes last: only a message that can go out counts.
+        if (!(await withinRateLimit(tenantId, channel.name, notificationType, priority))) {
+          await logSkip(run, skip, "rate_limited");
+          continue;
+        }
+
         await deliverRenderedToUser({
           run,
           channel,
@@ -818,6 +834,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         log: logError,
         notifyCallId: run.callId,
         subjectKey: run.subjectKey,
+        notifiedAtEpochMs: run.notifiedAtEpochMs,
         platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
       },
     );
@@ -1078,6 +1095,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         jobIdempotencyKey: jobIdempotencyKeyFor(channels, idempotencyKey, route),
         idempotencyKey,
         callId: crypto.randomUUID(),
+        notifiedAtEpochMs: Date.now(),
         subjectKey,
         ...targetOf(options.data),
         filesForTenant:

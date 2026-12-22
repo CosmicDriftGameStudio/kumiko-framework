@@ -178,10 +178,12 @@ export function buildChannelContext(
     readonly log?: Pick<Logger, "warn"> | undefined;
     readonly notifyCallId?: string | undefined;
     readonly subjectKey?: string | undefined;
+    readonly notifiedAtEpochMs?: number | undefined;
     readonly platformConfig?: ConfigAccessor | undefined;
   } = {},
 ): ChannelContext {
   const { filesForTenant, idempotencyKey, log, notifyCallId, subjectKey, platformConfig } = options;
+  const { notifiedAtEpochMs } = options;
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
     registry,
@@ -192,6 +194,7 @@ export function buildChannelContext(
     ...(idempotencyKey !== undefined && { idempotencyKey }),
     ...(notifyCallId !== undefined && { notifyCallId }),
     ...(subjectKey !== undefined && { subjectKey }),
+    ...(notifiedAtEpochMs !== undefined && { notifiedAtEpochMs }),
     ...(log !== undefined && { log }),
     renderMail: createTemplateMailRenderer(db, registry, tenantId, tenantConfig, platformConfig),
     ...(filesForTenant !== undefined && {

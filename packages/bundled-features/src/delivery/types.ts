@@ -55,6 +55,8 @@ export type ChannelContext = {
   readonly subjectKey?: string | undefined;
   // When a queued message was queued; its time to live counts from here, not from the send.
   readonly queuedAtEpochMs?: number | undefined;
+  // When notify() was called; a withdrawal from then on also covers this message.
+  readonly notifiedAtEpochMs?: number | undefined;
   // The attempt this send is logged under; a mail channel stamps it on the message so a provider report finds it again.
   readonly deliveryAttemptId?: string | undefined;
   // Lets a channel report a failure it handles itself without failing the whole delivery.

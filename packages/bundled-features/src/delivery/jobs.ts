@@ -50,7 +50,8 @@ import {
   deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
-import { selectPoliciesOfMember } from "./db/queries/policies.ts";
+import { type NotificationPolicyRow, selectPoliciesOfMember } from "./db/queries/policies.ts";
+import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import { appHasInbox, collectChannels } from "./delivery-channels.ts";
 import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
 import { subjectKeySchema, wasWithdrawn } from "./delivery-withdrawal.ts";
@@ -113,6 +114,8 @@ const jobBaseSchema = z.object({
   subjectKey: subjectKeySchema.optional(),
   // Set only for notifications with a catalog entry; older payloads carry neither and skip the re-check.
   queuedAt: z.number().optional(),
+  // When notify() was called, the point a withdrawal is measured from; older payloads carry none.
+  notifiedAt: z.number().optional(),
   recipientIsUser: z.boolean().optional(),
 });
 
@@ -405,6 +408,7 @@ type GateSubject = Pick<
   | "notificationType"
   | "channelName"
   | "queuedAt"
+  | "notifiedAt"
   | "subjectKey"
   | "deliveryAttemptId"
   | "recipientId"
@@ -427,7 +431,7 @@ export async function wasReadInApp(
   return read === true;
 }
 
-async function recipientBlockReason(
+export async function recipientBlockReason(
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
@@ -452,6 +456,27 @@ async function recipientBlockReason(
   return "not_a_member";
 }
 
+export function deliveryModeFrom(
+  p: Pick<JobBase, "notificationType" | "channelName" | "priority">,
+  registry: Registry,
+  entry: NotificationCatalogEntry,
+  stored: {
+    readonly rows: readonly NotificationPreferenceRow[];
+    readonly policies: readonly NotificationPolicyRow[];
+  },
+): DeliveryMode {
+  return catalogDeliveryMode({
+    entry,
+    rows: stored.rows,
+    policies: stored.policies,
+    names: notificationTypeNames(registry, p.notificationType),
+    channelName: p.channelName,
+    priority: p.priority,
+    collectedHours: collectedMailHoursOf(registry),
+    hasInbox: appHasInbox(registry),
+  });
+}
+
 export async function deliveryModeNow(
   p: Pick<JobBase, "notificationType" | "channelName" | "priority">,
   db: DbConnection,
@@ -460,22 +485,15 @@ export async function deliveryModeNow(
   recipientId: string,
   entry: NotificationCatalogEntry,
 ): Promise<DeliveryMode> {
-  const names = notificationTypeNames(registry, p.notificationType);
   const byUser = await loadPreferencesByUser(
     db,
     tenantId,
     [recipientId],
-    preferenceTypeNamesFor(names, entry),
+    preferenceTypeNamesFor(notificationTypeNames(registry, p.notificationType), entry),
   );
-  return catalogDeliveryMode({
-    entry,
+  return deliveryModeFrom(p, registry, entry, {
     rows: byUser.get(recipientId) ?? [],
     policies: await selectPoliciesOfMember(db, tenantId, recipientId),
-    names,
-    channelName: p.channelName,
-    priority: p.priority,
-    collectedHours: collectedMailHoursOf(registry),
-    hasInbox: appHasInbox(registry),
   });
 }
 
@@ -583,7 +601,8 @@ async function isWithdrawn(
   entry: ReturnType<typeof catalogEntryOf>,
 ): Promise<boolean> {
   if (p.queuedAt === undefined) return false;
-  if (p.subjectKey !== undefined && (await wasWithdrawn(db, tenantId, p.subjectKey, p.queuedAt))) {
+  const notifiedAt = p.notifiedAt ?? p.queuedAt;
+  if (p.subjectKey !== undefined && (await wasWithdrawn(db, tenantId, p.subjectKey, notifiedAt))) {
     return true;
   }
   return (
@@ -601,6 +620,11 @@ export async function judgeBeforeSend<TVerdict>(args: {
   readonly userId: string | undefined;
   readonly canWait: boolean;
   readonly preference: (entry: NotificationCatalogEntry, userId: string) => Promise<TVerdict>;
+  // A caller judging many messages of one person passes a memoized lookup.
+  readonly blockReason?: (
+    entry: NotificationCatalogEntry | undefined,
+    userId: string,
+  ) => Promise<SendSkipReason | undefined>;
 }): Promise<SendGate | TVerdict> {
   const { subject, db, registry, tenantId, userId, canWait } = args;
   const entry = catalogEntryOf(registry, subject.notificationType);
@@ -617,7 +641,8 @@ export async function judgeBeforeSend<TVerdict>(args: {
   }
   // skip: no user recipient (route address) or payload from before the re-check
   if (userId === undefined) return undefined;
-  const blocked = await recipientBlockReason(db, registry, tenantId, userId, entry);
+  const blocked = await (args.blockReason?.(entry, userId) ??
+    recipientBlockReason(db, registry, tenantId, userId, entry));
   if (blocked !== undefined || entry === undefined) return blocked;
   return args.preference(entry, userId);
 }

@@ -9,6 +9,7 @@ import {
   type DeliveryErrorCode,
   type FeatureRegistrar,
   type JobContext,
+  type NotificationCatalogEntry,
   type NotificationLocalizedTemplate,
   type NotificationTemplateContext,
   type NotifyDelivery,
@@ -27,6 +28,7 @@ import {
   resolveMailLocale,
 } from "@cosmicdrift/kumiko-framework/i18n";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
@@ -37,12 +39,14 @@ import {
   deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
+import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { isHeldNow } from "./delivery-hold.ts";
 import { type DeliveryJobContent, openJobContent } from "./job-content-seal.ts";
 import {
-  deliveryModeNow,
+  deliveryModeFrom,
   entryFor,
   judgeBeforeSend,
+  recipientBlockReason,
   requireTenantScopedDeps,
   type SendSkipReason,
   settleCollectedItems,
@@ -51,9 +55,11 @@ import {
 import { isDeliveryChannelStopped } from "./kill-switch.ts";
 import { SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY } from "./mail-footer-note.ts";
 import { hasUserFeature } from "./member-settings-data.ts";
-import { catalogEntryOf } from "./notification-catalog.ts";
+import { catalogEntryOf, overridesOptOut, preferenceTypeNamesFor } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
 import { linkSourceOf, type NotificationLinkFor, notificationLinkOf } from "./notification-link.ts";
+import { loadPreferencesByUser } from "./notification-preference-gate.ts";
+import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { readOwnEmail } from "./own-address.ts";
 import { SealedPayloadInvalidError } from "./parse-sealed-payload.ts";
 import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
@@ -206,12 +212,75 @@ export function nextCollectionTime(
   return earliest.toInstant();
 }
 
+type PersonLookups = {
+  readonly blockReason: (
+    entry: NotificationCatalogEntry | undefined,
+  ) => Promise<SendSkipReason | undefined>;
+  readonly modeOf: (
+    row: CollectedItemRow,
+    entry: NotificationCatalogEntry,
+  ) => Promise<DeliveryMode>;
+};
+
+// Loaded once per person and run: every line of the mail asks the same questions.
+function personLookups(
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  recipientId: string,
+  rows: readonly CollectedItemRow[],
+): PersonLookups {
+  const namesOf = (notificationType: string) =>
+    preferenceTypeNamesFor(
+      notificationTypeNames(registry, notificationType),
+      catalogEntryOf(registry, notificationType),
+    );
+  const blockReasons = new Map<boolean, Promise<SendSkipReason | undefined>>();
+  let preferences: ReturnType<typeof loadPreferencesByUser> | undefined;
+  let policies: ReturnType<typeof selectPoliciesOfMember> | undefined;
+  return {
+    blockReason(entry) {
+      const ignoresOptOut = entry !== undefined && overridesOptOut(entry);
+      const known = blockReasons.get(ignoresOptOut);
+      if (known !== undefined) return known;
+      const reason = recipientBlockReason(db, registry, tenantId, recipientId, entry);
+      blockReasons.set(ignoresOptOut, reason);
+      return reason;
+    },
+    async modeOf(row, entry) {
+      preferences ??= loadPreferencesByUser(
+        db,
+        tenantId,
+        [recipientId],
+        [...new Set(rows.flatMap((each) => namesOf(each.notificationType)))],
+      );
+      policies ??= selectPoliciesOfMember(db, tenantId, recipientId);
+      const names = new Set<string>(namesOf(row.notificationType));
+      const own = (await preferences).get(recipientId) ?? [];
+      return deliveryModeFrom(
+        {
+          notificationType: row.notificationType,
+          channelName: EMAIL_CHANNEL_NAME,
+          priority: row.priority,
+        },
+        registry,
+        entry,
+        {
+          rows: own.filter((preference) => names.has(preference.notificationType)),
+          policies: await policies,
+        },
+      );
+    },
+  };
+}
+
 // The same checks as before a single send; the reason is what the log then shows.
 async function skipReasonNow(
   row: CollectedItemRow,
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
+  lookups: PersonLookups,
 ): Promise<SendSkipReason | typeof STILL_HELD | undefined> {
   // A type that left the catalog cannot be judged any more; it counts as expired, not as sendable.
   if (catalogEntryOf(registry, row.notificationType) === undefined) return "expired";
@@ -229,19 +298,9 @@ async function skipReasonNow(
     tenantId,
     userId: row.recipientId,
     canWait: true,
+    blockReason: (entry) => lookups.blockReason(entry),
     preference: async (entry, userId) => {
-      const mode = await deliveryModeNow(
-        {
-          notificationType: row.notificationType,
-          channelName: EMAIL_CHANNEL_NAME,
-          priority: row.priority,
-        },
-        db,
-        registry,
-        tenantId,
-        userId,
-        entry,
-      );
+      const mode = await lookups.modeOf(row, entry);
       if (mode === "never") return "preference_disabled";
       const notifyCallId = row.notifyCallId ?? undefined;
       const read = await wasReadInApp(db, registry, { notifyCallId }, tenantId, userId);
@@ -320,6 +379,7 @@ type MailBasics = {
   readonly context: NotificationTemplateContext;
   readonly locale: string;
   readonly labelOf: (type: string) => string;
+  readonly lookups: PersonLookups;
 };
 
 const CONTENT_BROKEN = "content_broken";
@@ -406,7 +466,7 @@ async function openForMail(
     await removeItem(db, row);
     return undefined;
   };
-  const reason = await skipReasonNow(row, db, registry, tenantId);
+  const reason = await skipReasonNow(row, db, registry, tenantId, basics.lookups);
   if (reason === STILL_HELD) return undefined;
   if (reason !== undefined) return end("skipped", reason);
   const content = await openItem(collection, row);
@@ -474,6 +534,7 @@ async function collectForRecipient(
     context,
     locale: hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en",
     labelOf: createNotificationLabeller(registry, context.locale),
+    lookups: personLookups(db, registry, collection.tenantId, recipientId, rows),
   };
 
   // Rows tied to a mail stay until that mail is known to be out.

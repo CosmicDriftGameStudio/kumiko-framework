@@ -77,6 +77,7 @@ export type { DeliveryServiceOptions } from "./delivery-service-options.ts";
 export {
   BROADCAST_SUBJECT_PREFIX,
   recordWithdrawal,
+  wasWithdrawn,
 } from "./delivery-withdrawal.ts";
 export type { FeedbackOutcome } from "./events.ts";
 export { createDeliveryFeature } from "./feature.ts";

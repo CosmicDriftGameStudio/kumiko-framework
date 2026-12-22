@@ -135,6 +135,18 @@ describe("withdrawing an occasion", () => {
     expect(await lastMailAttempt()).toBe("skipped:withdrawn");
   });
 
+  test("a recipient queued after the withdrawal of a running call is not sent", async () => {
+    const userId = await member();
+    const payload = await notifyAndQueueMail({ to: userId }, { subjectKey: SUBJECT });
+    expect(payload["notifiedAt"]).toEqual(expect.any(Number));
+
+    await withdraw(SUBJECT);
+    await deliverySendJob({ ...payload, queuedAt: Date.now() + 60_000 }, jobContext(tenantId));
+
+    expect(mailsSent).toEqual([]);
+    expect(await lastMailAttempt()).toBe("skipped:withdrawn");
+  });
+
   test("a message queued for the same key after the withdrawal goes out", async () => {
     const userId = await member();
     await withdraw(SUBJECT);

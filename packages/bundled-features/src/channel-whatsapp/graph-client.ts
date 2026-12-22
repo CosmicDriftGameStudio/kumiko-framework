@@ -178,9 +178,9 @@ function isTimeout(err: unknown): boolean {
 }
 
 function failedBeforeSending(err: unknown): boolean {
-  if (err instanceof HostResolutionError) return true;
-  const code = errorCodeOf(err);
-  return code !== undefined && CONNECT_FAILURE_CODES.includes(code);
+  return (
+    err instanceof HostResolutionError || CONNECT_FAILURE_CODES.includes(errorCodeOf(err) ?? "")
+  );
 }
 
 function classifyTransportError(err: unknown): WhatsappSendFailure {

@@ -117,6 +117,18 @@ export function createWhatsappDeliveryChannel(args: {
           ...(ctx.deliveryAttemptId !== undefined && { callbackData: ctx.deliveryAttemptId }),
         },
       );
+      // The retried attempt records no provider detail, so this line is the only trace of it.
+      // Number and response text stay out of the log.
+      if (!sent.ok && (isThrottled(sent) || isTransientFailure(sent))) {
+        ctx.log?.warn("whatsapp send will be retried", {
+          code: sent.code,
+          ...(sent.code === "rejected" && {
+            httpStatus: sent.httpStatus,
+            ...(sent.metaCode !== null && { metaCode: sent.metaCode }),
+          }),
+          deliveryAttemptId: ctx.deliveryAttemptId,
+        });
+      }
       // A throttled account needs minutes, more than the job's retries cover.
       if (!sent.ok && isThrottled(sent)) {
         throw new ChannelDeferredError(THROTTLE_DELAY_MS);

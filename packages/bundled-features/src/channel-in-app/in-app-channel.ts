@@ -2,7 +2,7 @@ import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { IN_APP_NOTIFICATION_DELIVERED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
-import type { DeliveryChannel } from "../delivery/index.ts";
+import { type DeliveryChannel, wasWithdrawn } from "../delivery/index.ts";
 import { targetOfNotificationData, withoutPushData } from "./in-app-target.ts";
 import { encryptMessageTexts } from "./message-pii.ts";
 import { inAppMessagesTable } from "./tables.ts";
@@ -42,6 +42,26 @@ export const inAppChannel: DeliveryChannel = {
       notifyCallId: ctx.notifyCallId ?? null,
       subjectKey: ctx.subjectKey ?? null,
     });
+
+    // A withdrawal between the check before the send and the insert would leave the row open.
+    const { subjectKey, notifiedAtEpochMs } = ctx;
+    if (row !== undefined && subjectKey !== undefined && notifiedAtEpochMs !== undefined) {
+      // The row is stored, so a failure here must not turn the delivery into a retried one.
+      try {
+        if (await wasWithdrawn(ctx.db, ctx.tenantId, subjectKey, notifiedAtEpochMs)) {
+          await updateMany(
+            ctx.db,
+            inAppMessagesTable,
+            { isRead: true, resolvedAt: Temporal.Now.instant() },
+            { id: row.id },
+          );
+        }
+      } catch (error) {
+        log.warn("in-app withdrawal check failed; the notification is stored", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
 
     if (ctx.sseBroker) {
       // The row is stored, so a failing push (e.g. Redis down) must not turn the delivery into

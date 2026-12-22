@@ -633,6 +633,34 @@ describe("senders without a phone number", () => {
     });
   });
 
+  test("without wa_id only an unambiguous international display number is taken", async () => {
+    const cases = [
+      { wamid: "wamid.DISPLAY1", phone: "0151 23456789", sharedPhone: null },
+      { wamid: "wamid.DISPLAY2", phone: "0049 151 23456789", sharedPhone: null },
+      { wamid: "wamid.DISPLAY3", phone: "+49 (0)151 23456789", sharedPhone: null },
+      { wamid: "wamid.DISPLAY4", phone: "+49 151 23456789", sharedPhone: "+4915123456789" },
+    ];
+    await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        messages: cases.map(({ wamid, phone }) =>
+          metaContactMessage({
+            fromUserId: uniqueBsuid(),
+            wamid,
+            origin: "contact_request",
+            phone,
+            waId: null,
+          }),
+        ),
+      }),
+    );
+    for (const { wamid, sharedPhone } of cases) {
+      const payload = payloadRecord((await messageEvents(wamid))[0]);
+      expect(payload["messageType"]).toBe(sharedPhone === null ? "other" : "contact_shared");
+      expect(await readWhatsappMessagePii(TENANT, payload)).toMatchObject({ sharedPhone });
+    }
+  });
+
   test("an event stored before the user id fields existed is still readable", async () => {
     const { from, ...rest } = payloadRecord((await messageEvents("wamid.TEXT1"))[0]);
     const legacy = {

@@ -16,6 +16,7 @@ import {
   createSingleUseTokenStore,
   hashSingleUseToken,
   normalizeEmail,
+  parseStoredJson,
   type SignupHandoverBinding,
 } from "../shared/index.ts";
 
@@ -96,17 +97,6 @@ function signupHandoverKey(token: string): string {
   return signupHandoverKeyForHash(hashSingleUseToken(token));
 }
 
-function parseSignupHandoverBinding(raw: string): SignupHandoverBinding | null {
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const parsed = signupHandoverBindingSchema.safeParse(json);
-  return parsed.success ? parsed.data : null;
-}
-
 /** Binds a verified grant to this signup token, TTL-matched to the token
  *  itself so the binding never outlives (or is killed before) it. */
 export async function storeSignupHandover(
@@ -126,8 +116,7 @@ export async function getSignupHandover(
   redis: Redis,
   token: string,
 ): Promise<SignupHandoverBinding | null> {
-  const raw = await redis.get(signupHandoverKey(token));
-  return raw === null ? null : parseSignupHandoverBinding(raw);
+  return parseStoredJson(await redis.get(signupHandoverKey(token)), signupHandoverBindingSchema);
 }
 
 /** Carries a still-live binding over to a resend, before the old token is
@@ -144,7 +133,7 @@ export async function takeOverSignupHandoverForResend(
   const raw = await redis.get(signupHandoverKeyForHash(oldTokenHash));
   if (raw === null) return null;
   await redis.del(signupHandoverKeyForHash(oldTokenHash));
-  return parseSignupHandoverBinding(raw);
+  return parseStoredJson(raw, signupHandoverBindingSchema);
 }
 
 /** Cleanup after signup-confirm has read (and acted on, or logged a failed

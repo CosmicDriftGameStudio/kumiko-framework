@@ -11,7 +11,7 @@ import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { type EnvelopeCipher, isStoredEnvelope } from "@cosmicdrift/kumiko-framework/secrets";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { decryptStoredPii } from "../shared/index.ts";
+import { decryptStoredPii, parseStoredJson } from "../shared/index.ts";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import { catalogEntryOf, proofKeepDaysOf } from "./notification-catalog.ts";
 import { deliveryProofsTable } from "./tables.ts";
@@ -87,17 +87,6 @@ export async function sealProofContent(
   );
 }
 
-function parseJsonContent(plaintext: string): ProofContent | null {
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(plaintext);
-  } catch {
-    return null;
-  }
-  const parsed = proofContentSchema.safeParse(decoded);
-  return parsed.success ? parsed.data : null;
-}
-
 // The cipher stores its envelope as a JSON string; the subject-KMS format is not JSON.
 function isEnvelopeString(stored: string): boolean {
   try {
@@ -122,18 +111,12 @@ export async function openProofContent(
     } catch {
       return null;
     }
-    let decoded: unknown;
-    try {
-      decoded = JSON.parse(plaintext);
-    } catch {
-      return null;
-    }
-    const sealed = sealedProofSchema.safeParse(decoded);
-    return sealed.success && sealed.data.tenantId === scope.tenantId ? sealed.data.content : null;
+    const sealed = parseStoredJson(plaintext, sealedProofSchema);
+    return sealed?.tenantId === scope.tenantId ? sealed.content : null;
   }
   const plaintext = await decryptStoredPii(stored, PROOF_CONTENT_FIELD, FALLBACK_REQUEST_ID);
   if (plaintext === PII_ERASED_SENTINEL) return null;
-  return parseJsonContent(plaintext);
+  return parseStoredJson(plaintext, proofContentSchema);
 }
 
 // One proof per attempt: a retry renders anew, so the latest try replaces text and keep date.
