@@ -18,7 +18,16 @@ import {
   parseCliScope,
   registerLockCleanup,
 } from "./_lib/check-lock";
-import { CHECK_PHASES, type CheckPhase, parseCheckPhases } from "./_lib/check-phases";
+import {
+  CHECK_PHASES,
+  type CheckPhase,
+  GUARD_SUITES_STEP_NAME,
+  parseCheckPhases,
+  parseStaticGroups,
+  selectStaticSteps,
+  STATIC_GROUPS,
+  type StaticGroup,
+} from "./_lib/check-phases";
 import { decideGuardScanRoot } from "./_lib/guard-scan-root";
 
 import { computeFastPool } from "./_lib/fast-pool";
@@ -114,6 +123,12 @@ function guardScanRoot(): string {
 const FAST_CHECK_STEPS: ReadonlyArray<{ readonly name: string; readonly cmd: string }> = (() => {
   const steps: Array<{ name: string; cmd: string }> = [];
 
+  // Boot validation + guard suites: delegated to the published `kumiko check`
+  // (packages/cli), step list derived from the scanned repo's kumiko.json.
+  // First in the list because it is by far the longest step of the pool.
+  const guardCwd = guardScanRoot();
+  steps.push({ name: GUARD_SUITES_STEP_NAME, cmd: `cd "${guardCwd}" && bun "${KUMIKO_CLI}" check` });
+
   const siblings = [
     { name: "kumiko-framework", kind: "framework" },
     { name: "kumiko-enterprise", kind: "enterprise" },
@@ -165,11 +180,7 @@ const FAST_CHECK_STEPS: ReadonlyArray<{ readonly name: string; readonly cmd: str
     }
   }
 
-  // 3. Boot validation + guard suites: delegated to the published `kumiko
-  // check` (packages/cli), step list derived from the scanned repo's kumiko.json.
-  const guardCwd = guardScanRoot();
-  steps.push({ name: "kumiko check (boot + guard suites)", cmd: `cd "${guardCwd}" && bun "${KUMIKO_CLI}" check` });
-  // Runtime-isolation runs inside the `kumiko check` step above (checks bundle).
+  // Runtime-isolation runs inside the `kumiko check` step (checks bundle).
   // Guards living in the parent workspace's infra/ are optional: without the file
   // (standalone CI checkout) the step is skipped loudly, never through a bunx fallback
   // that could resolve a same-named foreign package from the public registry.
@@ -349,14 +360,21 @@ const commands = {
       // collide on the same lock — the loser would then adopt the other
       // repo's scope and exit code (infra#722).
       let phases: ReadonlySet<CheckPhase>;
+      let staticGroups: ReadonlySet<StaticGroup>;
       try {
         phases = parseCheckPhases(Bun.argv.slice(3));
+        staticGroups = parseStaticGroups(Bun.argv.slice(3));
       } catch (err) {
         console.error(err instanceof Error ? err.message : String(err));
         process.exit(1);
       }
       const workCtx = resolveCheckWorkContext(process.cwd(), REPO_ROOT);
-      const partialPhase = phases.size < CHECK_PHASES.length ? [...phases].join("-") : undefined;
+      // A partial run must not share lock and result file with a fuller one.
+      const partialParts = [
+        ...(phases.size < CHECK_PHASES.length ? phases : []),
+        ...(staticGroups.size < STATIC_GROUPS.length ? staticGroups : []),
+      ];
+      const partialPhase = partialParts.length > 0 ? partialParts.join("-") : undefined;
       const { lockDir, logPath, resultPath } = checkLockPaths(workCtx.cliScope, "", partialPhase);
 
       if (!acquireCheckLock(lockDir, logPath, resultPath)) {
@@ -372,8 +390,9 @@ const commands = {
       const results: Array<{ name: string; ok: boolean }> = [];
 
       if (phases.has("static")) {
-        logBoth(`--- ${FAST_CHECK_STEPS.length} fast checks (parallel, pool=${FAST_POOL}) ---`, logPath);
-        const fastResults = await runPoolBuffered(FAST_CHECK_STEPS, FAST_POOL, logPath);
+        const staticSteps = selectStaticSteps(FAST_CHECK_STEPS, staticGroups);
+        logBoth(`--- ${staticSteps.length} fast checks (parallel, pool=${FAST_POOL}) ---`, logPath);
+        const fastResults = await runPoolBuffered(staticSteps, FAST_POOL, logPath);
         for (const r of fastResults) results.push(r);
         logBoth("", logPath);
       }
