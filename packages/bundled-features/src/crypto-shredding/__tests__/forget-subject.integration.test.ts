@@ -22,6 +22,7 @@ import {
   fetchOne,
   insertOne,
   selectMany,
+  tableExists,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -1025,7 +1026,15 @@ describe("crypto-shredding :: forget-subject subjectRowExistsInTenant missing ta
       createTenantFeature(),
       missingTableProbeFeature,
     ],
+    entityTables: false,
   }));
+
+  beforeAll(async () => {
+    await unsafePushTables(missingTableStack.db, { tenantMembershipsTable });
+    expect(await tableExists(missingTableStack.db, "read_forget_subject_missing_table_probe")).toBe(
+      false,
+    );
+  });
 
   beforeEach(() => {
     missingTableKms = new InMemoryKmsAdapter();
@@ -1071,7 +1080,15 @@ describe("crypto-shredding :: forget-subject missing table with user feature mou
       createUserFeature(),
       probeFeature,
     ],
+    entityTables: false,
   }));
+
+  beforeAll(async () => {
+    await unsafePushTables(userStack.db, { tenantMembershipsTable, userTable });
+    expect(
+      await tableExists(userStack.db, "read_forget_subject_missing_table_probe_with_user"),
+    ).toBe(false);
+  });
 
   beforeEach(() => {
     configurePiiSubjectKms(new InMemoryKmsAdapter());
