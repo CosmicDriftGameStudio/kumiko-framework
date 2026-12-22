@@ -37,6 +37,7 @@ import {
   ScreenDescription,
   type SectionRowModel,
   SectionRows,
+  subtitleOf,
 } from "./projection-detail-parts.tsx";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ActionGroup, detailStyles } from "./row-detail.tsx";
@@ -137,6 +138,9 @@ function shownGroupsOf(
   system: boolean,
 ): FieldGroups {
   const duplicates = system ? headerFieldKeysOf(model.screen, model.metrics) : undefined;
+  const { screen, record, translate, locale, subtitleContext } = model;
+  const subtitle =
+    record === null ? [] : subtitleOf({ screen, record, translate, locale }, subtitleContext);
   return groups
     .map((group) =>
       duplicates === undefined
@@ -145,7 +149,7 @@ function shownGroupsOf(
             ...group,
             fields: group.fields.filter(
               (field) =>
-                (!duplicates.has(field.field) || rowActsBeyondHeader(field, model.screen.header)) &&
+                (!duplicates.has(field.field) || rowActsBeyondHeader(field, subtitle)) &&
                 !isEmptyField(field, model.locale, model.translate),
             ),
           },

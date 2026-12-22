@@ -280,6 +280,12 @@ const translatedListScreen: ProjectionDetailScreenDefinition = {
   },
 };
 
+const restrictedScreen: ProjectionDetailScreenDefinition = {
+  ...accountScreen,
+  id: "restricted-detail",
+  access: { roles: ["Admin"] },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
@@ -292,6 +298,7 @@ const schema: FeatureSchema = {
     describedScreen,
     ownedScreen,
     translatedListScreen,
+    restrictedScreen,
   ],
 };
 
@@ -1113,6 +1120,63 @@ describe("NativeProjectionDetail in the iPhone system look", () => {
     const row = await waitFor(() => screen.getByTestId("projection-detail-field-email"));
     expect(row.getAttribute("role")).toBe("link");
     expect(row.textContent).toContain("ada@example.com");
+    expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
+  });
+
+  test("an email whose header part opens a screen keeps its row with the mail link", async () => {
+    setPlatformOs("ios");
+    const linkedEmail: ProjectionDetailScreenDefinition = {
+      ...recordScreen,
+      header: {
+        title: "name",
+        subtitle: [{ field: "email", navigate: { screen: "account-detail", entityId: "id" } }],
+      },
+      layout: { sections: [{ title: "Contact", fields: [{ field: "email", format: "email" }] }] },
+    };
+    render(
+      inNativeDetail(
+        newCalls(),
+        <NativeProjectionDetail schema={schema} screen={linkedEmail} entityId="c-1" />,
+      ),
+    );
+    const row = await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+    expect(row.getAttribute("role")).toBe("link");
+    screen.getByTestId("projection-detail-subtitle-email");
+  });
+
+  test("a reference row goes only when its header part really is a link for this role", async () => {
+    setPlatformOs("ios");
+    const referencing = (target: string): ProjectionDetailScreenDefinition => ({
+      ...recordScreen,
+      header: {
+        title: "name",
+        subtitle: [{ field: "company", navigate: { screen: target, entityId: "id" } }],
+      },
+      layout: {
+        sections: [
+          {
+            title: "Contact",
+            fields: ["email", { field: "company", refEntity: "account", refLabelField: "name" }],
+          },
+        ],
+      },
+    });
+    const show = (target: string): void => {
+      render(
+        inNativeDetail(
+          newCalls(),
+          <NativeProjectionDetail schema={schema} screen={referencing(target)} entityId="c-1" />,
+        ),
+      );
+    };
+
+    show("restricted-detail");
+    await waitFor(() => screen.getByTestId("projection-detail-field-company"));
+    cleanup();
+
+    show("account-detail");
+    await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+    screen.getByTestId("projection-detail-subtitle-company");
     expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
   });
 

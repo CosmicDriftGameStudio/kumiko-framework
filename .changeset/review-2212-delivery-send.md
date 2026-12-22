@@ -12,7 +12,7 @@ a person's membership and settings once per run.
 feature: delivery
 type: fix
 title: Withdrawal and hourly limit hold during a fan-out
-detail: A withdrawal drops everything a running notify() call has not sent yet. Recipients without an address, unsubscribed or blocked no longer use up the hourly limit.
+detail: A withdrawal drops everything a running notify() call has not sent yet. Recipients without an address, unsubscribed, blocked or withdrawn no longer use up the hourly limit.
 migration: None.
 -->
 

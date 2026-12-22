@@ -174,6 +174,23 @@ function otherWaysKey(plan: UnsubscribePlan): string | null {
   return plan.hasPushChannel ? "mail.unsubscribe.scopeRestPhone" : null;
 }
 
+function worksSentenceKey(scope: {
+  readonly lockedHere: boolean;
+  readonly mixedElsewhere: boolean;
+  readonly done: boolean;
+}): string {
+  const { lockedHere, mixedElsewhere, done } = scope;
+  if (!lockedHere) {
+    return done ? "mail.unsubscribe.scopeWorksDone" : "mail.unsubscribe.scopeWorks";
+  }
+  if (mixedElsewhere) {
+    return done
+      ? "mail.unsubscribe.scopeMixedElsewhereDone"
+      : "mail.unsubscribe.scopeMixedElsewhere";
+  }
+  return done ? "mail.unsubscribe.scopeWorksElsewhereDone" : "mail.unsubscribe.scopeWorksElsewhere";
+}
+
 // Where the link takes effect and where it does not; names of workspaces and people stay in the app's settings.
 function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   const lines: string[] = [];
@@ -186,15 +203,7 @@ function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   // The mail's own workspace comes first, so "these emails stop" never sits right above "they keep coming".
   if (lockedHere) lines.push(mailT(lang, "mail.unsubscribe.scopeLockedHere"));
   if (works) {
-    const worksElsewhereKey = mixedElsewhere
-      ? done
-        ? "mail.unsubscribe.scopeMixedElsewhereDone"
-        : "mail.unsubscribe.scopeMixedElsewhere"
-      : done
-        ? "mail.unsubscribe.scopeWorksElsewhereDone"
-        : "mail.unsubscribe.scopeWorksElsewhere";
-    const worksHereKey = done ? "mail.unsubscribe.scopeWorksDone" : "mail.unsubscribe.scopeWorks";
-    lines.push(mailT(lang, lockedHere ? worksElsewhereKey : worksHereKey));
+    lines.push(mailT(lang, worksSentenceKey({ lockedHere, mixedElsewhere, done })));
     const restKey = otherWaysKey(plan);
     if (restKey !== null) lines.push(mailT(lang, restKey));
   }

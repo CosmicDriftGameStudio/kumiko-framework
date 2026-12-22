@@ -155,4 +155,39 @@ describe("the hourly limit", () => {
       [reachable, "sent", null],
     ]);
   });
+
+  test("a withdrawn recipient does not use it up", async () => {
+    const first = await member();
+    const second = await member();
+    const service = createDeliveryService({
+      db: outage.stack.db,
+      registry: outage.stack.registry,
+      channels: collectChannels(outage.stack.registry),
+      addressCipher: outageCipher,
+      rateLimit: {
+        redis: outage.stack.redis.redis,
+        maxPerHour: 2,
+        keyPrefix: "test:mid-send:withdrawn-rate",
+      },
+    });
+    const emailTo = (to: string[]) =>
+      service.notify(
+        OUTAGE,
+        { to, channels: ["email"], subjectKey: "mid-send-rate", data, immediate: true },
+        createSystemUser(tenantId),
+        tenantId,
+      );
+    mailHooks.afterSend = async () => {
+      mailHooks.afterSend = undefined;
+      await withdraw("mid-send-rate");
+    };
+
+    await emailTo([first, second]);
+    const later = await emailTo([second]);
+
+    expect(later.deliveries.map((delivery) => [delivery.status, delivery.error])).toEqual([
+      ["sent", null],
+    ]);
+    expect(mailsSent).toEqual([`${first}@mail.test`, `${second}@mail.test`]);
+  });
 });
