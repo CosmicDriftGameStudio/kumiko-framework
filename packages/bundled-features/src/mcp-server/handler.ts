@@ -292,7 +292,8 @@ export function createMcpRouteHandler(
       annotations: {
         title: readableToolTitle(tool.name),
         readOnlyHint: readOnly,
-        ...(!readOnly && { destructiveHint: true }),
+        // The OpenAI plugin portal rejects a submission when a tool leaves the hint unset, read-only ones included.
+        destructiveHint: !readOnly,
         openWorldHint: false,
       },
     };
