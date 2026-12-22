@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { access } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   rolesOf,
+  seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
@@ -14,14 +15,18 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigAccessor, createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers, ConfigQueries } from "../../config/web/constants.ts";
+import { userEntity } from "../../user/schema/user.ts";
+import { seedUser } from "../../user/seeding.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity } from "../invitation-table.ts";
+import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipEntity } from "../membership-table.ts";
 import { tenantEntity } from "../schema/tenant.ts";
+import { seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 // --- Setup ---
@@ -505,5 +510,75 @@ describe("scenario 9: membership role escalation guard", () => {
       );
       expectErrorIncludes(err, "access_denied");
     }
+  });
+});
+
+describe("scenario 10: team:list userId filter and displayName sort", () => {
+  const teamAdmin = createTestUser({ id: 10, tenantId: testTenantId(10), roles: ["TenantAdmin"] });
+  let zoeId: string;
+
+  beforeAll(async () => {
+    await unsafeCreateEntityTable(db, userEntity);
+    await unsafeCreateEntityTable(db, tenantInvitationEntity);
+
+    for (const displayName of ["Zoe", "Anna"]) {
+      const { id } = await seedUser(db, {
+        email: `${displayName.toLowerCase()}@example.com`,
+        displayName,
+      });
+      await seedTenantMembership(db, {
+        userId: id,
+        tenantId: teamAdmin.tenantId,
+        roles: ["User"],
+      });
+      if (displayName === "Zoe") zoeId = id;
+    }
+    await seedRowViaEventStore(db, tenantInvitationsTable, {
+      tenantId: teamAdmin.tenantId,
+      email: "invitee@example.com",
+      role: "User",
+      status: "pending",
+      invitedBy: teamAdmin.id,
+      expiresAt: Temporal.Now.instant().add({ hours: 1 }),
+    });
+  });
+
+  const queryTeam = (payload: Record<string, unknown>) =>
+    stack.http.queryOk<{
+      rows: { userId: string | null; email: string | null; displayName: string | null }[];
+      total?: number;
+    }>(TenantQueries.teamList, { ...payload, totalCount: true }, teamAdmin);
+
+  test("userId eq returns only that member, without pending invitations", async () => {
+    expect((await queryTeam({})).total).toBe(3);
+
+    const result = await queryTeam({ filters: [{ field: "userId", op: "eq", value: zoeId }] });
+
+    expect(result.rows.map((row) => row.userId)).toEqual([zoeId]);
+    expect(result.total).toBe(1);
+  });
+
+  test("an empty userId list matches nobody", async () => {
+    const result = await queryTeam({ filters: [{ field: "userId", op: "in", value: [] }] });
+
+    expect(result.rows).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+
+  test("a page sorted without names still carries the decrypted fields", async () => {
+    const first = await queryTeam({ sort: "createdAt", sortDirection: "asc", limit: 1 });
+    const last = await queryTeam({ sort: "createdAt", sortDirection: "desc", limit: 1 });
+
+    expect(first.rows).toMatchObject([{ email: "zoe@example.com", displayName: "Zoe" }]);
+    expect(first.total).toBe(3);
+    expect(last.rows).toMatchObject([{ email: "invitee@example.com", displayName: null }]);
+  });
+
+  test("sorts by displayName in both directions", async () => {
+    const asc = await queryTeam({ sort: "displayName", sortDirection: "asc" });
+    const desc = await queryTeam({ sort: "displayName", sortDirection: "desc" });
+
+    expect(asc.rows.map((row) => row.displayName)).toEqual([null, "Anna", "Zoe"]);
+    expect(desc.rows.map((row) => row.displayName)).toEqual(["Zoe", "Anna", null]);
   });
 });
