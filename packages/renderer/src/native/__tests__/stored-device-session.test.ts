@@ -127,6 +127,29 @@ describe("stored device session", () => {
     });
   });
 
+  test("a server that never answers opens the app from the stored user after the wait", async () => {
+    const stored = storedWithDevice(LIVE_TOKEN);
+    const waits: number[] = [];
+    const restored = await restoreStoredSession(
+      stored.storage,
+      SERVER,
+      () => new Promise<Response>(() => {}),
+      () => NOW_MS,
+      (run, ms) => {
+        waits.push(ms);
+        run();
+        return () => {};
+      },
+    );
+    expect(waits).toEqual([5_000]);
+    expect(restored).toMatchObject({
+      kind: "restored",
+      offline: true,
+      session: { token: LIVE_TOKEN, user: STORED_USER },
+    });
+    expect(stored.entries.get(TOKEN_KEY)).toBe(LIVE_TOKEN);
+  });
+
   test("without network and without a device session the sign-in shows as before", async () => {
     const stored = recordingStorage({ [TOKEN_KEY]: LIVE_TOKEN });
     const restored = await restoreStoredSession(stored.storage, SERVER, offline, () => NOW_MS);

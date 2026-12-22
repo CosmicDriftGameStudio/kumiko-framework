@@ -335,6 +335,28 @@ describe("outbox runner", () => {
     ]);
   });
 
+  test("earlier network failures do not use up the cut-off limit", async () => {
+    const store = startedStore(fakeDisk());
+    const item = await addItem(store);
+    let calls = 0;
+    const { runner, timers } = runnerFor(store, {
+      inspection: async () => {
+        calls += 1;
+        if (calls <= 4) throw new NetworkUnreachableError("offline");
+        throw new DOMException("timed out", "TimeoutError");
+      },
+    });
+    runner.kick();
+    await settle();
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      timers.fire();
+      await settle();
+    }
+    expect(store.snapshot()).toMatchObject([
+      { id: item.id, state: "waiting", attempts: 5, cutOffs: 1 },
+    ]);
+  });
+
   test("a 401 waits without a reason, the server did answer", async () => {
     const store = startedStore(fakeDisk());
     await addItem(store);

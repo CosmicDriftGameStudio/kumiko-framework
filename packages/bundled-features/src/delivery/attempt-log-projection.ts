@@ -1,20 +1,21 @@
+import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import { projectedAttemptAddress } from "./attempt-log.ts";
 import type { DeliveryAttemptPayload, FeedbackOutcome } from "./events.ts";
+import { FEEDBACK_FAILURE, isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 
-const FEEDBACK_FAILURE = {
-  undeliverable: "undeliverable",
-  mailbox_full: "mailbox_full",
-  spam: "marked_as_spam",
-} as const satisfies Record<Exclude<FeedbackOutcome, "delivered">, string>;
+export { isProviderFeedbackFailure };
 
-const FEEDBACK_FAILURE_CODES: ReadonlySet<string> = new Set(Object.values(FEEDBACK_FAILURE));
+export type StoredAttemptState = {
+  readonly error: string | null;
+  readonly confirmed: boolean | null;
+};
 
-const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set(["held", "collected", "collected_into"]);
-
-// A failed row with one of these codes is the provider's verdict, not a send attempt that may be retried.
-export function isProviderFeedbackFailure(error: string | null | undefined): boolean {
-  return error != null && FEEDBACK_FAILURE_CODES.has(error);
-}
+const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set([
+  "held",
+  "quiet_hours",
+  "collected",
+  "collected_into",
+] satisfies DeliveryErrorCode[]);
 
 // A provider report can land before the job logs "sent"; "sent" must not lift that verdict.
 // A plain "failed" (send_failed) followed by a retry that sends is not a report and still applies.
@@ -44,11 +45,11 @@ function targetColumns(p: DeliveryAttemptPayload) {
 
 // An async attempt accrues several events on one stream (queued, then sent or failed): the first
 // inserts the row, later ones update it, in version order, so replays stay idempotent.
-// storedError is the error the row already carries, undefined while there is no row yet.
+// stored is what the row already carries, undefined while there is no row yet.
 export function attemptRowWrite(
   connectionNameChannels: ReadonlySet<string>,
   p: DeliveryAttemptPayload,
-  storedError?: string | null,
+  stored?: StoredAttemptState,
 ) {
   // Events written before write-time masking carry the full address; mask on rebuild.
   const recipientAddress = projectedAttemptAddress(
@@ -73,9 +74,9 @@ export function attemptRowWrite(
       ...targetColumns(p),
     },
     update: {
-      ...(!keepsStoredFeedback(p, storedError) && outcome),
+      ...(!keepsStoredFeedback(p, stored?.error) && outcome),
       // A provider report can land before the job logs "sent"; it must not be wiped.
-      ...(p.confirmed !== undefined && { confirmed: p.confirmed }),
+      ...(p.confirmed !== undefined && stored?.confirmed !== true && { confirmed: p.confirmed }),
       // These markers carry no address; they must not wipe the one the queued event set.
       ...(!KEEPS_STORED_ADDRESS.has(p.error ?? "") && { recipientAddress }),
       // A later event of the same attempt never overwrites the hash with null.

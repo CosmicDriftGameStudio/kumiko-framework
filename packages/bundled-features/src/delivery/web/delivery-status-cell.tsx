@@ -7,13 +7,8 @@ import { type ColumnRendererProps, useTranslation } from "@cosmicdrift/kumiko-re
 import { StatusBadge, type StatusTone } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
 import { translateOrRaw } from "../../shared/web/index.ts";
+import { isProviderFeedbackFailure } from "./feedback-failure.ts";
 import { DeliveryStatus } from "./public-names.ts";
-
-const BOUNCE_ERRORS: ReadonlySet<string> = new Set([
-  "undeliverable",
-  "mailbox_full",
-  "marked_as_spam",
-]);
 
 type StatusWord = "delivered" | "sent" | "queued" | "held" | "undeliverable" | "skipped" | "failed";
 
@@ -38,7 +33,9 @@ export function statusWordOf(row: Readonly<Record<string, unknown>>): StatusWord
     case DeliveryStatus.skipped:
       return error === "held" ? "held" : "skipped";
     case DeliveryStatus.failed:
-      return row["confirmed"] === true || BOUNCE_ERRORS.has(error) ? "undeliverable" : "failed";
+      return row["confirmed"] === true || isProviderFeedbackFailure(error)
+        ? "undeliverable"
+        : "failed";
     default:
       return undefined;
   }

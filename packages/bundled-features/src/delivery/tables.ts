@@ -1,6 +1,8 @@
+import { piiCiphertextMaxLengthFor } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   boolean,
   buildBaseColumns,
+  buildEntityTable,
   type EntityTableMeta,
   index,
   instant,
@@ -319,6 +321,8 @@ export const notificationAddressBlocksTable = pgTable(
   ],
 );
 
+export const HOLD_REASON_MAX_LENGTH = 200;
+
 // A pause of queued mails for one tenant, channel or notification type (null = all). It lives on
 // the system tenant: only the operator sets it.
 export const deliveryHoldEntity = createEntity({
@@ -330,7 +334,14 @@ export const deliveryHoldEntity = createEntity({
     heldTenantId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
     channel: createTextField({ personal: false, reason: "technical_reference" }),
     notificationType: createTextField({ personal: false, reason: "technical_reference" }),
-    reason: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    // Free text of the operator, mostly about the held tenant. A hold lives on the system tenant, so
+    // only a key per hold can be erased when that tenant is destroyed.
+    reason: createTextField({
+      required: true,
+      personal: { of: "id" },
+      find: "none",
+      maxLength: piiCiphertextMaxLengthFor(HOLD_REASON_MAX_LENGTH),
+    }),
     status: createTextField({ required: true, personal: false, reason: "technical_reference" }),
     releaseMode: createTextField({ personal: false, reason: "technical_reference" }),
     releasedAt: createTimestampField(),
@@ -339,11 +350,31 @@ export const deliveryHoldEntity = createEntity({
   },
 });
 
+// One row per person who set quiet hours; no row means none. It follows the person across tenants.
+export const deliveryQuietHoursEntity = createEntity({
+  name: "delivery-quiet-hours",
+  description:
+    "The daily window in which one person gets no non-urgent messages: start and end as local wall-clock time (HH:MM) in the person's own time zone.",
+  table: "read_delivery_quiet_hours",
+  systemStream: true,
+  tenancy: "global",
+  fields: {
+    userId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
+    startTime: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    endTime: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+  },
+  indexes: [{ unique: true, columns: ["userId"], name: "read_delivery_quiet_hours_user_unique" }],
+});
+
+export const deliveryQuietHoursTable = buildEntityTable(deliveryQuietHoursEntity);
+
 // The moment the occasion of a notification (its subjectKey) fell away in one tenant; what was
 // queued before it is not sent. One row per (tenant, subjectKey), moved forward on every withdrawal.
 export const deliveryWithdrawalEntity = createEntity({
   name: "delivery-withdrawal",
   table: "read_delivery_withdrawals",
+  // Far longer than any message stays queued, so a pruned stop has nothing left to hold back.
+  streamRetention: { keepFor: "90d" },
   fields: {
     subjectKey: createTextField({
       required: true,

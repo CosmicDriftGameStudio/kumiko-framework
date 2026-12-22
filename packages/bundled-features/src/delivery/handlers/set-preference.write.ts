@@ -1,7 +1,9 @@
 import {
+  access,
   createSystemUser,
   defineWriteHandler,
   type HandlerContext,
+  hasAccess,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   DELIVERY_MODES,
@@ -101,7 +103,7 @@ export const setPreferenceWrite = defineWriteHandler({
     "Sets one notification type and channel combination for the calling user, either in the current tenant or in all their tenants at once, where either side may be the wildcard * as a catch-all; use it when a user changes their own notification settings.",
   systemScope: true,
   handler: async (event, ctx) => {
-    const isOperator = event.user.roles.includes("SystemAdmin");
+    const isOperator = hasAccess(event.user, { roles: access.systemAdmin });
     const prepared = prepareOwnChoice(ctx.registry, event.payload, isOperator);
     if (!isPreparedPreference(prepared)) return prepared;
     const { id: userId, tenantId } = event.user;

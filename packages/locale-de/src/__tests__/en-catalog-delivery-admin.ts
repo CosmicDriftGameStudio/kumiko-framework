@@ -23,7 +23,7 @@ export const deliveryAdminEnCatalog: Readonly<Record<string, string>> = {
   "delivery.address.blocks.since": "Blocked since",
   "delivery.address.attempts.title": "Messages to this address",
   "delivery.address.attempts.empty":
-    "There is no message to this address in the last 90 days. Check the spelling.",
+    "No message to this address is stored. Older messages may already be deleted. Check the spelling.",
   "delivery.address.lift": "Lift block",
   "delivery.address.lift.confirm":
     "Check first whether the address is right. Afterwards emails from {workspace} go to this address again. Missed ones are not sent later. If the mailbox still does not exist, the block comes back.",

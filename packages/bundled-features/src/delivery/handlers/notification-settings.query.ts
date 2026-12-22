@@ -1,5 +1,5 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler, hasAccess } from "@cosmicdrift/kumiko-framework/engine";
 import type {
   NotificationSettingsResult,
   SettingsCategory,
@@ -28,6 +28,7 @@ import {
   ownCategoryMode,
 } from "../notification-settings-view.ts";
 import { readOwnEmail } from "../own-address.ts";
+import { quietHoursZone, readQuietHours } from "../quiet-hours.ts";
 import { notificationAddressBlocksTable, notificationPreferencesTable } from "../tables.ts";
 
 export const notificationSettingsQuery = defineQueryHandler({
@@ -84,9 +85,12 @@ export const notificationSettingsQuery = defineQueryHandler({
           ).map((block) => block.tenantId),
     );
 
+    const quietHours = (await readQuietHours(prefDb, userId))?.quietHours ?? null;
+    const quietZone = await quietHoursZone(prefDb, ctx.registry, userId, () => ctx.tz.tenant);
+
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
-    const isOperator = query.user.roles.includes("SystemAdmin");
+    const isOperator = hasAccess(query.user, { roles: access.systemAdmin });
     for (const info of catalogCategories(ctx.registry, (entry) =>
       isSettingsEntryFor(entry, isOperator),
     )) {
@@ -153,6 +157,8 @@ export const notificationSettingsQuery = defineQueryHandler({
       always,
       emailBlockedTenantIds: [...blockedTenants],
       appHasInbox: appHasInbox(ctx.registry),
+      quietHours,
+      quietHoursTimeZone: quietZone,
       collectedMail: await collectedMailByTenant({
         db: prefDb,
         registry: ctx.registry,

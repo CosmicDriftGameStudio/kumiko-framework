@@ -1,4 +1,4 @@
-import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { access, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   setupTestStack,
@@ -87,8 +87,8 @@ export async function seedPerson(
 }
 
 export async function seedOperator(stack: TestStack, displayName: string): Promise<Operator> {
-  const id = await seedPerson(stack, displayName, { roles: ["SystemAdmin"] });
-  return createTestUser({ id, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] });
+  const id = await seedPerson(stack, displayName, { roles: access.systemAdmin });
+  return createTestUser({ id, tenantId: SYSTEM_TENANT_ID, roles: [...access.systemAdmin] });
 }
 
 export const sampleContent = {

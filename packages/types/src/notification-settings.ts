@@ -18,6 +18,32 @@ export type RequestedMode = DeliveryMode | typeof FOLLOW_DEFAULT;
 /** How long an app notice may stay unread before "only if unread" sends the mail. */
 export const WHEN_UNREAD_WAIT_MINUTES = 15;
 
+// Wall-clock times "HH:MM" in the person's time zone; `from` later than `to` crosses midnight.
+export type QuietHours = { readonly from: string; readonly to: string };
+export const DEFAULT_QUIET_HOURS: QuietHours = { from: "22:00", to: "07:00" };
+export const QUIET_HOURS_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const HALF_HOURS: readonly string[] = Array.from(
+  { length: 48 },
+  (_, step) => `${String(Math.floor(step / 2)).padStart(2, "0")}:${step % 2 === 0 ? "00" : "30"}`,
+);
+
+// The times one end of the window offers: half hours plus the stored value, never the other end.
+export function quietHoursTimeOptions(current: string, otherEnd: string): readonly string[] {
+  const all = HALF_HOURS.includes(current)
+    ? HALF_HOURS
+    : [...HALF_HOURS, current].sort((a, b) => a.localeCompare(b));
+  return all.filter((time) => time !== otherEnd);
+}
+
+export function hasMessagesThatWait(data: Pick<NotificationSettingsResult, "categories">): boolean {
+  return data.categories.some(({ kind }) => kind === "notice" || kind === "marketing");
+}
+
+export function quietHoursPayload(window: QuietHours | null) {
+  return window === null ? { enabled: false } : { enabled: true, ...window };
+}
+
 const STRENGTH: Readonly<Record<DeliveryMode, number>> = {
   never: 0,
   collected: 1,
@@ -125,6 +151,9 @@ export type NotificationSettingsResult = {
     /** IANA zone of each own tenant; the send times and "today" are read in it. */
     readonly timeZoneByTenant: Readonly<Record<string, string>>;
   };
+  // null = none set; both absent from a server without quiet hours.
+  readonly quietHours?: QuietHours | null;
+  readonly quietHoursTimeZone?: string;
 };
 
 export type PreferenceTenantResult = TenantRef & {

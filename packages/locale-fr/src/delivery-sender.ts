@@ -28,7 +28,8 @@ export const deliverySenderFr: Readonly<Record<string, string>> = {
   "delivery.sender.test.sentReply":
     "Envoyé à votre adresse. Répondez-y : la réponse doit arriver à {value}. Rien reçu ? Regardez aussi dans le dossier spam.",
   "delivery.sender.error.tooLong": "C'est trop long",
-  "delivery.sender.error.controlCharacter": "Une seule ligne, sans saut de ligne",
+  "delivery.sender.error.controlCharacter":
+    "Une seule ligne, sans saut de ligne ni caractère invisible",
   "delivery.sender.error.containsAddress": "Le nom ne doit contenir ni adresse ni @",
   "delivery.sender.error.invalidAddress": "Ce n'est pas une adresse e-mail valide",
   "screen:sender-settings.title": "Expéditeur",

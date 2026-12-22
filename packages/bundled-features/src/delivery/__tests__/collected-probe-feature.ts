@@ -100,6 +100,17 @@ export const probe = defineFeature("collected-probe", (r) => {
       timeToLiveMinutes: 7 * 24 * 60,
     },
   });
+  // Phone only: it shares the category but never uses the mail channel.
+  r.notification({
+    name: "deadlinepush",
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { push: "on" },
+      timeToLiveMinutes: 12 * 60,
+    },
+    templates: { push: () => ({ title: "A deadline is near" }) },
+  });
   // The own email template is deliberately terse; the in-app list says more than the mail may.
   r.notification({
     name: "owntemplates",

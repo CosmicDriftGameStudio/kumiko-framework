@@ -27,9 +27,9 @@ import {
   deliveryAbsenceEntity,
   deliveryAbsencesTable,
   deliveryProofsTable,
-  storeProof,
 } from "../../delivery/index.ts";
 import { notificationPolicyTenantDestroyHook } from "../../delivery/policy-tenant-destroy.ts";
+import { storeProof } from "../../delivery/proofs.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import {
   deliveryAbsenceDeleteHook,

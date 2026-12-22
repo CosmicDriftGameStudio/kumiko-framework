@@ -1,8 +1,7 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { BroadcastErrors, BroadcastState } from "../constants.ts";
-import { failBroadcast } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
-import { hidden, idSchema, operator, systemUser } from "./shared.ts";
+import { BroadcastState } from "../constants.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
+import { hidden, idSchema, openBroadcast, operator } from "./shared.ts";
 
 export const removeBroadcastWrite = defineWriteHandler({
   name: "remove",
@@ -13,10 +12,11 @@ export const removeBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (row.state !== BroadcastState.draft) return failBroadcast(BroadcastErrors.wrongState);
-    const deleted = await broadcastExecutor.delete({ id: row.id }, systemUser, db);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: (broadcast) => broadcast.state === BroadcastState.draft,
+    });
+    if ("isSuccess" in row) return row;
+    const deleted = await broadcastExecutor.delete({ id: row.id }, event.user, db);
     if (!deleted.isSuccess) return deleted;
     return { isSuccess: true, data: { id: row.id } };
   },

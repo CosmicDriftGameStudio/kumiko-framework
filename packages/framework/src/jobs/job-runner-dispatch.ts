@@ -23,12 +23,12 @@ export async function applyConcurrencyMode(
   switch (jobDef.concurrency ?? "parallel") {
     case "skip": {
       const active = await targetQueue.getActive();
-      const waiting = await targetQueue.getWaiting();
+      const waiting = await targetQueue.getJobs(["waiting", "prioritized"]);
       const isRunning = [...active, ...waiting].some((j) => j.name === jobName);
       return isRunning ? "skipped" : undefined;
     }
     case "replace": {
-      const waiting = await targetQueue.getWaiting();
+      const waiting = await targetQueue.getJobs(["waiting", "prioritized"]);
       for (const j of waiting) {
         if (j.name === jobName && j.id) {
           await j.remove();

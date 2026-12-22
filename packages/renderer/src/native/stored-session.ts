@@ -7,6 +7,7 @@ import {
   tokenClaimsOf,
 } from "./device-session.ts";
 import { appUserOf, type DeviceSession, type NativeSession } from "./native-session.ts";
+import { scheduleWithTimeout } from "./schedule-with-timeout.ts";
 import { createBearerFetch } from "./server-access.ts";
 import type { NativeSecureStorage } from "./system-controls.ts";
 
@@ -240,17 +241,35 @@ export async function askServerForUser(
   return user === undefined ? { kind: "unavailable" } : { kind: "user", user };
 }
 
+/** How long the start waits for the server before the stored user opens the app. */
+const START_ANSWER_MS = 5_000;
+
+// Only the question who is signed in may be left behind; a renewal rotates the device secret and must finish.
+function answerInTime(
+  asked: Promise<ServerAnswer>,
+  wait: (run: () => void, ms: number) => () => void,
+): Promise<ServerAnswer> {
+  return new Promise((resolve) => {
+    const cancel = wait(() => resolve({ kind: "unavailable" }), START_ANSWER_MS);
+    void asked.then((answer) => {
+      cancel();
+      resolve(answer);
+    });
+  });
+}
+
 /**
  * The session for the stored token, with the user as the server sees it now. A refusal deletes the
  * entries and reports "expired". With a stored device session an expired token is renewed first,
- * and no network or a server error opens the app from the stored user; without one these keep the
- * token (the next start tries again) and report "none".
+ * and no network, a server error or a server that stays silent opens the app from the stored user;
+ * without one these keep the token (the next start tries again) and report "none".
  */
 export async function restoreStoredSession(
   storage: NativeSecureStorage,
   serverUrl: string,
   send?: FetchLike,
   nowMs: () => number = Date.now,
+  wait: (run: () => void, ms: number) => () => void = scheduleWithTimeout,
 ): Promise<RestoredSession> {
   let token: string | undefined;
   try {
@@ -267,7 +286,9 @@ export async function restoreStoredSession(
   if (device !== undefined && isTokenExpired(token, nowMs())) {
     return restoreByRenewal(storage, serverUrl, token, device, send, nowMs());
   }
-  const answer = await askServerForUser(serverUrl, token, send);
+  const asked = askServerForUser(serverUrl, token, send);
+  // Without a device session there is no stored user to open from, so this start keeps waiting.
+  const answer = await (device === undefined ? asked : answerInTime(asked, wait));
   if (answer.kind === "refused") {
     if (device !== undefined) {
       return restoreByRenewal(storage, serverUrl, token, device, send, nowMs());

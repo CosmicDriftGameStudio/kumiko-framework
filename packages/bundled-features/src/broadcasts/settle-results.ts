@@ -35,7 +35,7 @@ export async function settleBroadcastResults(ctx: JobContext): Promise<void> {
       { fields: ["userId", "tenantId", "settledResult"] },
     );
     const mailByUser = await loadMailPerUser(db, broadcast.id, {
-      tenantId: { in: [...new Set(people.map((person) => person.tenantId))] },
+      tenantId: [...new Set(people.map((person) => person.tenantId))],
     });
     const changed = new Map<PersonResult, string[]>();
     for (const person of people) {

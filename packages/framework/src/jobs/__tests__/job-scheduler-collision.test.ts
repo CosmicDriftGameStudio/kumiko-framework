@@ -11,7 +11,7 @@ function collisionError(): Error {
   });
 }
 
-function fakeQueue(outcomes: Array<Error | null>) {
+function fakeQueue(outcomes: Array<Error | null>, storedPattern?: string) {
   const calls: string[] = [];
   return {
     calls,
@@ -22,6 +22,10 @@ function fakeQueue(outcomes: Array<Error | null>) {
         if (outcome) throw outcome;
         return undefined as never;
       },
+      getJobScheduler: async (id: string) =>
+        storedPattern === undefined
+          ? undefined
+          : { key: id, name: TEMPLATE.name, pattern: storedPattern },
     },
   };
 }
@@ -42,6 +46,22 @@ describe("upsertJobSchedulerRetryOnCollision", () => {
       upsertJobSchedulerRetryOnCollision(queue, "sched-1", REPEAT, TEMPLATE),
     ).rejects.toMatchObject({ code: ErrorCode.SchedulerJobIdCollision });
     expect(calls).toEqual(["sched-1", "sched-1"]);
+  });
+
+  test("a second collision resolves when the same schedule is already stored", async () => {
+    const { queue, calls } = fakeQueue([collisionError(), collisionError()], REPEAT.pattern);
+
+    await upsertJobSchedulerRetryOnCollision(queue, "sched-1", REPEAT, TEMPLATE);
+
+    expect(calls).toEqual(["sched-1", "sched-1"]);
+  });
+
+  test("a second collision rejects when the stored schedule has another pattern", async () => {
+    const { queue } = fakeQueue([collisionError(), collisionError()], "0 0 * * *");
+
+    await expect(
+      upsertJobSchedulerRetryOnCollision(queue, "sched-1", REPEAT, TEMPLATE),
+    ).rejects.toMatchObject({ code: ErrorCode.SchedulerJobIdCollision });
   });
 
   test("an error without the collision code rejects without a retry", async () => {

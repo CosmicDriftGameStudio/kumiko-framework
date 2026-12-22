@@ -13,8 +13,8 @@ import {
   mcpTokenCapFailure,
 } from "../mcp-token-rules.ts";
 import {
-  PAT_ISSUED_AGGREGATE_TYPE,
   PAT_ISSUED_EVENT_QN,
+  PAT_TOKEN_AGGREGATE_TYPE,
   patIssuedSchema,
 } from "../pat-system-events.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
@@ -94,10 +94,16 @@ export function createPatSystemIssueHandler(opts: {
       );
       await insertOne(ctx.db, apiTokenTable, row);
       await ctx.events.unsafeAppend({
-        aggregateId: generateId(),
-        aggregateType: PAT_ISSUED_AGGREGATE_TYPE,
+        aggregateId: tokenId,
+        aggregateType: PAT_TOKEN_AGGREGATE_TYPE,
         type: PAT_ISSUED_EVENT_QN,
-        payload: patIssuedSchema.parse({ userId, tokenId }),
+        payload: patIssuedSchema.parse({
+          userId,
+          tokenId,
+          kind: "mcp",
+          scopes,
+          expiresAt: expiresAt.toString(),
+        }),
         expectedVersion: 0,
       });
       await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);

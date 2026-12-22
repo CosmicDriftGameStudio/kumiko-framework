@@ -13,7 +13,7 @@ import {
 } from "../constants.ts";
 import { mailTextOf } from "../notifications.ts";
 import { loadResults } from "../results.ts";
-import { isEditable, isOwnText } from "../rules.ts";
+import { isEditable, isOwnText, isRunning } from "../rules.ts";
 import { broadcastDb, listApproverIds, loadBroadcast } from "../store.ts";
 import { type BroadcastRow, broadcastRecipientsTable } from "../tables.ts";
 import {
@@ -77,6 +77,7 @@ function actorNames(db: TenantDb, row: BroadcastRow): Promise<ReadonlyMap<string
     row.submittedByUserId,
     row.approvedByUserId,
     row.stoppedByUserId,
+    row.resumedByUserId,
     row.rejectedByUserId,
     row.approvalWithdrawnByUserId,
     row.cancelledByUserId,
@@ -108,12 +109,9 @@ function stateFlags(state: BroadcastStateValue) {
     isDraft: state === BroadcastState.draft,
     isInReview: state === BroadcastState.inReview,
     isApproved: state === BroadcastState.approved,
-    isRunning: state === BroadcastState.approved || state === BroadcastState.sending,
+    isRunning: isRunning({ state }),
     isStopped: state === BroadcastState.stopped,
-    isEditable:
-      state === BroadcastState.draft ||
-      state === BroadcastState.inReview ||
-      state === BroadcastState.approved,
+    isEditable: isEditable({ state }),
   };
 }
 
@@ -132,6 +130,7 @@ function actorTexts(row: BroadcastRow, names: ReadonlyMap<string, string>, text:
     submittedText: who(row.submittedByUserId, row.submittedAt),
     approvedText: who(row.approvedByUserId, row.approvedAt),
     stoppedText: who(row.stoppedByUserId, row.stoppedAt),
+    resumedText: who(row.resumedByUserId, row.resumedAt),
     rejectedText: who(row.rejectedByUserId, row.rejectedAt),
     withdrawnText: who(row.approvalWithdrawnByUserId, row.approvalWithdrawnAt),
     cancelledText: who(row.cancelledByUserId, row.cancelledAt),
@@ -183,6 +182,21 @@ function contentFields(row: BroadcastRow, state: BroadcastStateValue, text: Text
   };
 }
 
+// What the card says about a stop: why, how far it got and what can be done now.
+function stoppedFields(row: BroadcastRow, resultText: string, text: Text) {
+  const stopped = row.state === BroadcastState.stopped;
+  return {
+    // A stop without an operator is the send job's own, after mails that failed.
+    stopReason:
+      stopped && row.stoppedByUserId === null
+        ? text("broadcasts.stopped.mailFailed")
+        : (row.stopReason ?? ""),
+    // Who stopped it reads the sums next to the reason, not at the bottom of the page.
+    stoppedResultText: stopped ? resultText : "",
+    nextStepText: stopped ? text("broadcasts.stopped.next") : "",
+  };
+}
+
 export const broadcastDetailQuery = defineQueryHandler({
   name: "detail",
   schema: z.object({ id: z.string().uuid() }),
@@ -220,11 +234,9 @@ export const broadcastDetailQuery = defineQueryHandler({
       tenantsText: tenantsSentence(row.scope, reachedTenantIds, tenantNames, text, ctx.locale),
       excludedText: excludedSentence(excluded, tenantNames, text),
       ...actorTexts(row, names, text, ctx),
-      stopReason: row.stopReason ?? "",
       rejectionNote: row.rejectionNote ?? "",
       resultText,
-      // Who stopped it reads the sums next to the reason, not at the bottom of the page.
-      stoppedResultText: state === BroadcastState.stopped ? resultText : "",
+      ...stoppedFields(row, resultText, text),
       sums: results?.sums ?? null,
       ...stateFlags(state),
       hasResults: results !== undefined,
@@ -236,7 +248,6 @@ export const broadcastDetailQuery = defineQueryHandler({
             ? text("broadcasts.when.now")
             : moment(row.sendAt, ctx.tz.user, ctx.locale),
       }),
-      nextStepText: state === BroadcastState.stopped ? text("broadcasts.stopped.next") : "",
       stopConfirm: text("broadcasts.stop.confirm"),
       notifiedText: await notifiedSentence(db, state, others, text, ctx.locale),
       versionText: isEditable(row) ? "" : text("broadcasts.version.frozen"),

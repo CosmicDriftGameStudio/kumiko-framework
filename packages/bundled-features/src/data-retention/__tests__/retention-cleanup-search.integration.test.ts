@@ -161,3 +161,72 @@ test("with batchLimit 1 a stuck row with the smaller id does not starve the expi
   const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
   expect(remaining.map((row) => row.id)).toEqual([stuck]);
 });
+
+test("many failing rows in front do not starve the expired row behind them", async () => {
+  const stuck: string[] = [];
+  for (const suffix of ["1", "2", "3", "4", "5"]) {
+    stuck.push(
+      await seedIndexedDoc("stuck doc", 24 * 60, `00000000-0000-4000-8000-00000000000${suffix}`),
+    );
+  }
+  await seedIndexedDoc("behind doc", 24 * 60, "00000000-0000-4000-8000-000000000009");
+  const flakySearch = {
+    ...search,
+    remove: async (
+      tenantId: Parameters<typeof search.remove>[0],
+      entityType: string,
+      id: string,
+    ) => {
+      if (stuck.includes(id)) throw new Error("search backend unreachable");
+      await search.remove(tenantId, entityType, id);
+    },
+  };
+
+  const result = await runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: writer.tenantId,
+    preloadedTenantPreset: null,
+    now,
+    searchAdapter: flakySearch,
+    batchLimit: 1,
+  });
+
+  expect(result.hardDeleted).toBe(1);
+  const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
+  expect(remaining.map((row) => row.id).sort()).toEqual(stuck);
+});
+
+test("a run whose row operations use up the time budget stops and reports the rest", async () => {
+  for (const suffix of ["1", "2", "3", "4", "5"]) {
+    await seedIndexedDoc("stuck doc", 24 * 60, `00000000-0000-4000-8000-00000000000${suffix}`);
+  }
+  let removeCalls = 0;
+  const downSearch = {
+    ...search,
+    remove: async () => {
+      removeCalls++;
+      throw new Error("search backend unreachable");
+    },
+  };
+  let ticks = 0;
+  const slowClock = () => now.add({ seconds: 30 * ticks++ });
+
+  const result = await runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: writer.tenantId,
+    preloadedTenantPreset: null,
+    now,
+    clock: slowClock,
+    searchAdapter: downSearch,
+    batchLimit: 10,
+  });
+
+  expect(result.hardDeleted).toBe(0);
+  expect(removeCalls).toBe(2);
+  expect(result.skipped).toEqual([
+    { entityName: docEntity.name, reason: "hard_delete_failed" },
+    { entityName: docEntity.name, reason: "time_budget_exhausted" },
+  ]);
+});

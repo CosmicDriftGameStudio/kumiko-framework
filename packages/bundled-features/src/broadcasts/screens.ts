@@ -3,7 +3,6 @@ import {
   access,
   type FeatureRegistrar,
   i18nKey,
-  MAX_LIST_LIMIT,
   type ProjectionDetailScreenDefinition,
   type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -11,12 +10,15 @@ import { PROOF_PRINT_ACTION } from "../delivery/index.ts";
 import {
   type BROADCASTS_FEATURE,
   BroadcastHandlers,
+  BroadcastLimits,
   BroadcastQueries,
   BroadcastReach,
   BroadcastScope,
   BroadcastScreens,
   BroadcastState,
   broadcastScreenQn,
+  LIST_PAGE_SIZE,
+  RECIPIENT_PAGE_SIZE,
 } from "./constants.ts";
 
 const operator = { roles: access.systemAdmin };
@@ -47,10 +49,10 @@ function contentForm(
         id: { type: "text", required: true },
         version: { type: "number", required: true },
       }),
-      subject: { type: "text", required: true, maxLength: 150 },
-      text: { type: "longText", required: true, maxLength: 5000 },
-      linkUrl: { type: "text", maxLength: 500 },
-      linkLabel: { type: "text", maxLength: 80 },
+      subject: { type: "text", required: true, maxLength: BroadcastLimits.subjectMax },
+      text: { type: "longText", required: true, maxLength: BroadcastLimits.textMax },
+      linkUrl: { type: "text", maxLength: BroadcastLimits.linkUrlMax },
+      linkLabel: { type: "text", maxLength: BroadcastLimits.linkLabelMax },
       reach: {
         type: "select",
         required: true,
@@ -122,7 +124,12 @@ function reasonForm(
       id: { type: "text", required: true },
       // Stop is not versioned: the handler re-reads and retries by itself.
       ...(field === "note" && { version: { type: "number", required: true } }),
-      [field]: { type: "text", required: true, minLength: 3, maxLength: 300 },
+      [field]: {
+        type: "text",
+        required: true,
+        minLength: BroadcastLimits.reasonMin,
+        maxLength: BroadcastLimits.reasonMax,
+      },
     },
     layout: {
       sections: [
@@ -230,8 +237,7 @@ function listScreen(): ProjectionListScreenDefinition {
         rowClick: true,
       },
     ],
-    pagination: false,
-    pageSize: MAX_LIST_LIMIT,
+    pageSize: LIST_PAGE_SIZE,
     emptyState: {
       title: i18nKey("broadcasts.list.empty.title"),
       description: i18nKey("broadcasts.list.empty.hint"),
@@ -322,6 +328,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
             { field: "submittedText", visible: { field: "submittedText", ne: "" } },
             { field: "approvedText", visible: { field: "approvedText", ne: "" } },
             { field: "withdrawnText", visible: { field: "withdrawnText", ne: "" } },
+            { field: "resumedText", visible: { field: "resumedText", ne: "" } },
             { field: "notifiedText", visible: { field: "notifiedText", ne: "" } },
             { field: "versionText", span: 2, visible: { field: "versionText", ne: "" } },
             { field: "cancelledText", visible: { field: "cancelledText", ne: "" } },
@@ -334,6 +341,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         "subject",
         "notifiedText",
         "withdrawnText",
+        "resumedText",
         "nextStepText",
         "stoppedResultText",
         "versionText",
@@ -530,8 +538,7 @@ function recipientsScreen(): ProjectionListScreenDefinition {
     ],
     // Set by the "Who gets it" action of the detail; the query needs the message id.
     facets: [{ type: "param", field: "id", label: i18nKey("broadcasts.recipients.col.message") }],
-    pagination: false,
-    pageSize: MAX_LIST_LIMIT,
+    pageSize: RECIPIENT_PAGE_SIZE,
     emptyState: { title: i18nKey("broadcasts.recipients.empty") },
     access: operator,
     dormant: true,

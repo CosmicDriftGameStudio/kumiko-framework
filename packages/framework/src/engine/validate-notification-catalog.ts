@@ -1,4 +1,6 @@
 import type { NotificationDefinition } from "@cosmicdrift/kumiko-types/config";
+import { ROLES } from "../auth/roles.ts";
+import { assertReason } from "./escape-hatch-reason.ts";
 import type { RegistryState } from "./registry-state.ts";
 
 export const KEBAB_NOTIFICATION_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -22,6 +24,13 @@ function validateCatalogProof(where: string, catalog: CatalogEntry): void {
       `${where}: proof keeps the text of a mail, but the channels have no "email"; add the email channel or remove proof`,
     );
   }
+  if (proof.noCredentials !== undefined) {
+    assertReason(`${where}: proof.noCredentials`, proof.noCredentials.reason);
+  } else if (catalog.kind === "security") {
+    throw new Error(
+      `${where}: proof for kind "security" needs proof.noCredentials: { reason }, because a security message can carry codes or sign-in links that stay readable in the stored proof; state why this one carries neither, or remove proof`,
+    );
+  }
   if (catalog.kind === "marketing") {
     throw new Error(
       `${where}: proof is not allowed for kind "marketing", because a proof is kept for years and marketing needs consent that can be withdrawn; remove proof or change the kind`,
@@ -36,7 +45,7 @@ function validateRecipientRolesShape(where: string, catalog: CatalogEntry): void
       `${where}: recipientRoles is empty, so no member would ever see the switch; list at least one role or remove recipientRoles`,
     );
   }
-  if (catalog.recipientRoles.includes("SystemAdmin")) {
+  if (catalog.recipientRoles.includes(ROLES.SystemAdmin)) {
     throw new Error(
       `${where}: recipientRoles cannot name SystemAdmin, because the system tenant has no membership row and the switch would never show; use audience "operator" for a message only SystemAdmins receive`,
     );

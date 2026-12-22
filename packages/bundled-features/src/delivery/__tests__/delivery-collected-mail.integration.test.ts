@@ -93,6 +93,7 @@ let settingsUrlForMails: string | undefined = "https://app.test/settings/notific
 // 06:00 in Berlin (summer time); the first collection time after it is 09:00 = 07:00Z.
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
 const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
+const NEXT_COLLECTION = new Date("2026-06-10T13:30:00Z");
 
 let stack: TestStack;
 let service: DeliveryService;
@@ -168,6 +169,19 @@ async function member(
       );
     }
   }
+  return id;
+}
+
+// No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
+async function withRoles(roles: string[]): Promise<string> {
+  counter += 1;
+  const { id } = await seedUser(stack.db, {
+    email: `collected-${counter}@example.com`,
+    displayName: `Person ${counter}`,
+    passwordHash: "x",
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
   return id;
 }
 
@@ -412,18 +426,6 @@ describe("what is not collected", () => {
       {},
       { projectionOnly: "test starts without earlier team defaults" },
     );
-    // No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
-    const withRoles = async (roles: string[]): Promise<string> => {
-      counter += 1;
-      const { id } = await seedUser(stack.db, {
-        email: `collected-${counter}@example.com`,
-        displayName: `Person ${counter}`,
-        passwordHash: "x",
-        emailVerified: true,
-      });
-      await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
-      return id;
-    };
     const intern = await withRoles(["Member", "Praktikum"]);
     const clerk = await withRoles(["Member"]);
     const set = await stack.http.write(
@@ -1098,7 +1100,7 @@ describe("between queueing and sending the collected mail", () => {
     await queueItem(userId, { title: "Caught by hold" });
     transport.sent.length = 0;
     await collectOnly();
-    expect(await waiting(userId)).toHaveLength(0);
+    expect(await waiting(userId)).toHaveLength(1);
     const { id } = await stack.http.writeOk<{ id: string }>(
       DeliveryHandlers.holdDelivery,
       { reason: "Provider incident", heldTenantId: tenantId, channel: "email" },
@@ -1114,6 +1116,46 @@ describe("between queueing and sending the collected mail", () => {
     const [row] = await attemptsOf(userId, DEADLINE);
     expect(row?.status).toBe("skipped");
     expect(row?.collectedIntoAttemptId).not.toBeNull();
+    expect(await waiting(userId)).toHaveLength(0);
+  });
+
+  test("a mail that finally failed leaves the notices for the next collected mail", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Survives the outage" });
+    transport.sent.length = 0;
+    await collectOnly();
+    transport.failNext = { message: "smtp down" };
+    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
+      await expect(
+        deliverySendJob(job.payload, { ...jobContext(), finalAttempt: true }),
+      ).rejects.toThrow();
+    }
+    expect(await mailAttemptOf(userId)).toBe("failed:send_failed");
+    expect(await waiting(userId)).toHaveLength(1);
+
+    await runCollection(NEXT_COLLECTION);
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(mailsTo(userId)[0]?.html).toContain("Survives the outage");
+    expect(await waiting(userId)).toHaveLength(0);
+  });
+
+  test("a mail whose job got lost is failed after a day and sent again", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Lost job" });
+    transport.sent.length = 0;
+    await collectOnly();
+    await updateRows(
+      stack.db,
+      deliveryAttemptsTable,
+      { createdAt: Temporal.Instant.from("2026-06-09T04:00:00Z") },
+      { recipientId: userId, notificationType: COLLECTED_MAIL_NOTIFICATION },
+      { projectionOnly: "test ages the queued mail whose job never ran" },
+    );
+
+    await runCollection(NEXT_COLLECTION);
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await mailAttemptOf(userId)).toBe("failed:channel_error");
+    expect(await waiting(userId)).toHaveLength(0);
   });
 
   test("a person who left meanwhile gets nothing", async () => {
@@ -1244,6 +1286,19 @@ describe("what can be collected", () => {
       );
       expect(refused.ok).toBe(false);
     }
+  });
+
+  test("a notification of the category that never goes by mail does not block the choice", async () => {
+    const userId = await withRoles(["Member"]);
+    for (const mode of ["when-unread", "collected"] as const) {
+      await stack.http.writeOk(
+        "delivery:write:set-preference",
+        { notificationType: "category:deadlines", channel: "email", mode },
+        createTestUser({ id: userId, tenantId }),
+      );
+    }
+    await queueItem(userId);
+    expect(await waiting(userId)).toHaveLength(1);
   });
 
   test("the lifetime must span the largest gap between collection times plus two hours", () => {

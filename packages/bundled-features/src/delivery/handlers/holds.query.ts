@@ -1,7 +1,9 @@
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
+import { decryptStoredPii } from "../../shared/index.ts";
 import { resolveUserDisplayNames } from "../../user/index.ts";
 import { countWaitingAttempts, type DeliveryHoldRow } from "../delivery-hold.ts";
 import { createNotificationLabeller, declaredTextOr } from "../notification-label.ts";
@@ -9,27 +11,36 @@ import { deliveryHoldsTable } from "../tables.ts";
 import { loadTenantNames } from "../tenant-names.ts";
 import { HOLD_CROSS_TENANT_REASON } from "./hold-delivery.write.ts";
 
+const RELEASED_HOLDS_LIMIT = 200;
+
 export const holdsQuery = defineQueryHandler({
   name: "holds",
   schema: z.object({}),
   access: { roles: access.systemAdmin },
   agent: { expose: false },
   description:
-    "Lists the delivery holds, newest first, each with the number of queued messages it holds back right now.",
+    "Lists the delivery holds, all active ones first and then the 200 latest released ones, each group newest first, each with the number of queued messages it holds back right now.",
   systemScope: true,
   handler: async (_query, ctx) => {
     const db = ctx.systemDb.acknowledgeCrossTenant(HOLD_CROSS_TENANT_REASON);
     const i18n = createDeclaredI18n(ctx.registry);
     const text = (key: string, params?: Record<string, string>) => i18n.t(key, ctx.locale, params);
     const notificationLabel = createNotificationLabeller(ctx.registry, ctx.locale);
-    const holds = await selectMany<
-      DeliveryHoldRow & { setByUserId: string | null; releasedByUserId: string | null }
-    >(
-      db,
-      deliveryHoldsTable,
-      { tenantId: SYSTEM_TENANT_ID },
-      { orderBy: { col: "insertedAt", direction: "desc" }, limit: 200 },
-    );
+    const holdsWithStatus = (status: DeliveryHoldRow["status"], limit?: number) =>
+      selectMany<DeliveryHoldRow & { setByUserId: string | null; releasedByUserId: string | null }>(
+        db,
+        deliveryHoldsTable,
+        { tenantId: SYSTEM_TENANT_ID, status },
+        {
+          orderBy: { col: "insertedAt", direction: "desc" },
+          ...(limit !== undefined && { limit }),
+        },
+      );
+    // An active hold still blocks mail, so it never drops off the list; only the history is capped.
+    const holds = [
+      ...(await holdsWithStatus("active")),
+      ...(await holdsWithStatus("released", RELEASED_HOLDS_LIMIT)),
+    ];
     const tenantNames = await loadTenantNames(
       db,
       holds.flatMap((hold) => (hold.heldTenantId ? [hold.heldTenantId] : [])),
@@ -46,12 +57,14 @@ export const holdsQuery = defineQueryHandler({
         holds.map(async (hold) => {
           const waiting =
             hold.status === "active" ? await countWaitingAttempts(db, ctx.registry, hold) : 0;
+          const storedReason = await decryptStoredPii(hold.reason, "reason", "delivery-holds");
+          const reason = storedReason === PII_ERASED_SENTINEL ? "" : storedReason;
           return {
             id: hold.id,
             heldTenantId: hold.heldTenantId,
             channel: hold.channel,
             notificationType: hold.notificationType,
-            reason: hold.reason,
+            reason,
             status: hold.status,
             releaseMode: hold.releaseMode,
             releasedAt: hold.releasedAt,
@@ -64,8 +77,8 @@ export const holdsQuery = defineQueryHandler({
             where: holdPlaceText(hold, tenantNames, text, (channel) =>
               declaredTextOr(i18n, `delivery.channel.${channel}`, ctx.locale, channel),
             ),
-            reasonText: [hold.reason, setterNames.get(hold.setByUserId ?? "")]
-              .filter((part) => part !== undefined)
+            reasonText: [reason, setterNames.get(hold.setByUserId ?? "")]
+              .filter((part) => part !== undefined && part !== "")
               .join(" \u00b7 "),
             state: hold.status === "active" ? "active" : `released-${hold.releaseMode ?? "send"}`,
             // Row-action payloads take row fields only, so the two release modes ride along as values.

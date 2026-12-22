@@ -172,13 +172,16 @@ export function buildChannelContext(
   tenantId: TenantId,
   secrets?: SecretsContext,
   tenantConfig?: ConfigAccessor,
-  filesForTenant?: (tenantId: string) => FileContext | undefined,
-  idempotencyKey?: string,
-  log?: Pick<Logger, "warn">,
-  notifyCallId?: string,
-  subjectKey?: string,
-  platformConfig?: ConfigAccessor,
+  options: {
+    readonly filesForTenant?: ((tenantId: string) => FileContext | undefined) | undefined;
+    readonly idempotencyKey?: string | undefined;
+    readonly log?: Pick<Logger, "warn"> | undefined;
+    readonly notifyCallId?: string | undefined;
+    readonly subjectKey?: string | undefined;
+    readonly platformConfig?: ConfigAccessor | undefined;
+  } = {},
 ): ChannelContext {
+  const { filesForTenant, idempotencyKey, log, notifyCallId, subjectKey, platformConfig } = options;
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
     registry,

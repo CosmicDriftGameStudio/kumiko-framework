@@ -19,6 +19,20 @@ describe("senderIssue", () => {
     expect(senderIssue("senderName", "Berger\nBcc: x@y.example")).toBe("controlCharacter");
     expect(senderIssue("replyTo", "a@b.example\r\n")).toBe("controlCharacter");
   });
+  test("look-alike and invisible characters are rejected", () => {
+    expect(senderIssue("senderName", "service\uFF20bank.example")).toBe("containsAddress");
+    expect(senderIssue("senderName", "Berger \u202Eelpmaxe.knab")).toBe("controlCharacter");
+    expect(senderIssue("senderName", "Ber\u200Bger")).toBe("controlCharacter");
+    expect(senderIssue("senderName", "Berger\u2028Haus")).toBe("controlCharacter");
+  });
+  test("trademark signs and composed emoji are accepted, a joiner between letters is not", () => {
+    expect(senderIssue("senderName", "M\u00FCller GmbH \u2122")).toBeNull();
+    expect(
+      senderIssue("senderName", "Familie \u{1F468}\u200D\u{1F469}\u200D\u{1F467} Berger"),
+    ).toBeNull();
+    expect(senderIssue("senderName", "\u{1F469}\u{1F3FD}\u200D\u{1F527} Service")).toBeNull();
+    expect(senderIssue("senderName", "Ber\u200Dger")).toBe("controlCharacter");
+  });
   test("too long and invalid reply addresses are rejected", () => {
     expect(senderIssue("senderName", "x".repeat(81))).toBe("tooLong");
     expect(senderIssue("replyTo", "not an address")).toBe("invalidAddress");

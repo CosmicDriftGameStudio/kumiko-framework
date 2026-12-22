@@ -1,5 +1,8 @@
 // Public API of the auth-foundation bundled-feature.
 
+// For features that issue their own grants (an authorization code, a device token): a grant whose
+// request began before the user's password or MFA state changed must not outlive that change.
+export { credentialsChangedSince } from "../shared/index.ts";
 export {
   type AccountClaimCleanup,
   EXT_ACCOUNT_CLAIM_CLEANUP,

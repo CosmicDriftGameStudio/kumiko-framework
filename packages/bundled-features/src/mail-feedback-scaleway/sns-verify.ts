@@ -1,6 +1,6 @@
 import { createVerify, X509Certificate } from "node:crypto";
 import { ExtraRouteRejection } from "@cosmicdrift/kumiko-framework/api";
-import { egress } from "@cosmicdrift/kumiko-framework/http";
+import { egress, readResponseCapped } from "@cosmicdrift/kumiko-framework/http";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
@@ -157,31 +157,14 @@ function isTrustedLeaf(leaf: X509Certificate, pool: readonly X509Certificate[], 
   return false;
 }
 
-async function readCapped(response: Response, maxBytes: number): Promise<string> {
-  const declared = Number(response.headers.get("content-length") ?? 0);
-  if (declared > maxBytes || response.body === null) reject("certificate too large");
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      reject("certificate too large");
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
 const sendExternal = egress({ kind: "external" });
 
 async function downloadCertificatePem(url: string): Promise<string> {
   const response = await sendExternal(url, { signal: AbortSignal.timeout(SNS_FETCH_TIMEOUT_MS) });
   if (response.status !== 200) reject("certificate download failed");
-  return readCapped(response, SNS_MAX_CERTIFICATE_BYTES);
+  const body = await readResponseCapped(response, SNS_MAX_CERTIFICATE_BYTES);
+  if (body.kind === "too-large") reject("certificate too large");
+  return Buffer.from(body.bytes).toString("utf8");
 }
 
 function parsePemChain(pem: string): X509Certificate[] {

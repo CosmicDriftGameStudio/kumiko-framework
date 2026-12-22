@@ -91,6 +91,7 @@ import {
   purgeSearchDocumentsForSubject,
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { decryptStoredPii, errorKindOf, runInSubTransaction } from "../shared/index.ts";
 import { eraseNotesOfDeletedRow } from "./erase-notes-of-deleted-row.ts";
@@ -102,6 +103,42 @@ import { tenantRetentionOverrideTable } from "./schema/tenant-retention-override
 const log = createFallbackLogger("data-retention");
 
 const DEFAULT_BATCH_LIMIT = 1000;
+// batchLimit counts successes, so rows that keep failing are paged past. This bounds the time one
+// entity may spend in row operations, so a slow failing backend cannot keep a run busy for hours.
+const ENTITY_TIME_BUDGET_MS = 60_000;
+
+type TimeBudget = {
+  /** Returns undefined without starting the work once the budget is spent. */
+  readonly run: <T>(work: () => Promise<T>) => Promise<T | undefined>;
+  readonly wasCutShort: () => boolean;
+};
+
+const UNLIMITED_TIME_BUDGET: TimeBudget = {
+  run: (work) => work(),
+  wasCutShort: () => false,
+};
+
+// Only the row operations are charged, not the scan: a long scan over already-anonymized rows must
+// not use up the budget before the first pending row is reached.
+function createTimeBudget(clock: () => Instant): TimeBudget {
+  let spentMs = 0;
+  let cutShort = false;
+  return {
+    async run(work) {
+      if (spentMs >= ENTITY_TIME_BUDGET_MS) {
+        cutShort = true;
+        return undefined;
+      }
+      const startedAt = clock();
+      try {
+        return await work();
+      } finally {
+        spentMs += clock().since(startedAt).total("millisecond");
+      }
+    },
+    wasCutShort: () => cutShort,
+  };
+}
 export const DEFAULT_REFERENCE_FIELD = "createdAt";
 
 // The boot validator (boot-validator/pii-retention.ts FRAMEWORK_TIMESTAMP_FIELDS)
@@ -126,6 +163,8 @@ export interface RunRetentionCleanupArgs {
   readonly preloadedTenantPreset: RetentionPresetKey | null;
   /** Injected so tests pin time without mocking the date (pattern keep-for.ts). */
   readonly now: Instant;
+  /** Measures the per-entity time budget; `now` stays fixed for the whole run. */
+  readonly clock?: () => Instant;
   readonly batchLimit?: number;
   /** Tenant is being destroyed and only kept alive by its blockDelete rows: expired ones are
    *  deleted instead of anonymized. */
@@ -153,7 +192,8 @@ export interface RetentionCleanupSkip {
     | "missing_file_storage"
     | "file_delete_failed"
     | "anonymize_failed"
-    | "hard_delete_failed";
+    | "hard_delete_failed"
+    | "time_budget_exhausted";
 }
 
 export interface RunRetentionCleanupResult {
@@ -163,7 +203,8 @@ export interface RunRetentionCleanupResult {
   readonly anonymized: number;
   /**
    * Anomalies where the policy references a missing table column or anonymize has no anonymize
-   * fields, and entities with rows that failed to anonymize and stay readable until a later run.
+   * fields, and entities with rows that failed or were not reached within the time budget and stay
+   * readable until a later run.
    */
   readonly skipped: readonly RetentionCleanupSkip[];
 }
@@ -175,11 +216,12 @@ async function purgeMatchingRows(
   table: SchemaTable,
   where: WhereObject,
   batchLimit: number,
+  budget: TimeBudget,
   op: (id: EntityId) => Promise<{ readonly isSuccess: boolean }>,
 ): Promise<number> {
   let count = 0;
   let cursor: EntityId | null = null;
-  while (count < batchLimit) {
+  while (count < batchLimit && !budget.wasCutShort()) {
     const pageWhere: WhereObject = cursor === null ? where : { ...where, id: { gt: cursor } };
     const rows = await selectMany<{ id: EntityId }>(db, table, pageWhere, {
       limit: batchLimit,
@@ -188,9 +230,9 @@ async function purgeMatchingRows(
     if (rows.length === 0) break;
     for (const row of rows) {
       cursor = row.id;
-      const res = await op(row.id);
-      if (res.isSuccess) count++;
-      if (count >= batchLimit) break;
+      const res = await budget.run(() => op(row.id));
+      if (res?.isSuccess) count++;
+      if (count >= batchLimit || budget.wasCutShort()) break;
     }
   }
   return count;
@@ -618,6 +660,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
   readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
   readonly skipped: RetentionCleanupSkip[];
+  readonly budget: TimeBudget;
 }): Promise<number> {
   const reasonsSeen = new Set<RetentionCleanupSkip["reason"]>();
   const onSkip = (reason: "missing_file_storage" | "file_delete_failed" | "hard_delete_failed") => {
@@ -632,7 +675,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
   // run and starve every row behind them. batchLimit bounds the DELETES.
   let count = 0;
   let cursor: EntityId | null = null;
-  while (count < args.batchLimit) {
+  while (count < args.batchLimit && !args.budget.wasCutShort()) {
     const pageWhere: WhereObject =
       cursor === null ? args.where : { ...args.where, id: { gt: cursor } };
     const rows = await selectMany<Record<string, unknown>>(args.db, args.table, pageWhere, {
@@ -649,28 +692,30 @@ async function purgeHardDeleteRowsWithFiles(args: {
       }
       const rowId = rawId;
       cursor = rowId;
-      const ok = await purgeHardDeleteRowWithFiles({
-        db: args.db,
-        table: args.table,
-        fileHolders: args.fileHolders,
-        tenantId: args.tenantId,
-        entityName: args.entityName,
-        entity: args.entity,
-        rowId,
-        row,
-        files: args.files,
-        entityExecutor: args.entityExecutor,
-        fileRefExecutor: args.fileRefExecutor,
-        systemUser: args.systemUser,
-        tdb: args.tdb,
-        kms: args.kms,
-        searchAdapter: args.searchAdapter,
-        registry: args.registry,
-        deleteWithoutFileStorage: args.deleteWithoutFileStorage,
-        onSkip,
-      });
+      const ok = await args.budget.run(() =>
+        purgeHardDeleteRowWithFiles({
+          db: args.db,
+          table: args.table,
+          fileHolders: args.fileHolders,
+          tenantId: args.tenantId,
+          entityName: args.entityName,
+          entity: args.entity,
+          rowId,
+          row,
+          files: args.files,
+          entityExecutor: args.entityExecutor,
+          fileRefExecutor: args.fileRefExecutor,
+          systemUser: args.systemUser,
+          tdb: args.tdb,
+          kms: args.kms,
+          searchAdapter: args.searchAdapter,
+          registry: args.registry,
+          deleteWithoutFileStorage: args.deleteWithoutFileStorage,
+          onSkip,
+        }),
+      );
       if (ok) count++;
-      if (count >= args.batchLimit) break;
+      if (count >= args.batchLimit || args.budget.wasCutShort()) break;
     }
   }
   return count;
@@ -739,10 +784,12 @@ export async function anonymizeMatchingRows(
     changes: Record<string, unknown>,
     row: Record<string, unknown>,
   ) => Promise<{ readonly isSuccess: boolean }>,
+  // Unlimited unless the caller can live with a partial pass; tenant destruction cannot.
+  budget: TimeBudget = UNLIMITED_TIME_BUDGET,
 ): Promise<number> {
   let count = 0;
   let cursor: EntityId | null = null;
-  while (count < batchLimit) {
+  while (count < batchLimit && !budget.wasCutShort()) {
     const pageWhere: WhereObject = cursor === null ? where : { ...where, id: { gt: cursor } };
     const rows = await selectMany<Record<string, unknown>>(db, table, pageWhere, {
       limit: batchLimit,
@@ -750,12 +797,13 @@ export async function anonymizeMatchingRows(
     });
     if (rows.length === 0) break;
     for (const row of rows) {
-      cursor = row["id"] as EntityId; // @cast-boundary db-row
+      const rowId = row["id"] as EntityId; // @cast-boundary db-row
+      cursor = rowId;
       const changes = await pendingAnonymizeChanges(row, targets);
       if (Object.keys(changes).length === 0) continue;
-      const res = await op(cursor, changes, row);
-      if (res.isSuccess) count++;
-      if (count >= batchLimit) break;
+      const res = await budget.run(() => op(rowId, changes, row));
+      if (res?.isSuccess) count++;
+      if (count >= batchLimit || budget.wasCutShort()) break;
     }
   }
   return count;
@@ -792,29 +840,36 @@ async function hardDeleteMatchingRows(args: {
   // anyway, otherwise the destruction would wait forever for a provider that is not coming.
   readonly deleteWithoutFileStorage: boolean;
   readonly skipped: RetentionCleanupSkip[];
+  readonly budget: TimeBudget;
 }): Promise<number> {
   const executor = createEventStoreExecutor(args.table, args.entity, {
     entityName: args.entityName,
   });
   const filePlan = planFileFields(args.entity.fields);
   if (filePlan.singleFields.length === 0 && filePlan.multiFields.length === 0) {
-    return await purgeMatchingRows(args.db, args.table, args.where, args.batchLimit, (id) =>
-      forgetRowFailingClosed(
-        {
-          db: args.db,
-          executor,
-          entity: args.entity,
-          entityName: args.entityName,
-          tenantId: args.tenantId,
-          systemUser: args.systemUser,
-          rowId: id,
-          row: { id },
-          kms: args.kms,
-          registry: args.registry,
-          searchAdapter: args.searchAdapter,
-        },
-        () => reportSkipOncePerEntity(args.skipped, args.entityName, "hard_delete_failed"),
-      ),
+    return await purgeMatchingRows(
+      args.db,
+      args.table,
+      args.where,
+      args.batchLimit,
+      args.budget,
+      (id) =>
+        forgetRowFailingClosed(
+          {
+            db: args.db,
+            executor,
+            entity: args.entity,
+            entityName: args.entityName,
+            tenantId: args.tenantId,
+            systemUser: args.systemUser,
+            rowId: id,
+            row: { id },
+            kms: args.kms,
+            registry: args.registry,
+            searchAdapter: args.searchAdapter,
+          },
+          () => reportSkipOncePerEntity(args.skipped, args.entityName, "hard_delete_failed"),
+        ),
     );
   }
   const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
@@ -839,6 +894,7 @@ async function hardDeleteMatchingRows(args: {
     registry: args.registry,
     deleteWithoutFileStorage: args.deleteWithoutFileStorage,
     skipped: args.skipped,
+    budget: args.budget,
   });
 }
 
@@ -847,6 +903,7 @@ export async function runRetentionCleanup(
 ): Promise<RunRetentionCleanupResult> {
   const { db, registry, tenantId, preloadedTenantPreset, now } = args;
   const batchLimit = args.batchLimit ?? DEFAULT_BATCH_LIMIT;
+  const clock = args.clock ?? (() => getTemporal().Now.instant());
   const kms = args.kms ?? configuredPiiSubjectKms();
 
   let hardDeleted = 0;
@@ -911,6 +968,8 @@ export async function runRetentionCleanup(
       where["tenantId"] = tenantId;
     }
 
+    const budget = createTimeBudget(clock);
+
     switch (policy.strategy) {
       case "hardDelete": {
         hardDeleted += await hardDeleteMatchingRows({
@@ -930,6 +989,7 @@ export async function runRetentionCleanup(
           fileHolders,
           deleteWithoutFileStorage: false,
           skipped,
+          budget,
         });
         break;
       }
@@ -947,6 +1007,7 @@ export async function runRetentionCleanup(
           proj.table,
           { ...where, isDeleted: false },
           batchLimit,
+          budget,
           (id) =>
             executor.delete({ id }, systemUser, tdb, { writePurpose: WritePurposes.retention }),
         );
@@ -982,6 +1043,7 @@ export async function runRetentionCleanup(
               fileHolders,
               deleteWithoutFileStorage: true,
               skipped,
+              budget,
             });
           }
           break;
@@ -1021,10 +1083,13 @@ export async function runRetentionCleanup(
               registry,
               skipped,
             }),
+          budget,
         );
         break;
       }
     }
+
+    if (budget.wasCutShort()) skipped.push({ entityName, reason: "time_budget_exhausted" });
   }
 
   return { hardDeleted, softDeleted, anonymized, skipped };

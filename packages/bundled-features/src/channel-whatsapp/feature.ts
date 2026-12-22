@@ -14,8 +14,11 @@ import {
   messageReceivedPayloadSchema,
   statusUpdatedPayloadSchema,
   throttledPayloadSchema,
+  WHATSAPP_MESSAGE_RECEIVED_COMPATIBLE_FINGERPRINTS,
   WHATSAPP_MESSAGE_RECEIVED_EVENT_SHORT,
+  WHATSAPP_STATUS_UPDATED_COMPATIBLE_FINGERPRINTS,
   WHATSAPP_STATUS_UPDATED_EVENT_SHORT,
+  WHATSAPP_THROTTLED_COMPATIBLE_FINGERPRINTS,
   WHATSAPP_THROTTLED_EVENT_SHORT,
 } from "./events.ts";
 import { buildWhatsappClient } from "./graph-client.ts";
@@ -105,12 +108,15 @@ export function createChannelWhatsappFeature(
 
     r.defineEvent(WHATSAPP_MESSAGE_RECEIVED_EVENT_SHORT, messageReceivedPayloadSchema, {
       piiFields: "none",
+      compatibleFingerprints: WHATSAPP_MESSAGE_RECEIVED_COMPATIBLE_FINGERPRINTS,
     });
     r.defineEvent(WHATSAPP_STATUS_UPDATED_EVENT_SHORT, statusUpdatedPayloadSchema, {
       piiFields: "none",
+      compatibleFingerprints: WHATSAPP_STATUS_UPDATED_COMPATIBLE_FINGERPRINTS,
     });
     r.defineEvent(WHATSAPP_THROTTLED_EVENT_SHORT, throttledPayloadSchema, {
       piiFields: "none",
+      compatibleFingerprints: WHATSAPP_THROTTLED_COMPATIBLE_FINGERPRINTS,
     });
 
     r.writeHandler(createReceiveMessageHandler(resolved));

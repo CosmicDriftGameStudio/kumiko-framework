@@ -4,6 +4,7 @@ import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { parseJsonSafe, parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { tenantMembershipsTable, tenantTable } from "../tenant/index.ts";
 import { USER_STATUS, userTable } from "../user/index.ts";
+import { chunksOf } from "./chunks.ts";
 import { BroadcastReach, type BroadcastReachValue, BroadcastScope } from "./constants.ts";
 import type { BroadcastRow } from "./tables.ts";
 
@@ -64,7 +65,7 @@ async function excludedInactive(
 ): Promise<ExcludedGroup[]> {
   if (inactiveIds.length === 0) return [];
   const members = await selectMany<MembershipRow>(db, tenantMembershipsTable, {
-    tenantId: { in: [...inactiveIds] },
+    tenantId: [...inactiveIds],
   });
   const counts = new Map<string, number>();
   for (const member of members) {
@@ -85,21 +86,24 @@ async function pickRecipients(
 ): Promise<{ recipients: AudienceRecipient[]; deletedByTenant: Map<string, number> }> {
   const memberships = (
     await selectMany<MembershipRow>(db, tenantMembershipsTable, {
-      tenantId: { in: [...activeIds] },
+      tenantId: [...activeIds],
     })
   )
     .filter((member) => belongsToReach(member.roles, reach))
-    .sort((a, b) => (a.tenantId < b.tenantId ? -1 : a.tenantId > b.tenantId ? 1 : 0));
+    // The preview is sliced page by page: without a total order a person could show up twice or never.
+    .sort((a, b) => a.tenantId.localeCompare(b.tenantId) || a.userId.localeCompare(b.userId));
   const userIds = [...new Set(memberships.map((member) => member.userId))];
-  const users =
-    userIds.length === 0
-      ? []
-      : await selectMany<UserRow>(
-          db,
-          userTable,
-          { id: { in: userIds } },
-          { fields: ["id", "isDeleted", "status"] },
-        );
+  const users: UserRow[] = [];
+  for (const chunk of chunksOf(userIds)) {
+    users.push(
+      ...(await selectMany<UserRow>(
+        db,
+        userTable,
+        { id: chunk },
+        { fields: ["id", "isDeleted", "status"] },
+      )),
+    );
+  }
   const live = new Set(
     users
       .filter((user) => !user.isDeleted && user.status !== USER_STATUS.Deleted)
@@ -135,7 +139,7 @@ export async function resolveAudience(
     await selectMany<TenantRow>(
       db,
       tenantTable,
-      row.scope === BroadcastScope.all ? {} : { id: { in: chosen } },
+      row.scope === BroadcastScope.all ? {} : { id: chosen },
     )
   ).filter((tenant) => tenant.id !== SYSTEM_TENANT_ID);
   const activeIds = tenants.filter((tenant) => !isInactive(tenant)).map((tenant) => tenant.id);

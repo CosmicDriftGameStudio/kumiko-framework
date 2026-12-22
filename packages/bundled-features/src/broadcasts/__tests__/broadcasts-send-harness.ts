@@ -3,6 +3,7 @@
 
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   createSystemUser,
   defineFeature,
   type FeatureDefinition,
@@ -80,6 +81,7 @@ const mailProbe = defineFeature("broadcast-mail-probe", (r) => {
       peopleWithoutAddress.has(userId) ? null : `${userId}@mail.test`,
     render: async () => ({ html: "<p>x</p>", subject: "x" }),
     send: async (address: string): Promise<ChannelResult> => {
+      if (mailProvider.down) return { status: "failed", error: "send_failed" };
       sentMails.push(address);
       return { status: "sent" };
     },
@@ -87,8 +89,11 @@ const mailProbe = defineFeature("broadcast-mail-probe", (r) => {
 });
 
 export const sentMails: string[] = [];
+export const mailProvider = { down: false };
 // The delivery's hourly limit per channel and tenant; a new window starts with fresh counters.
 export const sendLimits = { maxPerHour: 1_000_000, window: 0 };
+// Moves the jobs' clock forward, to get past a wait without waiting.
+export const jobClock = { aheadMinutes: 0 };
 // Channels an operator has stopped for every tenant.
 export const stoppedChannels = new Set<string>();
 // People the mail channel finds no address for.
@@ -101,18 +106,18 @@ export const beforeNotify: { hook: (() => Promise<void>) | undefined } = { hook:
 
 export function resetSendState(): void {
   sentMails.length = 0;
+  mailProvider.down = false;
   queuedJobs.length = 0;
   failingPeople.clear();
   peopleWithoutAddress.clear();
   stoppedChannels.clear();
   sendLimits.maxPerHour = 1_000_000;
   sendLimits.window += 1;
+  jobClock.aheadMinutes = 0;
   beforeNotify.hook = undefined;
 }
 
 export type SendStack = { readonly stack: TestStack; readonly service: () => DeliveryService };
-
-let deliveryService: DeliveryService | undefined;
 
 export async function setupSendStack(
   extra: {
@@ -120,6 +125,7 @@ export async function setupSendStack(
     readonly tables?: Parameters<typeof unsafePushTables>[1];
   } = {},
 ): Promise<SendStack> {
+  let deliveryService: DeliveryService | undefined;
   const stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -202,7 +208,10 @@ function jobContext(send: SendStack, tenant: TenantId): JobContext {
     systemUser,
     tz: createTzContext({
       tenant: "Europe/Berlin",
-      clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
+      clock: {
+        now: () =>
+          Temporal.Instant.fromEpochMilliseconds(Date.now() + jobClock.aheadMinutes * 60_000),
+      },
     }),
     notify: async (type: string, options: Record<string, unknown> & { to?: string }) => {
       if (typeof options.to === "string" && failingPeople.has(options.to)) {
@@ -214,9 +223,15 @@ function jobContext(send: SendStack, tenant: TenantId): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — the job fields the send job reads
 }
 
-// The hand-over of one tenant, which the minute run starts while a broadcast is being sent.
-export async function runSendJob(send: SendStack, tenant: TenantId): Promise<void> {
+// The hand-over of one tenant alone, without the platform run that ends a broadcast.
+export async function runHandOver(send: SendStack, tenant: TenantId): Promise<void> {
   await sendBroadcasts(jobContext(send, tenant));
+}
+
+// One tenant's hand-over followed by the platform's minute run.
+export async function runSendJob(send: SendStack, tenant: TenantId): Promise<void> {
+  await runHandOver(send, tenant);
+  await runStartJob(send);
 }
 
 // The platform's minute run; returns the jobs it started.
@@ -302,6 +317,8 @@ export type BroadcastDetail = {
   state: string;
   resultText: string;
   versionText: string;
+  resumedText: string;
+  stopReason: string;
   sums: Record<string, number> | null;
 };
 
@@ -313,7 +330,7 @@ export async function stopBroadcast(send: SendStack, id: string, as: Operator): 
 }
 
 export const platformOperator = createTestUser({
-  roles: ["SystemAdmin"],
+  roles: [...access.systemAdmin],
   tenantId: SYSTEM_TENANT_ID,
 });
 

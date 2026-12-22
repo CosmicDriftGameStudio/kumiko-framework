@@ -35,6 +35,8 @@ export type OutboxItem = {
   readonly progress: unknown;
   readonly state: OutboxItemState;
   readonly attempts: number;
+  /** Cut-off requests in a row; absent means none. */
+  readonly cutOffs?: number;
   /** Translation key of the reason an item has not gone out: the final one of a failed item, or the temporary one of a waiting item. */
   readonly errorKey?: string;
   /** The item file could not be read; it is kept and shown as failed, never sent. */
@@ -119,6 +121,15 @@ function isOptionalString(value: unknown): boolean {
   return value === undefined || typeof value === "string";
 }
 
+function hasSendState(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    isOneOf(OUTBOX_ITEM_STATES, value["state"]) &&
+    typeof value["attempts"] === "number" &&
+    (value["cutOffs"] === undefined || typeof value["cutOffs"] === "number") &&
+    isOptionalString(value["errorKey"])
+  );
+}
+
 function isOutboxItem(value: unknown): value is OutboxItem {
   return (
     isPlainObject(value) &&
@@ -131,9 +142,7 @@ function isOutboxItem(value: unknown): value is OutboxItem {
     "payload" in value &&
     Array.isArray(value["files"]) &&
     value["files"].every(isOutboxFile) &&
-    isOneOf(OUTBOX_ITEM_STATES, value["state"]) &&
-    typeof value["attempts"] === "number" &&
-    (value["errorKey"] === undefined || typeof value["errorKey"] === "string")
+    hasSendState(value)
   );
 }
 

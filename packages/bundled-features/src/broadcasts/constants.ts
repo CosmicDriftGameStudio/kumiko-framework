@@ -41,6 +41,8 @@ export const BroadcastHandlers = {
   stop: "broadcasts:write:stop",
   resume: "broadcasts:write:resume",
   cancel: "broadcasts:write:cancel",
+  notifyOperators: "broadcasts:write:notify-operators",
+  notifyTenantOperators: "broadcasts:write:notify-tenant-operators",
 } as const;
 
 export const BroadcastQueries = {
@@ -62,12 +64,18 @@ export const BroadcastScreens = {
 
 // The name the job runner dispatches by: a demo seed hands a message over without waiting for the minute tick.
 export const BROADCAST_SEND_JOB = qn(BROADCASTS_FEATURE, QnTypes.job, "send");
+// Jobs without a priority run first and delivery.send uses 1 to 3: fanning a broadcast out must not
+// keep a sign-in code waiting.
+export const BROADCAST_JOB_PRIORITY = 10;
+// The delivery counts its limit per hour from the first mail, so an hour after a hit the window is over.
+export const HOURLY_LIMIT_WAIT_MINUTES = 60;
 export const BROADCAST_HAND_OVER_JOB = qn(BROADCASTS_FEATURE, QnTypes.job, "hand-over");
 
 export const BroadcastNotifications = {
   message: qn(BROADCASTS_FEATURE, QnTypes.notify, "message"),
   approvalRequested: qn(BROADCASTS_FEATURE, QnTypes.notify, "approval-requested"),
   rejected: qn(BROADCASTS_FEATURE, QnTypes.notify, "rejected"),
+  probe: qn(BROADCASTS_FEATURE, QnTypes.notify, "probe"),
 } as const;
 
 export const BroadcastErrors = {
@@ -82,6 +90,20 @@ export const BroadcastErrors = {
   probeLimit: "broadcast_probe_limit",
   noAddress: "broadcast_no_address",
 } as const;
+
+// Input limits of the forms and their handlers.
+export const BroadcastLimits = {
+  subjectMin: 3,
+  subjectMax: 150,
+  textMax: 5000,
+  linkUrlMax: 500,
+  linkLabelMax: 80,
+  reasonMin: 3,
+  reasonMax: 300,
+} as const;
+
+export const LIST_PAGE_SIZE = 25;
+export const RECIPIENT_PAGE_SIZE = 50;
 
 // Probe sends per person and hour.
 export const PROBE_LIMIT_PER_HOUR = 10;

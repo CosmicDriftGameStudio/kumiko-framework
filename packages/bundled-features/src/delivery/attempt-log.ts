@@ -3,11 +3,20 @@
 // the delivery.send job handler — keeping the append +
 // inline-projection logic in one place so both paths produce identical rows.
 
-import type { DbConnection, DbRunner } from "@cosmicdrift/kumiko-framework/db";
+import {
+  acquireNamespacedAdvisoryLock,
+  type DbConnection,
+  type DbRunner,
+} from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
-import { append, getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  append,
+  getStreamVersion,
+  VersionConflictError,
+} from "@cosmicdrift/kumiko-framework/event-store";
 import { runProjectionsForEvent } from "@cosmicdrift/kumiko-framework/pipeline";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { runInTransactionIfPool } from "../shared/index.ts";
 import { mailAddressHash } from "./address-block.ts";
 import {
   DELIVERY_ATTEMPT_AGGREGATE_TYPE,
@@ -97,6 +106,10 @@ async function writeAttemptEvent(
   await runProjectionsForEvent(stored, registry, db);
 }
 
+// Taken by every writer that appends to an existing attempt stream, so the send job and a provider
+// report never read the same version.
+export const ATTEMPT_STREAM_LOCK_NAMESPACE = 0x646c6174;
+
 // Append one delivery-attempt event to `attemptId`'s stream — for the
 // MULTI-EVENT path (queued → sent/failed follow-ups), where the stream may
 // already carry the "queued" event and the real current version must be
@@ -107,8 +120,19 @@ export async function appendAttemptEvent(
   attemptId: string,
   entry: DeliveryLogEntry,
 ): Promise<void> {
-  const expectedVersion = await getStreamVersion(db, attemptId, entry.tenantId);
-  await writeAttemptEvent(db, registry, attemptId, expectedVersion, entry);
+  const appendOnFreshVersion = () =>
+    runInTransactionIfPool(db, async (tx) => {
+      await acquireNamespacedAdvisoryLock(tx, ATTEMPT_STREAM_LOCK_NAMESPACE, attemptId);
+      const expectedVersion = await getStreamVersion(tx, attemptId, entry.tenantId);
+      await writeAttemptEvent(tx, registry, attemptId, expectedVersion, entry);
+    });
+  try {
+    await appendOnFreshVersion();
+  } catch (error) {
+    // A writer without the lock (the forget hook) got in between.
+    if (!(error instanceof VersionConflictError)) throw error;
+    await appendOnFreshVersion();
+  }
 }
 
 // Single-shot terminal log (inline channels, skips, idempotency dups): a

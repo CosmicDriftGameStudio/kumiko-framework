@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configureBlindIndexKey,
@@ -43,6 +43,7 @@ import {
   deliveryHoldsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
+  notificationPoliciesTable,
   notificationPreferencesTable,
 } from "../../delivery/tables.ts";
 import type { DeliveryService } from "../../delivery/types.ts";
@@ -78,6 +79,7 @@ const APP_SECRET_A = "app-secret-a";
 const APP_SECRET_B = "app-secret-b";
 const ORDER = "shop:notify:order";
 const PLAIN = "shop:notify:plain";
+const TIMED = "shop:notify:timed";
 const PERSON_PHONE = "+4915100000042";
 const ROUTE_PHONE = "+4915100000043";
 
@@ -92,7 +94,28 @@ const silentLog: Logger = {
 
 const shop = defineFeature("shop", (r) => {
   r.requires({ features: ["delivery"] });
+  r.translations({
+    keys: {
+      "delivery.category.orders.label": { en: "Orders" },
+      "delivery.category.orders.hint": { en: "Orders and their state." },
+    },
+  });
   r.notification({ name: "plain" });
+  r.notification({
+    name: "timed",
+    catalog: {
+      kind: "notice",
+      category: "orders",
+      channels: { whatsapp: "on" },
+      timeToLiveMinutes: 60,
+    },
+    templates: {
+      whatsapp: () => ({
+        title: "Order",
+        template: { name: "order_shipped", language: "pt_BR" },
+      }),
+    },
+  });
   r.notification({
     name: "order",
     templates: {
@@ -169,6 +192,7 @@ beforeAll(async () => {
     tenantMembershipsTable,
     tenant_secrets: tenantSecretsTable,
     notificationPreferencesTable,
+    notificationPoliciesTable,
     notificationAddressOptOutsTable,
     notificationAddressBlocksTable,
     deliveryHoldsTable,
@@ -325,6 +349,44 @@ describe("whatsapp as a delivery channel", () => {
       biz_opaque_callback_data: attempt.id,
       template: { name: "order_shipped", language: { code: "pt_BR" } },
     });
+  });
+
+  test("a throttled template waits and leaves after the pause without a failed entry", async () => {
+    meta.rejectNextSend({ httpStatus: 400, metaCode: 130429 });
+    const sentBefore = meta.sent.length;
+    const delaysBefore = delays.length;
+    const attempt = await sendOne(tenantA);
+    expect(delays.slice(delaysBefore)).toEqual([5 * 60_000]);
+    expect(meta.sent).toHaveLength(sentBefore);
+    expect(attempt).toMatchObject({ status: "queued", error: null });
+
+    await runSendJobs(tenantA);
+    expect(meta.sent).toHaveLength(sentBefore + 1);
+    expect(await attemptById(attempt.id)).toMatchObject({ status: "sent" });
+  });
+
+  test("a send whose validity ends while it is deferred ends as expired", async () => {
+    meta.rejectNextSend({ httpStatus: 429, metaCode: 80007 });
+    const sentBefore = meta.sent.length;
+    await service.notify(
+      TIMED,
+      { route: { whatsapp: ROUTE_PHONE }, data: {} },
+      createSystemUser(tenantA),
+      tenantA,
+    );
+    await runSendJobs(tenantA);
+    try {
+      setSystemTime(new Date(Date.now() + 61 * 60_000));
+      await runSendJobs(tenantA);
+    } finally {
+      setSystemTime();
+    }
+    expect(meta.sent).toHaveLength(sentBefore);
+    const timed = await selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
+      notificationType: TIMED,
+      tenantId: tenantA,
+    });
+    expect(timed).toEqual([expect.objectContaining({ status: "skipped", error: "expired" })]);
   });
 
   test("each tenant sends from its own number", async () => {

@@ -214,13 +214,17 @@ export function attemptNumberOf(bullJob: JobInvocation): number {
   return bullJob.attemptsMade + 1 + priorAttemptsOf(bullJob.data);
 }
 
-// BullMQ stops retrying once attemptsMade reaches the configured attempts
-// (`retries + 1`), so this is the attempt whose failure is final.
+// BullMQ stops retrying once attemptsMade reaches the attempts stored on the job, which can differ
+// from today's definition for jobs enqueued before a release changed `retries`. Legacy copies with
+// _priorAttempts store only the remaining attempts, so those are compared without the prior ones.
 export function isFinalAttempt(
   bullJob: JobInvocation,
   jobDef: Pick<JobDefinition, "retries">,
 ): boolean {
-  return bullJob.retryable === false || attemptNumberOf(bullJob) >= (jobDef.retries ?? 0) + 1;
+  if (bullJob.retryable === false) return true;
+  const storedAttempts = bullJob.opts?.attempts;
+  if (storedAttempts !== undefined) return bullJob.attemptsMade + 1 >= storedAttempts;
+  return attemptNumberOf(bullJob) >= (jobDef.retries ?? 0) + 1;
 }
 
 // Only a translation key ever travels to the tenant: the thrown error's own
@@ -285,7 +289,15 @@ export async function startQueueDepthPolling(
   let lastWarnAt: number | undefined;
   const pollQueueDepth = async (): Promise<void> => {
     try {
-      const counts = await queue.getJobCounts("waiting", "active", "delayed", "failed", "paused");
+      // BullMQ keeps jobs with a priority in their own set; "waiting" does not count them.
+      const counts = await queue.getJobCounts(
+        "waiting",
+        "prioritized",
+        "active",
+        "delayed",
+        "failed",
+        "paused",
+      );
       emitJobQueueDepth(meter, lane, counts);
     } catch (err) {
       // Next poll retries; the warn is throttled so a Redis outage logs once per interval, not once per poll.
@@ -378,8 +390,9 @@ const DEFAULT_JOB_BACKOFF_DELAY_MS = 1_000;
 // fails for good on the very first error on whichever path skips this.
 export function buildRetryBullOpts(
   jobDef: JobDefinition,
-): Pick<JobsOptions, "attempts" | "backoff"> {
-  const opts: Pick<JobsOptions, "attempts" | "backoff"> = {};
+): Pick<JobsOptions, "attempts" | "backoff" | "priority"> {
+  const opts: Pick<JobsOptions, "attempts" | "backoff" | "priority"> = {};
+  if (jobDef.priority !== undefined) opts.priority = jobDef.priority;
   if (jobDef.retries !== undefined) opts.attempts = Math.max(1, jobDef.retries + 1);
   if (jobDef.backoff) {
     opts.backoff =
@@ -517,9 +530,10 @@ function isSchedulerJobIdCollision(err: unknown): boolean {
 
 // Concurrent runners (API + worker, replicas) upsert the same scheduler id at boot. A
 // collision means the slot job already exists and the scheduler was not stored; retrying
-// after a second resolves a slot that is due now, a slot further out still throws.
+// after a second resolves a slot that is due now. A second collision is harmless only if
+// another runner stored the same schedule; otherwise it throws.
 export async function upsertJobSchedulerRetryOnCollision(
-  queue: Pick<Queue, "upsertJobScheduler">,
+  queue: Pick<Queue, "upsertJobScheduler" | "getJobScheduler">,
   schedulerId: string,
   repeat: Parameters<Queue["upsertJobScheduler"]>[1],
   template: Parameters<Queue["upsertJobScheduler"]>[2],
@@ -529,6 +543,25 @@ export async function upsertJobSchedulerRetryOnCollision(
   } catch (err) {
     if (!isSchedulerJobIdCollision(err)) throw err;
     await new Promise((resolve) => setTimeout(resolve, SCHEDULER_COLLISION_RETRY_MS));
-    await queue.upsertJobScheduler(schedulerId, repeat, template);
+    try {
+      await queue.upsertJobScheduler(schedulerId, repeat, template);
+    } catch (retryErr) {
+      if (!isSchedulerJobIdCollision(retryErr)) throw retryErr;
+      const stored = await queue.getJobScheduler(schedulerId);
+      if (stored === undefined || !hasSameSchedule(stored, repeat)) throw retryErr;
+      createFallbackLogger("job-runner").warn(
+        "scheduler already stored by another runner, keeping it",
+        { schedulerId },
+      );
+    }
   }
+}
+
+function hasSameSchedule(
+  stored: { readonly pattern?: string; readonly every?: number; readonly tz?: string },
+  wanted: Parameters<Queue["upsertJobScheduler"]>[1],
+): boolean {
+  return (
+    stored.pattern === wanted.pattern && stored.every === wanted.every && stored.tz === wanted.tz
+  );
 }

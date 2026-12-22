@@ -1,16 +1,14 @@
 import type { DbConnection, TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
+import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { ConfigResolver } from "@cosmicdrift/kumiko-types/config";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { TzContext } from "@cosmicdrift/kumiko-types/tz-context";
 import { nextCollectionTime } from "./collected-mail.ts";
 import { COLLECTED_MAIL_NOTIFICATION } from "./constants.ts";
 import { deliveryAttemptsTable } from "./tables.ts";
-
-// Same qualified key the job's ctx.tz reads; the tenant feature owns it.
-const TENANT_TIMEZONE_KEY = "tenant:config:timezone";
+import { zoneOrUtc } from "./tenant-zone.ts";
 
 // A tenant's zone as its own jobs see it: the config cascade of that tenant, else UTC.
 export async function zoneOfTenant(
@@ -20,10 +18,10 @@ export async function zoneOfTenant(
   tenantId: TenantId,
   userId: string,
 ): Promise<string> {
-  const keyDef = registry.getConfigKey(TENANT_TIMEZONE_KEY);
+  const keyDef = registry.getConfigKey(TENANT_TIMEZONE_CONFIG_KEY);
   if (configResolver === undefined || keyDef === undefined) return "UTC";
-  const zone = await configResolver.get(TENANT_TIMEZONE_KEY, keyDef, tenantId, userId, db);
-  return typeof zone === "string" && isValidIanaTimeZone(zone) ? zone : "UTC";
+  const zone = await configResolver.get(TENANT_TIMEZONE_CONFIG_KEY, keyDef, tenantId, userId, db);
+  return zoneOrUtc(zone);
 }
 
 // The newest collected mail that went out to the person from each tenant, as ISO instants.

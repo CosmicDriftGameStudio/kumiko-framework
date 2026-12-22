@@ -1,5 +1,5 @@
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
-import { BROADCASTS_FEATURE } from "./constants.ts";
+import { BROADCAST_JOB_PRIORITY, BROADCASTS_FEATURE } from "./constants.ts";
 import { approveBroadcastWrite } from "./handlers/approve.write.ts";
 import { cancelBroadcastWrite } from "./handlers/cancel.write.ts";
 import { changeBroadcastWrite } from "./handlers/change.write.ts";
@@ -7,6 +7,8 @@ import { copyBroadcastWrite } from "./handlers/copy.write.ts";
 import { createBroadcastWrite } from "./handlers/create.write.ts";
 import { broadcastDetailQuery } from "./handlers/detail.query.ts";
 import { listBroadcastsQuery } from "./handlers/list.query.ts";
+import { notifyOperatorsWrite } from "./handlers/notify-operators.write.ts";
+import { notifyTenantOperatorsWrite } from "./handlers/notify-tenant-operators.write.ts";
 import { probeBroadcastWrite } from "./handlers/probe.write.ts";
 import { recallBroadcastWrite } from "./handlers/recall.write.ts";
 import { broadcastRecipientsQuery } from "./handlers/recipients.query.ts";
@@ -55,6 +57,8 @@ export function createBroadcastsFeature(): FeatureDefinition {
     r.writeHandler(stopBroadcastWrite);
     r.writeHandler(resumeBroadcastWrite);
     r.writeHandler(cancelBroadcastWrite);
+    r.writeHandler(notifyOperatorsWrite);
+    r.writeHandler(notifyTenantOperatorsWrite);
     r.queryHandler(listBroadcastsQuery);
     r.queryHandler(broadcastDetailQuery);
     r.queryHandler(broadcastRecipientsQuery);
@@ -64,6 +68,7 @@ export function createBroadcastsFeature(): FeatureDefinition {
     // every tenant although there is almost never a broadcast to send.
     r.job({
       name: "send",
+      priority: BROADCAST_JOB_PRIORITY,
       trigger: { cron: "* * * * *" },
       concurrency: "skip",
       handler: (_payload, ctx) => startDueBroadcasts(ctx),
@@ -71,6 +76,7 @@ export function createBroadcastsFeature(): FeatureDefinition {
     // The job of each tenant hands over only the recipients of that tenant, so a stop or a slow tenant never blocks the others.
     r.job({
       name: "hand-over",
+      priority: BROADCAST_JOB_PRIORITY,
       trigger: { manual: true },
       perTenant: true,
       // `concurrency` does not reach the runs of a fan-out; two runs of one tenant would work through the same people.
@@ -80,6 +86,7 @@ export function createBroadcastsFeature(): FeatureDefinition {
     // Not per tenant: the fan-out leaves out closed tenants, whose results must outlive the log as well.
     r.job({
       name: "settle-results",
+      priority: BROADCAST_JOB_PRIORITY,
       trigger: { cron: "40 1 * * *" },
       concurrency: "skip",
       handler: (_payload, ctx) => settleBroadcastResults(ctx),

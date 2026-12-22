@@ -24,6 +24,7 @@ import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { type ReturnHost, ReturnHostProvider, useReturnHost } from "./return-to.tsx";
 import { screenAccessAllows } from "./screen-access.ts";
 import { ScreenAccessDeniedBanner, ScreenMissingState } from "./screen-shared.tsx";
+import { ScreenStateFrame } from "./screen-state-frame.tsx";
 import { ScreenNotice, ScreenVisibilityGate } from "./screen-visibility-gate.tsx";
 import { SecretMintBody } from "./secret-mint-body.tsx";
 import { SecretsEditBody } from "./secrets-edit-body.tsx";
@@ -120,7 +121,11 @@ export function ScreenGates({
   );
 
   if (!screenAccessAllows(screen.access, userRoles)) {
-    return <ScreenAccessDeniedBanner screenQn={qn} testId="kumiko-screen-access-denied" />;
+    return (
+      <ScreenStateFrame>
+        <ScreenAccessDeniedBanner screenQn={qn} testId="kumiko-screen-access-denied" />
+      </ScreenStateFrame>
+    );
   }
 
   // Gate every entry (incl. direct URL): the body element is only mounted once the condition holds.

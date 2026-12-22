@@ -24,7 +24,7 @@ export const deliveryAdminDe: Readonly<Record<string, string>> = {
   "delivery.address.blocks.since": "Gesperrt seit",
   "delivery.address.attempts.title": "Nachrichten an diese Adresse",
   "delivery.address.attempts.empty":
-    "Zu dieser Adresse gibt es in den letzten 90 Tagen keine Nachricht. Prüfe die Schreibweise.",
+    "Zu dieser Adresse ist keine Nachricht gespeichert. Ältere Nachrichten können bereits gelöscht sein. Prüfe die Schreibweise.",
   "delivery.address.lift": "Sperre aufheben",
   "delivery.address.lift.confirm":
     "Vorher klären, ob die Adresse stimmt. Danach gehen wieder E-Mails von {workspace} an diese Adresse. Verpasste werden nicht nachgeschickt. Fehlt das Postfach weiterhin, kommt die Sperre zurück.",

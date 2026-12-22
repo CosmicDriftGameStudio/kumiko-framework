@@ -712,6 +712,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",
   "delivery.sender.help.senderName":
     "Steht vor der Absenderadresse, zum Beispiel der Name Ihrer Firma. Leer lassen, dann bleibt der Name der App. Keine Adresse im Namen.",
+  "delivery.settings.quietHours.zone": "Uhrzeiten in Ihrer Zeitzone: {zone}.",
   "delivery.settings.nothingToSet": "Zurzeit gibt es hier für Sie nichts einzustellen.",
   "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
   "delivery.settings.introAfter":
@@ -749,7 +750,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.search.help.reason":
     "Steht mit Ihrem Namen im Prüfprotokoll, zum Beispiel: Anruf, Mail nicht angekommen.",
   "delivery.address.attempts.empty":
-    "Zu dieser Adresse gibt es in den letzten 90 Tagen keine Nachricht. Prüfen Sie die Schreibweise.",
+    "Zu dieser Adresse ist keine Nachricht gespeichert. Ältere Nachrichten können bereits gelöscht sein. Prüfen Sie die Schreibweise.",
   "delivery.holds.empty.hint":
     "Mit „Versand anhalten“ stoppen Sie wartende Nachrichten, zum Beispiel wenn eine Mail falschen Inhalt hat.",
   "delivery.holds.notice":

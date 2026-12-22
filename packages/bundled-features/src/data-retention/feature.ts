@@ -109,6 +109,7 @@ export function createDataRetentionFeature(): FeatureDefinition {
           tenantId,
           preloadedTenantPreset: tenantPreset,
           now,
+          clock: () => ctx.tz.now(),
           purgeExpiredBlockDelete: parked,
           files: ctx.services.files,
           searchAdapter: ctx.services.searchAdapter,

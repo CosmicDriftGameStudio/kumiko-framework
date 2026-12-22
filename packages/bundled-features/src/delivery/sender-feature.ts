@@ -123,7 +123,7 @@ const senderScreen: ConfigEditScreenDefinition = {
       },
     },
   ],
-  access: { roles: ["TenantAdmin", "Admin", "SystemAdmin"] },
+  access: { roles: access.admin },
   // Menu placement is the app's: a sub-item under the team notification settings.
   dormant: true,
 };

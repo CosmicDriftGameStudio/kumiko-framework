@@ -1,5 +1,8 @@
 import * as z from "zod";
 import { MAX_TTL_SECONDS } from "./mcp-token-rules.ts";
+import { PAT_FIND_BY_RAW_TOKEN_MAX_LENGTH } from "./web/constants.ts";
+
+const MAX_TOKEN_IDS_PER_CALL = 10_000;
 
 export const patSystemIssuePayloadSchema = z.object({
   userId: z.string().min(1).max(36),
@@ -21,11 +24,20 @@ export const patSystemRevokePayloadSchema = z.object({
   userId: z.string().min(1).max(36),
 });
 
-export const patSystemIsActivePayloadSchema = z.object({
-  tokenId: z.uuid(),
+export const patSystemUnrevokedIdsPayloadSchema = z.object({
+  userId: z.string().min(1).max(36),
+  tokenIds: z.array(z.uuid()).min(1).max(MAX_TOKEN_IDS_PER_CALL),
+});
+
+export const patSystemDeleteEndedPayloadSchema = z.object({
+  userId: z.string().min(1).max(36),
+  tokenIds: z.array(z.uuid()).min(1).max(MAX_TOKEN_IDS_PER_CALL),
+});
+
+export const patSystemCanIssuePayloadSchema = z.object({
   userId: z.string().min(1).max(36),
 });
 
 export const patSystemFindByRawTokenPayloadSchema = z.object({
-  rawToken: z.string().min(1).max(256),
+  rawToken: z.string().min(1).max(PAT_FIND_BY_RAW_TOKEN_MAX_LENGTH),
 });

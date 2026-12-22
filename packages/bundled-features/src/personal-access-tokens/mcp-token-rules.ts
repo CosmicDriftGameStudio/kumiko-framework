@@ -32,13 +32,13 @@ export async function isMcpOffForTenant(ctx: Pick<HandlerContext, "hasFeature">)
 // pg_advisory_xact_lock namespace (int4): 'pmcp' as ASCII, disjoint from the other fixed advisory-lock keys.
 const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
 
-// Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
+type TokenOwner = { readonly id: string; readonly tenantId: string };
+
 // Only active tokens count: a revoked or expired one frees its slot.
-export async function mcpTokenCapFailure(
+export async function mcpTokenSlots(
   ctx: Pick<HandlerContext, "db" | "config">,
-  owner: { readonly id: string; readonly tenantId: string },
-): Promise<WriteFailure | null> {
-  await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, owner.id);
+  owner: TokenOwner,
+): Promise<{ readonly isFull: boolean; readonly maxTokens: number }> {
   const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
   const maxTokens =
     typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
@@ -48,7 +48,17 @@ export async function mcpTokenCapFailure(
     { userId: owner.id, tenantId: owner.tenantId, kind: "mcp", revokedAt: null },
   );
   const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
-  if (active < maxTokens) return null;
+  return { isFull: active >= maxTokens, maxTokens };
+}
+
+// Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
+export async function mcpTokenCapFailure(
+  ctx: Pick<HandlerContext, "db" | "config">,
+  owner: TokenOwner,
+): Promise<WriteFailure | null> {
+  await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, owner.id);
+  const { isFull, maxTokens } = await mcpTokenSlots(ctx, owner);
+  if (!isFull) return null;
   return writeFailure(
     new UnprocessableError(PatErrors.mcpTokenLimitReached, {
       i18nKey: "pat.errors.mcpTokenLimitReached",

@@ -5,10 +5,10 @@ import * as z from "zod";
 import { resolveAudience } from "../audience.ts";
 import { BroadcastErrors, BroadcastState, RecipientState } from "../constants.ts";
 import { failBroadcast, isOwnText } from "../rules.ts";
-import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
+import { broadcastDb, broadcastExecutor } from "../store.ts";
 import { broadcastRecipientsTable } from "../tables.ts";
 
-import { hidden, operator, seen, systemUser } from "./shared.ts";
+import { hidden, openBroadcast, operator, seen } from "./shared.ts";
 
 export const approveBroadcastWrite = defineWriteHandler({
   name: "approve",
@@ -20,9 +20,10 @@ export const approveBroadcastWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);
-    const row = await loadBroadcast(db, event.payload.id);
-    if (row === undefined) return failBroadcast(BroadcastErrors.notFound);
-    if (row.state !== BroadcastState.inReview) return failBroadcast(BroadcastErrors.wrongState);
+    const row = await openBroadcast(db, event.payload.id, {
+      allows: (broadcast) => broadcast.state === BroadcastState.inReview,
+    });
+    if ("isSuccess" in row) return row;
     if (isOwnText(row, event.user.id)) return failBroadcast(BroadcastErrors.sameAuthor);
     if (row.version !== event.payload.version) return failBroadcast(BroadcastErrors.versionChanged);
     const audience = await resolveAudience(db, row);
@@ -34,17 +35,17 @@ export const approveBroadcastWrite = defineWriteHandler({
       });
     }
     await db.deleteMany(broadcastRecipientsTable, { broadcastId: row.id });
-    // ponytail: one insert per person; a batch insert if approving 50,000 recipients gets slow.
-    for (const recipient of audience.recipients) {
-      await db.insertOne(broadcastRecipientsTable, {
+    await db.insertMany(
+      broadcastRecipientsTable,
+      audience.recipients.map((recipient) => ({
         id: generateId(),
         tenantId: recipient.tenantId,
         broadcastId: row.id,
         userId: recipient.userId,
         state: RecipientState.waiting,
         mailOnly: false,
-      });
-    }
+      })),
+    );
     const approved = await broadcastExecutor.update(
       {
         id: row.id,
@@ -59,7 +60,7 @@ export const approveBroadcastWrite = defineWriteHandler({
           excludedJson: JSON.stringify(audience.excluded),
         },
       },
-      systemUser,
+      event.user,
       db,
     );
     if (!approved.isSuccess) return approved;

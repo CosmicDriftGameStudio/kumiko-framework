@@ -69,6 +69,10 @@
   },
   {
     "module": "delivery/tables",
+    "export": "deliveryQuietHoursTable"
+  },
+  {
+    "module": "delivery/tables",
     "export": "deliveryWithdrawalsTable"
   },
   {

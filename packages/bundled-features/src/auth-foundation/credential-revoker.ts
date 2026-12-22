@@ -4,6 +4,7 @@ import type { Redis } from "ioredis";
 import {
   deleteLoginLinksOfUser,
   deletePendingEmailChange,
+  markCredentialsChanged,
   markCredentialsChangedAndSettle,
   runInTransactionIfPool,
   validatedExtensionOptions,
@@ -36,8 +37,11 @@ export async function revokeAllUserCredentials(
     }
   };
 
-  await runInTransactionIfPool(runner, runAll);
   const { redis, afterCommit, claimId } = options;
+  // Marked before the revokers too: a grant that commits after a revoker looked for it carries an
+  // issue time from before this marker and is refused wherever it is redeemed.
+  if (redis) await markCredentialsChanged(redis, userId, Date.now(), claimId);
+  await runInTransactionIfPool(runner, runAll);
   if (!redis) return;
   const killMailedLinks = async (): Promise<void> => {
     // The epoch marker lasts a day, a login link far longer.

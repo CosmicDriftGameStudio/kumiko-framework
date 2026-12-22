@@ -72,6 +72,13 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.lockedLifted": "Wird das aufgehoben, gilt wieder deine Wahl „{mode}“.",
   "delivery.settings.lockedLine": "{workspace}: festgelegt von {person}",
   "delivery.settings.lockedLineFixed": "{workspace}: für alle fest vorgegeben",
+  "delivery.settings.quietHours.title": "Ruhezeit",
+  "delivery.settings.quietHours.switch": "Ruhezeit einschalten",
+  "delivery.settings.quietHours.from": "Von",
+  "delivery.settings.quietHours.to": "Bis",
+  "delivery.settings.quietHours.hint":
+    "E-Mails und Mitteilungen, die warten können, kommen erst am Ende der Ruhezeit. Alarme und Sicherheitsmeldungen kommen trotzdem sofort.",
+  "delivery.settings.quietHours.zone": "Uhrzeiten in deiner Zeitzone: {zone}.",
   "delivery.settings.marketingNote": "Gilt für dein ganzes Konto.",
   "delivery.settings.alwaysTitle": "Kommt immer per E-Mail",
   "delivery.settings.alwaysIntro":

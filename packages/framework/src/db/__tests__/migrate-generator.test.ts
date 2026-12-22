@@ -468,6 +468,48 @@ describe("generateMigration — duplicate tableName in metas", () => {
     expect(out.sqlContent).toContain('CREATE INDEX IF NOT EXISTS "x_tenant_user_created_idx"');
   });
 
+  test("a new index on an existing table points to CREATE INDEX CONCURRENTLY, a new table does not", () => {
+    const generate = (prev: typeof prevSnapshot | null) =>
+      generateMigration({
+        metas: [metaWithIndexes("in_app_messages", [newIndex])],
+        prevSnapshot: prev,
+        name: "idx",
+        sequenceNumber: 2,
+      }).sqlContent;
+    expect(generate(prevSnapshot)).toContain("CREATE INDEX CONCURRENTLY");
+    expect(generate(null)).not.toContain("CREATE INDEX CONCURRENTLY");
+  });
+
+  test("no CONCURRENTLY hint for an index on a column the same migration adds", () => {
+    const before = metaWithIndexes("in_app_messages", []);
+    const after = metaWithIndexes("in_app_messages", [newIndex]);
+    const sql = generateMigration({
+      metas: [
+        {
+          ...after,
+          columns: [...after.columns, { name: "created_at", pgType: "text", notNull: false }],
+        },
+      ],
+      prevSnapshot: snapshotFromMetas([before]),
+      name: "idx",
+      sequenceNumber: 2,
+    }).sqlContent;
+    expect(sql).toContain('ADD COLUMN "created_at"');
+    expect(sql).toContain('CREATE INDEX IF NOT EXISTS "x_tenant_user_created_idx"');
+    expect(sql).not.toContain("CONCURRENTLY");
+  });
+
+  test("a replaced index points to a new name, since building it under the old one is undone", () => {
+    const sql = generateMigration({
+      metas: [metaWithIndexes("in_app_messages", [{ ...newIndex, columns: ["user_id"] }])],
+      prevSnapshot: snapshotFromMetas([metaWithIndexes("in_app_messages", [newIndex])]),
+      name: "idx",
+      sequenceNumber: 2,
+    }).sqlContent;
+    expect(sql).toContain('DROP INDEX IF EXISTS "x_tenant_user_created_idx";');
+    expect(sql).toContain("give\n-- the index a new name");
+  });
+
   test("assertUniqueTableNames reports every duplicated table at once", () => {
     expect(() =>
       assertUniqueTableNames([meta("a"), meta("a"), meta("b"), meta("b"), meta("b"), meta("c")]),

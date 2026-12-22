@@ -510,7 +510,7 @@ type EventSchemaFingerprint = {
 type EventSchemaFingerprintResult = {
   fingerprints: EventSchemaFingerprints;
   unfingerprintable: string[];
-  compatible: Readonly<Record<string, string[]>>;
+  compatible: Readonly<Record<string, CompatibleFingerprints>>;
 };
 type EventSchemaFingerprints = Readonly<Record<string, EventSchemaFingerprint>>;
 type UnversionedEventSchemaChange = {
@@ -640,7 +640,7 @@ type GenerateMigrationInput = {
   priorMigrationsSql?: string[]; // Raw SQL of all earlier migrations, in order — lets the generator decide whether a retired framework table still needs its executable drop.
   rowLevelSecurity?: RowLevelSecurityMode;
   eventSchemas?: EventSchemaFingerprints; // Fingerprints of the composed events; omitted when the app exports no FEATURES (the previous ones stay).
-  compatibleEventSchemas?: Readonly<Record<string, string[]>>; // Event name → fingerprints the event owner declared compatible; those changes need no version raise.
+  compatibleEventSchemas?: Readonly<Record<string, CompatibleFingerprints>>; // Event name → the fingerprint change its owner declared compatible; it needs no version raise.
 };
 type GenerateMigrationOutput = {
   filename: string;
@@ -4863,6 +4863,10 @@ type ArchiveConcurrency =
 type CamelToKebab<S extends string> = CamelToKebabImpl<S, "start", "">; // Compile-time mirror of `engine/qualified-name.ts:toKebab` for camelCase → kebab-case.
 type CamelToKebabImpl<S extends string, Prev extends "start" | "upper" | "post-letter", Acc extends string> = S extends `${infer C}${infer Rest}` ? CharKind<C> extends "upper" ? Prev extends "start" ? CamelToKebabImpl<Rest, "upper", `${Acc}${Lowercase<C>}`> : Prev extends "post-letter" ? CamelToKebabImpl<Rest, "upper", `${Acc}-${Lowercase<C>}`> : Rest extends `${infer Next}${string}` ? CharKind<Next> extends "lower" ? CamelToKebabImpl<Rest, "upper", `${Acc}-${Lowercase<C>}`> : CamelToKebabImpl<Rest, "upper", `${Acc}${Lowercase<C>}`> : `${Acc}${Lowercase<C>}` : CharKind<C> extends "l…;
 type CharKind<C extends string> = C extends Lowercase<C> ? (C extends Uppercase<C> ? "non-letter" : "lower") : "upper"; // Three-way classification used by `CamelToKebab`: - "lower" — a lowercase letter (a-z and Unicode lowercase) - "upper" — an uppercase letter (A-Z and Unicode uppercase) - "non-letter" — digit, dot, dash, etc.
+type CompatibleFingerprints = {
+  from: string[];
+  to: string;
+};
 type DeclarativeEventMigration = {
   rename?: Readonly<Record<string, string>>;
   default?: Readonly<Record<string, unknown>>;
@@ -6206,6 +6210,7 @@ type TenantDbUpsertOptions = {
 };
 type TenantDbWrites<TTable> = {
   insertOne<T = Record<string, unknown>>(table: TTable, values: Record<string, unknown>): Promise<T | undefined>;
+  insertMany<T = Record<string, unknown>>(table: TTable, rows: ReadonlyArray<Record<string, unknown>>): Promise<T[]>;
   updateMany<T = Record<string, unknown>>(table: TTable, set: Record<string, unknown>, where: WhereObject): Promise<T[]>;
   deleteMany(table: TTable, where: WhereObject): Promise<number>;
 };

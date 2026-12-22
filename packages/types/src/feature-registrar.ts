@@ -45,6 +45,7 @@ import type {
   BeforeTransactionWhenNested,
   ClaimKeyHandle,
   ClaimKeyType,
+  CompatibleFingerprints,
   DeclarativeEventMigration,
   EntityRef,
   EscapeHatchDeclaration,
@@ -295,10 +296,10 @@ export type FeatureRegistrar<TFeature extends string = string> = {
     options: {
       readonly version?: number;
       readonly piiFields: EventPiiStance;
-      // Schema fingerprints of this version whose stored events still fit the schema (e.g. only
-      // optional fields were added). An app that moves its recorded fingerprint to one of these
-      // does not need a version raise or `--accept-event-schemas`.
-      readonly compatibleFingerprints?: readonly string[];
+      // Stored events of a `from` fingerprint still fit the schema with fingerprint `to` (e.g. only
+      // optional fields were added). An app whose snapshot records a `from` value takes `to`
+      // without a version raise or `--accept-event-schemas`; both sides must match.
+      readonly compatibleFingerprints?: CompatibleFingerprints;
       readonly migrations?: readonly {
         readonly fromVersion: number;
         readonly toVersion: number;

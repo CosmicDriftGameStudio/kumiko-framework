@@ -50,6 +50,11 @@ export type TenantDbWrites<TTable> = {
     table: TTable,
     values: Record<string, unknown>,
   ): Promise<T | undefined>;
+  // Same tenant and access rules as insertOne; large inputs run as several statements.
+  insertMany<T = Record<string, unknown>>(
+    table: TTable,
+    rows: ReadonlyArray<Record<string, unknown>>,
+  ): Promise<readonly T[]>;
   updateMany<T = Record<string, unknown>>(
     table: TTable,
     set: Record<string, unknown>,

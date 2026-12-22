@@ -92,6 +92,20 @@ export function createMailLinks(args: {
         };
   }
 
+  // A collected mail that only counts some notices links the app, where all of them are. Never the
+  // tenantOrigin: that is the tenant's public site.
+  function withMoreUrl(message: ChannelMessage): ChannelMessage {
+    if (
+      message.notificationType !== COLLECTED_MAIL_NOTIFICATION ||
+      typeof message.data?.["more"] !== "string"
+    ) {
+      return message;
+    }
+    const { settingsUrl, baseUrl } = unsubscribeLinks;
+    const moreUrl = settingsUrl === undefined ? baseUrl : new URL(settingsUrl).origin;
+    return { ...message, data: { ...message.data, moreUrl } };
+  }
+
   // The settings link does not depend on the unsubscribe link: a mail the person cannot switch off
   // is the one that most needs the way to the explanation.
   return async function withMailLinks(
@@ -102,7 +116,14 @@ export function createMailLinks(args: {
     channelCtx: ChannelContext,
   ): Promise<ChannelMessage> {
     if (channelName !== EMAIL_CHANNEL_NAME) return message;
-    const linked = await withUnsubscribeUrl(run, message, channelName, recipient, channelCtx);
+    const unsubscribable = await withUnsubscribeUrl(
+      run,
+      message,
+      channelName,
+      recipient,
+      channelCtx,
+    );
+    const linked = withMoreUrl(unsubscribable);
     const { settingsUrl } = unsubscribeLinks;
     if (
       settingsUrl === undefined ||

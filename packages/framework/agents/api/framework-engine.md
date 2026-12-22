@@ -787,7 +787,7 @@ type EventDef<TPayload = unknown, TName extends string = string> = {
   schema: ZodType<TPayload>;
   version: number;
   piiFields: EventPiiStance;
-  compatibleFingerprints?: string[];
+  compatibleFingerprints?: CompatibleFingerprints;
 };
 type ExtensionOptionsArgs<N extends string> = N extends keyof KumikoExtensionOptionsMap ? Record<never, never> extends KumikoExtensionOptionsMap[N] ? [ options?: ExtensionOptionsFor<N> ] : [ options: ExtensionOptionsFor<N> ] : [ options?: Record<string, unknown> ]; // Rest-tuple for an extension's options arg: required for an augmented name with required keys, optional otherwise.
 type ExtensionOptionsFor<N extends string> = N extends keyof KumikoExtensionOptionsMap ? KumikoExtensionOptionsMap[N] & { escapeHatch?: ExtensionEscapeHatchDeclaration; } : Record<string, unknown>; // Options shape for an extension name: the augmented hook shape plus `escapeHatch`, or an untyped bag if unaugmented.
@@ -875,7 +875,7 @@ type FeatureRegistrar<TFeature extends string = string> = { // `TFeature` is the
   job(definition: JobDefinition): void;
   notification(definition: { name: string; trigger?: { on: NameOrRef; }; recipient?: NotificationRecipientFn; data?: NotificationDataFn; templates?: Readonly<Record<string, NotificationTemplateFn>>; variables?: TemplateVariables; record?: NotificationRecordMapping; template?: Readonly<Record<string, NotificationTemplateBody>>; meta?: Readonly<Record<string, NotificationTemplateMeta>>; localizedTemplate?: () => NotificationLocalizedTemplate; renamedFrom?: string[]; optionalTemplate?: boolean; systemOnly?: boolean; unsubscribe?: boolean; requiresOptIn?: boolean; tenantTransport?: boolean; catalog?: NotificationCatalogEntry; }): void;
   translations(def: TranslationsDef): void;
-  defineEvent<const TInner extends string, TPayload>(name: TInner, schema: ZodType<TPayload>, options: { version?: number; piiFields: EventPiiStance; compatibleFingerprints?: string[]; migrations?: { fromVersion: number; toVersion: number; transform: EventUpcastFn | DeclarativeEventMigration; }[]; }): EventDef<TPayload, QualifiedEventName<TFeature, TInner>>;
+  defineEvent<const TInner extends string, TPayload>(name: TInner, schema: ZodType<TPayload>, options: { version?: number; piiFields: EventPiiStance; compatibleFingerprints?: CompatibleFingerprints; migrations?: { fromVersion: number; toVersion: number; transform: EventUpcastFn | DeclarativeEventMigration; }[]; }): EventDef<TPayload, QualifiedEventName<TFeature, TInner>>;
   defineWebhookEvent(definition: { name: string; description: string; payload: z.ZodObject; version: number; wireName?: string; }): WebhookEventHandle;
   readsConfig(options: { keys: string[]; }): void;
   referenceData(definition: { entity: NameOrRef; data: Record<string, unknown>[]; upsertKey?: string; }): void;
@@ -1081,6 +1081,7 @@ type JobDefinition = {
   concurrency?: ConcurrencyMode | undefined;
   maxPerTenant?: number | MaxPerTenantOptions | undefined;
   debounceMs?: number | undefined;
+  priority?: number | undefined;
   maxDefers?: number | undefined;
   retries?: number | undefined;
   backoff?: JobBackoff | undefined;
@@ -1355,6 +1356,9 @@ type NotificationCatalogEntry = {
   sound?: true;
   proof?: {
     keepDays?: number;
+    noCredentials?: {
+      reason: string;
+    };
   };
   substitute?: true;
   sender?: NotificationSender; // Whose look the mail wears.

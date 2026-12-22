@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
@@ -212,12 +213,16 @@ function callMcp(token: string): Promise<Response> {
   );
 }
 
-async function isActive(tokenId: string, userId: string): Promise<boolean> {
-  const result = await probeQuery<{ active: boolean }>(PatSystemApi.isActive.qualifiedName, {
-    tokenId,
+async function isUnrevoked(tokenId: string, userId: string): Promise<boolean> {
+  const result = await probeQuery<{ tokenIds: string[] }>(PatSystemApi.unrevokedIds.qualifiedName, {
     userId,
+    tokenIds: [tokenId],
   });
-  return result.active;
+  return result.tokenIds.includes(tokenId);
+}
+
+async function canIssue(userId: string, tenantId: string = TENANT): Promise<unknown> {
+  return probeQuery<unknown>(PatSystemApi.canIssue.qualifiedName, { userId }, tenantId);
 }
 
 describe("system API: issue", () => {
@@ -377,13 +382,13 @@ describe("system API: rekey, revoke, lookup", () => {
   test("revoke takes effect at once; rekey of a revoked token is refused", async () => {
     const actor = await newUser("revoke@example.com");
     const issued = await issueOk(actor.id);
-    expect(await isActive(issued.tokenId, actor.id)).toBe(true);
+    expect(await isUnrevoked(issued.tokenId, actor.id)).toBe(true);
     await probeWrite(PatSystemApi.revoke.qualifiedName, {
       tokenId: issued.tokenId,
       userId: actor.id,
     });
     expect((await callMcp(issued.rawToken)).status).toBe(401);
-    expect(await isActive(issued.tokenId, actor.id)).toBe(false);
+    expect(await isUnrevoked(issued.tokenId, actor.id)).toBe(false);
     const again = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
       userId: actor.id,
@@ -407,8 +412,8 @@ describe("system API: rekey, revoke, lookup", () => {
       userId: other.id,
     });
     expect(revoked.data).toEqual({ revoked: false });
-    expect(await isActive(issued.tokenId, other.id)).toBe(false);
-    expect(await isActive(issued.tokenId, owner.id)).toBe(true);
+    expect(await isUnrevoked(issued.tokenId, other.id)).toBe(false);
+    expect(await isUnrevoked(issued.tokenId, owner.id)).toBe(true);
     expect((await callMcp(issued.rawToken)).status).toBe(200);
   });
 
@@ -498,5 +503,82 @@ describe("system API: protection rules stay", () => {
       actor,
     );
     expect(query.httpStatus).toBe(404);
+  });
+});
+
+describe("system API: pre-check, deletion of ended tokens, event trail", () => {
+  test("canIssue names the refusal and writes nothing", async () => {
+    const actor = await newUser("can-issue@example.com");
+    expect(await canIssue(actor.id)).toEqual({ ok: true });
+    expect(await canIssue(actor.id, OTHER_TENANT)).toEqual({
+      ok: false,
+      reason: PatErrors.notAMember,
+    });
+    expect(await selectMany(stack.db, apiTokenTable, { userId: actor.id })).toHaveLength(0);
+    for (let i = 0; i < DEFAULT_MCP_TOKENS_PER_USER; i++) await issueOk(actor.id);
+    expect(await canIssue(actor.id)).toEqual({
+      ok: false,
+      reason: PatErrors.mcpTokenLimitReached,
+    });
+  });
+
+  test("unrevokedIds keeps an expired token; deleteEnded removes only ended tokens of the owner", async () => {
+    const owner = await newUser("delete-ended@example.com");
+    const other = await newUser("delete-ended-other@example.com");
+    const live = await issueOk(owner.id);
+    const expired = await issueOk(owner.id);
+    const revoked = await issueOk(owner.id);
+    await updateMany(
+      stack.db,
+      apiTokenTable,
+      { expiresAt: getTemporal().Now.instant().subtract({ hours: 1 }) },
+      { id: expired.tokenId },
+    );
+    await probeWrite(PatSystemApi.revoke.qualifiedName, {
+      tokenId: revoked.tokenId,
+      userId: owner.id,
+    });
+    expect(await isUnrevoked(expired.tokenId, owner.id)).toBe(true);
+    const tokenIds = [live.tokenId, expired.tokenId, revoked.tokenId];
+
+    const foreign = await probeWrite(PatSystemApi.deleteEnded.qualifiedName, {
+      userId: other.id,
+      tokenIds,
+    });
+    expect(foreign.data).toEqual({ deleted: 0 });
+
+    const result = await probeWrite(PatSystemApi.deleteEnded.qualifiedName, {
+      userId: owner.id,
+      tokenIds,
+    });
+    expect(result.data).toEqual({ deleted: 2 });
+    const rows = await selectMany<{ id: string }>(stack.db, apiTokenTable, { userId: owner.id });
+    expect(rows.map((row) => row.id)).toEqual([live.tokenId]);
+  });
+
+  test("issue and rekey write to the stream of the token, issue with kind, scopes and expiry", async () => {
+    const actor = await newUser("stream@example.com");
+    const issued = await issueOk(actor.id);
+    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
+      tokenId: issued.tokenId,
+      userId: actor.id,
+      ttlSeconds: 3600,
+    });
+    expect(rekeyed.isSuccess).toBe(true);
+    const events = await selectMany<{ type: string; version: number; payload: unknown }>(
+      stack.db,
+      eventsTable,
+      { aggregateId: issued.tokenId },
+      { orderBy: { col: "version" } },
+    );
+    expect(events.map((event) => event.type)).toEqual([
+      "personal-access-tokens:event:pat-issued",
+      "personal-access-tokens:event:pat-rekeyed",
+    ]);
+    expect(events[0]?.payload).toMatchObject({
+      kind: "mcp",
+      scopes: ["tokens:read"],
+      expiresAt: issued.expiresAt,
+    });
   });
 });

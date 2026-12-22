@@ -5,12 +5,14 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestDb,
+  createTestRedis,
   type TestDb,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { revokeAllUserCredentials } from "../../auth-foundation/credential-revoker.ts";
 import { type CredentialRevoker, EXT_CREDENTIAL_REVOKER } from "../../auth-foundation/types.ts";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { revokeSessionsAndAnnounce } from "../revoke-sessions.ts";
 import { userSessionEntity, userSessionTable } from "../schema/user-session.ts";
 import { createSessionCallbacks } from "../session-callbacks.ts";
@@ -205,5 +207,29 @@ describe("revokeAllUserCredentials atomicity", () => {
 
     expect(await revokedAtOfSession()).toBeNull();
     expect(await revokedEventCount()).toBe(0);
+  });
+});
+
+describe("revokeAllUserCredentials and the credentials epoch", () => {
+  test("a revoker already sees the change marked, so a grant it misses is refused later", async () => {
+    const testRedis = await createTestRedis();
+    try {
+      const beganAtMs = Date.now();
+      let markedWhileRevoking: boolean | undefined;
+      const probe: CredentialRevoker = {
+        revokeAllForUser: async (_runner, userId) => {
+          markedWhileRevoking = await credentialsChangedSince(testRedis.redis, userId, beganAtMs);
+          return 0;
+        },
+      };
+
+      await revokeAllUserCredentials(registryWith(probe), testDb.db, USER_ID, {
+        redis: testRedis.redis,
+      });
+
+      expect(markedWhileRevoking).toBe(true);
+    } finally {
+      await testRedis.cleanup();
+    }
   });
 });
