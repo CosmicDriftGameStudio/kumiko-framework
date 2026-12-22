@@ -28,11 +28,9 @@ import { rolesOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/hel
 import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_LOG_SCREEN_ID, AuditQueries, AuditScopes } from "../web/constants.ts";
@@ -140,14 +138,7 @@ function regularUser(): SessionUser {
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    widgetFeature,
-    restrictedFeature,
-    createAuditFeature(),
-  ],
+  features: [...identityFeatures(), widgetFeature, restrictedFeature, createAuditFeature()],
 }));
 
 beforeEach(async () => {

@@ -26,15 +26,11 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { PDFDocument } from "pdf-lib";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import { signatureRequestTable, signatureSignerTable } from "../entity.ts";
 import { createSignatureFeature } from "../feature.ts";
 import { SIGNATURE_REQUEST_STATUS, SignatureHandlers, SignatureQueries } from "../web/constants.ts";
@@ -125,11 +121,7 @@ async function seedLease(teamId: string): Promise<string> {
 function stackFeatures(linkSecret: string) {
   return [
     createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createUserDataRightsFeature(),
+    ...userDataRightsFeatures(),
     createFilesFeature(),
     createTemplateResolverFeature(),
     createRendererFoundationFeature(),

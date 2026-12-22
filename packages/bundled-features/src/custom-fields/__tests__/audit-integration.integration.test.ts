@@ -11,7 +11,6 @@
 // the promise holds end-to-end.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -23,11 +22,9 @@ import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -73,14 +70,7 @@ const adminWithAudit = createTestUser({ roles: ["TenantAdmin", "Admin"] });
 const otherTenantAdmin = TestUsers.otherTenant;
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    customFieldsFeature,
-    propertyFeature,
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createAuditFeature(),
-  ],
+  features: [customFieldsFeature, propertyFeature, ...identityFeatures(), createAuditFeature()],
 }));
 
 beforeEach(async () => {

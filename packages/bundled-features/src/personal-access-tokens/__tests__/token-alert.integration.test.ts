@@ -12,21 +12,19 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createTokenAudit, type TokenAudit } from "../../audit/index.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createDeliveryTestContext } from "../../delivery/testing.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { TenantHandlers, TenantQueries } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
@@ -46,17 +44,14 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthEmailPasswordFeature(),
       createAuditFeature(),
       createPersonalAccessTokensFeature({
         scopes: { tokens: { label: "Tokens", read: [PatQueries.mine], write: [] } },
       }),
       createAuthFoundationFeature(),
-      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       localeDe(),

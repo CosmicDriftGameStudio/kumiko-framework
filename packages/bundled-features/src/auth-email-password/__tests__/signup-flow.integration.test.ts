@@ -27,23 +27,20 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { LOCALE_HEADER_NAME } from "@cosmicdrift/kumiko-framework/api";
-
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { tierAssignmentEntity } from "../../tier-engine/entity.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
@@ -108,9 +105,7 @@ const emailTransport = createInMemoryTransport();
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     ...authMailRendererFeatures(),
     createDeliveryFeature(),
     createChannelEmailFeature({
@@ -552,9 +547,7 @@ describe("POST /api/auth/signup-request — opts.locale stays a real fallback", 
 
   const optsLocaleStack = setupTestStackForSuite(() => ({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -604,9 +597,7 @@ describe("POST /api/auth/signup-request — appUrl as a function picks the activ
 
   const appUrlStack = setupTestStackForSuite(() => ({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({

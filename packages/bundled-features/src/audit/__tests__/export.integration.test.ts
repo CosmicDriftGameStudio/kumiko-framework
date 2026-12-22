@@ -18,11 +18,9 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { parseCsv } from "@cosmicdrift/kumiko-framework/utils";
 import { setupTestStackForSuite, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { accessLogTable } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
@@ -68,9 +66,7 @@ function otherTenantAdmin(): SessionUser {
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     widgetFeature,
     createAuditFeature({ exportMaxRows: EXPORT_LIMIT }),
   ],

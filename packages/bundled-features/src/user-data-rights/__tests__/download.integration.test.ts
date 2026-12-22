@@ -9,7 +9,6 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -26,22 +25,17 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runExportJobs } from "../run-export-jobs.ts";
 import { exportDownloadTokensTable } from "../schema/download-token.ts";
 import { exportJobsTable } from "../schema/export-job.ts";
@@ -109,14 +103,10 @@ const stack = setupTestStackForSuite(() => {
     features: [
       createConfigFeature(),
       createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
+      ...userDataRightsFeatures(),
       createFileFoundationFeature(),
       createFileProviderInMemoryFeature(),
       noSignedUrlProviderFeature,
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
     ],
     extraContext: ({ registry }) => ({
       configResolver: resolver,

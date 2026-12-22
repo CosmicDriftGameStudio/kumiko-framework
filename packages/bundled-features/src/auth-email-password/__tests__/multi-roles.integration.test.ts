@@ -18,12 +18,10 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers, UserQueries } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
@@ -37,12 +35,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
   return {
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-    ],
+    features: [...identityFeatures(), createAuthEmailPasswordFeature()],
     extraContext: { configResolver: resolver },
     authConfig: {
       membershipQuery: "tenant:query:memberships",

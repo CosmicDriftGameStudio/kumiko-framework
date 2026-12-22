@@ -16,8 +16,6 @@
 //      the policy is evaluated per tenant.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   asRawClient,
   createEventStoreExecutor,
@@ -34,17 +32,12 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 
 let db: DbConnection;
@@ -68,11 +61,7 @@ const stack = setupTestStackForSuite(() => ({
   features: [
     createUserFeature(),
     createFilesFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
+    ...userDataRightsFeatures(),
     createUserDataRightsDefaultsFeature(),
   ],
 }));

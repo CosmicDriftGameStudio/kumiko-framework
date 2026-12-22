@@ -3,12 +3,10 @@
 
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { SIGNUP_REQUEST_IP_RATE_LIMIT } from "../handlers/signup-request.write.ts";
 import { AuthHandlers } from "../web/constants.ts";
@@ -26,9 +24,7 @@ let nowMs = 1_700_000_000_000;
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     ...authMailRendererFeatures(),
     createDeliveryFeature(),
     createChannelEmailFeature({

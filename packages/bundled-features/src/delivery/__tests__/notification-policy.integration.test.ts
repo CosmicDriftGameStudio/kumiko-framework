@@ -23,11 +23,9 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -160,14 +158,7 @@ function jobContext(delays: number[]): JobContext {
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createDeliveryFeature(),
-    probeChannels,
-    catalogFeature,
-  ],
+  features: [...identityFeatures(), createDeliveryFeature(), probeChannels, catalogFeature],
   extraContext: (deps) => {
     const ctx = createDeliveryTestContext(deps, {
       jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()

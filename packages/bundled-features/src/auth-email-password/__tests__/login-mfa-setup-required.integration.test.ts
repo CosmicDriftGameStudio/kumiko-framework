@@ -6,7 +6,6 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -17,6 +16,7 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   AuthMfaHandlers,
   base32Decode,
@@ -25,13 +25,11 @@ import {
   mfaStatusCheckerFromFeature,
 } from "../../auth-mfa/index.ts";
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
-import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
@@ -52,9 +50,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       authMfaFeature,
       createAuthEmailPasswordFeature({
         mfaStatusChecker: mfaStatusCheckerFromFeature(authMfaFeature),

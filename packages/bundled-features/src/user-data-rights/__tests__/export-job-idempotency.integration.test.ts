@@ -9,8 +9,6 @@
 // Postgres + Drizzle-customType codec path.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -21,11 +19,8 @@ import {
   setupTestStackForSuite,
   updateRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import {
   ACTIVE_JOB_CONSTRAINT,
   EXPORT_JOB_STATUS,
@@ -38,14 +33,7 @@ const ALICE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
 const BOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures()],
 }));
 
 beforeEach(async () => {

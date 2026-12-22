@@ -15,13 +15,11 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, type StoredEvent } from "@cosmicdrift/kumiko-framework/event-store";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { verifyPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedAdmin } from "../testing.ts";
 
@@ -32,7 +30,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
   return {
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+    features: [...identityFeatures()],
     extraContext: { configResolver: resolver },
   };
 });

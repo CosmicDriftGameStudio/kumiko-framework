@@ -10,14 +10,13 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { createTenantSettingsFeature, TenantSettingsConfig } from "../../tenant-settings/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -90,10 +89,8 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createTenantSettingsFeature(),
-      createUserFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       routeCapture,

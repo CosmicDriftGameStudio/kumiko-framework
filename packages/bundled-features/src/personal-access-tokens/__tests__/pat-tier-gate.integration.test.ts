@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import {
   PAT_ADMIN_SCREEN_ID,
@@ -25,9 +23,7 @@ const adminWithoutTier = createTestUser({ id: 2, tenantId: TENANT_WITHOUT_TIER, 
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createPersonalAccessTokensFeature({
       scopes: {},
       toggleable: { default: false },

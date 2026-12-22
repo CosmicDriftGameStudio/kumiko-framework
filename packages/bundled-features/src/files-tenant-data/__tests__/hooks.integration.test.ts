@@ -42,16 +42,11 @@ import {
   setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { runTenantDestructionSweep } from "../../tenant-lifecycle/run-tenant-destroy.ts";
 import { seedDestroyingTenant } from "../../tenant-lifecycle/testing.ts";
 import { fileRefStorageDestroyHook, fileRefTenantDestroyHook } from "../hooks.ts";
@@ -77,14 +72,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver({ cipher: encryption });
 
   return {
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createFilesFeature(),
-      createFilesTenantDataFeature(),
-    ],
+    features: [...tenantLifecycleFeatures(), createFilesFeature(), createFilesTenantDataFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     files: { storageProvider: provider },
   };

@@ -14,11 +14,9 @@ import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { ConfigKeyHandle, ConfigKeyType, ConfigValue } from "@cosmicdrift/kumiko-types/config";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryHandlers, DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -129,15 +127,7 @@ const leader = () => createTestUser({ id: 7001, tenantId, roles: ["TenantAdmin"]
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [
-      localeDe(),
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      mailProbe,
-      probe,
-    ],
+    features: [localeDe(), ...identityFeatures(), createDeliveryFeature(), mailProbe, probe],
     extraContext: (deps) => {
       const ctx = createDeliveryTestContext(deps, {
         defaultLocale: "en",

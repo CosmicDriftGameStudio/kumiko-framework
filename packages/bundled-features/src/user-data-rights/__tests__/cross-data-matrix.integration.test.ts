@@ -14,7 +14,6 @@
 //     forget operation; Bob's data does NOT appear in Alice's export bundle.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, defineUnmanagedTable, deleteMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -31,13 +30,10 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { runUserExport } from "../run-user-export.ts";
 
@@ -101,11 +97,7 @@ const stack = setupTestStackForSuite(() => ({
   features: [
     createUserFeature(),
     createFilesFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
+    ...userDataRightsFeatures(),
     createUserDataRightsDefaultsFeature(),
     testNotesFeature,
   ],

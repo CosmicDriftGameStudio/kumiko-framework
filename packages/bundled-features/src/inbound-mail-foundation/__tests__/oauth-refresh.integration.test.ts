@@ -19,15 +19,12 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { resetPiiSubjectKmsForTests, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createSecretsContext,
   createSecretsFeature,
   tenantSecretsTable,
 } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   createInboundMailConnectRoutes,
   createInboundMailFoundationFeature,
@@ -169,11 +166,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createInboundMailFoundationFeature(),
       fakeProviderFeature,
     ],

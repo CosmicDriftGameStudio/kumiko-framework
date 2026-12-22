@@ -17,17 +17,14 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
@@ -38,9 +35,8 @@ import {
   getInbox,
 } from "../../mail-transport-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { makeDefaultDeletionExecutedEmail } from "../lib/default-mailers.ts";
@@ -63,9 +59,7 @@ const past = (): Instant => getTemporal().Instant.fromEpochMilliseconds(Date.now
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createFilesFeature(),
     createDataRetentionFeature(),
     createComplianceProfilesFeature(),

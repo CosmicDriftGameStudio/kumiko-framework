@@ -7,12 +7,10 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { selectPoliciesForMembers } from "../db/queries/policies.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -53,9 +51,7 @@ let counter = 0;
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createDeliveryFeature(),
     createChannelEmailFeature({
       transport: createInMemoryTransport(),

@@ -28,8 +28,7 @@ import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stac
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { simpleParser } from "mailparser";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
   createInboundMailFoundationFeature,
@@ -42,8 +41,6 @@ import {
   sendMailFromAccount,
 } from "../../inbound-mail-foundation/index.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { ImapHandlers, SMTP_CONNECT_ERRORS } from "../constants.ts";
 import { createInboundProviderImapFeature, setImapMailHostLookup } from "../feature.ts";
@@ -142,11 +139,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createFilesFeature(),
       createInboundMailFoundationFeature(),
       createUserFeature(),

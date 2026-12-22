@@ -11,6 +11,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { base32Decode } from "../../auth-mfa/base32.ts";
 import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
@@ -23,17 +24,14 @@ import { userPasskeyTable } from "../../auth-passkey/schema/user-passkey.ts";
 import { createSoftAuthenticator } from "../../auth-passkey/testing.ts";
 import { AuthPasskeyHandlers } from "../../auth-passkey/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { credentialsChangedSince } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
@@ -64,9 +62,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({

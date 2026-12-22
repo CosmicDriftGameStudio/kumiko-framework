@@ -30,12 +30,10 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { seedAdmin, seedAdminGuarded, seedUserWithPassword } from "../seeding.ts";
@@ -58,7 +56,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
   return {
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+    features: [...identityFeatures()],
     extraContext: { configResolver: resolver },
   };
 });

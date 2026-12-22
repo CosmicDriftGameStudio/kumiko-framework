@@ -9,14 +9,13 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createAuthFoundationFeature,
   resolveAnonymousAccessFromRegistry,
 } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { createHostDispatch } from "../dispatch.ts";
 import { createHostRoutingFeature } from "../feature.ts";
 import type { HostRoutingOptions } from "../options.ts";
@@ -74,9 +73,7 @@ const systemQuery = (type: string, payload: unknown, tenantId: TenantId) =>
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createHostRoutingFeature(options),
     probeFeature,
@@ -93,9 +90,7 @@ beforeAll(async () => {
 async function setupApexStack(apexOptions: HostRoutingOptions): Promise<TestStack> {
   const apexStack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createHostRoutingFeature(apexOptions),
       probeFeature,

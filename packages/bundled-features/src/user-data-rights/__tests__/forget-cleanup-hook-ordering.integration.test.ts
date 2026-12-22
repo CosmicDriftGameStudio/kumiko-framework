@@ -14,7 +14,6 @@
 // 0 rows after the owner column is nulled).
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -30,14 +29,11 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { customFieldsField } from "../../custom-fields/wire-for-entity.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -161,16 +157,7 @@ const FORGET_USER = "cccccccc-cccc-4ccc-8ccc-0000000000a1";
 const seed = (db: unknown) => createForgetSeeders(db as any, { write: async () => {} });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createUserDataRightsFeature(),
-    cfFirstFeature,
-    hostFirstFeature,
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures(), cfFirstFeature, hostFirstFeature],
 }));
 
 beforeAll(async () => {

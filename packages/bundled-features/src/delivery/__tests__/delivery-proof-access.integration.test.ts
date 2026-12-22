@@ -8,11 +8,9 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { resetPiiSubjectKmsForTests, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { storeProof } from "../proofs.ts";
@@ -57,9 +55,7 @@ const probe = defineFeature("proof-access-probe", (r) => {
 async function seedStack(withAudit: boolean): Promise<{ stack: TestStack; attemptId: string }> {
   const stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...(withAudit ? [createAuditFeature()] : []),
       createDeliveryFeature(),
       probe,

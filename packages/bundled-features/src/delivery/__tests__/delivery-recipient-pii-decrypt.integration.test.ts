@@ -4,7 +4,6 @@
 // plaintext address — channel-email's PII guard refuses ciphertext recipients.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -31,16 +30,14 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedUser } from "../../auth-email-password/seeding.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import { createConfigFeature } from "../../config/feature.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryTestContext } from "../testing.ts";
@@ -89,9 +86,7 @@ let plainEmails: string[];
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createTemplateResolverFeature(),
     createRendererFoundationFeature(),
     createDeliveryFeature(),

@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createDeliveryFeature } from "../../delivery/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createLifecycleMailsFeature } from "../feature.ts";
 
@@ -16,11 +13,8 @@ function bootWith(notification: { requiresOptIn?: true; unsubscribe?: true }) {
     r.notification({ name: "notice", ...notification });
   });
   return validateBoot([
-    createConfigFeature(),
+    ...tenantLifecycleFeatures(),
     createUserFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
     createDeliveryFeature(),
     mailer,
     createLifecycleMailsFeature({

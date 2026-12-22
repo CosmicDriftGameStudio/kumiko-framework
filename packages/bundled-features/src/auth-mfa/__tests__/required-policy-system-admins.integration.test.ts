@@ -12,16 +12,14 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createAuthMfaFeature } from "../feature.ts";
@@ -43,9 +41,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       authMfaFeature,
       createAuthEmailPasswordFeature({
         mfaStatusChecker: mfaStatusCheckerFromFeature(authMfaFeature),

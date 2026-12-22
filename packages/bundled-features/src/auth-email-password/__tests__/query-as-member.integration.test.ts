@@ -37,22 +37,17 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
 import {
-  createTenantFeature,
   TenantHandlers,
   type TenantLifecycleStatus,
   tenantMembershipsTable,
 } from "../../tenant/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership, updateTenantViaEventStore } from "../../tenant/testing.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../../tenant-lifecycle/lifecycle-gate.ts";
 import { createUserFeature, USER_STATUS, UserHandlers, userTable } from "../../user/index.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
@@ -513,11 +508,8 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createAuthEmailPasswordFeature(),
       probeFeature,
       systemScopeProbeFeature,

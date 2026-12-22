@@ -15,14 +15,11 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { folderAssignmentEntity, folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
@@ -56,11 +53,8 @@ const FOLDER_ASSIGNMENT_PROJECTION = "folders:projection:folder-assignment-entit
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
+    ...tenantLifecycleFeatures(),
     createUserFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
     createLedgerFeature(),
     createFoldersFeature({ parents: ["account"] }),
   ],

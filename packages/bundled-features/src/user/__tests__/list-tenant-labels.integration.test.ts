@@ -8,8 +8,7 @@ import { executeRawQuery } from "@cosmicdrift/kumiko-framework/db";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../feature.ts";
@@ -76,7 +75,7 @@ describe("user:list with the tenant feature", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({
-      features: [createUserFeature(), createConfigFeature(), createTenantFeature()],
+      features: [...identityFeatures()],
     });
   });
 
@@ -108,7 +107,7 @@ describe("user:list tenants column under an active PII KMS", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({
-      features: [createUserFeature(), createConfigFeature(), createTenantFeature()],
+      features: [...identityFeatures()],
     });
     configurePiiSubjectKms(new InMemoryKmsAdapter());
   });

@@ -11,8 +11,6 @@
 //     not affect Tenant B's files)
 
 import { describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import { asRawClient, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { variantSuffix } from "@cosmicdrift/kumiko-framework/derivatives";
 import {
@@ -36,11 +34,9 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import {
   createUserFeature,
   USER_ANONYMIZED_DISPLAY_NAME,
@@ -49,7 +45,6 @@ import {
   userEntity,
   userTable,
 } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../feature.ts";
 import { fileRefDeleteHook, fileRefExportHook, userDeleteHook, userExportHook } from "../index.ts";
 
@@ -116,11 +111,7 @@ const features = [
   createFilesFeature(),
   createFileFoundationFeature(),
   testFileProviderFeature,
-  createDataRetentionFeature(),
-  createComplianceProfilesFeature(),
-  createAuthFoundationFeature(),
-  createSessionsFeature(),
-  createUserDataRightsFeature(),
+  ...userDataRightsFeatures(),
   createUserDataRightsDefaultsFeature(),
   vehicleFeature,
 ];

@@ -3,7 +3,6 @@
 // job's own pipeline (claim, bundle, in-memory storage, done) is under test.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
@@ -11,17 +10,13 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { createConfigResolver } from "../../config/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
 
@@ -34,16 +29,10 @@ const configResolver = createConfigResolver({
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
+    ...identityFeatures(),
+    ...userDataRightsFeatures(),
     createFileFoundationFeature(),
     createFileProviderInMemoryFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
   ],
   extraContext: (deps) => ({
     configResolver,

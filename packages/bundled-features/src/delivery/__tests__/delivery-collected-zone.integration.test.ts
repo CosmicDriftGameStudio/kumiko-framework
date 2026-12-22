@@ -7,12 +7,11 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext, isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import { deleteRows, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
 import { createDeliveryFeature } from "../feature.ts";
 
@@ -24,12 +23,7 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-    ],
+    features: [...identityFeatures(), createDeliveryFeature()],
     extraContext: (deps) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),

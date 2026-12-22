@@ -6,10 +6,7 @@ import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   INVOICE_PAID_EVENT_QN,
   INVOICE_PAYMENT_FAILED_EVENT_QN,
@@ -33,13 +30,7 @@ const BILLING_EVENT_TYPES = [
 
 describe("billing-foundation scrub-raw-payload-headers job", () => {
   const stack = setupTestStackForSuite(() => ({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({}),
-    ],
+    features: [...tenantLifecycleFeatures(), createBillingFoundationFeature({})],
     jobs: { consumerLane: "worker" },
   }));
 

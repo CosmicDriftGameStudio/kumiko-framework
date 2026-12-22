@@ -22,10 +22,11 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
@@ -37,10 +38,8 @@ import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
@@ -74,9 +73,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererMailHtmlFeature(),

@@ -31,15 +31,13 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../feature.ts";
 import { normalizeStoredUserEmails } from "../normalize-stored-emails.ts";
 import { userEntity, userTable } from "../schema/user.ts";
 
@@ -58,13 +56,7 @@ const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
 
   return {
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-      userNotesFeature,
-    ],
+    features: [...identityFeatures(), createAuthEmailPasswordFeature(), userNotesFeature],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,

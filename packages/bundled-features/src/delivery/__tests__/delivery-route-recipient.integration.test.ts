@@ -18,10 +18,8 @@ import {
   resetBlindIndexKeyForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
@@ -90,9 +88,7 @@ beforeAll(async () => {
   const cipher = createTestEnvelopeCipher();
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createDeliveryFeature(),
       createPlainFallbackEmailFeature({
         transport,

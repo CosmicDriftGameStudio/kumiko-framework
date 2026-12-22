@@ -33,7 +33,6 @@ import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stac
 import * as z from "zod";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { AuthHandlers } from "../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../config/index.ts";
 import { createConfigResolver } from "../config/resolver.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/feature.ts";
 import { revokeAllPatTokensForUser } from "../personal-access-tokens/revoke-for-user.ts";
@@ -45,10 +44,9 @@ import { createSessionsFeature } from "../sessions/feature.ts";
 import { userSessionTable } from "../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../sessions/testing.ts";
-import { createTenantFeature } from "../tenant/index.ts";
 import { tenantMembershipsTable } from "../tenant/membership-table.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { userTable } from "../user/schema/user.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 // Only the PAT gate reads this; every tenant has the feature on.
 const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
@@ -153,9 +151,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),

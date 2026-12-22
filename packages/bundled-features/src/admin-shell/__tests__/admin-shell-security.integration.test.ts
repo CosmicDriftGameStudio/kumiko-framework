@@ -10,20 +10,18 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { ConfigQueries } from "../../config/web/constants.ts";
 import { createFeatureTogglesFeature } from "../../feature-toggles/feature.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
 import { JobQueries } from "../../jobs/web/constants.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createAdminShellFeature } from "../feature.ts";
 import {
@@ -43,9 +41,7 @@ let tenantAdminId: string;
 
 const adminShell = createAdminShellFeature({ metrics: ADMIN_SHELL_TEST_METRICS });
 const features = [
-  createConfigFeature(),
-  createUserFeature(),
-  createTenantFeature(),
+  ...identityFeatures(),
   createAuditFeature(),
   createJobsFeature(),
   ...ADMIN_SHELL_METRICS_FEATURES,

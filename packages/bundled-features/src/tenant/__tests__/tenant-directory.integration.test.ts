@@ -19,11 +19,9 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { seedTenant } from "../seeding.ts";
 import { TenantQueries } from "../web/constants.ts";
 
@@ -49,7 +47,7 @@ async function queryDirectory(
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+  features: [...identityFeatures()],
 }));
 
 beforeEach(async () => {

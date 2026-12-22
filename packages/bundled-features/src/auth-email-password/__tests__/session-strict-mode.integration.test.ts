@@ -6,9 +6,7 @@ import { describe, expect, test } from "bun:test";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 
 const TENANT: TenantId = testTenantId(1);
@@ -21,12 +19,7 @@ async function stubChecker(_sid: string, _expectedUserId: string): Promise<"live
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuthEmailPasswordFeature(),
-  ],
+  features: [...identityFeatures(), createAuthEmailPasswordFeature()],
   authConfig: {
     membershipQuery: "tenant:query:memberships",
     sessionChecker: stubChecker,

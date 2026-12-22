@@ -32,13 +32,10 @@ import type {
   PaymentResponse as MolliePayment,
   SubscriptionResponse as MollieSubscription,
 } from "mollie-api-typescript/models";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { ledgerWriteAs } from "../../billing-foundation/__tests__/ledgered-subscription.ts";
 import { CHECKOUT_OPENED_EVENT_QN } from "../../billing-foundation/events.ts";
 import { SubscriptionFoundationHandlers } from "../../billing-foundation/web/constants.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionMollieFeature } from "../feature.ts";
 import type { MollieClientShape } from "../verify-webhook.ts";
 
@@ -131,14 +128,7 @@ const stack = setupTestStackForSuite(() => {
   });
 
   return {
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature(),
-      mollieFeature,
-    ],
+    features: [...tenantLifecycleFeatures(), createBillingFoundationFeature(), mollieFeature],
     extraRoutes: [createSubscriptionWebhookRoute()],
   };
 });

@@ -15,10 +15,8 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { drainEventConsumers, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import {
   createEscapeHatchAuditSink,
   ESCAPE_HATCH_USE_AGGREGATE_TYPE,
@@ -56,13 +54,7 @@ const stack = setupTestStackForSuite(() => {
   const noop = createNoopProvider();
 
   return {
-    features: [
-      cronProbeFeature,
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createAuditFeature(),
-    ],
+    features: [cronProbeFeature, ...identityFeatures(), createAuditFeature()],
     observability: { ...noop, meter: new RecordingMeter((e) => metricEvents.push(e)) },
     jobs: { consumerLane: "worker" },
     extraContext: ({ db }) => ({

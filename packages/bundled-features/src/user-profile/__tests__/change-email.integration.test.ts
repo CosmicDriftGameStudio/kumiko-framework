@@ -3,7 +3,6 @@
 // ProfileScreen's danger zone dispatches exactly these strings).
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -21,6 +20,7 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -32,15 +32,9 @@ import {
   LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import {
   consumePendingEmailChange,
   hashPassword,
@@ -48,14 +42,11 @@ import {
   restoreConsumedEmailChange,
   storePendingEmailChange,
 } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserErrors, UserHandlers, UserQueries } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserProfileFeature } from "../feature.ts";
 import {
@@ -74,9 +65,7 @@ const TENANT: TenantId = "00000000-0000-4000-8000-000000000001" as TenantId; // 
 const stack = setupTestStackForSuite(() => ({
   now: new Date().toISOString(),
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     ...authMailRendererFeatures(),
     createDeliveryFeature(),
     createChannelEmailFeature({
@@ -87,12 +76,8 @@ const stack = setupTestStackForSuite(() => ({
       emailChange: { appUrl: "https://app.example.com/verify-email" },
       loginLink: { appUrl: "https://app.example.com/login/link" },
     }),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
+    ...userDataRightsFeatures(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
     createUserProfileFeature(),
   ],

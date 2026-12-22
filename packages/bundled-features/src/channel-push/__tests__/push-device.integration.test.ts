@@ -27,9 +27,9 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import {
   buildChannelContext,
@@ -45,10 +45,9 @@ import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../../sessions/testing.ts";
-import { createTenantFeature, TenantHandlers, TenantQueries } from "../../tenant/index.ts";
+import { TenantHandlers, TenantQueries } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
 import { pushDeviceTable } from "../executor.ts";
@@ -160,9 +159,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),

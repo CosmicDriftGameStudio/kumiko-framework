@@ -5,10 +5,7 @@ import { expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { CHECKOUT_START_RATE_LIMIT } from "../checkout-core.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { SubscriptionProviderPlugin } from "../types.ts";
@@ -30,10 +27,7 @@ const providerFeature = defineFeature("test-rate-limit-provider", (r) => {
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
+    ...tenantLifecycleFeatures(),
     createBillingFoundationFeature({ baseUrl: "https://example.com" }),
     providerFeature,
   ],

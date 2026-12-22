@@ -29,6 +29,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -36,11 +37,9 @@ import {
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { InAppQueries } from "../../channel-in-app/constants.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DeliveryHandlers, DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -120,9 +119,7 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [
       localeDe(),
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createPlainFallbackEmailFeature({

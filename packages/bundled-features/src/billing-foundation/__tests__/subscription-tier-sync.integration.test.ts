@@ -23,10 +23,7 @@ import {
   testRunQueueNamePrefix,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import type { TierMap } from "../../tier-engine/compose-app.ts";
 import { tierAssignmentEntity } from "../../tier-engine/entity.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
@@ -82,10 +79,7 @@ function mockProviderFeature(
 }
 
 const sharedBaseFeatures = () => [
-  createConfigFeature(),
-  createTenantFeature(),
-  createComplianceProfilesFeature(),
-  createTenantLifecycleFeature(),
+  ...tenantLifecycleFeatures(),
   createBillingFoundationFeature(),
   mockProviderFeature(),
 ];
@@ -447,10 +441,7 @@ describe("createSubscriptionTierSync createFeature — drift sync reaches the ti
     webhookPath = route.path;
     stack = await bootStack(
       [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature(),
         mockProviderFeature(async () => driftSnapshot),
         createTierEngineFeature({ defaultTier: "free", tierMap: TEST_TIER_MAP }),

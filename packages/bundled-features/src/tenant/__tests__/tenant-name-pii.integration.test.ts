@@ -22,12 +22,10 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
 import { tenantTable } from "../schema/tenant.ts";
 import { seedTenantMembership } from "../seeding.ts";
@@ -58,7 +56,7 @@ async function eventNames(tenantId: string): Promise<unknown[]> {
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+  features: [...identityFeatures()],
 }));
 
 beforeEach(async () => {

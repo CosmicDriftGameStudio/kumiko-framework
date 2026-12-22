@@ -24,15 +24,10 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
@@ -53,13 +48,7 @@ const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
-    createDocumentIngestFoundationFeature(),
-  ],
+  features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
 }));
 
 beforeAll(() => {

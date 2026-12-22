@@ -11,7 +11,7 @@ import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { setAddressBlock } from "../../delivery/address-block.ts";
 import { DeliveryHandlers, DeliveryQueries } from "../../delivery/constants.ts";
 import {
@@ -20,8 +20,6 @@ import {
   notificationAddressBlocksTable,
 } from "../../delivery/index.ts";
 import { notificationPolicyTenantDestroyHook } from "../../delivery/policy-tenant-destroy.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import {
   addressBlockDeleteHook,
   deliveryHoldDeleteHook,
@@ -36,12 +34,7 @@ let stack: TestStack;
 beforeAll(async () => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDeliveryFeature(),
-    ],
+    features: [...identityFeatures(), createDeliveryFeature()],
   });
 });
 

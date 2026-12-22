@@ -10,11 +10,9 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { drainEventConsumers, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import {
   ESCAPE_HATCH_USE_AGGREGATE_TYPE,
   ESCAPE_HATCH_USED_EVENT,
@@ -32,13 +30,7 @@ const adminB = createTestUser({ id: 13, tenantId: tenantC, roles: ["TenantAdmin"
 const adminA = createTestUser({ id: 11, tenantId: tenantA, roles: ["TenantAdmin"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createComplianceProfilesFeature(),
-    createAuditFeature(),
-  ],
+  features: [...identityFeatures(), createComplianceProfilesFeature(), createAuditFeature()],
   jobs: { consumerLane: "worker" },
 }));
 

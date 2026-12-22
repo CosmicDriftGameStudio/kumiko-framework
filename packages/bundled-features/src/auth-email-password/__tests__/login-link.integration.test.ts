@@ -13,16 +13,14 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { revokeAllUserCredentials } from "../../auth-foundation/credential-revoker.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { credentialsChangedSince } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
@@ -53,9 +51,7 @@ const stack = setupTestStackForSuite(() => {
   return {
     now: START,
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -436,12 +432,7 @@ describe("login-link-requested event", () => {
 
 describe("without the loginLink option", () => {
   const plain = setupTestStackForSuite(() => ({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature({}),
-    ],
+    features: [...identityFeatures(), createAuthEmailPasswordFeature({})],
   }));
 
   test("none of the three handlers exists", async () => {

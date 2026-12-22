@@ -17,22 +17,21 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   AuthErrors as AuthEmailPasswordErrors,
   AuthHandlers as AuthEmailPasswordHandlers,
   createAuthEmailPasswordFeature,
 } from "../../auth-email-password/index.ts";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
-import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, UserHandlers } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
@@ -60,9 +59,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       authMfaFeature,

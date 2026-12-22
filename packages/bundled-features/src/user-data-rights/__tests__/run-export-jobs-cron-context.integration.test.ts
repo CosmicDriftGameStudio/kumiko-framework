@@ -11,7 +11,6 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -25,6 +24,7 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -32,16 +32,15 @@ import {
 import { createChannelEmailFeature } from "../../channel-email/feature.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
+import { createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
@@ -67,9 +66,7 @@ let lastFixtureEventId = 0n;
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
+    ...identityFeatures(),
     createDataRetentionFeature(),
     createComplianceProfilesFeature(),
     createFileFoundationFeature(),

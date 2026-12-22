@@ -4,6 +4,7 @@ import {
   EXT_ASSIGNABLE_ROLE,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { collectAssignableAppRoles, createTenantFeature } from "../feature.ts";
@@ -26,9 +27,9 @@ describe("assignable app role declarations at boot (tenant r.bootCheck)", () => 
       r.requires({ features: ["tenant"] });
       r.applyExtension({ name: EXT_ASSIGNABLE_ROLE, entity: "PropertyManager" });
     });
-    expect(() =>
-      validateBoot([createConfigFeature(), createUserFeature(), createTenantFeature(), app]),
-    ).toThrow(/"PropertyManager".*collectAssignableAppRoles/);
+    expect(() => validateBoot([...identityFeatures(), app])).toThrow(
+      /"PropertyManager".*collectAssignableAppRoles/,
+    );
   });
 
   test("a screen option with a different assignableFrom fails the boot", () => {

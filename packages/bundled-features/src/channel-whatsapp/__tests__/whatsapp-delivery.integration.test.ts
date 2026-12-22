@@ -24,8 +24,7 @@ import {
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { scopedForTest } from "../../delivery/__tests__/scoped-delivery-service.ts";
 import { hashUnsubscribeAddress, upsertAddressOptOut } from "../../delivery/address-opt-out.ts";
 import { DeliveryHandlers, DeliveryJobs } from "../../delivery/constants.ts";
@@ -36,9 +35,7 @@ import { deliveryAttemptsTable, notificationAddressBlocksTable } from "../../del
 import type { DeliveryService } from "../../delivery/types.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { WHATSAPP_SECRET_KEYS } from "../constants.ts";
@@ -145,12 +142,9 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelWhatsappFeature({
         transport: meta.transport,

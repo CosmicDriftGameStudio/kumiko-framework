@@ -29,19 +29,16 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import Stripe from "stripe";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   checkoutIdFor,
   ledgerWriteAs,
   openSubscriptionCheckout,
 } from "../../billing-foundation/__tests__/ledgered-subscription.ts";
 import { CHECKOUT_OPENED_EVENT_QN } from "../../billing-foundation/events.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionStripeFeature } from "../feature.ts";
 
 // Qualified names of the runtime keys (drift pin: they must exactly match
@@ -108,11 +105,8 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature(),
       stripeFeature,
     ],
@@ -646,11 +640,8 @@ describe("billing-live gate end-to-end", () => {
 
     return {
       features: [
-        createConfigFeature(),
+        ...tenantLifecycleFeatures(),
         createSecretsFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
         // baseUrl must match checkoutPayload's successUrl/cancelUrl origin —
         // otherwise create-checkout-session's redirect-origin hardening
         // fires before the billing-live gate this scenario pins the order of.

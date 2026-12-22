@@ -23,10 +23,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { subscriptionsProjectionTable } from "../projection.ts";
@@ -188,10 +185,7 @@ let stack: TestStack;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature({ baseUrl: "https://app.example.com", catalog: catalog() }),
       mockPlanProviderFeature,
       mockOtherProviderFeature,
@@ -800,10 +794,7 @@ describe("roles — view-only access without purchase rights", () => {
 
   const roleStack = setupTestStackForSuite(() => ({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature({
         baseUrl: "https://app.example.com",
         catalog: catalog({
@@ -864,10 +855,7 @@ describe("stale-incomplete subscription — injected clock", () => {
 
     return {
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog(),
@@ -963,10 +951,7 @@ describe("create-portal-session — returnUrl computation", () => {
   describe("with catalog.returnPath configured", () => {
     const returnPathStack = setupTestStackForSuite(() => ({
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog({ returnPath: "/billing/portal-return" }),
@@ -997,10 +982,7 @@ describe("create-portal-session — returnUrl computation", () => {
 describe("create-portal-session — catalog.purchaseRoles", () => {
   const purchaseRoleStack = setupTestStackForSuite(() => ({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature({
         baseUrl: "https://app.example.com",
         catalog: catalog({ purchaseRoles: ["Admin"] }),
@@ -1047,10 +1029,7 @@ describe("no subscription-provider mounted at all", () => {
 
   const noProviderStack = setupTestStackForSuite(() => ({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature({
         baseUrl: "https://app.example.com",
         catalog: unnamedProviderCatalog,
@@ -1085,10 +1064,7 @@ describe("no subscription-provider mounted at all", () => {
 describe("catalog.providerName names a provider that is not registered", () => {
   const typoStack = setupTestStackForSuite(() => ({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature({
         baseUrl: "https://app.example.com",
         catalog: catalog({ providerName: "typo-provider" }),
@@ -1162,10 +1138,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
   ): Promise<TestStack> {
     const built = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog({ providerName, ...catalogExtras }),
@@ -1265,10 +1238,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
     const twoProviders = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog({

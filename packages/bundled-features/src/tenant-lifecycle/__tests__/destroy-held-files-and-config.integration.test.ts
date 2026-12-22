@@ -36,12 +36,9 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import {
   createDataRetentionFeature,
@@ -53,12 +50,11 @@ import { resolveTenantRetentionPreset } from "../../data-retention/resolve-tenan
 import { createFilesTenantDataFeature } from "../../files-tenant-data/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { createTenantLifecycleFeature, TenantLifecycleHandlers } from "../index.ts";
+import { TenantLifecycleHandlers } from "../index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../lifecycle-gate.ts";
 
 const SWEEP_JOB = "tenant-lifecycle:job:run-tenant-destruction";
@@ -130,15 +126,12 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       createDataRetentionFeature(),
       createFilesFeature(),
-      createTenantLifecycleFeature(),
       createFilesTenantDataFeature(),
       holdFixturesFeature,
     ],

@@ -20,13 +20,11 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { softDeleteUserViaEventStore } from "../../user/testing.ts";
@@ -41,12 +39,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver({ cipher: encryption });
 
   return {
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-    ],
+    features: [...identityFeatures(), createAuthEmailPasswordFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
       membershipQuery: "tenant:query:memberships",
@@ -526,12 +519,7 @@ describe("scenario 7b: login rate limiting", () => {
     const { createInMemoryLoginRateLimiter } = await import("@cosmicdrift/kumiko-framework/api");
 
     return {
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-      ],
+      features: [...identityFeatures(), createAuthEmailPasswordFeature()],
       extraContext: { configResolver: resolver, configEncryption: encryption },
       authConfig: {
         membershipQuery: "tenant:query:memberships",

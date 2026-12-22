@@ -16,10 +16,7 @@ import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createInboundMailFoundationFeature,
   createInboundMailSupervisor,
@@ -98,10 +95,7 @@ let db: DbConnection;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createInboundMailFoundationFeature(),
       probeProviderFeature,
     ],

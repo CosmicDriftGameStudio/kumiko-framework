@@ -63,10 +63,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { documentIngestAggregateId } from "../aggregate-id.ts";
 import { documentExtractEntity, documentExtractsTable } from "../entity.ts";
 import {
@@ -235,10 +232,7 @@ const stack = setupTestStackForSuite(() => {
   return {
     features: [
       createFilesFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createDocumentIngestFoundationFeature(),
       testProviderAFeature,
       testProviderBFeature,
@@ -1084,13 +1078,7 @@ describe("fileRef.created — no provider mounted", () => {
     noProviderFileProvider = createInMemoryFileProvider();
 
     return {
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createDocumentIngestFoundationFeature(),
-      ],
+      features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
       files: { storageProvider: noProviderFileProvider },
       jobs: {
         consumerLane: "worker",

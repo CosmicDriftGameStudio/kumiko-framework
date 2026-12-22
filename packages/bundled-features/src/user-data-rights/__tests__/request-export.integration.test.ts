@@ -17,7 +17,6 @@
 //     hasJob=false when no job exists
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -27,11 +26,8 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { changeExportJob } from "./export-job-writes.ts";
 
@@ -45,14 +41,7 @@ const aliceFromB = createTestUser({ id: 42, tenantId: tenantB, roles: ["Member"]
 const bobUser = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures()],
 }));
 
 beforeEach(async () => {

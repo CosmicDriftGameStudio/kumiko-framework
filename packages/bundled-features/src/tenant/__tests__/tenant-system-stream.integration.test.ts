@@ -18,11 +18,9 @@ import {
   setupTestStack,
   type TestStack,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
 import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
@@ -38,7 +36,7 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+    features: [...identityFeatures()],
     searchConfig: {
       tenantId: SYSTEM_TENANT_ID,
       searchableFields: ["name"],

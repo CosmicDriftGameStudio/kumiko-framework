@@ -19,13 +19,11 @@ import {
   createTestEnvelopeCipher,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { InAppHandlers } from "../../channel-in-app/constants.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
@@ -145,9 +143,7 @@ function jobContext(delays: number[], jobTenantId: TenantId = tenantId): JobCont
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createDeliveryFeature(),
     createChannelInAppFeature(),
     mailProbe,

@@ -16,7 +16,6 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
@@ -38,15 +37,10 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import {
   EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
   EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
@@ -63,14 +57,7 @@ const tenantA = testTenantId(1);
 const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures()],
 }));
 
 beforeAll(async () => {
@@ -1122,15 +1109,7 @@ describe("runExportJobs :: Atom 3c file-binaries", () => {
     });
 
     localStack = await setupTestStack({
-      features: [
-        createUserFeature(),
-        createDataRetentionFeature(),
-        createComplianceProfilesFeature(),
-        createAuthFoundationFeature(),
-        createSessionsFeature(),
-        createUserDataRightsFeature(),
-        testFileExporter,
-      ],
+      features: [createUserFeature(), ...userDataRightsFeatures(), testFileExporter],
     });
     await unsafeCreateEntityTable(localStack.db, tenantMembershipEntity);
   });

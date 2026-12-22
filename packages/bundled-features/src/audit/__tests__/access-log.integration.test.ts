@@ -5,9 +5,7 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { recordAccess } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AuditQueries } from "../web/constants.ts";
@@ -79,9 +77,7 @@ const adminB = createTestUser({ id: 22, tenantId: testTenantId(22), roles: ["Ten
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
+    ...identityFeatures(),
     createAuditFeature(),
     accessProbeFeature,
     accessProbeSystemFeature,

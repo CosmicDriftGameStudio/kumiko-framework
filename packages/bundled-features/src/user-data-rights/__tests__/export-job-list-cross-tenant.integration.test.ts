@@ -6,15 +6,11 @@
 // tenant A saw only tenant A's export jobs, never tenant B's.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { exportJobsTable } from "../schema/export-job.ts";
 
 const REQUEST_EXPORT = "user-data-rights:write:request-export";
@@ -28,14 +24,7 @@ const bobInB = createTestUser({ id: 43, tenantId: tenantB, roles: ["Member"] });
 const sysadminInA = createTestUser({ id: 1, tenantId: tenantA, roles: ["SystemAdmin"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures()],
 }));
 
 beforeEach(async () => {

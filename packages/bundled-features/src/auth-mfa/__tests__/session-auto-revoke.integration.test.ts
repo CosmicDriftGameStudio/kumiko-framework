@@ -1,5 +1,4 @@
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -8,13 +7,11 @@ import {
   expectErrorIncludes,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { currentTotpCode } from "../totp.ts";
@@ -52,9 +49,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       mfaFeature,

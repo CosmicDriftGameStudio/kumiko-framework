@@ -2,18 +2,17 @@
 // document context fell back to an empty tenantName.
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createTenantFeature, TenantHandlers } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { TenantHandlers } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import type { ConfigAccessor, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createLogger, setProcessLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { readDocumentFormat, readTenantName } from "../document-kit";
 
 const stack = setupTestStackForSuite(() => ({
-  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+  features: [...identityFeatures()],
 }));
 
 describe("readTenantName without managed-pages", () => {

@@ -13,7 +13,6 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createRegistry,
@@ -35,25 +34,19 @@ import {
   setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature, tenantMembershipsTable } from "../../tenant/index.ts";
+import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { UserHandlers } from "../../user/web/constants.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { backfillUserLifecycleEvents, updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
 
 const RESTRICT = "user-data-rights:write:restrict-account";
@@ -71,17 +64,7 @@ const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
 const encryptionKey = randomBytes(32).toString("base64");
 
 function buildFeatures() {
-  return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthEmailPasswordFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ];
+  return [...identityFeatures(), ...userDataRightsFeatures(), createAuthEmailPasswordFeature()];
 }
 
 const stack = setupTestStackForSuite(() => {

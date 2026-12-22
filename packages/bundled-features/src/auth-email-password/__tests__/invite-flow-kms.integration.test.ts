@@ -5,7 +5,6 @@
 // (comparison/reuse); KMS had silently broken each path.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -22,17 +21,16 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { decryptStoredPii, hashPassword } from "../../shared/index.ts";
-import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
 import { INVITATION_STATUS, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import {
   tenantInvitationDeleteHook,
@@ -66,9 +64,7 @@ function extractTokenFromMail(text: string): string {
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     ...authMailRendererFeatures(),
     createDeliveryFeature(),
     createChannelEmailFeature({

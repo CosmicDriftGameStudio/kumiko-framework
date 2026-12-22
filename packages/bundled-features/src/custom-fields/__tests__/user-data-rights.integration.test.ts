@@ -14,8 +14,6 @@
 //     rows on strategy "delete".
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   asRawClient,
   buildEntityTable,
@@ -40,16 +38,11 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { runForgetCleanup } from "../../user-data-rights/run-forget-cleanup.ts";
 import { runUserExport } from "../../user-data-rights/run-user-export.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
@@ -147,12 +140,8 @@ let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 const stack = setupTestStackForSuite(() => ({
   features: [
     createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
+    ...userDataRightsFeatures(),
     customFieldsFeature,
-    createUserDataRightsFeature(),
     propertyFeature,
   ],
 }));

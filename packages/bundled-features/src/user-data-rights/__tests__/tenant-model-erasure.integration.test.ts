@@ -13,8 +13,6 @@
 // value (the failure mode that shipped the ctx.config export bug).
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   asRawClient,
   buildEntityTable,
@@ -42,16 +40,13 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { buildEnvConfigOverrides, createConfigResolver } from "../../config/resolver.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { resolveAppTenantModel } from "../lib/resolve-tenant-model.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { TENANT_MODEL_CONFIG_KEY, UserDataRightsJobs } from "../web/constants.ts";
@@ -117,12 +112,8 @@ const seed = (db: unknown) =>
 const stack = setupTestStackForSuite(() => ({
   features: [
     createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
+    ...userDataRightsFeatures(),
     createConfigFeature(),
-    createUserDataRightsFeature(),
     contributorFeature,
   ],
 }));

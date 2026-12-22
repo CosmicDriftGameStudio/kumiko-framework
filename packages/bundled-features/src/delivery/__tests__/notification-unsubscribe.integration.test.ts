@@ -9,13 +9,11 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_UNSUBSCRIBE_PATH } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -114,9 +112,7 @@ beforeAll(async () => {
   stack = await setupTestStack({
     dbName: DB_NAME,
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createChannelEmailFeature({

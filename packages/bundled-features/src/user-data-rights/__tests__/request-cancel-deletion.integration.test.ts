@@ -7,7 +7,6 @@
 // This covers setting the deadline; expiry cleanup is handled separately.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -18,16 +17,11 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 
 const REQUEST_DELETION = "user-data-rights:write:request-deletion";
 const CANCEL_DELETION = "user-data-rights:write:cancel-deletion";
@@ -47,14 +41,7 @@ const aliceUser = createTestUser({
   roles: ["Member"],
 });
 
-const features = [
-  createUserFeature(),
-  createDataRetentionFeature(),
-  createComplianceProfilesFeature(),
-  createAuthFoundationFeature(),
-  createSessionsFeature(),
-  createUserDataRightsFeature(),
-];
+const features = [createUserFeature(), ...userDataRightsFeatures()];
 
 const stack = setupTestStackForSuite(() => ({ features }));
 

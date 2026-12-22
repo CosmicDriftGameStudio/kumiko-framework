@@ -15,6 +15,7 @@ import {
   createTestEnvelopeCipher,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   paymentAggregateId,
   subscriptionAggregateId,
@@ -23,13 +24,9 @@ import { CHECKOUT_OPENED_EVENT_QN } from "../../billing-foundation/events.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/feature.ts";
 import { paymentsProjectionTable } from "../../billing-foundation/projection.ts";
 import { createSubscriptionWebhookRoute } from "../../billing-foundation/webhook-handler.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionPaddleFeature } from "../feature.ts";
 import {
   createSendMock,
@@ -88,11 +85,8 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature({ baseUrl: "https://app.example.com" }),
       createSubscriptionPaddleFeature({
         apiKey: TEST_API_KEY,

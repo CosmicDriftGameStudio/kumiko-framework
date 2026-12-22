@@ -13,9 +13,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { USER_STATUS, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DeliveryQueries } from "../constants.ts";
@@ -108,9 +106,7 @@ beforeAll(async () => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createDeliveryFeature({
         notificationLinkFor: (target) => `https://app.test/${target.screenId}/${target.entityId}`,
         notificationSubjectFor: (target) =>

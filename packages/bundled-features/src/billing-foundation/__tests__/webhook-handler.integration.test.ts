@@ -10,10 +10,7 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { subscriptionsProjectionTable } from "../projection.ts";
@@ -62,14 +59,7 @@ const mockProviderFeature = defineFeature("test-mock-webhook-provider", (r) => {
 });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
-    createBillingFoundationFeature(),
-    mockProviderFeature,
-  ],
+  features: [...tenantLifecycleFeatures(), createBillingFoundationFeature(), mockProviderFeature],
   extraRoutes: [
     createSubscriptionWebhookRoute(),
     createSubscriptionWebhookRoute({

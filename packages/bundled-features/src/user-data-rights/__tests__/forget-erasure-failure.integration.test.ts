@@ -5,8 +5,6 @@
 // the user flipped to Deleted with the row still in place.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   asRawClient,
   buildEntityTable,
@@ -26,13 +24,10 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -89,15 +84,7 @@ const probeFeature = defineFeature("erasure-probe-host", (r) => {
 });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createUserDataRightsFeature(),
-    probeFeature,
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures(), probeFeature],
 }));
 
 beforeAll(async () => {

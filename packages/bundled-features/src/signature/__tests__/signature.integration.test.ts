@@ -32,22 +32,13 @@ import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stac
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { PDFDocument } from "pdf-lib";
 import * as z from "zod";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { BOMB_DECODED_BYTES, objectStreamPdf } from "../../shared/__tests__/pdf-bomb-fixture.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import {
   signatureRequestTable,
   signatureSignerTable,
@@ -167,17 +158,11 @@ beforeAll(async () => {
   const resolver = createConfigResolver();
   stack = await setupTestStack({
     features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
+      ...identityFeatures(),
+      ...userDataRightsFeatures(),
       createFilesFeature(),
       deliveryOutboxFeature,
       leaseHostFeature,
-      createConfigFeature(),
-      createTenantFeature(),
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererPuppeteerClientFeature(),

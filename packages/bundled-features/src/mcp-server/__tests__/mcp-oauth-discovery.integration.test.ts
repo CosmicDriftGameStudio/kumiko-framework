@@ -12,20 +12,18 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT: TenantId = testTenantId(52);
@@ -63,9 +61,7 @@ async function bootWith(oauth: McpOAuthDiscovery): Promise<void> {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const failed = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: {} }),
@@ -92,9 +88,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
@@ -197,9 +191,7 @@ describe("OAuth discovery without a resolvable anonymous tenant", () => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const noTenant = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthEmailPasswordFeature(),
         createSessionsFeature(),
         createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: {} }),

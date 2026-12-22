@@ -8,11 +8,9 @@ import type { TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import {
   archiveAndDeleteTenantRows,
   archiveAndDeleteTenantRowsInBatches,
@@ -28,12 +26,7 @@ const folderTable = buildEntityTable(folderEntity);
 const REASON = "test: batched archive-and-delete of folder rows";
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createFoldersFeature({ parents: ["account"] }),
-  ],
+  features: [...identityFeatures(), createFoldersFeature({ parents: ["account"] })],
 }));
 
 beforeEach(async () => {

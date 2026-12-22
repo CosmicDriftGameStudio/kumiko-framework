@@ -15,6 +15,7 @@ import {
   createTestEnvelopeCipher,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature, maxRowsOfToolCall } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -22,18 +23,13 @@ import { createTokenAudit, notifyAdminsOfTokenAbuse, type TokenAudit } from "../
 import { AuditQueries, MCP_ROW_BUDGET_PER_DAY_KEY } from "../../audit/web/constants.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/index.ts";
+import { createConfigAccessorFactory } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import {
-  createTenantLifecycleFeature,
-  TenantLifecycleHandlers,
-} from "../../tenant-lifecycle/index.ts";
+import { TenantLifecycleHandlers } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
@@ -98,17 +94,14 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthEmailPasswordFeature(),
       createAuditFeature(),
       createPersonalAccessTokensFeature({ scopes: SCOPES, kinds: ["api", "mcp"] }),
       createAgentToolsFeature(),
       createMcpServerFeature(),
       createAuthFoundationFeature(),
-      createTenantLifecycleFeature(),
     ],
     extraContext: ({ registry }) => {
       const configResolver = createConfigResolver({ cipher: encryption });

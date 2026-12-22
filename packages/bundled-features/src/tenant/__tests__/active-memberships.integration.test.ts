@@ -4,11 +4,9 @@
 import { describe, expect, test } from "bun:test";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { activeMemberTenantIds } from "../active-memberships.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 
@@ -18,7 +16,7 @@ const destroyingTenant = testTenantId(43);
 const orphanTenant = testTenantId(44);
 
 const stack = setupTestStackForSuite(() => ({
-  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+  features: [...identityFeatures()],
 }));
 
 describe("activeMemberTenantIds", () => {

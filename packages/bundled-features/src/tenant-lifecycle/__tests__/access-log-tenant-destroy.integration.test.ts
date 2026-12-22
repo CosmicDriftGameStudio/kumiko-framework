@@ -5,28 +5,18 @@ import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createTenantLifecycleFeature } from "../index.ts";
 import { driveDestructionToCompletion, seedDestroyingTenant } from "../testing.ts";
 
 const tenantOne = testTenantId(41);
 const tenantTwo = testTenantId(42);
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createComplianceProfilesFeature(),
-    createAuditFeature(),
-    createTenantLifecycleFeature(),
-  ],
+  features: [...tenantLifecycleFeatures(), createUserFeature(), createAuditFeature()],
   jobs: { consumerLane: "worker" },
 }));
 

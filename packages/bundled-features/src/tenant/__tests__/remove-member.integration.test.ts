@@ -12,14 +12,12 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createSessionsFeature, userSessionTable } from "../../sessions/index.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
 import { tenantTable } from "../schema/tenant.ts";
@@ -36,13 +34,7 @@ function tenantAdminA(): SessionUser {
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-  ],
+  features: [...identityFeatures(), createAuthFoundationFeature(), createSessionsFeature()],
 }));
 
 beforeEach(async () => {

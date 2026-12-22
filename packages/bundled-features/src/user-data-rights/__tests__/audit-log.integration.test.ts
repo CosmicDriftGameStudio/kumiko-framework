@@ -1,7 +1,6 @@
 // my-audit-log + invalid-attempt-audit + list-download-attempts.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -12,17 +11,12 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/index.ts";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { listDownloadAttemptsQuery } from "../handlers/list-download-attempts.query.ts";
 import { myAuditLogQuery } from "../handlers/my-audit-log.query.ts";
 import { downloadAttemptEntity, downloadAttemptsTable } from "../schema/download-attempt.ts";
@@ -36,14 +30,7 @@ const bob = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
 const admin = createTestUser({ id: 1, tenantId: tenantA, roles: ["Admin"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ],
+  features: [createUserFeature(), ...userDataRightsFeatures()],
 }));
 
 beforeAll(async () => {

@@ -2,17 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { ANONYMOUS_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../feature.ts";
 import { UserHandlers, UserQueries } from "../web/constants.ts";
 
 const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
   return {
-    features: [createUserFeature(), createConfigFeature(), createTenantFeature()],
+    features: [...identityFeatures()],
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),

@@ -9,24 +9,16 @@ import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../feature.ts";
 import { runNextDestructionStage } from "../run-tenant-destroy.ts";
 import { seedDestroyingTenant } from "../testing.ts";
 
 const TENANT_PROJECTION = "tenant:projection:tenant-entity";
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
-  ],
+  features: [...tenantLifecycleFeatures()],
 }));
 
 beforeEach(async () => {

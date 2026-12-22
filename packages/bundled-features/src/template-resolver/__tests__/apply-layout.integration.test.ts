@@ -4,10 +4,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { DEFAULT_PDF_LAYOUT_SLUG_CONFIG_KEY } from "../web/constants.ts";
 import {
@@ -99,9 +97,7 @@ const draftMetaOf = async (slug: string) =>
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
   ],
   extraContext: () => ({ configResolver: createConfigResolver() }),

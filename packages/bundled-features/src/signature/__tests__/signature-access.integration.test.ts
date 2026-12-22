@@ -12,21 +12,11 @@ import {
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { PDFDocument } from "pdf-lib";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import { createSignatureFeature } from "../feature.ts";
 import { SignatureHandlers, SignatureQueries } from "../web/constants.ts";
 import { leaseHostFeature, seedLease } from "./lease-host.ts";
@@ -46,16 +36,10 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
+      ...identityFeatures(),
+      ...userDataRightsFeatures(),
       createFilesFeature(),
       leaseHostFeature,
-      createConfigFeature(),
-      createTenantFeature(),
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererPuppeteerClientFeature(),

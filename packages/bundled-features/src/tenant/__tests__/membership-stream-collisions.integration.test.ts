@@ -24,10 +24,8 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { userTable } from "../../user/schema/user.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-table.ts";
 import { tenantTable } from "../schema/tenant.ts";
 import { seedTenantMembership } from "../seeding.ts";
@@ -44,7 +42,7 @@ const membershipExecutor = createEventStoreExecutor(
 );
 
 const stack = setupTestStackForSuite(() => ({
-  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+  features: [...identityFeatures()],
 }));
 
 beforeEach(async () => {

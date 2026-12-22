@@ -33,8 +33,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTransport } from "nodemailer";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
   createInboundMailFoundationFeature,
@@ -46,8 +45,6 @@ import {
   mailAccountsProjectionTable,
 } from "../../inbound-mail-foundation/index.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createInboundProviderImapFeature } from "../feature.ts";
 import { greenmailAvailable } from "./greenmail-availability.ts";
@@ -87,12 +84,9 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createFilesFeature(),
-      createTenantFeature(),
       createSecretsFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createInboundMailFoundationFeature(),
       createUserFeature(),
       createInboundProviderImapFeature(),

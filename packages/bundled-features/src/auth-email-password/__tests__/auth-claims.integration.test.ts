@@ -12,13 +12,11 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
@@ -69,9 +67,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       makeProfileFeature({
         getSegment: (userId, tenantId) => segmentsByUserAndTenant.get(`${userId}|${tenantId}`),
@@ -264,14 +260,7 @@ describe("scenario 2.5: reserved separator + multi-feature isolation", () => {
     });
 
     const localStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-        polluter,
-        clean,
-      ],
+      features: [...identityFeatures(), createAuthEmailPasswordFeature(), polluter, clean],
       extraContext: { configResolver: localResolver },
       authConfig: {
         membershipQuery: "tenant:query:memberships",
@@ -352,14 +341,7 @@ describe("scenario 2.6: multi-feature drift warnings fire independently", () => 
     });
 
     const localStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-        featA,
-        featB,
-      ],
+      features: [...identityFeatures(), createAuthEmailPasswordFeature(), featA, featB],
       extraContext: { configResolver: localResolver, log: testLogger },
       authConfig: {
         membershipQuery: "tenant:query:memberships",
@@ -435,9 +417,7 @@ describe("scenario 3: a broken claims hook does not break login", () => {
 
     const localStack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthEmailPasswordFeature(),
         brokenFeature,
         healthyFeature,
@@ -518,9 +498,7 @@ describe("scenario 3b: a claims hook with failing SQL does not poison the login 
 
     const localStack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthEmailPasswordFeature(),
         brokenSqlFeature,
         membershipCountFeature,

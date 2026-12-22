@@ -7,9 +7,9 @@ import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { logAttempt } from "../attempt-log.ts";
 import { DeliveryQueries } from "../constants.ts";
@@ -59,12 +59,7 @@ describe("delivery:query:log recipientLabel with the user feature", () => {
   beforeAll(async () => {
     configurePiiSubjectKms(new InMemoryKmsAdapter());
     stack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createDeliveryFeature(),
-      ],
+      features: [...identityFeatures(), createDeliveryFeature()],
     });
     ({ id: userId } = await seedUser(stack.db, {
       email: "ada@example.com",

@@ -5,7 +5,6 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-
 import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -13,6 +12,7 @@ import {
   createTestEnvelopeCipher,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
 import { mfaStatusCheckerFromFeature } from "../../auth-mfa/feature-exports.ts";
@@ -21,7 +21,6 @@ import { userMfaEntity } from "../../auth-mfa/schema/user-mfa.ts";
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
 import { AuthMfaHandlers } from "../../auth-mfa/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
@@ -29,13 +28,11 @@ import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { setMembershipRolesViaEventStore } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { INITIAL_SIGNUP_ROLES, seedUser } from "../seeding.ts";
@@ -70,11 +67,9 @@ beforeAll(async () => {
   if (!realMfaStatusChecker) throw new Error("auth-mfa feature exposes no status checker");
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createUserFeature(),
-      createTenantFeature(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({

@@ -9,7 +9,6 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-
 import {
   computeBlindIndex,
   configureBlindIndexKey,
@@ -50,6 +49,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
@@ -537,9 +537,7 @@ describe("crypto-shredding :: forget-subject with a failing search purge leaves 
   const doorStack = setupTestStackForSuite(() => ({
     features: [
       createCryptoShreddingFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createConfigFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createPersonalAccessTokensFeature({ scopes: {} }),
       probeFeature,
@@ -646,9 +644,7 @@ describe("crypto-shredding :: forget-subject closes the login door (user feature
     stack = await setupTestStack({
       features: [
         createCryptoShreddingFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createConfigFeature(),
+        ...identityFeatures(),
         createAuthFoundationFeature(),
         createPersonalAccessTokensFeature({ scopes: {} }),
         shareLikeFeature,
@@ -1064,13 +1060,7 @@ describe("crypto-shredding :: forget-subject missing table with user feature mou
   });
 
   const userStack = setupTestStackForSuite(() => ({
-    features: [
-      createCryptoShreddingFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      probeFeature,
-    ],
+    features: [createCryptoShreddingFeature(), ...identityFeatures(), probeFeature],
     entityTables: false,
   }));
 

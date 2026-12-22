@@ -32,20 +32,17 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import {
   createDataRetentionFeature,
   tenantRetentionOverrideEntity,
   tenantRetentionOverrideTable,
 } from "../../data-retention/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN } from "../constants.ts";
-import { createTenantLifecycleFeature } from "../feature.ts";
 import { purgeEntityRowsReferencingTenant } from "../purge-entity-rows-referencing-tenant.ts";
 import {
   driveDestructionToCompletion,
@@ -128,14 +125,7 @@ const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
 
   return {
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createDataRetentionFeature(),
-      createTenantLifecycleFeature(),
-      probeFeature,
-    ],
+    features: [...tenantLifecycleFeatures(), createDataRetentionFeature(), probeFeature],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,

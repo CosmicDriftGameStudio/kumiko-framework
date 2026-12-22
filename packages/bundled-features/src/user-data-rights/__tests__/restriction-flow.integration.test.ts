@@ -12,7 +12,6 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -23,17 +22,12 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { SessionHandlers } from "../../sessions/constants.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import {
@@ -42,12 +36,11 @@ import {
 } from "../../sessions/session-revoked-event.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature, tenantMembershipsTable } from "../../tenant/index.ts";
+import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { UserHandlers } from "../../user/web/constants.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 
 const RESTRICT = "user-data-rights:write:restrict-account";
 const LIFT = "user-data-rights:write:lift-restriction";
@@ -66,15 +59,9 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
+      ...identityFeatures(),
+      ...userDataRightsFeatures(),
       createAuthEmailPasswordFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {

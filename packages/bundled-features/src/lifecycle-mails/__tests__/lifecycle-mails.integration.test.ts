@@ -10,22 +10,17 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
   DELIVERY_CHANNEL_EXTENSION,
 } from "../../delivery/index.ts";
 import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { LifecycleMailsJobs } from "../constants.ts";
@@ -93,11 +88,8 @@ let secondOwnerId = "";
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
+    ...tenantLifecycleFeatures(),
     createUserFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
     createDeliveryFeature(),
     captureEmailFeature,
     mailer,

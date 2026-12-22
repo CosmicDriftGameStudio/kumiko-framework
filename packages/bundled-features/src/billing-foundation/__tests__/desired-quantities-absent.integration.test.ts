@@ -5,11 +5,8 @@ import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { SubscriptionProviderPlugin } from "../types.ts";
 import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "../web/constants.ts";
@@ -49,10 +46,7 @@ const mockProviderFeature = defineFeature("test-mock-absent-provider", (r) => {
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
+    ...tenantLifecycleFeatures(),
     createBillingFoundationFeature({ baseUrl: "https://example.com" }),
     mockProviderFeature,
   ],

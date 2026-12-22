@@ -25,6 +25,7 @@ import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stac
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import Stripe from "stripe";
 import * as z from "zod";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   checkoutIdFor,
   ledgerWriteAs,
@@ -34,13 +35,9 @@ import {
   TERMINATION_PROVIDER_LOCK_KEY,
   TERMINATION_PROVIDER_LOCK_NAMESPACE,
 } from "../../billing-foundation/consumer-protection/termination-provider-lock.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionStripeFeature } from "../feature.ts";
 
 const TEST_SECRET = "whsec_test_quantities_secret";
@@ -217,11 +214,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature({ baseUrl: BASE_URL }),
       stripeFeature,
       appFeature,

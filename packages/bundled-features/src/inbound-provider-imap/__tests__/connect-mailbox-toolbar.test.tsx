@@ -30,8 +30,7 @@ import {
 } from "@cosmicdrift/kumiko-renderer/headless";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { render, screen } from "@testing-library/react";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createInboundMailFoundationFeature,
   INBOUND_MAIL_FOUNDATION_FEATURE,
@@ -39,8 +38,6 @@ import {
   MY_MAIL_ACCOUNT_LIST_SCREEN_QN,
 } from "../../inbound-mail-foundation/index.ts";
 import { createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createInboundProviderImapFeature } from "../feature.ts";
 
@@ -74,11 +71,8 @@ const emptyListDispatcher: Dispatcher = {
 
 function appSchema(withImap: boolean) {
   const features: FeatureDefinition[] = [
-    createConfigFeature(),
-    createTenantFeature(),
+    ...tenantLifecycleFeatures(),
     createSecretsFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
     createInboundMailFoundationFeature(),
     ...(withImap ? [createUserFeature(), createInboundProviderImapFeature()] : []),
   ];

@@ -18,17 +18,16 @@ import {
   type TestStack,
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryTestContext } from "../testing.ts";
@@ -67,9 +66,7 @@ beforeAll(async () => {
   configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createJobsFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),

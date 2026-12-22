@@ -5,10 +5,8 @@ import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createTemplateResolverApi } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate } from "../seeding.ts";
@@ -37,12 +35,7 @@ type PublishResult = { published: unknown[]; failed: { slug: string; reason: str
 
 async function boot(tenantEditable: Parameters<typeof createTemplateResolverFeature>[0]) {
   const stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(tenantEditable),
-    ],
+    features: [...identityFeatures(), createTemplateResolverFeature(tenantEditable)],
     extraContext: () => ({ configResolver: createConfigResolver() }),
   });
   for (const slug of [BASE, PLAIN_BASE]) {

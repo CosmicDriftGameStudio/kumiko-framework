@@ -16,19 +16,16 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { createTestEnvelopeCipher, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import Stripe from "stripe";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   checkoutIdFor,
   ledgerWriteAs,
   openSubscriptionCheckout,
 } from "../../billing-foundation/__tests__/ledgered-subscription.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionStripeFeature } from "../feature.ts";
 
 const TEST_SECRET = "whsec_test_desired_quantities_secret";
@@ -180,11 +177,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature({ baseUrl: BASE_URL, desiredQuantities }),
       stripeFeature,
     ],

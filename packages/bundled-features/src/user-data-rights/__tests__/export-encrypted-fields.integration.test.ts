@@ -4,8 +4,6 @@
 // (never the raw ciphertext) without one.
 
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   asRawClient,
   buildEntityTable,
@@ -28,12 +26,9 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runUserExport } from "../run-user-export.ts";
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
@@ -83,15 +78,7 @@ beforeAll(async () => {
   // user-data-rights hosts EXT_USER_DATA — without it the vault feature's
   // useExtension reference fails registry creation. Its hard requires
   // (user/data-retention/compliance-profiles/sessions) come along.
-  registry = createRegistry([
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-    vaultFeature,
-  ]);
+  registry = createRegistry([createUserFeature(), ...userDataRightsFeatures(), vaultFeature]);
 
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await seedRowViaEventStore(stack.db, tenantMembershipsTable, {

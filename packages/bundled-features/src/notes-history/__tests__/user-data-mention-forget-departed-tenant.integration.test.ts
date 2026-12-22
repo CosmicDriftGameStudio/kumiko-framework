@@ -3,8 +3,6 @@
 // from membership history, not only live memberships.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -29,21 +27,17 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
   noteEntryExecutor,
 } from "../../notes-history/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature, runForgetCleanup } from "../../user-data-rights/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
+import { runForgetCleanup } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 
 const CONTACT_TABLE = "notes_departed_tenant_test_contacts";
@@ -88,15 +82,9 @@ const noteAuthorInV = createTestUser({ id: 2, tenantId: TENANT_V, roles: ["Tenan
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
+    ...identityFeatures(),
+    ...userDataRightsFeatures(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
     createNotesHistoryFeature({ parents: ["contact"] }),
     contactFixtureFeature,

@@ -18,7 +18,6 @@ import {
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { AuthHandlers } from "../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../config/index.ts";
 import { createConfigResolver } from "../config/resolver.ts";
 import { makeSessionHelpers } from "../sessions/__tests__/test-helpers.ts";
 import { SessionHandlers } from "../sessions/constants.ts";
@@ -26,11 +25,10 @@ import { createSessionsFeature } from "../sessions/feature.ts";
 import { userSessionTable } from "../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../sessions/testing.ts";
-import { createTenantFeature } from "../tenant/index.ts";
 import { tenantMembershipsTable } from "../tenant/membership-table.ts";
 import { TenantHandlers } from "../tenant/web/constants.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { userTable } from "../user/schema/user.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
@@ -48,9 +46,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),

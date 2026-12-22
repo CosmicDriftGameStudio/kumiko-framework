@@ -20,12 +20,10 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { principalStatusPlugin } from "../../user/principal-status.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -48,9 +46,7 @@ const userExecutor = createEventStoreExecutor(userTable, userEntity, { entityNam
 function buildFeatures() {
   return [
     createCryptoShreddingFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createConfigFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),
   ];

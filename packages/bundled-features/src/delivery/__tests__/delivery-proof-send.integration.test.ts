@@ -19,17 +19,16 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -83,9 +82,7 @@ beforeAll(async () => {
   configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createPlainFallbackEmailFeature({

@@ -22,9 +22,7 @@ import {
   withoutAmbientTemporal,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_LOG_SCREEN_ID, AuditQueries } from "../web/constants.ts";
 
@@ -58,13 +56,7 @@ const otherTenantAdmin: SessionUser = createTestUser({
 });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    widgetFeature,
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createAuditFeature(),
-  ],
+  features: [widgetFeature, ...identityFeatures(), createAuditFeature()],
 }));
 
 beforeEach(async () => {

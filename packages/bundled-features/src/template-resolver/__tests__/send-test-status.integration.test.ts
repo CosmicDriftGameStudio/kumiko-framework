@@ -4,16 +4,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/feature.ts";
 import { createMailTransportInMemoryFeature } from "../../mail-transport-inmemory/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { TemplateResolverQueries } from "../web/qualified-names.ts";
 
@@ -33,9 +32,7 @@ describe("template-resolver :: send-test-status with an email channel", () => {
     const resolver = createConfigResolver();
     stack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createTemplateResolverFeature(),
         createRendererFoundationFeature(),
         createRendererMailHtmlFeature(),

@@ -15,17 +15,15 @@ import type {
   NotificationSettingsResult,
   SetPreferenceResult,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { createChannelPushFeature, createInMemoryPushTransport } from "../../channel-push/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
 import { createJobsFeature } from "../../jobs/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { notificationPreferencesTable } from "../tables.ts";
@@ -200,9 +198,7 @@ let counter = 0;
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createDeliveryFeature(),
     createChannelInAppFeature(),
     createChannelEmailFeature({

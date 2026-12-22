@@ -16,6 +16,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   paymentAggregateId,
   subscriptionAggregateId,
@@ -31,13 +32,9 @@ import {
   SubscriptionFoundationHandlers,
   SubscriptionStatuses,
 } from "../../billing-foundation/web/constants.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { PADDLE_INIT_SCRIPT } from "../checkout-page.ts";
 import { PADDLE_CHECKOUT_PATH } from "../constants.ts";
 import { createSubscriptionPaddleFeature } from "../feature.ts";
@@ -133,11 +130,8 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature({ baseUrl: "https://app.example.com", catalog }),
       // No clientToken fallback on purpose: the page must read it from config.
       createSubscriptionPaddleFeature({

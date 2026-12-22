@@ -11,12 +11,10 @@ import {
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
 import { createAuthMfaFeature } from "../auth-mfa/index.ts";
-import { createConfigFeature } from "../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/feature.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
-import { createTenantFeature } from "../tenant/index.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 const CREDENTIAL_TABLES = [
   "read_users",
@@ -88,9 +86,7 @@ async function tenantIdsVisibleToTenantA(tableName: string): Promise<readonly st
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthEmailPasswordFeature(),
     createAuthFoundationFeature(),
     createSessionsFeature(),

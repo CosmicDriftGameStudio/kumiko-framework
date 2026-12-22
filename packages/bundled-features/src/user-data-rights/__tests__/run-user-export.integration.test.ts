@@ -15,8 +15,6 @@
 //     runs through a pseudo-tenant.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -43,21 +41,13 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import {
-  createTenantFeature,
-  tenantInvitationEntity,
-  tenantInvitationsTable,
-} from "../../tenant/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { fileRefExportHook } from "../../user-data-rights-defaults/hooks/file-ref.userdata-hook.ts";
 import { tenantInvitationExportHook } from "../../user-data-rights-defaults/hooks/tenant-invitation.userdata-hook.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runUserExport } from "../run-user-export.ts";
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
@@ -73,15 +63,9 @@ const ORPHAN_ID = uuid(3);
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createUserFeature(),
+    ...identityFeatures(),
     createFilesFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserDataRightsFeature(),
+    ...userDataRightsFeatures(),
     createUserDataRightsDefaultsFeature(),
   ],
 }));

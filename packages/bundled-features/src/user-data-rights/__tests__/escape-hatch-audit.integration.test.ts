@@ -8,7 +8,6 @@
 // landing on the anonymous "<unattributed>" fallback.
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -22,12 +21,9 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
 import { createForgetSeeders } from "./forget-test-helpers.ts";
 
@@ -60,15 +56,7 @@ const seed = (db: unknown) =>
 
 describe("escape-hatch audit :: real run-forget-cleanup job forwards _escapeHatchAuditSink + systemUser.id", () => {
   const stack = setupTestStackForSuite(() => ({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-      auditedFeature,
-    ],
+    features: [createUserFeature(), ...userDataRightsFeatures(), auditedFeature],
   }));
 
   beforeAll(async () => {

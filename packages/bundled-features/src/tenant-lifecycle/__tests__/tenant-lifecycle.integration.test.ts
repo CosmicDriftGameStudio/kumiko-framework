@@ -19,15 +19,11 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership, updateTenantViaEventStore } from "../../tenant/testing.ts";
@@ -45,11 +41,7 @@ import {
   TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN,
   TENANT_DESTRUCTION_STARTED_EVENT_QN,
 } from "../constants.ts";
-import {
-  createTenantLifecycleFeature,
-  resolveTenantLifecycleGate,
-  TenantLifecycleHandlers,
-} from "../index.ts";
+import { resolveTenantLifecycleGate, TenantLifecycleHandlers } from "../index.ts";
 import {
   GATE_CACHE_MAX_ENTRIES,
   resetTenantLifecycleGateCacheForTests,
@@ -71,13 +63,10 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createTenantLifecycleFeature(),
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
@@ -227,13 +216,7 @@ describe("tenant-lifecycle :: pipeline abandon / destroyFailed", () => {
     const resolver = createConfigResolver({ cipher: encryption });
 
     return {
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createPoisonTenantDataFeature(),
-      ],
+      features: [...tenantLifecycleFeatures(), createPoisonTenantDataFeature()],
       extraContext: { configResolver: resolver, configEncryption: encryption },
       authConfig: {
         resolveTenantLifecycleStatus: async (tenantId: TenantId) => {
@@ -467,13 +450,7 @@ describe("tenant-lifecycle :: sweep isolates one tenant's failure from another's
     const resolver = createConfigResolver({ cipher: encryption });
 
     return {
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createSelectivePoisonTenantDataFeature(),
-      ],
+      features: [...tenantLifecycleFeatures(), createSelectivePoisonTenantDataFeature()],
       extraContext: { configResolver: resolver, configEncryption: encryption },
     };
   });
@@ -578,13 +555,10 @@ describe("tenant-lifecycle :: 410 gate derived from the mounted provider", () =>
 
     return {
       features: [
-        createConfigFeature(),
+        ...tenantLifecycleFeatures(),
         createUserFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
         createAuthFoundationFeature(),
         createSessionsFeature(),
-        createTenantLifecycleFeature(),
       ],
       extraContext: { configResolver: resolver, configEncryption: encryption },
     };
@@ -669,13 +643,10 @@ describe("tenant-lifecycle :: explicit auth override beats the mounted provider"
 
     return {
       features: [
-        createConfigFeature(),
+        ...tenantLifecycleFeatures(),
         createUserFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
         createAuthFoundationFeature(),
         createSessionsFeature(),
-        createTenantLifecycleFeature(),
       ],
       extraContext: { configResolver: resolver, configEncryption: encryption },
       authConfig: {
@@ -742,13 +713,10 @@ describe("tenant-lifecycle :: resumable stages (done:false continuation)", () =>
 
     return {
       features: [
-        createConfigFeature(),
+        ...tenantLifecycleFeatures(),
         createUserFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
         createAuthFoundationFeature(),
         createSessionsFeature(),
-        createTenantLifecycleFeature(),
         resumableFeature,
       ],
       extraContext: { configResolver: resolver, configEncryption: encryption },
@@ -847,13 +815,10 @@ describe("tenant-lifecycle :: stage tick without progress", () => {
 
     return {
       features: [
-        createConfigFeature(),
+        ...tenantLifecycleFeatures(),
         createUserFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
         createAuthFoundationFeature(),
         createSessionsFeature(),
-        createTenantLifecycleFeature(),
         stuckFeature,
       ],
       extraContext: { configResolver: resolver, configEncryption: encryption },

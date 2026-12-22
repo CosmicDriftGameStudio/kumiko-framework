@@ -1,21 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createChannelWhatsappFeature } from "../feature.ts";
 
 const base = [
-  createConfigFeature(),
+  ...tenantLifecycleFeatures(),
   createSecretsFeature(),
   createUserFeature(),
-  createTenantFeature(),
-  createComplianceProfilesFeature(),
-  createTenantLifecycleFeature(),
   createDeliveryFeature(),
 ];
 const whatsappWithDelivery = createChannelWhatsappFeature({

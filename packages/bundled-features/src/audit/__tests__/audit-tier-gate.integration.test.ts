@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_FEATURE, AuditQueries } from "../web/constants.ts";
 
@@ -15,12 +13,7 @@ const adminWithTier = createTestUser({ id: 1, tenantId: TENANT_WITH_TIER, roles:
 const adminWithoutTier = createTestUser({ id: 2, tenantId: TENANT_WITHOUT_TIER, roles: ["Admin"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuditFeature({ toggleable: { default: false } }),
-  ],
+  features: [...identityFeatures(), createAuditFeature({ toggleable: { default: false } })],
   effectiveFeatures: (tenantId) =>
     new Set(
       tenantId === TENANT_WITH_TIER ? [...ALWAYS_ON_FEATURES, AUDIT_FEATURE] : ALWAYS_ON_FEATURES,

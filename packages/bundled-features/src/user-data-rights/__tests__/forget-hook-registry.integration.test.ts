@@ -4,7 +4,6 @@
 // orphans them (a DSGVO gap).
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   buildEntityTable,
   createEventStoreExecutor,
@@ -30,12 +29,9 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant, TENANT_SYSTEM } from "./forget-test-helpers.ts";
 
@@ -74,15 +70,7 @@ const stack = setupTestStackForSuite(() => {
   resetPiiSubjectKmsForTests();
 
   return {
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
-      probeFeature,
-    ],
+    features: [createUserFeature(), ...userDataRightsFeatures(), probeFeature],
   };
 });
 
@@ -170,15 +158,7 @@ const cascadeFeature = defineFeature("forget-cascade-host", (r) => {
 
 describe("forget hook cascade", () => {
   const cascadeStack = setupTestStackForSuite(() => ({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
-      cascadeFeature,
-    ],
+    features: [createUserFeature(), ...userDataRightsFeatures(), cascadeFeature],
   }));
 
   beforeAll(async () => {

@@ -7,11 +7,9 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { accessLogTable } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
 
@@ -22,13 +20,7 @@ const tenantB = testTenantId(32);
 const adminA = createTestUser({ id: 31, tenantId: tenantA, roles: ["TenantAdmin"] });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createComplianceProfilesFeature(),
-    createAuditFeature(),
-  ],
+  features: [...identityFeatures(), createComplianceProfilesFeature(), createAuditFeature()],
   jobs: { consumerLane: "worker" },
 }));
 

@@ -11,12 +11,9 @@ import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secret
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { whatsappMessageAggregateId, whatsappStatusAggregateId } from "../aggregate-id.ts";
 import { WHATSAPP_SECRET_KEYS, type WhatsappStatusKind } from "../constants.ts";
 import {
@@ -118,11 +115,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createChannelWhatsappFeature(clientOptions),
     ],
     extraRoutes: [...createWhatsappWebhookRoutes()],

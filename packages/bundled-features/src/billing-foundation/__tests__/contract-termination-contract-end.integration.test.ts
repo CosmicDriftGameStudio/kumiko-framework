@@ -18,9 +18,8 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
@@ -29,9 +28,7 @@ import { createTemplateResolverFeature } from "../../template-resolver/feature.t
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
 import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
@@ -99,11 +96,8 @@ let ipCounter = 0;
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
+    ...tenantLifecycleFeatures(),
     createUserFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
     createTemplateResolverFeature(),
     createRendererFoundationFeature(),
     createRendererMailHtmlFeature(),

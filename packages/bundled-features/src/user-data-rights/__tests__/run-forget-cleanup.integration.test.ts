@@ -15,8 +15,6 @@
 // end-to-end default path (delete).
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -39,9 +37,7 @@ import {
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import {
   createUserFeature,
@@ -54,7 +50,6 @@ import {
 } from "../../user/index.ts";
 import { seedUser as seedUserViaExecutor } from "../../user/seeding.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { UserDataRightsHandlers, UserDataRightsJobs } from "../web/constants.ts";
@@ -82,11 +77,7 @@ const stack = setupTestStackForSuite(() => ({
   features: [
     createUserFeature(),
     createFilesFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
+    ...userDataRightsFeatures(),
     createUserDataRightsDefaultsFeature(),
   ],
   jobs: { consumerLane: "worker" },

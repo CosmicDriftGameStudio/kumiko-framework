@@ -18,15 +18,13 @@ import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
 import { base32Decode } from "../auth-mfa/base32.ts";
 import { AuthMfaHandlers, createAuthMfaFeature } from "../auth-mfa/index.ts";
 import { currentTotpCode } from "../auth-mfa/totp.ts";
-import { createConfigFeature } from "../config/index.ts";
 import { createConfigResolver } from "../config/resolver.ts";
 import { makeSessionHelpers } from "../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../sessions/testing.ts";
-import { createTenantFeature } from "../tenant/index.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 type PanelQueryRow = { readonly id: string; readonly current: boolean };
 
@@ -41,9 +39,7 @@ beforeAll(async () => {
   const bound = sessionCallbacksFromLateBound(callbacks);
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),

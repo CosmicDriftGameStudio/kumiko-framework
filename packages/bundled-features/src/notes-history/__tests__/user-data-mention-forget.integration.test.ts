@@ -10,8 +10,6 @@
 //     block the shred: the note text is free PII, the strategy protects the row
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -36,26 +34,22 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   ComplianceProfileHandlers,
-  createComplianceProfilesFeature,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
   noteEntryExecutor,
 } from "../../notes-history/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature, runForgetCleanup } from "../../user-data-rights/index.ts";
+import { runForgetCleanup } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { noteMentionExportHook } from "../user-data-hooks.ts";
 
@@ -110,12 +104,8 @@ let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 const stack = setupTestStackForSuite(() => ({
   features: [
     createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
+    ...userDataRightsFeatures(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
     createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
     contactFixtureFeature,

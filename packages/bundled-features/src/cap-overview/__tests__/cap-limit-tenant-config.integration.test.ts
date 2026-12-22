@@ -22,15 +22,13 @@ import {
   type TestStack,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createTierEngineFeature, TierEngineHandlers } from "../../tier-engine/index.ts";
 import { createCapOverviewFeature } from "../feature.ts";
 import type { CapSpec } from "../types.ts";
@@ -152,11 +150,8 @@ beforeAll(async () => {
       tokenVerifier: async (raw) => (raw === ADMIN_TOKEN ? tokenAdminA : null),
     },
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       seatsFeature,
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature(),
       createTierEngineFeature(),
       createCapOverviewFeature({ caps: [seatsCap, appsCap, batchedCap] }),

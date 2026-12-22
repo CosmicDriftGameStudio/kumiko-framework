@@ -12,20 +12,18 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers, PatQueries } from "../../personal-access-tokens/web/constants.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
 import { tenantTable } from "../schema/tenant.ts";
@@ -40,9 +38,7 @@ let admin: SessionUser;
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createSessionsFeature(),
     createAuditFeature(),
@@ -287,13 +283,7 @@ describe("signOutMember", () => {
 
 describe("signOutMember without the sessions feature", () => {
   const bareStack = setupTestStackForSuite(() => ({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createAuditFeature(),
-    ],
+    features: [...identityFeatures(), createAuthFoundationFeature(), createAuditFeature()],
   }));
 
   test("fails with 422 sessions_not_mounted and writes no audit event", async () => {

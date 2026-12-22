@@ -10,9 +10,7 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createEscapeHatchAuditSink, ESCAPE_HATCH_USED_EVENT } from "../escape-hatch-audit-sink.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AuditQueries } from "../web/constants.ts";
@@ -70,9 +68,7 @@ const stack = setupTestStackForSuite(() => ({
     probeFeature,
     failingProbeFeature,
     crossTenantProbeFeature,
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
+    ...identityFeatures(),
     createAuditFeature(),
   ],
   extraContext: ({ db }) => ({ _escapeHatchAuditSink: createEscapeHatchAuditSink({ db }) }),

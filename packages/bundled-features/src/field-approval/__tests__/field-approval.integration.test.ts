@@ -19,9 +19,7 @@ import {
   resetPiiSubjectKmsForTests,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { fieldChangeRequestAggregateId } from "../aggregate-id.ts";
 import {
@@ -115,9 +113,7 @@ type PendingRows = {
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
+    ...identityFeatures(),
     contactFixtureFeature,
     createFieldApprovalFeature({ parents: ["contact"], roles: readRoles }),
   ],

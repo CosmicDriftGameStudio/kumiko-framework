@@ -10,11 +10,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryTestContext } from "../testing.ts";
@@ -57,14 +55,7 @@ const system = createSystemUser(tenantId);
 let deliveryService: DeliveryService;
 
 const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createDeliveryFeature(),
-    createChannelInAppFeature(),
-    probe,
-  ],
+  features: [...identityFeatures(), createDeliveryFeature(), createChannelInAppFeature(), probe],
   extraContext: (deps) => {
     const ctx = createDeliveryTestContext(deps, { defaultLocale: "de" });
     deliveryService = scopedForTest(ctx.deliveryService);

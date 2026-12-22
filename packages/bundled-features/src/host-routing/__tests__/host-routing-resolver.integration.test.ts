@@ -10,21 +10,17 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createAuthFoundationFeature,
   resolveAnonymousAccessFromRegistry,
 } from "../../auth-foundation/index.ts";
 import { createBrandingFeature } from "../../branding/index.ts";
-import {
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
 import { createManagedPagesFeature } from "../../managed-pages/index.ts";
 import { seedPage } from "../../managed-pages/seeding.ts";
-import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { createHostDispatch } from "../dispatch.ts";
 import { createHostRoutingFeature } from "../feature.ts";
 import type { HostRoutingOptions, HostTenantResolver } from "../options.ts";
@@ -113,9 +109,7 @@ const stack = setupTestStackForSuite(() => {
 
   return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createHostRoutingFeature(options),
       createBrandingFeature(),

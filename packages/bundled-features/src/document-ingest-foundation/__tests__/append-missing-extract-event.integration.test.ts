@@ -16,10 +16,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { appendMissingDocumentExtractEvent } from "../append-missing-extract-event.ts";
 import {
   documentExtractFailedPayloadSchema,
@@ -61,10 +58,7 @@ const pdfBytes = new TextEncoder().encode("%PDF-1.4 minimal");
 const stack = setupTestStackForSuite(() => ({
   features: [
     createFilesFeature(),
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
+    ...tenantLifecycleFeatures(),
     createDocumentIngestFoundationFeature(),
     testProviderFeature,
   ],
