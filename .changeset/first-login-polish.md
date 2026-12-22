@@ -1,5 +1,7 @@
 ---
-"@cosmicdrift/kumiko-framework": minor
+"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-renderer": patch
 ---
 
 Password mails name the app, the sign-in page offers a first-time path, text fields count characters, and text lists sort without splitting case.
