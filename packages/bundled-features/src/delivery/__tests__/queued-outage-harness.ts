@@ -110,6 +110,10 @@ export type QueuedOutageStack = { readonly stack: TestStack; readonly service: D
 export async function setupQueuedOutageStack(
   options: Pick<CreateDeliveryTestContextOptions, "isChannelKilled"> = {},
 ): Promise<QueuedOutageStack> {
+  // One process runs several files that share these lists; what the file before left in them is not this file's.
+  mailsSent.length = 0;
+  sentCallIds.length = 0;
+  queuedJobs.length = 0;
   let service: DeliveryService | undefined;
   const stack = await setupTestStack({
     features: [
