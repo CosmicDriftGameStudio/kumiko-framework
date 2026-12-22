@@ -108,6 +108,9 @@ export type AuthMiddlewareOptions = {
   // a SessionUser with id="anonymous" and roles=["anonymous"], scoped to a
   // tenantId resolved through the chain documented on AnonymousAccessConfig.
   readonly anonymousAccess?: AnonymousAccessResolved;
+  // True when the framework serves /api/mcp itself; a tokenless call there then
+  // answers 401 instead of running as anonymous.
+  readonly mcpRouteMounted?: boolean;
   // Consulted after tenantId is resolved (JWT/PAT/anonymous). Returns 410
   // when the tenant is in teardown (destroyRequested/destroying/destroyed).
   // cancel-destruction is exempt while status=destroyRequested.
@@ -292,6 +295,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
   const {
     sessionChecker,
     anonymousAccess,
+    mcpRouteMounted = false,
     tokenVerifier,
     resolveTenantLifecycleStatus,
     foreignCookieOrigins,
@@ -333,7 +337,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
       // authentication, not a missing tenant. Therefore, return 401 here
       // without entering the anonymous-tenant flow.
       if (anonymousAccess) {
-        if (isSessionRequiredApiPath(c.req.path)) {
+        if (isSessionRequiredApiPath(c.req.path, mcpRouteMounted)) {
           return middlewareReject(c, {
             code: "missing_token",
             status: 401,

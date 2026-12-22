@@ -246,6 +246,7 @@ describe("OAuth discovery without a resolvable anonymous tenant", () => {
       });
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toBe(CHALLENGE);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("missing_token");
     } finally {
       await noTenant.cleanup();
     }

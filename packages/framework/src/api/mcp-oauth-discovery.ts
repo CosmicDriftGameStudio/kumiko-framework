@@ -1,6 +1,11 @@
 import type { Hono } from "hono";
 import { Routes } from "./api-constants.ts";
-import { EXT_MCP_HANDLER, isMcpHandlerPlugin, MCP_FEATURE_NAME } from "./mcp-route.ts";
+import {
+  EXT_MCP_HANDLER,
+  isMcpHandlerPlugin,
+  isMcpRouteMounted,
+  MCP_FEATURE_NAME,
+} from "./mcp-route.ts";
 import { publicOriginOf } from "./origin-middleware.ts";
 import type { ServerWiring } from "./server-wiring.ts";
 
@@ -30,7 +35,7 @@ function hasProtocol(value: string, protocols: readonly string[]): boolean {
 
 function discoveryOf(wiring: Pick<ServerWiring, "options">): McpOAuthDiscovery | undefined {
   const { registry } = wiring.options;
-  if (!registry.features.has(MCP_FEATURE_NAME)) return undefined;
+  if (!isMcpRouteMounted(registry)) return undefined;
   const [usage] = registry.getExtensionUsages(EXT_MCP_HANDLER);
   // mountMcpRoute rejects a missing or duplicate provider; only read what is there.
   return isMcpHandlerPlugin(usage?.options) ? usage.options.oauth : undefined;

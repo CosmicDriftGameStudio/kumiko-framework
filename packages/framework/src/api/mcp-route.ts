@@ -61,12 +61,16 @@ declare module "@cosmicdrift/kumiko-framework/engine" {
   }
 }
 
+export function isMcpRouteMounted(registry: Registry): boolean {
+  return registry.features.has(MCP_FEATURE_NAME);
+}
+
 export function mountMcpRoute(
   app: Hono,
   wiring: Pick<ServerWiring, "options" | "dispatcher" | "observability" | "context">,
 ): void {
   const { options, dispatcher, observability, context } = wiring;
-  if (!options.registry.features.has(MCP_FEATURE_NAME)) return;
+  if (!isMcpRouteMounted(options.registry)) return;
   const usages = options.registry.getExtensionUsages(EXT_MCP_HANDLER);
   const [usage] = usages;
   if (usages.length !== 1 || usage === undefined || !isMcpHandlerPlugin(usage.options)) {

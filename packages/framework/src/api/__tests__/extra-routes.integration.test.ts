@@ -193,6 +193,31 @@ describe("extraRoutes: entry:anonymous under /api/*", () => {
       await stack.cleanup();
     }
   });
+
+  test("without the mcp-server feature, an app's own POST /api/mcp is reachable without a token", async () => {
+    const ownMcpRoute: AnonymousExtraRoute = {
+      method: "POST",
+      path: "/api/mcp",
+      entry: "anonymous",
+      handler: async (c) => c.json({ servedBy: "app" }),
+    };
+    const stack = await setupTestStack({
+      features: [probeFeature],
+      extraRoutes: [ownMcpRoute],
+      anonymousAccess: { defaultTenantId: TENANT_ID },
+    });
+    try {
+      const res = await stack.app.request("/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ servedBy: "app" });
+    } finally {
+      await stack.cleanup();
+    }
+  });
 });
 
 describe("extraRoutes: entry:anonymous deps.write", () => {
