@@ -85,6 +85,16 @@ describe("validateTemplatePlaceholders", () => {
     expect(validate("<p>x</p>", { subject: "{{{name}}}" }).unknown).not.toEqual([]);
   });
 
+  test("a balanced if/else around known variables is allowed in meta, an unbalanced one is not", () => {
+    const balanced = validate("<p>x</p>", {
+      subject: "{{#if name}}For {{name}}{{else}}For you{{/if}}",
+    });
+    expect(balanced.unknown).toEqual([]);
+    expect(balanced.used).toEqual(["name"]);
+    expect(validate("<p>x</p>", { subject: "{{#if nope}}a{{/if}}" }).unknown).toEqual(["nope"]);
+    expect(validate("<p>x</p>", { subject: "{{/if}} a" }).unknown).toEqual(["{{/if}}"]);
+  });
+
   test("chip, tone and footer note are checked like the subject", () => {
     const result = validate("<p>x</p>", {
       subject: "S",

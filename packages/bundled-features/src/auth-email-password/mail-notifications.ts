@@ -68,12 +68,26 @@ function subjectKey(kind: AuthMailKind): string {
   return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subject`;
 }
 
+const KINDS_WITH_APP_SUBJECT: ReadonlySet<AuthMailKind> = new Set([
+  "passwordReset",
+  "initialPassword",
+]);
+
+function subjectWithAppKey(kind: AuthMailKind): string | undefined {
+  return KINDS_WITH_APP_SUBJECT.has(kind)
+    ? `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subjectApp`
+    : undefined;
+}
+
 function footerNoteKey(kind: AuthMailKind): string | undefined {
   return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.footer`;
 }
 
 // Mails that open with a heading before the greeting.
 const HEADED_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["activation"]);
+
+// Mails that name the app in a line of their own, shown only when the mail has an app name.
+const APP_LINE_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["reset", "initialPassword"]);
 
 const ALL_AUTH_MAIL_KINDS: readonly AuthMailKind[] = [
   "passwordReset",
@@ -91,6 +105,7 @@ const mailLocaleTemplates = createMailLocaleTemplates({
   kinds: ALL_AUTH_MAIL_KINDS,
   notificationTypes: AuthMailNotificationTypes,
   subjectKey,
+  subjectWithAppKey,
   footerNoteKey,
   bodyFor: (kind, locale) =>
     kind === "emailChanged"
@@ -170,6 +185,9 @@ function mailBody(locale: string, translationKey: string, introPart = "intro"): 
   return [
     ...(HEADED_TRANSLATION_KEYS.has(translationKey) ? [`<h1>${html("title")}</h1>`] : []),
     `<p>${html("greeting")}</p>`,
+    ...(APP_LINE_TRANSLATION_KEYS.has(translationKey)
+      ? [`<p data-if="appName">${html("appLine")}</p>`]
+      : []),
     `<p>${html(introPart)}</p>`,
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
     `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,

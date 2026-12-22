@@ -1,10 +1,10 @@
 import { isFormatSpec } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { createContext, useContext } from "react";
 import { fileIdsOf } from "../file-ids-of.ts";
 import type { EditFieldViewModel, FieldIssue } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
-import { type FieldProps, usePrimitives } from "../primitives.tsx";
+import { type FieldProps, type TextProps, usePrimitives } from "../primitives.tsx";
 import { HideRequiredMarkerContext } from "../required-marker-context.ts";
 import { listPrintsOwnIssues, renderControl } from "./render-field-control.tsx";
 import { inputId, useFieldIdScope } from "./render-field-meta.ts";
@@ -68,6 +68,56 @@ export type RenderFieldProps = {
   /** Buttons rendered right beside the value, in the same row (wrapping). */
   readonly valueActions?: ReactNode;
 };
+
+function typedLengthOf(field: EditFieldViewModel): number {
+  return typeof field.value === "string" ? field.value.length : 0;
+}
+
+function lengthCounter(
+  field: EditFieldViewModel,
+  maximum: number | undefined,
+  Text: ComponentType<TextProps>,
+): ReactNode {
+  if (maximum === undefined) return null;
+  const typedLength = typedLengthOf(field);
+  return (
+    <Text variant={typedLength > maximum ? "error" : "small"}>
+      {typedLength} / {maximum}
+    </Text>
+  );
+}
+
+const TOO_BIG_I18N_KEY = "errors.validation.too_big";
+
+// The length counter only belongs to an editable text the person types into.
+function lengthLimitOf(field: EditFieldViewModel): number | undefined {
+  const isTyped = field.type === "text" || field.type === "longText";
+  return isTyped && !field.readOnly && field.renderer === undefined && field.writeOnly !== true
+    ? field.maxLength
+    : undefined;
+}
+
+// Flags an overlong value while typing; the save-time issue says the same, so it is not added twice.
+function withLengthIssue(
+  issues: readonly FieldIssue[] | undefined,
+  field: EditFieldViewModel,
+  maximum: number | undefined,
+): readonly FieldIssue[] | undefined {
+  const isOver = maximum !== undefined && typedLengthOf(field) > maximum;
+  if (
+    maximum === undefined ||
+    !isOver ||
+    issues?.some((issue) => issue.i18nKey === TOO_BIG_I18N_KEY)
+  )
+    return issues;
+  const tooBig: FieldIssue = {
+    path: field.field,
+    code: "too_big",
+    i18nKey: TOO_BIG_I18N_KEY,
+    params: { maximum },
+  };
+  return [...(issues ?? []), tooBig];
+}
 
 // A file field with actions and a file shows as one bordered box; without a file it is a dash beside the action.
 function holdsFile(field: EditFieldViewModel): boolean {
@@ -176,10 +226,12 @@ export function RenderField({
   // editable widget of its own, so applying it to an editable field would
   // silently make that field un-editable.
   const readOnlyText = valueDisplay === "text" && field.readOnly && field.renderer === undefined;
-  const control = renderControl({
+  const lengthLimit = lengthLimitOf(field);
+  const shownIssues = withLengthIssue(issues, field, lengthLimit);
+  const rawControl = renderControl({
     field,
     id,
-    hasError: issues !== undefined && issues.length > 0,
+    hasError: shownIssues !== undefined && shownIssues.length > 0,
     onChange,
     ...(onSuggest !== undefined && { onSuggest }),
     Input,
@@ -197,6 +249,12 @@ export function RenderField({
     fillDisabled,
     ...(row !== undefined && { row }),
   });
+  const control = (
+    <>
+      {rawControl}
+      {lengthCounter(field, lengthLimit, Text)}
+    </>
+  );
 
   return (
     <Field
@@ -204,7 +262,7 @@ export function RenderField({
       label={field.label}
       required={field.required && field.type !== "boolean" && !allFieldsRequired}
       {...fieldOptionalProps({
-        issues,
+        issues: shownIssues,
         printsIssues: !listPrintsOwnIssues(field),
         labelAppendix,
         fieldAppendix,

@@ -524,6 +524,12 @@ export function DefaultText({
           {children}
         </span>
       );
+    case "error":
+      return (
+        <small {...live} className="text-xs text-destructive">
+          {children}
+        </small>
+      );
     case "muted":
       return (
         <span

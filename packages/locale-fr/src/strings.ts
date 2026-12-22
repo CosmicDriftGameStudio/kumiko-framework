@@ -147,6 +147,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Si cette adresse e-mail existe dans notre système, un lien de réinitialisation vient de vous être envoyé. Vérifiez votre boîte de réception.",
   "auth.forgotPassword.successTitle": "E-mail envoyé",
   "auth.forgotPassword.title": "Réinitialiser le mot de passe",
+  "auth.forgotPassword.firstSuccessBody":
+    "Si l'adresse e-mail existe dans notre système, un message avec un lien pour définir votre mot de passe est en route. Veuillez consulter votre boîte de réception.",
+  "auth.forgotPassword.firstIntro":
+    "Saisissez votre adresse e-mail. Si un compte existe, nous vous enverrons un lien pour définir votre mot de passe.",
+  "auth.forgotPassword.firstTitle": "Définir le mot de passe",
   "auth.inviteAccept.acceptButton": "Accepter",
   "auth.inviteAccept.email": "E-mail",
   "auth.inviteAccept.goToLogin": "Aller à la connexion",
@@ -172,6 +177,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.confirm.failed": "Cela n’a pas fonctionné. Veuillez réessayer.",
   "auth.login.email": "E-mail",
   "auth.login.forgotPassword": "Mot de passe oublié ?",
+  "auth.login.firstTime": "Première visite ? Définissez votre mot de passe",
   "auth.login.password": "Mot de passe",
   "auth.login.resendError": "Envoi impossible. Veuillez réessayer.",
   "auth.login.resendRateLimited": "Patientez un instant, puis réessayez.",
@@ -231,8 +237,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.ignore":
     "Si vous n'attendiez pas ce compte, vous pouvez ignorer cet e-mail.",
   "auth.mail.initialPassword.intro":
-    "votre compte a été créé. Cliquez sur le lien ci-dessous pour définir votre mot de passe :",
+    "Cliquez sur le lien ci-dessous pour définir votre mot de passe :",
   "auth.mail.initialPassword.subject": "Votre accès : définissez votre mot de passe",
+  "auth.mail.initialPassword.appLine": "Un compte a été créé pour vous sur {app}.",
+  "auth.mail.initialPassword.subjectApp": "Votre accès à {app} : définissez votre mot de passe",
   "auth.mail.invite.button": "Accepter l'invitation",
   "auth.mail.invite.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.invite.greeting": "Bonjour,",
@@ -264,10 +272,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
   "auth.mail.reset.ignore":
-    "Si vous n'avez pas demandé de réinitialisation, vous pouvez ignorer cet e-mail — votre mot de passe ne changera pas.",
-  "auth.mail.reset.intro":
-    "vous avez demandé la réinitialisation du mot de passe. Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
-  "auth.mail.reset.subject": "Réinitialisez votre mot de passe",
+    "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail — votre mot de passe ne changera pas.",
+  "auth.mail.reset.intro": "Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
+  "auth.mail.reset.subject": "Définissez votre mot de passe",
+  "auth.mail.reset.appLine": "Il s'agit de votre accès à {app}.",
+  "auth.mail.reset.subjectApp": "Définissez votre mot de passe pour {app}",
   "auth.mail.loginCode.subject": "{code} est votre code de connexion",
   "auth.mail.loginCode.title": "Votre code de connexion",
   "auth.mail.loginCode.intro": "Utilisez ce code pour vous connecter :",

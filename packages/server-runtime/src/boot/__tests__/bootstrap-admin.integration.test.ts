@@ -295,7 +295,7 @@ describe("bootstrap admin set-password mail", () => {
 
     expect(creatorMails()).toHaveLength(1);
     const text = creatorMails()[0]?.text ?? "";
-    expect(creatorMails()[0]?.subject).toContain("set your password");
+    expect(creatorMails()[0]?.subject).toMatch(/set your password/i);
     expect(text).toContain(APP_RESET_URL);
     const token = text.match(/\?token=([^&\s\]]+)/)?.[1];
     if (token === undefined) throw new Error("reset mail with token missing");

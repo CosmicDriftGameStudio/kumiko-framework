@@ -11,6 +11,8 @@ type MailLocaleTemplateConfig<Kind extends string> = {
   readonly notificationTypes: Readonly<Record<Kind, string>>;
   readonly subjectKey: (kind: Kind) => string;
   readonly bodyFor: (kind: Kind, locale: string) => string;
+  // Subject that names the app; shown instead of subjectKey when the mail has an app name (Handlebars `if appName`).
+  readonly subjectWithAppKey?: (kind: Kind) => string | undefined;
   // Subject placeholder -> template variable; defaults to the app name only.
   readonly subjectSlots?: (kind: Kind) => Readonly<Record<string, string>>;
   // Translation key of the note the mail card shows above its site and unsubscribe links (why the recipient got the mail).
@@ -43,6 +45,18 @@ export function createMailLocaleTemplates<Kind extends string>(
   const localizedTemplate = (kind: Kind): (() => NotificationLocalizedTemplate) => {
     const kindSubjectKey = config.subjectKey(kind);
     const footerNoteKey = config.footerNoteKey?.(kind);
+    const subjectWithAppKey = config.subjectWithAppKey?.(kind);
+    const subjectFor = (
+      locale: string,
+      plainKey: string,
+      withAppKey: string | undefined,
+      subjectKind: Kind,
+    ): string => {
+      const slots = config.subjectSlots?.(subjectKind) ?? { app: "{{appName}}" };
+      const plain = mailT(locale, plainKey, slots);
+      if (withAppKey === undefined || !hasMailTranslationKey(locale, withAppKey)) return plain;
+      return `{{#if appName}}${mailT(locale, withAppKey, slots)}{{else}}${plain}{{/if}}`;
+    };
     return () => {
       const locales = [
         "en",
@@ -56,11 +70,7 @@ export function createMailLocaleTemplates<Kind extends string>(
           {
             body: config.bodyFor(kind, locale),
             meta: {
-              subject: mailT(
-                locale,
-                kindSubjectKey,
-                config.subjectSlots?.(kind) ?? { app: "{{appName}}" },
-              ),
+              subject: subjectFor(locale, kindSubjectKey, subjectWithAppKey, kind),
               category: "transactional" as const,
               ...(footerNoteKey !== undefined && { footerNote: mailT(locale, footerNoteKey) }),
             },

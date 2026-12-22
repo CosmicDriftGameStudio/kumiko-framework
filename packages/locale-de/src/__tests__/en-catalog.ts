@@ -96,6 +96,11 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "If your email exists in our system, a reset link is on its way. Please check your inbox.",
   "auth.forgotPassword.successTitle": "Email sent",
   "auth.forgotPassword.title": "Reset password",
+  "auth.forgotPassword.firstSuccessBody":
+    "If your email exists in our system, a link to set your password is on its way. Please check your inbox.",
+  "auth.forgotPassword.firstIntro":
+    "Enter your email. If an account exists, we'll send you a link to set your password.",
+  "auth.forgotPassword.firstTitle": "Set your password",
   "auth.inviteAccept.acceptButton": "Accept",
   "auth.inviteAccept.email": "Email",
   "auth.inviteAccept.goToLogin": "Go to sign in",
@@ -119,6 +124,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.confirm.failed": "That did not work. Please try again.",
   "auth.login.email": "Email",
   "auth.login.forgotPassword": "Forgot password?",
+  "auth.login.firstTime": "First time here? Set your password",
   "auth.login.password": "Password",
   "auth.login.resendError": "Could not send. Please try again.",
   "auth.login.resendRateLimited": "Please wait a moment and try again.",

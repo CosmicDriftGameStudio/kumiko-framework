@@ -361,6 +361,9 @@ export type EditFieldViewModel = {
    *  value; here it only carries an optional `{ rows }` override.
    *  `true` = default rows, `{ rows }` = explicit height. */
   readonly multiline?: boolean | { readonly rows?: number };
+  /** For `type: "text"` / `"longText"` with a declared maximum length: the web form counts
+   *  characters against it and flags an overlong value before saving, without cutting it. */
+  readonly maxLength?: number;
   /** From TextFieldDef.fileInput — the field can be filled from a text file. */
   readonly fileInput?: { readonly accept: readonly string[] };
   /** From TextFieldDef.format — `password` makes the renderer mask the input. */

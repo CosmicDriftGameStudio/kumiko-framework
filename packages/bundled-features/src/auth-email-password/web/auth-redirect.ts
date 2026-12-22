@@ -2,7 +2,7 @@
 // string, so anything read back from it is untrusted: only same-origin
 // root-relative paths pass (no "//host", no "/\host", no scheme).
 
-import { appendReturnTo, NEXT_QUERY_PARAM } from "./login-url.ts";
+import { appendReturnTo, FIRST_TIME_QUERY_PARAM, NEXT_QUERY_PARAM } from "./login-url.ts";
 import { readPathParam } from "./read-path-param.ts";
 import { isSafeReturnPath, readReturnToFromSearch } from "./return-path.ts";
 
@@ -27,6 +27,13 @@ export function resolveReturnTo(prop: string | undefined): string | undefined {
 // The safe `next` of this page's URL; null on native, where there is no window.
 export function readNextFromWindow(): string | null {
   return typeof window === "undefined" ? null : readNextFromSearch(window.location.search);
+}
+
+export function readFirstTimeFromWindow(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get(FIRST_TIME_QUERY_PARAM) === "1"
+  );
 }
 
 // loginUrl/postLogoutUrl come from app code (trusted), but a typo like
