@@ -42,7 +42,7 @@ import {
   createTimestampField,
   createTzField,
 } from "../factories.ts";
-import { stubQuery, textEntity } from "./boot-fixtures.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 import { plaintextText } from "./plaintext-fields.ts";
 
 // The new personal/find union can no longer express some flag combinations
@@ -530,7 +530,14 @@ describe("validateBoot — PII annotations", () => {
 
   test("allowPlaintext marker silences PII-name heuristic warning", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(textEntity("company", ["name"]));
+      r.entity(
+        createEntity({
+          name: "company",
+          fields: {
+            name: createTextField({ personal: false, reason: "is_business_data" }),
+          },
+        }),
+      );
     });
     validateBoot([feature]);
     const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
