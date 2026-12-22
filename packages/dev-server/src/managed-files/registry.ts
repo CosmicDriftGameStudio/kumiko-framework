@@ -54,13 +54,13 @@ export function isAppAtGitRoot(appRoot: string): boolean {
 }
 
 /** Infra tag the managed workflows pin while kumiko.deploy.infraRef is unset; Renovate keeps it current via the reusables-v* rule. */
-export const CURRENT_INFRA_REF = "reusables-v3.2.1";
+export const CURRENT_INFRA_REF = "reusables-v3.3.0";
 
 // The image build writes packages with inherited secrets, so a moved tag must not reach it.
 // ponytail: Renovate does not follow this pin; bump sha and tag together, an older build workflow stays valid.
 export const INFRA_BUILD_PIN = {
-  sha: "d5504bcfc6459ccd1e0245a41e7815d4d0d8e4ab",
-  tag: "reusables-v3.1.0",
+  sha: "bb1967d50cc1f019f68a61326f77ea755d81a388",
+  tag: "reusables-v3.3.0",
 } as const;
 
 /** Byte-compared after the marker lines are stripped. */
@@ -154,7 +154,7 @@ function renderCiWorkflow(facts: ManagedAppFacts): string {
   const minio = infra?.s3 !== undefined;
   const meilisearch = infra?.meilisearch !== undefined;
   const e2eSharded = facts.deploy.e2eShards > 1;
-  const { e2eChromiumFull } = facts.deploy;
+  const { e2eChromiumFull, buildLayerCache } = facts.deploy;
   if (facts.deploy.visibility === "public") {
     return render(
       readTemplate("ci-public.yml.template"),
@@ -176,6 +176,7 @@ function renderCiWorkflow(facts: ManagedAppFacts): string {
       meilisearch,
       e2eSharded,
       e2eChromiumFull,
+      buildLayerCache,
       docStatusGuardOff: !facts.deploy.docStatusGuard,
     },
   );

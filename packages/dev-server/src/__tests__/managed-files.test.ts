@@ -402,6 +402,17 @@ describe("infraRef, visibility and app jobs", () => {
     expect(() => syncManagedFiles(facts(), { write: false, adopt: false })).toThrow();
   });
 
+  test("buildLayerCache renders gha-cache in the build job, the default does not", () => {
+    syncAll();
+    expect(read(".github/workflows/ci.yml")).not.toContain("gha-cache");
+    setDeploy({ buildLayerCache: true });
+    syncAll();
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci.match(/gha-cache/g)).toHaveLength(1);
+    expect(ci.split("\n  build:\n")[1]).toContain("      gha-cache: true\n");
+    expect(checkManagedFiles(facts()).errors).toEqual([]);
+  });
+
   test("public ci.yml caches the install and runs comment-lang and agent lint", () => {
     setDeploy({ visibility: "public" });
     syncAll();

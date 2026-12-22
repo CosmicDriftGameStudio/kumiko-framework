@@ -291,6 +291,9 @@ const kumikoDeployConfigSchema = z
     e2eShards: z.number().int().min(1).optional(),
     /** `true` runs e2e in full Chromium instead of the headless shell (Document-PiP, fake media devices); default false. */
     e2eChromiumFull: z.boolean().optional(),
+    // Set it when the image build actually hits the layer cache (e.g. the Dockerfile
+    // installs before copying sources); an own infraRef must then be reusables-v3.3.0 or later.
+    buildLayerCache: z.boolean().optional(),
     // "directory" is the only behaviour left; the key stays valid so existing
     // package.json files keep scaffolding.
     stackNetwork: z
@@ -335,6 +338,7 @@ export type KumikoReleaseTarget = {
   readonly docStatusGuard: boolean;
   readonly e2eShards: number;
   readonly e2eChromiumFull: boolean;
+  readonly buildLayerCache: boolean;
 };
 
 /** Release target from `package.json#kumiko.deploy`; throws on an invalid deploy config. */
@@ -364,6 +368,7 @@ export function readReleaseTarget(sourceDir: string, appName: string): KumikoRel
     docStatusGuard: config.docStatusGuard ?? true,
     e2eShards: config.e2eShards ?? 1,
     e2eChromiumFull: config.e2eChromiumFull ?? false,
+    buildLayerCache: config.buildLayerCache ?? false,
   };
 }
 
