@@ -68,7 +68,9 @@ await ctx.mailTransport.send({
 
 ## Tenant-Branding
 
-Ein Tenant legt ein eigenes Layout als Template `kind: "mail-layout"`, `contentFormat: "mjml"`, Slug `default` (oder den Slug aus `meta.layoutSlug`) an. Es gewinnt gegen System-Layout und in-code Default. Das Layout sieht nur die oben genannten Variablen; den Body setzt es mit `{{{content}}}` ein.
+Ein Tenant legt ein eigenes Layout als Template `kind: "mail-layout"`, `contentFormat: "html"`, Slug `default` (oder den Slug aus `meta.layoutSlug`) an. Es gewinnt gegen System-Layout und in-code Default. Das Layout sieht nur die oben genannten Variablen. Es besteht aus den Bereichen `<div data-header>`, `<div data-signature>` und `<div data-footer>` und genau einem leeren `<div data-content></div>`, an dessen Stelle der Body steht.
+
+Rohes MJML (`contentFormat: "mjml"`, Body per `{{{content}}}`) ist System-Layouts vorbehalten; ein Tenant-Layout in diesem Format wird mit `layout_source_system_only` abgelehnt.
 
 ## Optionales Seeding
 
