@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createMetricsFeature, createSystemMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -11,8 +12,10 @@ import {
   filesByKindMetric,
   filesCountMetric,
   filesInFolderTreeMetric,
+  filesTable,
   filesWithForeignIdsMetric,
   fixedClock,
+  folderTreeTable,
   seedFileRows,
   seedFolderTreeRows,
   TENANT_A,
@@ -43,6 +46,7 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
+  await unsafePushTables(stack.db, { filesTable, folderTreeTable });
   await seedFileRows(stack.db);
   await seedFolderTreeRows(stack.db);
 });

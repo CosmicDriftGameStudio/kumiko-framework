@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createMetricsFeature, createSystemMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -8,8 +9,10 @@ import {
   ALL_TEST_METRICS,
   amountMetric,
   countMetric,
+  eventsTable,
   fixedClock,
   globalMetric,
+  globalTable,
   SYSTEM_ROW_COUNT,
   seedMetricRows,
   snapshotMetric,
@@ -30,6 +33,7 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
+  await unsafePushTables(stack.db, { eventsTable, globalTable });
   await seedMetricRows(stack.db);
 });
 
