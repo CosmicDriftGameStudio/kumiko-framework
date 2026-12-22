@@ -258,7 +258,11 @@ describe("TeamNotificationSettingsScreen", () => {
       locked: true,
       role: "",
     });
-    await screen.findByText(/as “Off”, and nobody can choose less/);
+    // Radix also announces a toast in a hidden status region for about a second, so the text
+    // exists twice in that window; only the visible toast counts here.
+    await screen.findByText(/as “Off”, and nobody can choose less/, {
+      ignore: "script, style, [role=status]",
+    });
 
     // The server refuses "collected" for a plain switch, so undo writes the same "On" it can store.
     await user.click(screen.getByRole("button", { name: "Undo" }));
