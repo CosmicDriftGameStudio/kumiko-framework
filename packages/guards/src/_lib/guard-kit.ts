@@ -6,8 +6,8 @@
  * sources. At pool=6, six such projects ran at once → ~7GB → memory
  * thrashing (the "96s" guard times were swap, not CPU).
  *
- * Now: ONE project, built once, all AST guards run serially in-process over
- * it. roots.ts resolution stays intact — every guard now declares its
+ * Now: the AST guards run serially in-process and share a project per batch
+ * (guardBatches in run-guards.ts). roots.ts resolution stays intact — every guard now declares its
  * scope via `AstGuard.scan` (see scan-scope.ts), resolved against each root's
  * kumiko.json manifest instead of hardcoded repo-kind globs.
  */

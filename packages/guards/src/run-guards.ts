@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-// Shared-project guard runner. Loads ONE ts-morph project and runs all
-// registered AST guards serially in-process over it — instead of N
-// subprocesses each with their own project (memory thrashing at pool=6).
+// Shared-project guard runner. Runs all registered AST guards serially in-process over two
+// ts-morph projects, one after the other (see guardBatches) — instead of N subprocesses each
+// with their own project (memory thrashing at pool=6).
 //
 // `--explain` prints the root, scan scope, and file count per guard without checking.
 // `--only=<name>[,<name>]` runs just those guards, so a repo with legacy findings can enforce
@@ -91,6 +91,34 @@ export const GUARDS = [
   featureImportCycles,
   weakAssertions,
 ];
+
+// These guards ask the type checker. The first such call loads every dependency of the scanned files (about 850 MB
+// in a large app), and the project holds on to it. A guard missing here still works, it only costs that memory twice.
+const TYPE_CHECKER_GUARDS: ReadonlySet<(typeof GUARDS)[number]> = new Set([
+  directEntityWrites,
+  tenantEscalation,
+  htmlEscape,
+  crossFeatureImports,
+  fakeTests,
+  noLogicInViews,
+  i18nKeys,
+  i18nLocaleMount,
+  writeHandlerQns,
+  libTestCoverage,
+  testTimeouts,
+  featureImportCycles,
+  weakAssertions,
+]);
+
+// Each batch gets its own project, so the type checker's memory is free again before the second batch runs.
+export function guardBatches(
+  guards: readonly (typeof GUARDS)[number][],
+): readonly (readonly (typeof GUARDS)[number][])[] {
+  return [
+    guards.filter((guard) => TYPE_CHECKER_GUARDS.has(guard)),
+    guards.filter((guard) => !TYPE_CHECKER_GUARDS.has(guard)),
+  ].filter((batch) => batch.length > 0);
+}
 
 export const GUARD_FLAGS = [
   "--explain",
@@ -200,9 +228,13 @@ function runAllGuards(
   // Taken before the ts-morph project is built: that is where the memory goes.
   const releaseSlot = (deps.acquireSlot ?? acquireGuardRunSlot)();
   try {
-    const project = (deps.buildProject ?? buildSharedProject)(guards);
-    printGuardKitBanner(guards.length, project);
-    return reportResults(runGuards(guards, project, { strictSecurityBaseline }));
+    printGuardKitBanner(guards.length);
+    let failed = 0;
+    for (const batch of guardBatches(guards)) {
+      const project = (deps.buildProject ?? buildSharedProject)(batch);
+      failed += reportResults(runGuards(batch, project, { strictSecurityBaseline }));
+    }
+    return failed;
   } finally {
     releaseSlot();
   }

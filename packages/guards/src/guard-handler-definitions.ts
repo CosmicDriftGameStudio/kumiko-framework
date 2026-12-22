@@ -119,6 +119,16 @@ function isErasedTypeText(typeNode: Node | undefined): boolean {
 
 type FunctionLike = FunctionDeclaration | ArrowFunction | MethodDeclaration | FunctionExpression;
 
+// By kind, not getDescendants(): that wraps every token of every scanned file and takes gigabytes in a large app.
+function functionLikesOf(sf: SourceFile): FunctionLike[] {
+  return [
+    ...sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
+    ...sf.getDescendantsOfKind(SyntaxKind.ArrowFunction),
+    ...sf.getDescendantsOfKind(SyntaxKind.MethodDeclaration),
+    ...sf.getDescendantsOfKind(SyntaxKind.FunctionExpression),
+  ];
+}
+
 function isFunctionLike(node: Node): node is FunctionLike {
   return (
     Node.isFunctionDeclaration(node) ||
@@ -147,7 +157,7 @@ function erasedLiteralsOf(sf: SourceFile): Map<Node, Node> {
   ]) {
     if (isErasedTypeText(expr.getTypeNode())) add(expr.getExpression(), expr);
   }
-  for (const fn of sf.getDescendants().filter(isFunctionLike)) {
+  for (const fn of functionLikesOf(sf)) {
     if (!isErasedTypeText(fn.getReturnTypeNode())) continue;
     if (Node.isArrowFunction(fn)) add(fn.getBody(), fn);
     for (const ret of fn.getDescendantsOfKind(SyntaxKind.ReturnStatement)) {
