@@ -69,7 +69,6 @@ function fakeServer(options: {
   readonly withPush?: boolean;
   readonly appHasInbox?: boolean;
   readonly blockedTenantIds?: readonly string[];
-  readonly beforeRead?: () => Promise<void>;
   readonly quietHours?: NotificationSettingsResult["quietHours"];
   /** Ids of the categories that may be collected into one email. */
   readonly collected?: readonly string[];

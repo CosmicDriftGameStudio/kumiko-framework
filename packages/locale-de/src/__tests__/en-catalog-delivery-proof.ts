@@ -48,6 +48,8 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
     "The mail did not go out. This is the text of the attempt. Nobody can change this entry in the app. The entry and its text are kept until {date}; if the person deletes their account, the text disappears earlier.",
   "delivery.proof.next.bounced":
     "Look at the address. Another address or the post is the next step. This page sends nothing again.",
+  "delivery.proof.next.spam":
+    "The recipient marked this mail as spam. Ask them to take it out of the spam folder, or reach them another way.",
   "delivery.proof.next.blocked":
     "Next step: another address or the post. The block can be looked at under “Blocked addresses”. This page sends nothing again.",
   "delivery.proof.viewAddress": "View the address",

@@ -1,4 +1,8 @@
-import { createEventStoreExecutor, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  acquireNamespacedAdvisoryLock,
+  createEventStoreExecutor,
+  selectMany,
+} from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
@@ -10,6 +14,11 @@ import { DeliveryErrors } from "../web/public-names.ts";
 const absenceExecutor = createEventStoreExecutor(deliveryAbsencesTable, deliveryAbsenceEntity, {
   entityName: "delivery-absence",
 });
+
+const ABSENCE_LOCK_NAMESPACE = 0x61627365; // 'abse'
+const ABSENCE_LOCK_REASON =
+  "takes a transaction-scoped advisory lock per tenant and person, so two parallel submits cannot " +
+  "both pass the overlap check; no table is read or written through the raw connection";
 
 export const createAbsenceWrite = defineWriteHandler({
   name: "createAbsence",
@@ -30,6 +39,7 @@ export const createAbsenceWrite = defineWriteHandler({
   description:
     "Enters an absence: from the first to the last day the person is away, the notifications marked as substitutable also go to the named substitute. A member enters it for themselves, the team leader for anyone in the team.",
   systemScope: true,
+  escapeHatch: { grants: ["unsafeRaw"], reason: ABSENCE_LOCK_REASON },
   handler: async (event, ctx) => {
     const { userId, substituteUserId, startsOn, endsOn } = event.payload;
     const { id: callerId, tenantId } = event.user;
@@ -55,6 +65,11 @@ export const createAbsenceWrite = defineWriteHandler({
       return unprocessable(DeliveryErrors.absenceNotMember, "delivery.errors.absenceNotMember");
     }
 
+    await acquireNamespacedAdvisoryLock(
+      ctx.systemDb.unsafeRaw(ABSENCE_LOCK_REASON),
+      ABSENCE_LOCK_NAMESPACE,
+      `${tenantId}:${userId}`,
+    );
     const ofPerson = await selectMany<{
       startsOn: string;
       endsOn: string;

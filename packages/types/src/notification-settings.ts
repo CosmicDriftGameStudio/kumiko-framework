@@ -93,7 +93,10 @@ export type SettingsChannelState = {
   readonly locked: boolean;
   /** Set whenever a team default exists; the mask names the person only when `locked`. */
   readonly lockedBy: PolicySetter | null;
-  /** True when the signed-in person set the team default themselves; absent from a server that does not send it. */
+  /**
+   * True when the signed-in person set the team default themselves and still administers that
+   * tenant; absent from a server that does not send it.
+   */
   readonly lockedByYou?: boolean;
 };
 

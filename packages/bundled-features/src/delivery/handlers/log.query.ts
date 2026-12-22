@@ -7,7 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
-  DELIVERY_FAILURE_CODES,
+  DELIVERY_SKIP_REASONS,
   type DeliveryErrorCode,
   definePagedQueryHandler,
   hasAccess,
@@ -42,6 +42,7 @@ import {
 } from "../notification-subject.ts";
 import { notificationTypeNames } from "../notification-type-aliases.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
+import { FEEDBACK_FAILURE } from "../web/feedback-failure.ts";
 import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../web/proof-names.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
@@ -259,12 +260,13 @@ function parseInstantFilter(path: string, value: string): Temporal.Instant {
   }
 }
 
-// A mail is "not arrived" when the send failed, the provider sent it back or the address was blocked.
-// Mail rows only: http_NNN codes belong to chat channels.
-const NOT_ARRIVED_ERRORS: DeliveryErrorCode[] = [
-  ...DELIVERY_FAILURE_CODES,
-  "address_blocked",
-  "blocked_address_daily_limit",
+// Exclusion, not a positive list: chat channels fail with open-ended http_NNN codes. A spam report
+// is excluded because that mail did arrive.
+const ARRIVED_OR_NEUTRAL_ERRORS: DeliveryErrorCode[] = [
+  ...DELIVERY_SKIP_REASONS.filter(
+    (reason) => reason !== "address_blocked" && reason !== "blocked_address_daily_limit",
+  ),
+  FEEDBACK_FAILURE.spam,
 ];
 
 const logListFilterSchema = z.strictObject({
@@ -285,7 +287,7 @@ function listFilterWhere(filters: readonly LogListFilter[]): WhereObject {
   const people = listFilterValues(filters, "recipientId");
   return {
     ...(statuses.includes(PROOF_STATUS_FILTER_NOT_ARRIVED)
-      ? { status: { in: ["failed", "skipped"] }, error: { in: NOT_ARRIVED_ERRORS } }
+      ? { status: { in: ["failed", "skipped"] }, error: { notIn: ARRIVED_OR_NEUTRAL_ERRORS } }
       : statuses.length > 0 && { status: { in: statuses } }),
     ...(people.length > 0 && { recipientId: { in: people } }),
   };

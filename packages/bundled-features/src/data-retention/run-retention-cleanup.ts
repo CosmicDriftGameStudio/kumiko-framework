@@ -405,7 +405,14 @@ async function forgetRowFailingClosed(
   onFailed: () => void,
 ): Promise<{ readonly isSuccess: boolean }> {
   try {
-    return await forgetRowAndEraseKeys(args);
+    const result = await forgetRowAndEraseKeys(args);
+    if (!result.isSuccess) {
+      log.warn(
+        `hardDelete tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} refused, left for the next run`,
+      );
+      onFailed();
+    }
+    return result;
   } catch (err) {
     log.warn(
       `hardDelete tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} failed, left for the next run: ${errorKindOf(err)}`,

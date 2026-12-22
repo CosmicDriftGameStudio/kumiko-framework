@@ -1,6 +1,6 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import { lastSubstituteOf } from "../absence-members.ts";
+import { lastSubstituteOf, membersAmong } from "../absence-members.ts";
 
 // What the absence form starts with: the caller, today, and the substitute they named last time.
 export const absenceDefaultsQuery = defineQueryHandler({
@@ -24,11 +24,14 @@ export const absenceDefaultsQuery = defineQueryHandler({
   systemScope: true,
   handler: async (query, ctx) => {
     const { id: userId, tenantId } = query.user;
-    const substituteUserId = await lastSubstituteOf(
-      ctx.systemDb.scopedTo(tenantId),
-      tenantId,
-      userId,
-    );
+    const db = ctx.systemDb.scopedTo(tenantId);
+    const lastSubstitute = await lastSubstituteOf(db, tenantId, userId);
+    // Someone who has left the tenant would be refused on submit, so the form does not prefill them.
+    const substituteUserId =
+      lastSubstitute !== undefined &&
+      (await membersAmong(db, tenantId, [lastSubstitute])).has(lastSubstitute)
+        ? lastSubstitute
+        : undefined;
     return {
       userId,
       startsOn: ctx.tz.today(ctx.tz.tenant).toString(),

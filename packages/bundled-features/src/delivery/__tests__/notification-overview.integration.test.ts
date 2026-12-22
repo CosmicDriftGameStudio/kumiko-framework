@@ -3,13 +3,14 @@
 // memberships.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -42,6 +43,7 @@ import {
   notificationPoliciesTable,
   notificationPreferencesTable,
 } from "../tables.ts";
+import { upsertPreference } from "../upsert-preference.ts";
 import type { TeamNotificationSettingsResult } from "../web/settings-types.ts";
 
 const tenantA: TenantId = testTenantId(751);
@@ -364,6 +366,18 @@ describe("own overview across administrations", () => {
     expect(await emailOf(anna, ["Member"])).toMatchObject({
       lockedByYou: false,
       lockedBy: { kind: "person", displayName: "Thomas Berger" },
+    });
+
+    await updateRows(
+      stack.db,
+      tenantMembershipsTable,
+      { roles: JSON.stringify(["Member"]) },
+      { tenantId: tenantA, userId: thomas },
+      { projectionOnly: "the setter has lost the admin role" },
+    );
+    expect(await emailOf(thomas, ["Member"])).toMatchObject({
+      lockedByYou: false,
+      lockedBy: { kind: "removed" },
     });
   });
 
@@ -722,6 +736,33 @@ describe("team overview", () => {
       result.categories.find((c) => c.category === category)?.plainSwitch;
     expect(plainSwitchOf("digest")).toBe(true);
     expect(plainSwitchOf("updates")).toBe(false);
+  });
+
+  test("a plain switch stored as collected counts as on, only switched off deviates", async () => {
+    const owner = await person("Olga Sammel", [tenantH], ["TenantAdmin"]);
+    const collector = await person("Sam Sammelt", [tenantH], ["Member", "DigestReader"]);
+    const refuser = await person("Nina Nie", [tenantH], ["Member", "DigestReader"]);
+    const stored = await upsertPreference(
+      createTenantDb({ db: stack.db, tenantId: tenantH }),
+      asUser(collector, tenantH),
+      {
+        tenantId: tenantH,
+        userId: collector,
+        notificationType: "category:digest",
+        channel: "email",
+        enabled: true,
+        collected: true,
+      },
+    );
+    expect(stored.isSuccess).toBe(true);
+    await setOwn(asUser(refuser, tenantH), "category:digest", "never");
+    await setPolicy(asUser(owner, tenantH, ["TenantAdmin"]), "digest", "immediate", false);
+
+    const result = await teamOverview(asUser(owner, tenantH, ["TenantAdmin"]));
+
+    const digest = result.categories.find((c) => c.category === "digest");
+    expect(digest?.deviating.total).toBe(1);
+    expect(digest?.deviating.people.map((p) => p.userId)).toEqual([refuser]);
   });
 
   test("the team list names only categories that have a mail channel", async () => {

@@ -192,6 +192,50 @@ describe("entering a substitute", () => {
       asLeader(),
     );
   });
+
+  test("two submits at the same time for the same person leave exactly one absence", async () => {
+    const anna = await person("Anna Berger");
+    const ben = await person("Ben Weber");
+    const submit = () =>
+      stack.http.write(
+        DeliveryHandlers.createAbsence,
+        { userId: anna, substituteUserId: ben, startsOn: "2026-12-24", endsOn: "2026-12-31" },
+        asLeader(),
+      );
+
+    const responses = await Promise.all([submit(), submit()]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 422]);
+    const refused = responses.find((response) => response.status === 422);
+    expect(await refused?.text()).toContain("delivery.errors.absenceOverlap");
+    expect((await list(asLeader())).rows).toHaveLength(1);
+  });
+
+  test("the form prefills the last substitute only while that person is still a member", async () => {
+    const anna = await person("Anna Berger");
+    const ben = await person("Ben Weber");
+    await stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: anna, substituteUserId: ben, startsOn: "2026-12-24", endsOn: "2026-12-31" },
+      asMember(anna),
+    );
+    const defaults = () =>
+      stack.http.queryOk<{ substituteUserId?: string }>(
+        DeliveryQueries.absenceDefaults,
+        {},
+        asMember(anna),
+      );
+    expect((await defaults()).substituteUserId).toBe(ben);
+
+    await deleteRows(
+      stack.db,
+      tenantMembershipsTable,
+      { tenantId, userId: ben },
+      { projectionOnly: "the substitute has left the tenant" },
+    );
+
+    expect((await defaults()).substituteUserId).toBeUndefined();
+  });
 });
 
 describe("who sees and ends what", () => {

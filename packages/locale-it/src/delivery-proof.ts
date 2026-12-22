@@ -50,6 +50,8 @@ export const deliveryProofIt: Readonly<Record<string, string>> = {
     "L'e-mail non è partita. Questo è il testo del tentativo. Nell'app nessuno può modificare questa voce. La voce e il testo restano fino al {date}; se la persona elimina il suo account, il testo scompare prima.",
   "delivery.proof.next.bounced":
     "Guarda l'indirizzo. Il passo successivo è un altro indirizzo o la posta. Questa pagina non invia nulla di nuovo.",
+  "delivery.proof.next.spam":
+    "La persona ha segnalato questa mail come spam. Chiedile di toglierla dalla cartella spam oppure raggiungila in un altro modo.",
   "delivery.proof.next.blocked":
     "Passo successivo: un altro indirizzo o la posta. Il blocco si può consultare sotto «Indirizzi bloccati». Questa pagina non invia nulla di nuovo.",
   "delivery.proof.viewAddress": "Vedi l'indirizzo",
