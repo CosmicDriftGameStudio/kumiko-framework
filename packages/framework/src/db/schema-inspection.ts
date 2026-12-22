@@ -56,6 +56,23 @@ export async function tableExists(
   return rows[0]?.["exists"] === true;
 }
 
+// Every relation kind, so a name counts as taken exactly when `tableExists` would say so.
+export async function relationNamesInPublicSchema(
+  db: DbConnection | DbTx,
+): Promise<ReadonlySet<string>> {
+  const unsafe = resolveUnsafeClient(db);
+  const rows = await unsafe(
+    "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+      "WHERE n.nspname = 'public'",
+  );
+  const names = new Set<string>();
+  for (const row of rows) {
+    const name = row["relname"];
+    if (typeof name === "string") names.add(name);
+  }
+  return names;
+}
+
 // Live column names of a `public` table, snake_case as stored. Empty set for a
 // non-existent table (callers gate on tableExists first). Used by the schema-
 // drift Layer-3 column-diff to catch a migrated-but-incomplete table (a

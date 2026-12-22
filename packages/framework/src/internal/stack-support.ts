@@ -23,6 +23,7 @@ export {
   addMissingIndexes,
   tableToMeta,
   unsafeCreateEntityTable,
+  unsafeCreateMissingTables,
   unsafeEnsureEntityTable,
   unsafePushTables,
 } from "../db/table-push.ts";
