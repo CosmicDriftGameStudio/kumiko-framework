@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { createSystemConfig, createTenantConfig } from "../../config-helpers.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 test("throws when readsConfig references non-existent key", () => {
   const features = [

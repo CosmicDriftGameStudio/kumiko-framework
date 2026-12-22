@@ -3,6 +3,7 @@ import { resolveAgentExposure } from "@cosmicdrift/kumiko-types/agent-exposure";
 import type { WriteHandlerDefinition } from "@cosmicdrift/kumiko-types/define-handler";
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import * as z from "zod";
+import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
@@ -228,12 +229,7 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
 
   test("a table.summaryRow query that is dispatchOnly is rejected", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "order:list",
-        schema: z.object({}),
-        access: OPEN_TO_ALL,
-        handler: async () => ({ rows: [], nextCursor: null }),
-      });
+      r.queryHandler(stubQuery("order:list", { access: OPEN_TO_ALL }));
       r.queryHandler({
         name: "order:summary",
         schema: z.object({}),
@@ -264,12 +260,9 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
         }),
       );
       customerQueries(r, { optionsDispatchOnly: true });
-      r.writeHandler({
-        name: "assign",
-        schema: z.object({ customerId: z.string() }),
-        access: OPEN_TO_ALL,
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-      });
+      r.writeHandler(
+        stubWrite("assign", { schema: z.object({ customerId: z.string() }), access: OPEN_TO_ALL }),
+      );
       r.screen({
         id: "assign",
         type: "actionForm",
@@ -300,12 +293,12 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
         dispatchOnly: true,
         handler: async () => ({ rows: [], nextCursor: null }),
       });
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ filters: z.unknown().optional() }),
-        access: OPEN_TO_ALL,
-        handler: async () => ({ rows: [], nextCursor: null }),
-      });
+      r.queryHandler(
+        stubQuery("schedule:list", {
+          schema: z.object({ filters: z.unknown().optional() }),
+          access: OPEN_TO_ALL,
+        }),
+      );
       r.screen({
         id: "schedule-list",
         type: "projectionList",

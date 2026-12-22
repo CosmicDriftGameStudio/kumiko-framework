@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { listScreen, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // Three layers of author-code validation: the field exists, `filterable: true`
 // is set, and the operator matches the field type. A boot failure is preferable
@@ -34,13 +29,7 @@ describe("entityList screen-filter", () => {
   ) {
     return defineFeature("shop", (r) => {
       r.entity({ name: "product", fields: fields as never });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: [{ field: "name" }],
-        filter,
-      });
+      r.screen(listScreen("product-list", "product", [{ field: "name" }], { filter }));
     });
   }
 

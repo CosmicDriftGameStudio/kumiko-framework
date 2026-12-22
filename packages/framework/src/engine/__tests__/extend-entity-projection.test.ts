@@ -6,15 +6,11 @@ import { describe, expect, test } from "bun:test";
 import * as z from "zod";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 function exampleEntity(name = "unit") {
-  return createEntity({
-    name: "unit",
-    table: name,
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-  });
+  return textEntity("unit", ["name"], name);
 }
 
 const noopApply = async (): Promise<void> => {};

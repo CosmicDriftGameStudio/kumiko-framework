@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createReferenceField, createTextField } from "../factories.ts";
+import { createEntity, createReferenceField } from "../factories.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 describe("createReferenceField", () => {
   test("a plain reference carries no PII flags and defaults to optional", () => {
@@ -49,10 +50,7 @@ describe("createReferenceField", () => {
 });
 
 describe("validateBoot — plaintext user reference", () => {
-  const named = createEntity({
-    name: "user",
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-  });
+  const named = textEntity("user", ["name"]);
   const access = { roles: ["Admin"] };
 
   const targets = defineFeature("user", (r) => {

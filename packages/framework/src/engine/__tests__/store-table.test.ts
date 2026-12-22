@@ -14,6 +14,7 @@ import {
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../index.ts";
 import { createRegistry } from "../registry.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 const probeMeta = defineUnmanagedTable({
   tableName: "rt_probe",
@@ -63,11 +64,7 @@ describe("r.storeTable — declaration", () => {
   });
 
   test("rejects an EntityTableMeta whose source is not 'unmanaged'", () => {
-    const managedEntity = createEntity({
-      name: "rt-probe-managed",
-      table: "rt_probe_managed",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
+    const managedEntity = textEntity("rt-probe-managed", ["name"], "rt_probe_managed");
     const managedMeta = deriveEntityTableMeta(managedEntity);
     expect(() =>
       defineFeature("probe", (r) => {
@@ -187,11 +184,7 @@ describe("createRegistry — storeTable aggregation", () => {
     // Custom `table` override without the read_ prefix — resolveTableName's
     // default would carry read_, which r.storeTable now rejects outright, so the
     // collision case needs a table name storeTable can actually register.
-    const widget = createEntity({
-      name: "widget",
-      table: "shop_widgets",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
+    const widget = textEntity("widget", ["name"], "shop_widgets");
     // The DDL path derives table names without a feature prefix — pin that physical name.
     const physical = resolveTableName("widget", widget, undefined);
     const clashing = defineUnmanagedTable({

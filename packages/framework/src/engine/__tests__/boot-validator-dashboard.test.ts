@@ -9,6 +9,7 @@ import type {
   DashboardTextPanel,
   DashboardValueFormat,
 } from "../types/screen.ts";
+import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 import { dashboardFeature, STAT_PANEL } from "./dashboard-feature-fixture.ts";
 
 describe("validateBoot — dashboard screens", () => {
@@ -408,18 +409,8 @@ describe("validateBoot — dashboard screens", () => {
 });
 
 const catalogFeature = defineFeature("catalog", (r) => {
-  r.queryHandler({
-    name: "items:list",
-    schema: z.object({}),
-    handler: async () => ({ rows: [], nextCursor: null }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.queryHandler({
-    name: "items:status",
-    schema: z.object({}),
-    handler: async () => ({ enabled: true }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
+  r.queryHandler(stubQuery("items:list"));
+  r.queryHandler(stubQuery("items:status", { result: { enabled: true } }));
   r.screen({
     id: "items",
     type: "projectionList",
@@ -458,12 +449,7 @@ describe("validateBoot — dashboard screen panels", () => {
 
   test("accepts a same-feature short id", () => {
     const feature = defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "items:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("items:list"));
       r.screen({
         id: "items",
         type: "projectionList",
@@ -526,12 +512,7 @@ describe("validateBoot — dashboard screen panels", () => {
 
   describe("visibleWhen field against the query outputSchema", () => {
     const typedCatalog = defineFeature("catalog", (r) => {
-      r.queryHandler({
-        name: "items:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("items:list"));
       r.queryHandler({
         name: "items:status",
         schema: z.object({}),
@@ -588,12 +569,7 @@ describe("validateBoot — dashboard screen panels", () => {
   describe("embedded actionForm redirect/cancelTarget", () => {
     function formFeature(extra: Record<string, unknown>) {
       return defineFeature("forms", (r) => {
-        r.writeHandler({
-          name: "restock",
-          schema: { _type: "stub" } as never,
-          handler: async () => ({ isSuccess: true, data: {} }) as never,
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.writeHandler(stubWrite("restock", { schema: { _type: "stub" } as never }));
         r.screen({
           id: "restock",
           type: "actionForm",
@@ -602,12 +578,7 @@ describe("validateBoot — dashboard screen panels", () => {
           layout: { sections: [{ fields: ["note"] }] },
           ...extra,
         } as never);
-        r.queryHandler({
-          name: "done",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(stubQuery("done"));
         r.screen({
           id: "restock-done",
           type: "projectionList",
@@ -906,18 +877,8 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
 
   function gatedFeature(panels: DashboardScreenDefinition["panels"]) {
     return defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "incident:open-count",
-        schema: z.object({}),
-        handler: async () => ({ count: 3 }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "incident:latest",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("incident:open-count", { result: { count: 3 } }));
+      r.queryHandler(stubQuery("incident:latest", { result: { rows: [] } }));
       r.queryHandler({
         name: "portfolio:state",
         schema: z.object({}),
@@ -1262,18 +1223,8 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
 describe("validateBoot — dashboard screen-panel fallback and text panels", () => {
   const GATE = { query: "catalog:query:items:status", field: "enabled", eq: true } as const;
   const fallbackCatalog = defineFeature("catalog", (r) => {
-    r.queryHandler({
-      name: "items:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.queryHandler({
-      name: "items:status",
-      schema: z.object({}),
-      handler: async () => ({ enabled: true }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("items:list"));
+    r.queryHandler(stubQuery("items:status", { result: { enabled: true } }));
     for (const id of ["items", "items-hint"]) {
       r.screen({
         id,
@@ -1361,12 +1312,7 @@ describe("validateBoot — dashboard screen-panel fallback and text panels", () 
 
   test("accepts a text panel with a registered visibleWhen query", () => {
     const feature = defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "incident:open-count",
-        schema: z.object({}),
-        handler: async () => ({ count: 3 }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("incident:open-count", { result: { count: 3 } }));
       r.screen({
         id: "overview",
         type: "dashboard",

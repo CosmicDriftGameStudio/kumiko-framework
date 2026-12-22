@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import * as z from "zod";
 import { buildEntityTable } from "../../../db/table-builder.ts";
+import { textEntity } from "../../__tests__/boot-fixtures.ts";
 import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createFileField, createTextField } from "../../factories.ts";
+import { createEntity, createFileField } from "../../factories.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
 import { validateStreamRetention } from "../stream-retention.ts";
 
@@ -64,11 +65,7 @@ describe("validateStreamRetention", () => {
 
   test("a foreign r.projection over the entity's events fails, naming it", () => {
     const feature = previewFeature();
-    const readerEntity = createEntity({
-      name: "preview-count",
-      table: "read_sr_guard_counts",
-      fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
+    const readerEntity = textEntity("preview-count", ["title"], "read_sr_guard_counts");
     const reader = defineFeature("readers", (r) => {
       r.entity(readerEntity);
       const touched = r.defineEvent("preview-touched", z.object({}), { piiFields: "none" });

@@ -5,6 +5,7 @@ import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import { stripUnreadableRelatedLists } from "../strip-unreadable-related-lists.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { listScreen, stubQuery } from "./boot-fixtures.ts";
 
 const pagedHandler = async () => ({ rows: [], nextCursor: null });
 
@@ -13,12 +14,7 @@ const feature = defineFeature("akte", (r) => {
     name: "unit",
     fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
   });
-  r.queryHandler({
-    name: "unit:detail",
-    schema: z.object({}),
-    handler: async () => ({ id: "1", name: "x", openCount: 1 }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
+  r.queryHandler(stubQuery("unit:detail", { result: { id: "1", name: "x", openCount: 1 } }));
   r.queryHandler({
     name: "unit:docs",
     schema: z.object({}),
@@ -60,18 +56,16 @@ const feature = defineFeature("akte", (r) => {
       ],
     },
   });
-  r.screen({
-    id: "unit-list",
-    type: "entityList",
-    entity: "unit",
-    columns: ["name"],
-    expandableRow: {
-      kind: "relatedList",
-      title: "Docs",
-      query: "akte:query:unit:docs",
-      columns: ["id"],
-    },
-  });
+  r.screen(
+    listScreen("unit-list", "unit", ["name"], {
+      expandableRow: {
+        kind: "relatedList",
+        title: "Docs",
+        query: "akte:query:unit:docs",
+        columns: ["id"],
+      },
+    }),
+  );
 });
 
 const registry = createRegistry([feature]);

@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createSelectField, createTextField } from "../../factories.ts";
 import { BootValidationError } from "../boot-rule.ts";
 
 const RULE_ID = "screen/enum-option-label-source-invalid";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 function ruleIdsOf(fn: () => void): readonly string[] {
   try {

@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
+import { validateBoot } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("projectionDetail header.secondaryStatusFormat", () => {
   test("validateBoot rejects header.secondaryStatusFormat without header.secondaryStatus", () => {

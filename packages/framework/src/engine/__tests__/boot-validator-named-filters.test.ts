@@ -9,6 +9,7 @@ import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import type { DashboardStatPanel } from "../types/screen.ts";
+import { listScreen, stubQuery } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
 const ticketEntity = createEntity({
@@ -121,12 +122,7 @@ describe("validateBoot — named list filters", () => {
 
   test("projectionList rejects a query schema without a namedFilter key", () => {
     const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("schedule:list"));
       r.screen({
         id: "schedule-list",
         type: "projectionList",
@@ -146,12 +142,9 @@ describe("validateBoot — named list filters", () => {
 
   test("projectionList accepts a query schema with a namedFilter key", () => {
     const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ namedFilter: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("schedule:list", { schema: z.object({ namedFilter: z.string().optional() }) }),
+      );
       r.screen({
         id: "schedule-list",
         type: "projectionList",
@@ -184,16 +177,15 @@ describe("validateBoot — named list filters", () => {
       queryCounts = false,
     ) {
       return defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({
-            namedFilter: z.string().optional(),
-            ...(querySorts && sortParams),
-            ...(queryCounts && countParams),
+        r.queryHandler(
+          stubQuery("schedule:list", {
+            schema: z.object({
+              namedFilter: z.string().optional(),
+              ...(querySorts && sortParams),
+              ...(queryCounts && countParams),
+            }),
           }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        );
         r.screen({
           id: "schedule-list",
           type: "projectionList",
@@ -384,20 +376,18 @@ describe("validateBoot — named list filters", () => {
           access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
         },
       });
-      r.screen({
-        id: "ticket-list",
-        type: "entityList",
-        entity: "ticket",
-        columns: ["status"],
-        defaultSort: { field: "status", dir: "asc" },
-        namedFilters: [
-          {
-            id: "open",
-            label: "ticket.namedFilter.open",
-            sort: { field: "ghost", dir: "asc" },
-          },
-        ],
-      });
+      r.screen(
+        listScreen("ticket-list", "ticket", ["status"], {
+          defaultSort: { field: "status", dir: "asc" },
+          namedFilters: [
+            {
+              id: "open",
+              label: "ticket.namedFilter.open",
+              sort: { field: "ghost", dir: "asc" },
+            },
+          ],
+        }),
+      );
       r.translations({
         keys: {
           "screen:ticket-list.title": { de: "Tickets", en: "Tickets" },
@@ -426,15 +416,13 @@ describe("validateBoot — named list filters", () => {
           access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
         },
       });
-      r.screen({
-        id: "ticket-list",
-        type: "entityList",
-        entity: "ticket",
-        columns: ["status", "note"],
-        namedFilters: [
-          { id: "open", label: "ticket.namedFilter.open", sort: { field: "note", dir: "asc" } },
-        ],
-      });
+      r.screen(
+        listScreen("ticket-list", "ticket", ["status", "note"], {
+          namedFilters: [
+            { id: "open", label: "ticket.namedFilter.open", sort: { field: "note", dir: "asc" } },
+          ],
+        }),
+      );
       r.translations({
         keys: {
           "screen:ticket-list.title": { de: "Tickets", en: "Tickets" },

@@ -6,14 +6,13 @@ import {
   findTranslationLocaleGaps,
 } from "../../../i18n/required-surface-keys.ts";
 import { SETTINGS_HUB_I18N } from "../../../i18n/settings-hub-keys.ts";
+import { listScreen, stubQuery, stubWrite, textEntity } from "../../__tests__/boot-fixtures.ts";
 import { buildConfigFeatureSchema } from "../../build-config-feature-schema.ts";
 import { access, createTenantConfig } from "../../config-helpers.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { i18nKey } from "../../i18n-key.ts";
 import { createRegistry } from "../../registry.ts";
 import { isFieldsEditSection } from "../../screen-helpers.ts";
-
 import { BootValidationError } from "../boot-rule.ts";
 import { validateBoot } from "../index.ts";
 
@@ -74,20 +73,12 @@ describe("validateI18nSurfaceKeys — generated dot-form label for the Settings 
 
   test("a missing feature key does not hide a missing settings-hub key", () => {
     const billing = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("invoice", ["title"], "Invoices"));
+      r.screen(
+        listScreen("invoice-list", "invoice", ["title"], {
+          defaultSort: { field: "title", dir: "asc" },
         }),
       );
-      r.screen({
-        id: "invoice-list",
-        type: "entityList",
-        entity: "invoice",
-        columns: ["title"],
-        defaultSort: { field: "title", dir: "asc" },
-      });
       r.config({
         keys: {
           apiKey: createTenantConfig("text", {
@@ -317,12 +308,13 @@ describe("validateI18nSurfaceKeys — mask.title is unconditionally required", (
 
 describe("validateI18nSurfaceKeys — extension-selector settings dashboard", () => {
   const secretsMount = defineFeature("secrets", (r) => {
-    r.writeHandler({
-      name: "set",
-      schema: z.object({ key: z.string(), value: z.string() }),
-      handler: async () => ({ isSuccess: true, data: null }),
-      access: { roles: ["TenantAdmin"] },
-    });
+    r.writeHandler(
+      stubWrite("set", {
+        schema: z.object({ key: z.string(), value: z.string() }),
+        access: { roles: ["TenantAdmin"] },
+        data: null,
+      }),
+    );
   });
   const hubWithHint = defineFeature("config", (r) => {
     r.translations({ keys: SETTINGS_HUB_I18N });
@@ -535,12 +527,11 @@ describe("requiredLocales", () => {
 describe("validateI18nSurfaceKeys — board-gap label fields", () => {
   function sortOptionsFeature(translated: boolean) {
     return defineFeature("shopsort", (r) => {
-      r.queryHandler({
-        name: "order:list",
-        schema: z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("order:list", {
+          schema: z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
+        }),
+      );
       r.screen({
         id: "orders",
         type: "projectionList",

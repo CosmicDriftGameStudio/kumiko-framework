@@ -1,16 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
 import { findEntity } from "../find-entity.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 const shop = defineFeature("shop", (r) => {
-  r.entity(
-    createEntity({
-      name: "product",
-      table: "products",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    }),
-  );
+  r.entity(textEntity("product", ["name"], "products"));
 });
 const features = new Map([[shop.name, shop]]);
 

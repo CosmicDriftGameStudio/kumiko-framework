@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubWrite, textEntity } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { BootValidationError } from "../boot-rule.ts";
 
 function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly string[] {
@@ -106,19 +106,11 @@ describe("projectionList rowDecoration", () => {
 describe("entityList rowDecoration", () => {
   const entityFeature = (screen: Record<string, unknown>, withDecoration = true) =>
     defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       decorationQuery(r, { outputFields: ["id", "stage", "tone"] });
-      r.writeHandler({
-        name: "close",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(
+        stubWrite("close", { schema: z.object({ id: z.string() }), access: OPEN_TO_ALL }),
+      );
       r.screen({
         id: "product-list",
         type: "entityList",

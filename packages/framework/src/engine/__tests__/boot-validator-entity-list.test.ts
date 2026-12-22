@@ -7,6 +7,7 @@ import type {
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import { listScreen, textEntity } from "./boot-fixtures.ts";
 
 describe("validateBoot — entityList screens", () => {
   test("requires defaultSort when searchable", () => {
@@ -20,12 +21,7 @@ describe("validateBoot — entityList screens", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-      });
+      r.screen(listScreen("item-list", "item", ["name"]));
       r.translations({
         keys: {
           "screen:item-list.title": { de: "Liste", en: "List" },
@@ -38,20 +34,8 @@ describe("validateBoot — entityList screens", () => {
 
   test("rejects searchable:false on operator lists not on whitelist", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        searchable: false,
-      });
+      r.entity(textEntity("item", ["name"], "Items"));
+      r.screen(listScreen("item-list", "item", ["name"], { searchable: false }));
       r.translations({
         keys: {
           "screen:item-list.title": { de: "Liste", en: "List" },
@@ -64,20 +48,8 @@ describe("validateBoot — entityList screens", () => {
 
   test("allows searchable:false on download-attempt-list whitelist", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "attempt",
-          table: "Attempts",
-          fields: { id: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "download-attempt-list",
-        type: "entityList",
-        entity: "attempt",
-        columns: ["id"],
-        searchable: false,
-      });
+      r.entity(textEntity("attempt", ["id"], "Attempts"));
+      r.screen(listScreen("download-attempt-list", "attempt", ["id"], { searchable: false }));
       r.translations({
         keys: {
           "screen:download-attempt-list.title": { de: "Liste", en: "List" },
@@ -99,13 +71,9 @@ describe("validateBoot — entityList screens", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], { defaultSort: { field: "name", dir: "asc" } }),
+      );
       r.screen({
         id: "item-edit",
         type: "entityEdit",
@@ -134,15 +102,13 @@ describe("validateBoot — entityList screens", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-        createScreen,
-        rowActions: [{ kind: "navigate", id: "edit", label: "Edit", screen: "item-edit" }],
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], {
+          defaultSort: { field: "name", dir: "asc" },
+          createScreen,
+          rowActions: [{ kind: "navigate", id: "edit", label: "Edit", screen: "item-edit" }],
+        }),
+      );
       r.screen({
         id: "item-edit",
         type: "entityEdit",
@@ -173,22 +139,14 @@ describe("validateBoot — entityList screens", () => {
 describe("validateBoot — entityList clientAction rowActions", () => {
   test("a malformed clientAction name fails boot", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("item", ["name"], "Items"));
+      r.screen(
+        listScreen("item-list", "item", ["name"], {
+          rowActions: [
+            { kind: "clientAction", id: "send", label: "actions.send", action: "Not Valid" },
+          ],
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        rowActions: [
-          { kind: "clientAction", id: "send", label: "actions.send", action: "Not Valid" },
-        ],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /\(entityList\) rowAction "send" action "Not Valid" is not a client action name/,
@@ -203,16 +161,7 @@ describe("validateBoot — entityList card roles and action intent", () => {
     readonly toolbarActions?: readonly ToolbarAction[];
   }): string {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture" }),
-            note: createTextField({ personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
+      r.entity(textEntity("item", ["name", "note"], "Items"));
       r.screen({
         id: "item-list",
         type: "entityList",
@@ -313,13 +262,7 @@ describe("validateBoot — entityList card roles and action intent", () => {
 describe("validateBoot — entityEdit recordTitleField", () => {
   function featureWithRecordTitleField(recordTitleField: string) {
     return defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.screen({
         id: "item-edit",
         type: "entityEdit",
@@ -350,13 +293,7 @@ describe("validateBoot — entityEdit recordTitleField", () => {
 describe("validateBoot — entityEdit cards options", () => {
   function featureWithLayout(layout: Record<string, unknown>) {
     return defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.screen({
         id: "item-edit",
         type: "entityEdit",

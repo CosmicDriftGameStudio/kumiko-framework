@@ -1,19 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import * as z from "zod";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { SETTINGS_HUB_FEATURE } from "../build-config-feature-schema.ts";
 import { createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 
 const catalog = defineFeature("catalog", (r) => {
-  r.queryHandler({
-    name: "model-options",
-    schema: z.object({}),
-    handler: async () => ({ rows: [] }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
+  r.queryHandler(stubQuery("model-options", { result: { rows: [] } }));
 });
 
 const aiProvider = defineFeature("ai-provider", (r) => {

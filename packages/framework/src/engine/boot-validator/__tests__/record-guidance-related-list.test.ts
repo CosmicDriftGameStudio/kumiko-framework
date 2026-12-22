@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { listQuery, OPEN_TO_ALL, ruleIdsOf } from "./record-guidance-fixtures.ts";
 
@@ -78,12 +79,7 @@ describe("rowAction typeToConfirm.field against the query row", () => {
   }
 
   function withPurgeHandler(r: Parameters<Parameters<typeof defineFeature>[1]>[0]) {
-    r.writeHandler({
-      name: "purge",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(stubWrite("purge", { access: OPEN_TO_ALL }));
   }
 
   function relatedListFeature(field: string) {

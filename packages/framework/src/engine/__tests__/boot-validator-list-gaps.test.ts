@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
 import { BootValidationError } from "../boot-validator/boot-rule.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { editScreen, listScreen, stubQuery, stubWrite, textEntity } from "./boot-fixtures.ts";
 
 function bootMessage(feature: Parameters<typeof validateBoot>[0][number]): string {
   try {
@@ -29,19 +28,9 @@ function bootRuleIds(feature: Parameters<typeof validateBoot>[0][number]): strin
 const ADMIN_ACCESS = { roles: ["Admin"] } as const;
 
 function registerHandlers(r: Parameters<Parameters<typeof defineFeature>[1]>[0], writes: string[]) {
-  r.queryHandler({
-    name: "order:detail",
-    schema: z.object({}),
-    handler: async () => ({ total: 1 }),
-    access: ADMIN_ACCESS,
-  });
+  r.queryHandler(stubQuery("order:detail", { access: ADMIN_ACCESS, result: { total: 1 } }));
   for (const write of writes) {
-    r.writeHandler({
-      name: write,
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: null }),
-      access: ADMIN_ACCESS,
-    });
+    r.writeHandler(stubWrite(write, { access: ADMIN_ACCESS, data: null }));
   }
 }
 
@@ -57,20 +46,10 @@ function featureWithDetail(
   withEdit = false,
 ) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "order",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("order", ["name"]));
     registerHandlers(r, ["activate"]);
     if (withEdit) {
-      r.screen({
-        id: "order-edit",
-        type: "entityEdit",
-        entity: "order",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
+      r.screen(editScreen("order-edit", "order", ["name"]));
     }
     r.screen({
       id: "order-detail",
@@ -152,23 +131,16 @@ describe("validateBoot — projectionDetail inlineActions", () => {
 describe("validateBoot — list emptyState", () => {
   function listWithEmptyAction(actionId: string) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "order",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("order", ["name"]));
+      registerHandlers(r, ["sync"]);
+      r.screen(
+        listScreen("order-list", "order", ["name"], {
+          emptyState: {
+            title: "shop.empty.title",
+            action: { kind: "writeHandler", id: actionId, label: "x", handler: "shop:write:sync" },
+          },
         }),
       );
-      registerHandlers(r, ["sync"]);
-      r.screen({
-        id: "order-list",
-        type: "entityList",
-        entity: "order",
-        columns: ["name"],
-        emptyState: {
-          title: "shop.empty.title",
-          action: { kind: "writeHandler", id: actionId, label: "x", handler: "shop:write:sync" },
-        },
-      });
     });
   }
 
@@ -188,32 +160,20 @@ describe("validateBoot — emptyState action targets", () => {
 
   function listWithEmptyAction(action: EmptyStateAction) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "order",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("order", ["name"]));
+      registerHandlers(r, ["sync"]);
+      r.screen(
+        listScreen("order-list", "order", ["name"], {
+          emptyState: { title: "shop.empty.title", action },
         }),
       );
-      registerHandlers(r, ["sync"]);
-      r.screen({
-        id: "order-list",
-        type: "entityList",
-        entity: "order",
-        columns: ["name"],
-        emptyState: { title: "shop.empty.title", action },
-      });
     });
   }
 
   function relatedListWithEmptyAction(action: EmptyStateAction) {
     return defineFeature("shop", (r) => {
       registerHandlers(r, ["sync"]);
-      r.queryHandler({
-        name: "order:payments",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: ADMIN_ACCESS,
-      });
+      r.queryHandler(stubQuery("order:payments", { access: ADMIN_ACCESS, result: { rows: [] } }));
       r.screen({
         id: "order-detail",
         type: "projectionDetail",

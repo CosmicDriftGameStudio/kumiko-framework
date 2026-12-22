@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import { from } from "../../ownership.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("ownership rules", () => {
   test("passes for entity.access.read with claim-rule whose QN exists", () => {
@@ -299,12 +293,7 @@ describe("ownership rules", () => {
     // and flags "Admi" as unknown.
     const features = [
       defineFeature("accounts", (r) => {
-        r.writeHandler({
-          name: "accounts:create",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("accounts:create", { access: { roles: ["Admin"] }, data: null }));
       }),
       defineFeature("orders", (r) => {
         r.entity(
@@ -333,12 +322,7 @@ describe("ownership rules", () => {
   test("detects role-name typo in legacy string[] field-access", () => {
     const features = [
       defineFeature("accounts", (r) => {
-        r.writeHandler({
-          name: "accounts:create",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("accounts:create", { access: { roles: ["Admin"] }, data: null }));
       }),
       defineFeature("orders", (r) => {
         r.entity(
@@ -364,12 +348,9 @@ describe("ownership rules", () => {
   test("passes when all OwnershipMap roles are referenced by handler access rules too", () => {
     const features = [
       defineFeature("accounts", (r) => {
-        r.writeHandler({
-          name: "accounts:create",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin", "TeamMember"] },
-        });
+        r.writeHandler(
+          stubWrite("accounts:create", { access: { roles: ["Admin", "TeamMember"] }, data: null }),
+        );
       }),
       defineFeature("orders", (r) => {
         r.entity(

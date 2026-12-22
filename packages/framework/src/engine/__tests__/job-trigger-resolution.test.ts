@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
 import { createEntity, createRegistry, createTextField, defineFeature } from "../index.ts";
+import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 
 const signedInAccess = { openToAll: { reason: "test handler callable by any signed-in user" } };
 
@@ -45,12 +46,7 @@ describe("job trigger resolution", () => {
 
   test("a handler QN as trigger fails boot", () => {
     const feature = defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "place-order",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: signedInAccess,
-      });
+      r.writeHandler(stubWrite("place-order", { access: signedInAccess, data: null }));
       r.job({
         name: "on-write",
         trigger: { on: "shop:write:place-order" },
@@ -63,18 +59,8 @@ describe("job trigger resolution", () => {
 
   test("a handler short name as trigger fails boot the same way", () => {
     const feature = defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "place-order",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: signedInAccess,
-      });
-      r.queryHandler({
-        name: "order-report",
-        schema: z.object({}),
-        handler: async () => [],
-        access: signedInAccess,
-      });
+      r.writeHandler(stubWrite("place-order", { access: signedInAccess, data: null }));
+      r.queryHandler(stubQuery("order-report", { access: signedInAccess, result: [] }));
       r.job({ name: "on-write", trigger: { on: "place-order" }, handler: async () => {} });
       r.job({ name: "on-query", trigger: { on: "order-report" }, handler: async () => {} });
     });

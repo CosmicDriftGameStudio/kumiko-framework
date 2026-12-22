@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 
 const taskEntity = createEntity({
   name: "task",
@@ -82,12 +83,7 @@ describe("duplicate handler names inside one feature", () => {
     expect(() =>
       defineFeature("dup-crud", (r) => {
         r.crud(taskEntity, crudAccess);
-        r.queryHandler({
-          name: "task:detail",
-          schema: z.object({}),
-          handler: async () => null,
-          access,
-        });
+        r.queryHandler(stubQuery("task:detail", { access, result: null }));
       }),
     ).toThrow(
       /Feature "dup-crud" registers the query handler "task:detail" twice\. r\.crud\(\) for "task" already registers that name; use a distinct name or drop the "detail" verb from r\.crud\./,
@@ -98,12 +94,7 @@ describe("duplicate handler names inside one feature", () => {
     expect(() =>
       defineFeature("dup-crud-after", (r) => {
         r.entity(taskEntity);
-        r.writeHandler({
-          name: "task:create",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true, data: {} }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("task:create", { access: { roles: ["Admin"] } }));
         r.crud(taskEntity, crudAccess);
       }),
     ).toThrow(/registers the write handler "task:create" twice/);

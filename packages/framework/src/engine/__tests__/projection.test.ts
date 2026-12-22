@@ -3,8 +3,8 @@ import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection"
 import { integer, type SchemaTable, table, uuid } from "../../db/dialect.ts";
 
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 // Throwaway Drizzle table reused across these tests. The runtime-behaviour of
 // the projection itself (apply, TX semantics) is covered by the MietNomade
@@ -16,11 +16,7 @@ const testTable = table("test_projection", {
 }) as unknown as SchemaTable;
 
 function exampleEntity(name = "unit") {
-  return createEntity({
-    name: "unit",
-    table: name,
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-  });
+  return textEntity("unit", ["name"], name);
 }
 
 function exampleProjection(overrides: Partial<ProjectionDefinition> = {}): ProjectionDefinition {

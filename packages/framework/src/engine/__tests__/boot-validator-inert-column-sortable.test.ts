@@ -1,23 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, stubQuery, validateBoot } from "./boot-fixtures.ts";
 
 describe("validateBoot — column sortable only applies to relatedList columns", () => {
   test("projectionList column with sortable → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "products",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("products"));
       r.screen({
         id: "product-projection",
         type: "projectionList",
@@ -38,13 +27,11 @@ describe("validateBoot — column sortable only applies to relatedList columns",
           },
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: [{ field: "name", sortable: true }],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("product-list", "product", [{ field: "name", sortable: true }], {
+          defaultSort: { field: "name", dir: "asc" },
+        }),
+      );
     });
     expect(() => validateBoot([feature])).toThrow(/entity field instead/);
   });

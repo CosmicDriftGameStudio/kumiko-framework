@@ -1,30 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubQuery, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
 function mediaFeature(downloadQuery: string) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "media:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-    });
-    r.queryHandler({
-      name: "media:download",
-      schema: z.object({ ids: z.array(z.string()) }),
-      handler: async () => ({ fileName: "a.mp4", url: "https://files.example/a.mp4" }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(stubQuery("media:list", { access: OPEN_TO_ALL }));
+    r.queryHandler(
+      stubQuery("media:download", {
+        schema: z.object({ ids: z.array(z.string()) }),
+        access: OPEN_TO_ALL,
+        result: { fileName: "a.mp4", url: "https://files.example/a.mp4" },
+      }),
+    );
     r.screen({
       id: "media",
       type: "projectionList",
@@ -37,18 +27,14 @@ function mediaFeature(downloadQuery: string) {
 
 function entityListFeature(rowAction: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "item",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("item", ["name"]));
+    r.queryHandler(
+      stubQuery("item:download", {
+        schema: z.object({ ids: z.array(z.string()) }),
+        access: OPEN_TO_ALL,
+        result: { fileName: "a.mp4", url: "https://files.example/a.mp4" },
       }),
     );
-    r.queryHandler({
-      name: "item:download",
-      schema: z.object({ ids: z.array(z.string()) }),
-      handler: async () => ({ fileName: "a.mp4", url: "https://files.example/a.mp4" }),
-      access: OPEN_TO_ALL,
-    });
     r.screen({
       id: "item-list",
       type: "entityList",

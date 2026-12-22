@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
+import { editScreen, stubQuery, stubWrite, textEntity, validateBoot } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // projectionDetail screens can declare header `actions`, reusing
 // RowAction (the displayed record stands in for the row). `rowClick` has no
@@ -74,18 +68,8 @@ describe("validateBoot projectionDetail actions", () => {
 
   test("valid navigate + writeHandler actions boot cleanly", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
+      r.writeHandler(stubWrite("archive", { schema: z.object({ id: z.string() }) }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -125,12 +109,7 @@ describe("validateBoot projectionDetail actions", () => {
   test("navigate action with params targeting an entityEdit of the SAME entity (via detailFor) throws — params are a no-op on an update target (review finding 3b)", () => {
     const feature = defineFeature("app", (r) => {
       registerStubQueryHandler(r, "rent:detail");
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("rent", ["name"]));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -147,12 +126,7 @@ describe("validateBoot projectionDetail actions", () => {
           },
         ],
       });
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
+      r.screen(editScreen("rent-edit", "rent", ["name"]));
     });
     expect(() => validateBoot([feature])).toThrow(
       /rowAction "edit" sets params on navigate-target "rent-edit" which resolves to UPDATE mode \(same entity "rent" auto-fills row\["id"\]\)/,
@@ -220,12 +194,7 @@ describe("validateBoot projectionDetail field actions", () => {
 
   test("a field action on an actionForm field is rejected", () => {
     const feature = defineFeature("app", (r) => {
-      r.writeHandler({
-        name: "rent:note",
-        schema: z.object({ note: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("rent:note", { schema: z.object({ note: z.string() }) }));
       r.screen({
         id: "rent-note",
         type: "actionForm",

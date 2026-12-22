@@ -4,6 +4,7 @@ import type {
   ListColumnSpec,
   RowAction,
 } from "@cosmicdrift/kumiko-types/screen";
+import { textEntity } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEntity,
@@ -238,12 +239,7 @@ function relatedListWarnings(
 ): readonly BootWarning[] {
   const detailFeature = defineFeature("offers", (r) => {
     r.entity(offerEntity);
-    r.entity(
-      createEntity({
-        name: "job",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("job", ["name"]));
     const quotes: EditRelatedListSection = {
       id: "quotes",
       kind: "relatedList",

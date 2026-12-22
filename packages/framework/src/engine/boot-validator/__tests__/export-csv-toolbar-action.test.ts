@@ -1,45 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { listScreen, stubQuery, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const toolbarActions = (query: string) =>
   [{ kind: "exportCsv", id: "export", label: "actions.export", query }] as const;
 
 function makeFeature(screenType: "entityList" | "projectionList", query: string) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.queryHandler(
+      stubQuery("product:export", {
+        access: { roles: ["Admin"] },
+        result: { fileName: "p.csv", csv: "" },
       }),
     );
-    r.queryHandler({
-      name: "product:export",
-      schema: z.object({}),
-      handler: async () => ({ fileName: "p.csv", csv: "" }),
-      access: { roles: ["Admin"] },
-    });
-    r.queryHandler({
-      name: "product:rows",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: { roles: ["Admin"] },
-    });
+    r.queryHandler(stubQuery("product:rows", { access: { roles: ["Admin"] } }));
     if (screenType === "entityList") {
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: toolbarActions(query),
-      });
+      r.screen(
+        listScreen("product-list", "product", ["name"], { toolbarActions: toolbarActions(query) }),
+      );
     } else {
       r.screen({
         id: "product-list",

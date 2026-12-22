@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -21,12 +22,7 @@ const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-
 function screensFeature(screens: readonly Record<string, unknown>[]) {
   return defineFeature("shop", (r) => {
     for (const name of ["order:now", "order:detail"]) {
-      r.queryHandler({
-        name,
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: OPEN_TO_ALL,
-      });
+      r.queryHandler(stubQuery(name, { access: OPEN_TO_ALL, result: { rows: [] } }));
     }
     for (const screen of screens) r.screen(screen as never);
   });
@@ -558,12 +554,7 @@ describe("list and detail narrow rules", () => {
 
     test("a popup onto a projectionDetail of another feature is rejected", () => {
       const other = defineFeature("other", (r) => {
-        r.queryHandler({
-          name: "order:detail",
-          schema: z.object({}),
-          handler: async () => ({ rows: [] }),
-          access: OPEN_TO_ALL,
-        });
+        r.queryHandler(stubQuery("order:detail", { access: OPEN_TO_ALL, result: { rows: [] } }));
         r.screen({
           id: "x-detail",
           type: "projectionDetail",

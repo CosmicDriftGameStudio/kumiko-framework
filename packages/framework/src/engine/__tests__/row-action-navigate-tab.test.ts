@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 function buildFeature(options: {
   readonly detailTabs: boolean;
@@ -16,18 +9,8 @@ function buildFeature(options: {
   readonly via: "entityEditSection" | "entityListRowAction";
 }) {
   return defineFeature("app", (r) => {
-    r.entity(
-      createEntity({
-        name: "vehicle",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.queryHandler({
-      name: "vehicle:detail",
-      schema: z.object({}),
-      handler: async () => ({ name: "x" }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.entity(textEntity("vehicle", ["name"]));
+    r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
     r.screen({
       id: "vehicle-detail",
       type: "projectionDetail",
@@ -78,13 +61,7 @@ function buildFeature(options: {
         },
       });
     } else {
-      r.screen({
-        id: "vehicle-list",
-        type: "entityList",
-        entity: "vehicle",
-        columns: ["name"],
-        rowActions: [navigateAction],
-      });
+      r.screen(listScreen("vehicle-list", "vehicle", ["name"], { rowActions: [navigateAction] }));
     }
   });
 }

@@ -4,6 +4,7 @@ import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import { stubWrite, textEntity } from "./boot-fixtures.ts";
 
 const carEntity = createEntity({
   name: "car",
@@ -15,11 +16,7 @@ const carEntity = createEntity({
   },
 });
 
-const plainEntity = createEntity({
-  name: "plain",
-  table: "exclude_registry_plain",
-  fields: { label: createTextField({ personal: false, reason: "test_fixture" }) },
-});
+const plainEntity = textEntity("plain", ["label"], "exclude_registry_plain");
 
 const feature = defineFeature("exclude-registry", (r) => {
   r.crud(carEntity, {
@@ -103,12 +100,9 @@ describe("buildAppSchema projects handler excludedFields onto actionForm screens
       excludedFields: ["type"],
       handler: async () => ({ isSuccess: true as const, data: {} }),
     });
-    r.writeHandler({
-      name: "plain",
-      schema: z.object({ label: z.string() }),
-      access: { roles: ["User"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
+    r.writeHandler(
+      stubWrite("plain", { schema: z.object({ label: z.string() }), access: { roles: ["User"] } }),
+    );
     const fields = { label: createTextField({ personal: false, reason: "test_fixture" }) };
     r.screen({
       id: "excluded-form",

@@ -13,6 +13,7 @@ import {
   createNumberField,
   createTextField,
 } from "../factories.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
 const text = () => createTextField({ personal: false, reason: "test_fixture" });
 
@@ -355,13 +356,11 @@ describe("entityList defaultSort over derived fields", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name", "shown", "plain"],
-        defaultSort: { field, dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name", "shown", "plain"], {
+          defaultSort: { field, dir: "asc" },
+        }),
+      );
       r.translations({
         keys: {
           "screen:item-list.title": { de: "Liste", en: "List" },

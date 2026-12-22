@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
@@ -36,18 +31,15 @@ function footerDrawerFeature(fixture: FooterDrawerFixture) {
   return defineFeature("shop", (r) => {
     registerStubQueryHandler(r, "order-detail");
     registerStubQueryHandler(r, "note-detail");
-    r.writeHandler({
-      name: "save",
-      schema: z.object({ id: z.string(), memo: z.string().optional() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN,
-    });
-    r.writeHandler({
-      name: "add-note",
-      schema: z.object({ memo: z.string().optional() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN,
-    });
+    r.writeHandler(
+      stubWrite("save", {
+        schema: z.object({ id: z.string(), memo: z.string().optional() }),
+        access: OPEN,
+      }),
+    );
+    r.writeHandler(
+      stubWrite("add-note", { schema: z.object({ memo: z.string().optional() }), access: OPEN }),
+    );
     r.screen({
       id: "order-detail",
       type: "projectionDetail",

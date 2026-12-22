@@ -1,34 +1,29 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { editScreen, stubWrite, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 function rentEntity() {
-  return createEntity({
-    name: "rent",
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-  });
+  return textEntity("rent", ["name"]);
 }
 
 describe("validateBoot — entityEdit actions", () => {
   test("navigate action with rowClick: true throws", () => {
     const feature = defineFeature("app", (r) => {
       r.entity(rentEntity());
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-        actions: [
-          { kind: "navigate", id: "back", label: "actions.back", screen: "other", rowClick: true },
-        ],
-      });
+      r.screen(
+        editScreen("rent-edit", "rent", ["name"], {
+          actions: [
+            {
+              kind: "navigate",
+              id: "back",
+              label: "actions.back",
+              screen: "other",
+              rowClick: true,
+            },
+          ],
+        }),
+      );
       r.screen({ id: "other", type: "custom", renderer: { react: "stub" } });
     });
     expect(() => validateBoot([feature])).toThrow(/action "back" sets rowClick: true/);
@@ -37,20 +32,18 @@ describe("validateBoot — entityEdit actions", () => {
   test("writeHandler action referencing an unregistered handler throws", () => {
     const feature = defineFeature("app", (r) => {
       r.entity(rentEntity());
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-        actions: [
-          {
-            kind: "writeHandler",
-            id: "archive",
-            label: "actions.archive",
-            handler: "app:write:ghost",
-          },
-        ],
-      });
+      r.screen(
+        editScreen("rent-edit", "rent", ["name"], {
+          actions: [
+            {
+              kind: "writeHandler",
+              id: "archive",
+              label: "actions.archive",
+              handler: "app:write:ghost",
+            },
+          ],
+        }),
+      );
     });
     expect(() => validateBoot([feature])).toThrow(/ghost/);
   });
@@ -58,27 +51,20 @@ describe("validateBoot — entityEdit actions", () => {
   test("valid navigate + writeHandler actions boot cleanly", () => {
     const feature = defineFeature("app", (r) => {
       r.entity(rentEntity());
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-        actions: [
-          { kind: "navigate", id: "back", label: "actions.back", screen: "other" },
-          {
-            kind: "writeHandler",
-            id: "archive",
-            label: "actions.archive",
-            handler: "app:write:archive",
-          },
-        ],
-      });
+      r.writeHandler(stubWrite("archive", { schema: z.object({ id: z.string() }) }));
+      r.screen(
+        editScreen("rent-edit", "rent", ["name"], {
+          actions: [
+            { kind: "navigate", id: "back", label: "actions.back", screen: "other" },
+            {
+              kind: "writeHandler",
+              id: "archive",
+              label: "actions.archive",
+              handler: "app:write:archive",
+            },
+          ],
+        }),
+      );
       r.screen({ id: "other", type: "custom", renderer: { react: "stub" } });
     });
     expect(() => validateBoot([feature])).not.toThrow();

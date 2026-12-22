@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
+import { stubQuery, stubWrite, textEntity, validateBoot } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // Akten-Layout: projectionDetail `layout.mode: "tabs"` + `header`/`metrics`.
 describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
@@ -110,12 +104,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
   // required field on an unopened tab surfaces instead of blocking silently.
   test("mode: tabs on entityEdit boots", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("rent", ["name"]));
       r.screen({
         id: "rent-edit",
         type: "entityEdit",
@@ -134,12 +123,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
 
   test("mode: tabs on entityEdit enforces the same per-tab id as projectionDetail", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("rent", ["name"]));
       r.screen({
         id: "rent-edit",
         type: "entityEdit",
@@ -160,12 +144,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
 
   test("mode: tabs on entityEdit with a single section throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("rent", ["name"]));
       r.screen({
         id: "rent-edit",
         type: "entityEdit",
@@ -183,12 +162,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
   // required field on a hidden tab would still block their submit in silence.
   test("mode: tabs on actionForm still throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({ reason: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("archive", { schema: z.object({ reason: z.string() }) }));
       r.screen({
         id: "rent-action",
         type: "actionForm",
@@ -210,12 +184,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
 
   test("metric with its own label needs no fieldLabels entry", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -265,12 +234,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
 
   test("metric navigate.tab with no screen/entity — a known section id boots cleanly", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -290,12 +254,7 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
 
   test("valid tabs + header + metrics declaration boots cleanly", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -322,18 +281,8 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
 describe("header action showOnTabs", () => {
   function screenWith(showOnTabs: readonly string[], mode: "tabs" | undefined = "tabs") {
     return defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
+      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -378,12 +327,7 @@ describe("metric and summary showOnTabs", () => {
     mode: "tabs" | "none" = "tabs",
   ) {
     return defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",

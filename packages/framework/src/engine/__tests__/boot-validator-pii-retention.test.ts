@@ -22,7 +22,6 @@ import type {
 // An allowPlaintext marker suppresses heuristic warnings.
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import * as z from "zod";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import {
@@ -43,6 +42,7 @@ import {
   createTimestampField,
   createTzField,
 } from "../factories.ts";
+import { stubQuery, textEntity } from "./boot-fixtures.ts";
 import { plaintextText } from "./plaintext-fields.ts";
 
 // The new personal/find union can no longer express some flag combinations
@@ -59,12 +59,7 @@ const rawLongTextField = <T>(f: T) => f as unknown as EntityLongTextFieldDef;
 // otherwise the validator reports "no list-query-handler is registered there".
 // biome-ignore lint/suspicious/noExplicitAny: The registrar type is generic, so any is sufficient here.
 function stubListHandler(r: any, entityName: string): void {
-  r.queryHandler({
-    name: `${entityName}:list`,
-    schema: z.object({}),
-    handler: async () => ({ rows: [], nextCursor: null }) as never,
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
+  r.queryHandler(stubQuery(`${entityName}:list`));
 }
 
 describe("validateBoot — PII annotations", () => {
@@ -535,17 +530,7 @@ describe("validateBoot — PII annotations", () => {
 
   test("allowPlaintext marker silences PII-name heuristic warning", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "company",
-          fields: {
-            name: createTextField({
-              personal: false,
-              reason: "is_business_data",
-            }),
-          },
-        }),
-      );
+      r.entity(textEntity("company", ["name"]));
     });
     validateBoot([feature]);
     const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>

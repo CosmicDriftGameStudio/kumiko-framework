@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createSelectField, createTextField } from "../../factories.ts";
@@ -114,12 +114,7 @@ describe("pageHelp boot rules", () => {
     function casesFeature(pageHelp: Record<string, unknown>) {
       return defineFeature("cases", (r) => {
         for (const name of ["case-detail", "doc-list"]) {
-          r.queryHandler({
-            name,
-            schema: z.object({}),
-            handler: async () => [],
-            access: { roles: ["Admin"] },
-          });
+          r.queryHandler(stubQuery(name, { access: { roles: ["Admin"] }, result: [] }));
         }
         r.screen({
           id: "case-detail",
@@ -180,12 +175,7 @@ describe("pageHelp boot rules", () => {
       readonly relatedPageHelp?: Record<string, unknown>;
     }) {
       return defineFeature("docs", (r) => {
-        r.queryHandler({
-          name: "doc-detail",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(stubQuery("doc-detail", { access: { roles: ["Admin"] }, result: [] }));
         r.screen({
           id: "doc-detail",
           type: "projectionDetail",
@@ -238,12 +228,7 @@ describe("pageHelp boot rules", () => {
           fields: { title: createTextField({ ...PII, sortable: true }) },
         }),
       );
-      r.queryHandler({
-        name: "related",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-      });
+      r.queryHandler(stubQuery("related", { access: { roles: ["Admin"] }, result: [] }));
       r.screen({
         id: "doc-edit",
         type: "entityEdit",

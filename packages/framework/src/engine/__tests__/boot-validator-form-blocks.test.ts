@@ -4,6 +4,7 @@ import * as z from "zod";
 import { BootValidationError } from "../boot-validator/boot-rule.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
+import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 
 type Feature = Parameters<typeof validateBoot>[0][number];
 
@@ -29,18 +30,8 @@ function actionFormFeature(opts: {
   readonly preview?: Record<string, unknown>;
 }): Feature {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "draft",
-      schema: z.object({}),
-      handler: async () => ({}),
-      access: ACCESS,
-    });
-    r.writeHandler({
-      name: "approve",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: null }),
-      access: ACCESS,
-    });
+    r.queryHandler(stubQuery("draft", { access: ACCESS, result: {} }));
+    r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
     r.screen({
       id: "approve-form",
       type: "actionForm",
@@ -250,12 +241,7 @@ describe("validateBoot — form blocks (aiAssist, valueChips, fieldDescriptions)
 
 function listFeature(column: Record<string, unknown>): Feature {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: ACCESS,
-    });
+    r.queryHandler(stubQuery("order:list", { access: ACCESS }));
     r.screen({
       id: "order-list",
       type: "projectionList",
@@ -268,18 +254,8 @@ function listFeature(column: Record<string, unknown>): Feature {
 
 function detailWithPhotoGrid(photoGrid: Record<string, string>): Feature {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:detail",
-      schema: z.object({}),
-      handler: async () => ({}),
-      access: ACCESS,
-    });
-    r.queryHandler({
-      name: "order:photos",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: ACCESS,
-    });
+    r.queryHandler(stubQuery("order:detail", { access: ACCESS, result: {} }));
+    r.queryHandler(stubQuery("order:photos", { access: ACCESS }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -367,12 +343,7 @@ function detailWithSections(
       handler: async () => ({ note: "n", state: "open" }),
       access: ACCESS,
     });
-    r.queryHandler({
-      name: "order:stock",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: ACCESS,
-    });
+    r.queryHandler(stubQuery("order:stock", { access: ACCESS }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -558,12 +529,7 @@ describe("validateBoot — projectionDetail composite tabs, section visibleWhen,
     expect(
       bootRuleIds(
         defineFeature("shop", (r) => {
-          r.writeHandler({
-            name: "approve",
-            schema: z.object({}),
-            handler: async () => ({ isSuccess: true as const, data: null }),
-            access: ACCESS,
-          });
+          r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
           r.screen({
             id: "approve-form",
             type: "actionForm",
@@ -586,12 +552,7 @@ describe("validateBoot — actionForm fieldBadges and aiAssist.contextFields", (
   test("fieldBadges naming a field of the form passes, a ghost fails", () => {
     const withBadge = (field: string): Feature =>
       defineFeature("shop", (r) => {
-        r.writeHandler({
-          name: "approve",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: ACCESS,
-        });
+        r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
         r.screen({
           id: "approve-form",
           type: "actionForm",
@@ -633,12 +594,7 @@ describe("validateBoot — actionForm summary.paramsFromLoad", () => {
         handler: async () => ({ buyerName: "x" }),
         access: ACCESS,
       });
-      r.writeHandler({
-        name: "approve",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: ACCESS,
-      });
+      r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
       r.screen({
         id: "approve-form",
         type: "actionForm",
@@ -719,12 +675,7 @@ describe("validateBoot — projectionDetail chart section", () => {
     expect(
       bootRuleIds(
         defineFeature("shop", (r) => {
-          r.writeHandler({
-            name: "approve",
-            schema: z.object({}),
-            handler: async () => ({ isSuccess: true as const, data: null }),
-            access: ACCESS,
-          });
+          r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
           r.screen({
             id: "approve-form",
             type: "actionForm",

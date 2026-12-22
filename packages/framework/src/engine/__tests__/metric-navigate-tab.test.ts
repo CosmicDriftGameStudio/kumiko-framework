@@ -1,23 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
   test("metric navigate.screen + valid tab boots cleanly", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -30,12 +18,7 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
           ],
         },
       });
-      r.queryHandler({
-        name: "fleet:summary",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("fleet:summary", { result: { name: "x" } }));
       r.screen({
         id: "fleet-summary",
         type: "projectionDetail",
@@ -55,12 +38,7 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
 
   test("metric navigate.screen + unknown tab throws with the metric field name", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -73,12 +51,7 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
           ],
         },
       });
-      r.queryHandler({
-        name: "fleet:summary",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("fleet:summary", { result: { name: "x" } }));
       r.screen({
         id: "fleet-summary",
         type: "projectionDetail",
@@ -100,18 +73,8 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
 
   test("metric navigate.entity + entityId + unknown tab throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "vehicle",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("vehicle", ["name"]));
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -125,12 +88,7 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
           ],
         },
       });
-      r.queryHandler({
-        name: "fleet:summary",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("fleet:summary", { result: { name: "x" } }));
       r.screen({
         id: "fleet-summary",
         type: "projectionDetail",
@@ -152,24 +110,14 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
 
   test("metric navigate.screen targeting a non-tabs projectionDetail throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
         query: "app:query:vehicle:detail",
         layout: { sections: [{ title: "Overview", fields: ["name"] }] },
       });
-      r.queryHandler({
-        name: "fleet:summary",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("fleet:summary", { result: { name: "x" } }));
       r.screen({
         id: "fleet-summary",
         type: "projectionDetail",
@@ -192,19 +140,8 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
   describe("metric navigate without tab", () => {
     function featureWithMetricNavigate(navigate: Record<string, string>) {
       return defineFeature("app", (r) => {
-        r.entity(
-          createEntity({
-            name: "vehicle",
-            table: "Vehicles",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.queryHandler({
-          name: "vehicle:detail",
-          schema: z.object({}),
-          handler: async () => ({ name: "x" }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.entity(textEntity("vehicle", ["name"], "Vehicles"));
+        r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
         r.screen({
           id: "vehicle-detail",
           type: "projectionDetail",
@@ -212,12 +149,7 @@ describe("validateBoot — MetricNavigate.tab (cross-screen)", () => {
           query: "app:query:vehicle:detail",
           layout: { sections: [{ title: "Main", fields: ["name"] }] },
         });
-        r.queryHandler({
-          name: "fleet:summary",
-          schema: z.object({}),
-          handler: async () => ({ name: "x", vehicleId: "1" }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(stubQuery("fleet:summary", { result: { name: "x", vehicleId: "1" } }));
         r.screen({
           id: "fleet-summary",
           type: "projectionDetail",

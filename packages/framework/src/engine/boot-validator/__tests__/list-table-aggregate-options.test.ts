@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubQuery, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEntity,
@@ -13,10 +11,6 @@ import {
   createTextField,
 } from "../../factories.ts";
 import { validateEntityListAggregateOptions } from "../entity-list-aggregate-options.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const LIST_QUERY = "shop:query:order:list";
@@ -59,12 +53,7 @@ function featureWith(kind: ScreenKind, options: ScreenOptions) {
       write: { access: { roles: ["Admin"] } },
       read: { access: OPEN_TO_ALL },
     });
-    r.queryHandler({
-      name: "order:rows",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(stubQuery("order:rows", { access: OPEN_TO_ALL }));
     const tableBlock = table === undefined ? {} : { table };
     const relatedList = {
       kind: "relatedList",

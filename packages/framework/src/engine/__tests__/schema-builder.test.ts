@@ -20,6 +20,7 @@ import {
 import { handlerFieldReference } from "../handler-field-references.ts";
 import { buildInsertSchema, buildUpdateSchema } from "../schema-builder.ts";
 import type { FieldDefinition } from "../types/fields.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 type SchemaCase = {
   readonly name: string;
@@ -1211,11 +1212,7 @@ describe("text minLength", () => {
 });
 
 describe("buildInsertSchema caller id", () => {
-  const entity = createEntity({
-    name: "entity",
-    table: "Test",
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-  });
+  const entity = textEntity("entity", ["name"], "Test");
   const id = "5f0c7a4e-8a1b-4c55-9d3e-1a2b3c4d5e6f";
 
   test("strips an unknown id by default", () => {

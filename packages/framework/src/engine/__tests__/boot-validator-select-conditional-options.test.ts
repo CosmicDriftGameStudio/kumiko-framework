@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { SelectFieldDef } from "@cosmicdrift/kumiko-types/fields";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 const heartbeatOnly = (options: readonly string[]) => ({
   options,
@@ -117,12 +112,12 @@ describe("validateBoot — conditionalOptions outside entity fields", () => {
 
   test("a screen form select field throws", () => {
     const feature = defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "restock",
-        schema: { _type: "stub" } as never,
-        handler: async () => ({ isSuccess: true, data: {} }) as never,
-        access: { openToAll: { reason: "test handler" } },
-      });
+      r.writeHandler(
+        stubWrite("restock", {
+          schema: { _type: "stub" } as never,
+          access: { openToAll: { reason: "test handler" } },
+        }),
+      );
       r.screen({
         id: "restock-form",
         type: "actionForm",

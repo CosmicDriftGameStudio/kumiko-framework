@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { validateBoot } from "../index.ts";
 
@@ -58,12 +59,13 @@ describe("validateBoot — handler field references meta", () => {
           },
         },
       });
-      r.queryHandler({
-        name: "find",
-        schema: z.object({ vehicleId: z.string().meta({ references: "vehicle" }) }),
-        handler: async () => ({}),
-        access: OPEN_ACCESS,
-      });
+      r.queryHandler(
+        stubQuery("find", {
+          schema: z.object({ vehicleId: z.string().meta({ references: "vehicle" }) }),
+          access: OPEN_ACCESS,
+          result: {},
+        }),
+      );
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });

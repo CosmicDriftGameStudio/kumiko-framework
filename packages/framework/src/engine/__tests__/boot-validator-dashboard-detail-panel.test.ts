@@ -3,6 +3,7 @@ import * as z from "zod";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import type { DashboardScreenDefinition } from "../types/screen.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 
 const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
@@ -11,18 +12,14 @@ function featureEmbeddingDetail(
   panel: { readonly screen: string; readonly fallback?: string },
 ) {
   return defineFeature("demo", (r) => {
-    r.queryHandler({
-      name: "site:detail",
-      schema: z.object({ id: z.string() }),
-      handler: async () => ({ name: "Main" }),
-      access: OPEN_ACCESS,
-    });
-    r.queryHandler({
-      name: "site:status",
-      schema: z.object({}),
-      handler: async () => ({ enabled: true }),
-      access: OPEN_ACCESS,
-    });
+    r.queryHandler(
+      stubQuery("site:detail", {
+        schema: z.object({ id: z.string() }),
+        access: OPEN_ACCESS,
+        result: { name: "Main" },
+      }),
+    );
+    r.queryHandler(stubQuery("site:status", { access: OPEN_ACCESS, result: { enabled: true } }));
     r.screen({
       id: "site-detail",
       type: "projectionDetail",

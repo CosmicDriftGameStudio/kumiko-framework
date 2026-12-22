@@ -1,23 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
 const targetFeature = defineFeature("fleet", (r) => {
-  r.queryHandler({
-    name: "vehicle:detail",
-    schema: z.object({}),
-    handler: async () => ({ name: "x" }),
-    access: OPEN_ACCESS,
-  });
+  r.queryHandler(stubQuery("vehicle:detail", { access: OPEN_ACCESS, result: { name: "x" } }));
   r.screen({
     id: "vehicle-detail",
     type: "projectionDetail",
@@ -34,12 +22,7 @@ const targetFeature = defineFeature("fleet", (r) => {
 
 function metricFeature(navigate: { screen: string; tab?: string }) {
   return defineFeature("dash", (r) => {
-    r.queryHandler({
-      name: "summary",
-      schema: z.object({}),
-      handler: async () => ({ name: "x" }),
-      access: OPEN_ACCESS,
-    });
+    r.queryHandler(stubQuery("summary", { access: OPEN_ACCESS, result: { name: "x" } }));
     r.screen({
       id: "summary",
       type: "projectionDetail",
@@ -52,19 +35,12 @@ function metricFeature(navigate: { screen: string; tab?: string }) {
 
 function toolbarFeature(screen: string) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        toolbarActions: [{ kind: "navigate", id: "go", label: "shop.go", screen }],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      toolbarActions: [{ kind: "navigate", id: "go", label: "shop.go", screen }],
-    });
   });
 }
 
