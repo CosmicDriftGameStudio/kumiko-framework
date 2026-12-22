@@ -34,6 +34,7 @@ export {
   MY_DEVICES_SCREEN_ID,
   NOTIFICATION_SETTINGS_SCREEN_ID,
   NotificationHomeNotice,
+  QuietHoursGroup,
   useNotificationsHint,
 } from "./notifications/index.tsx";
 export {

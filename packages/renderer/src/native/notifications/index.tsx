@@ -45,3 +45,4 @@ export { useNotificationsHint } from "./account-hint.ts";
 export { AppNameContext } from "./app-name.tsx";
 export { NotificationHomeNotice } from "./home-notice.tsx";
 export { MY_DEVICES_SCREEN_ID, NOTIFICATION_SETTINGS_SCREEN_ID } from "./model.ts";
+export { QuietHoursGroup } from "./quiet-hours-group.tsx";
