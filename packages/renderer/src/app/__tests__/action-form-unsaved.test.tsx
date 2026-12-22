@@ -9,7 +9,7 @@ import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type FormProps, type InputProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { ActionFormBody } from "../action-form-body.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { NavProvider } from "../nav.tsx";
@@ -76,16 +76,7 @@ describe("action form unsaved input", () => {
             batch: async () => ({ isSuccess: true, results: [] }),
           })}
         >
-          <NavProvider
-            value={{
-              route: { screenId: "status:incident-open" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
+          <NavProvider value={createStubNav({ route: { screenId: "status:incident-open" } })}>
             <PrimitivesProvider value={primitives}>
               <ActionFormBody schema={schema} screen={screen} />
             </PrimitivesProvider>

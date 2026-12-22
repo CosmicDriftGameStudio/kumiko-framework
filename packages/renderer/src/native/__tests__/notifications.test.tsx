@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { SettingsChannelState } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactElement, useState } from "react";
-import type { NavApi, NavTarget } from "../../app/nav.tsx";
+import type { NavTarget } from "../../app/nav.tsx";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { NavProvider } from "../../index.ts";
-import { createMockDispatcher } from "../../testing.ts";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
 import { cleanup, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -129,16 +129,12 @@ function mount(
     readonly sendsInMs?: number;
   } = {},
 ): void {
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       options.navigations?.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
     searchParams: options.searchParams ?? {},
-    setSearchParams: () => {},
-  };
+  });
   const dispatcher = createMockDispatcher({
     query: (type) => {
       if (type === "channel-push:query:my-devices") {

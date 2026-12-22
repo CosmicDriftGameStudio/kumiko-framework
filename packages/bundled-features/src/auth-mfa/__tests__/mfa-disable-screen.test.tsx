@@ -16,7 +16,7 @@ import {
   TokensProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { Dispatcher, DispatcherError } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AUTH_MFA_FEATURE_I18N } from "../i18n.ts";
@@ -72,14 +72,7 @@ describe("auth-mfa disable screen", () => {
             <LiveEventsProvider value={stubLiveEvents}>
               <DispatcherProvider dispatcher={makeDispatcher(writes)}>
                 <NavProvider
-                  value={{
-                    route: { screenId: SCREEN_QN },
-                    navigate: () => {},
-                    replace: () => {},
-                    hrefFor: () => "#",
-                    searchParams: {},
-                    setSearchParams: () => {},
-                  }}
+                  value={createStubNav({ route: { screenId: SCREEN_QN }, hrefFor: () => "#" })}
                 >
                   <KumikoScreen schema={schema} qn={SCREEN_QN} />
                 </NavProvider>

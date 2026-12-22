@@ -18,6 +18,7 @@ import {
   LocaleProvider,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -133,14 +134,7 @@ function renderList(
     return { isSuccess: true, data: {} };
   });
   const setSearchParams = mock<NavApi["setSearchParams"]>(() => {});
-  const nav: NavApi = {
-    route: { screenId: "offers:screen:offer-list" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams,
-  };
+  const nav = createStubNav({ route: { screenId: "offers:screen:offer-list" }, setSearchParams });
   const screenTree = (
     <NavProvider value={nav}>
       <DispatcherProvider dispatcher={createMockDispatcher({ query, write })}>
@@ -685,14 +679,7 @@ describe("entityList row click opens the projectionDetail in a drawer", () => {
         : { isSuccess: true, data: { rows: [{ id: "o1", title: "Offer 1" }], nextCursor: null } };
     };
     const navigate = mock<NavApi["navigate"]>(() => {});
-    const nav: NavApi = {
-      route: { screenId: "offers:screen:offer-entity-list" },
-      navigate,
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ route: { screenId: "offers:screen:offer-entity-list" }, navigate });
     render(
       <NavProvider value={nav}>
         <DispatcherProvider dispatcher={createMockDispatcher({ query })}>

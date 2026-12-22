@@ -19,7 +19,7 @@ import {
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { Dispatcher, DispatcherError } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -88,16 +88,13 @@ describe("mail-account-edit screen", () => {
             <LiveEventsProvider value={stubLiveEvents}>
               <DispatcherProvider dispatcher={makeDispatcher(writes)}>
                 <NavProvider
-                  value={{
+                  value={createStubNav({
                     route: {
                       screenId: `${INBOUND_MAIL_FOUNDATION_FEATURE}:screen:mail-account-edit`,
                     },
-                    navigate: () => {},
-                    replace: () => {},
                     hrefFor: () => "#",
                     searchParams: { accountId: ACCOUNT_ID, displayName: "Team" },
-                    setSearchParams: () => {},
-                  }}
+                  })}
                 >
                   <UserRolesProvider roles={["TenantAdmin"]}>
                     <KumikoScreen

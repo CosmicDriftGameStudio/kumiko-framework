@@ -11,7 +11,7 @@ import type { EditRelatedListSectionViewModel } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { RelatedListSection } from "../related-list-section.tsx";
 
 const noop = () => {};
@@ -65,14 +65,12 @@ function renderSection(dropped: DroppedToolbarActionKind[]) {
           })}
         >
           <NavProvider
-            value={{
-              route: undefined,
+            value={createStubNav({
               navigate: noop,
               replace: noop,
               hrefFor: () => "#",
-              searchParams: {},
               setSearchParams: noop,
-            }}
+            })}
           >
             <DroppedToolbarActionContext value={(kind) => dropped.push(kind)}>
               <RelatedListSection

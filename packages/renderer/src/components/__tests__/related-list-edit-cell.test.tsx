@@ -7,14 +7,14 @@ import { act, fireEvent, render, screen as rtlScreen, waitFor } from "@testing-l
 import type { ComponentType, ReactNode } from "react";
 import { AppFeaturesProvider } from "../../app/app-features-context.tsx";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
-import { type NavApi, NavProvider } from "../../app/nav.tsx";
+import { NavProvider } from "../../app/nav.tsx";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { EditRelatedListSectionViewModel } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { mapServerError } from "../../live/error-mapping.ts";
 import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { RelatedListSection } from "../related-list-section.tsx";
 
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
@@ -27,14 +27,7 @@ const testBanner = ({
   readonly testId?: string;
 }): ReactNode => <div data-testid={testId}>{children}</div>;
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "#",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav({ hrefFor: () => "#" });
 
 // Draws the editor the section hands over as a native select, like the web table does.
 const editorTable: ComponentType<DataTableProps> = ({ rows, columns, cellEditor }) => (

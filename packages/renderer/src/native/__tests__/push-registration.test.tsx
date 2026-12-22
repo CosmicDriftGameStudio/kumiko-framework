@@ -3,8 +3,8 @@ import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-frame
 import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { UserRolesProvider } from "../../context/user-roles-context.tsx";
-import { DispatcherProvider, type FeatureSchema, type NavApi, NavProvider } from "../../index.ts";
-import { createMockDispatcher } from "../../testing.ts";
+import { DispatcherProvider, type FeatureSchema, NavProvider } from "../../index.ts";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
 import { cleanup, render, waitFor } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -342,14 +342,7 @@ function openerHarness(): {
   let listener: OpenedListener | undefined;
   let unsubscribed = false;
   const navigate = mock((_target: unknown) => {});
-  const nav: NavApi = {
-    route: undefined,
-    navigate,
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const nav = createStubNav({ navigate });
   const push = pushBinding({
     subscribeOpened: (next) => {
       listener = next;

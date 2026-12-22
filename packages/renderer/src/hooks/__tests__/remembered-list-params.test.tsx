@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
 import { type ReactNode, useCallback, useState } from "react";
-import { type NavApi, NavProvider } from "../../app/nav.tsx";
+import { NavProvider } from "../../app/nav.tsx";
 import { createMemoryListStateStore } from "../../components/list-state-store.tsx";
+import { createStubNav } from "../../testing.ts";
 import { useRememberedListParams } from "../use-remembered-list-params.ts";
 
 const known = { columnFields: ["name"], filterFields: ["status"] };
@@ -28,14 +29,7 @@ function renderRemembered(
         return next;
       });
     }, []);
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: params,
-      setSearchParams,
-    };
+    const nav = createStubNav({ searchParams: params, setSearchParams });
     return <NavProvider value={nav}>{children}</NavProvider>;
   }
   renderHook(

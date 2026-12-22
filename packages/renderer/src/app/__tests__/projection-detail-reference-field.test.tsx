@@ -14,10 +14,9 @@ import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { PrimitivesProvider, type TextProps } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 const SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000000";
@@ -135,14 +134,7 @@ function buildSchema(): FeatureSchema {
   } as FeatureSchema;
 }
 
-const staticNav: NavApi = {
-  route: { screenId: "sessions:screen:session-detail" },
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const staticNav = createStubNav({ route: { screenId: "sessions:screen:session-detail" } });
 
 function renderDetailScreen(): ReturnType<typeof render> {
   return render(

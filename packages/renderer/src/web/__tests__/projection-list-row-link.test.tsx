@@ -2,8 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import { AppFeaturesProvider, DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const listScreen: ProjectionListScreenDefinition = {
@@ -35,16 +36,11 @@ const rows = [
 
 function renderList(onRowClick?: (rowId: string) => void): unknown[] {
   const navigations: unknown[] = [];
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       navigations.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   render(
     <AppFeaturesProvider features={[schema]}>
       <NavProvider value={nav}>

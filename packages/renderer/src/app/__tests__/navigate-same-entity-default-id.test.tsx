@@ -24,7 +24,7 @@ import {
   type FormProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
@@ -149,16 +149,12 @@ const toOtherEntity: RowActionNavigate = {
 };
 
 function navApiFor(navigated: ScreenTarget[], screenId: string): NavApi {
-  return {
+  return createStubNav({
     route: { screenId },
     navigate: (target) => {
       if ("screenId" in target) navigated.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
 }
 
 function wrap(schema: FeatureSchema, navApi: NavApi, children: ReactNode): ReactNode {

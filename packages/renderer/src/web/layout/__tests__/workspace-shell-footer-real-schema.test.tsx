@@ -4,7 +4,8 @@ import {
   createRegistry,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { type AppSchema, type NavApi, NavProvider } from "../../../index.ts";
+import { type AppSchema, NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import { render, screen } from "../../__tests__/test-utils.tsx";
 import { WorkspaceShell } from "../workspace-shell.tsx";
 
@@ -37,14 +38,7 @@ describe("sidebar-footer workspace through the built schema", () => {
     expect(definition?.placement).toBe("sidebar-footer");
     expect(definition?.icon).toBe("settings");
 
-    const nav: NavApi = {
-      route: { workspaceId: "work", screenId: "home" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ route: { workspaceId: "work", screenId: "home" } });
     render(
       <NavProvider value={nav}>
         <WorkspaceShell

@@ -13,8 +13,9 @@ import {
 } from "../../context/page-visibility-context.tsx";
 import type { NavNode, QueryResult, Store } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { AppFeaturesProvider, DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import { AppFeaturesProvider, DispatcherProvider, NavProvider } from "../../index.ts";
 import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
+import { createStubNav } from "../../testing.ts";
 import {
   act,
   cleanup,
@@ -193,16 +194,11 @@ function startPage(
   menuNodes: readonly NavNode[] = nodes,
   createEntries?: readonly HomeCreateEntry[],
 ): ReactElement {
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       navigations.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   const app = { features: [feature] };
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -401,14 +397,7 @@ describe("HomeList create cap", () => {
       },
     });
     const specs: Specs = [];
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav();
     render(
       <LocaleProvider resolver={createStaticLocaleResolver()}>
         <LiveEventsProvider

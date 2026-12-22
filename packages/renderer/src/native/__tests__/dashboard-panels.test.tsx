@@ -8,7 +8,8 @@ import type { ReactElement, ReactNode } from "react";
 import { ExtensionSectionFallbackContext } from "../../app/extension-sections.tsx";
 import type { Dispatcher, DispatcherError } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import { DispatcherProvider, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -86,16 +87,11 @@ function inDashboard(
     readonly translate?: (key: string) => string;
   } = {},
 ): ReactElement {
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       options.navigations?.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   const screenDefinition: DashboardScreenDefinition = {
     id: "panels",
     type: "dashboard",

@@ -13,12 +13,12 @@ import {
   type LiveEventSubscriber,
   LiveEventsProvider,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   RenderList,
   TokensProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { defaultTokens } from "../tokens.ts";
 
@@ -41,14 +41,7 @@ const bundles = {
   de: { "campaigns:entity:post:field:kanal:option:coches.net": "coches.net (Spanien)" },
 };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 const liveEvents: LiveEventSubscriber = () => () => {};
 const tokens = {
   tokens: defaultTokens,

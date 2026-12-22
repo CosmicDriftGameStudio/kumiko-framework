@@ -7,8 +7,9 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
-import type { FeatureSchema, NavApi, NavTarget } from "../../index.ts";
+import type { FeatureSchema, NavTarget } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider, UserRolesProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { clickSubmitOnceEnabled, schema } from "./_kumiko-screen-helpers.tsx";
 import {
   fireEvent,
@@ -309,16 +310,12 @@ describe("KumikoScreen", () => {
         },
       );
       const navigateCalls: unknown[] = [];
-      const memoryNav = {
+      const memoryNav = createStubNav({
         route: { screenId: "task-list" },
         navigate: (target: NavTarget) => {
           navigateCalls.push(target);
         },
-        replace: () => undefined,
-        hrefFor: () => "",
-        searchParams: {},
-        setSearchParams: () => undefined,
-      };
+      });
       const user = userEvent.setup();
       render(
         <NavProvider value={memoryNav}>
@@ -398,14 +395,10 @@ describe("KumikoScreen", () => {
     });
     // useListUrlState reads `<screenId>.f.<field>` (comma-joined) from nav —
     // listScreen.id is "task-list", so this seeds an id-facet of two row ids.
-    const navWithIdFilter: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
+    const navWithIdFilter = createStubNav({
       hrefFor: (t) => ("screenId" in t ? `/${t.screenId}` : ""),
       searchParams: { "task-list.f.id": "r1,r2" },
-      setSearchParams: () => {},
-    };
+    });
 
     render(
       <NavProvider value={navWithIdFilter}>

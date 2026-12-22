@@ -19,6 +19,7 @@ import {
   PrimitivesProvider,
   UserRolesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
 import { ShellHeader } from "../layout/shell-header.tsx";
 import { defaultPrimitives } from "../primitives/index.tsx";
@@ -164,14 +165,10 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
   test("metric.navigate — clicking the value navigates to the resolved id and applies params", async () => {
     const navigateCalls: unknown[] = [];
     const setSearchParamsCalls: Readonly<Record<string, string | null>>[] = [];
-    const navApi: NavApi = {
-      route: undefined,
+    const navApi = createStubNav({
       navigate: (target) => navigateCalls.push(target),
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
       setSearchParams: (updates) => setSearchParamsCalls.push(updates),
-    };
+    });
     const metricsScreen: ProjectionDetailScreenDefinition = {
       ...baseScreen,
       metrics: [
@@ -210,14 +207,10 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
   test("metric.navigate with only tab — clicking stays on the record and just activates the tab", async () => {
     const navigateCalls: unknown[] = [];
     const setSearchParamsCalls: Readonly<Record<string, string | null>>[] = [];
-    const navApi: NavApi = {
-      route: undefined,
+    const navApi = createStubNav({
       navigate: (target) => navigateCalls.push(target),
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
       setSearchParams: (updates) => setSearchParamsCalls.push(updates),
-    };
+    });
     const metricsScreen: ProjectionDetailScreenDefinition = {
       ...baseScreen,
       metrics: [
@@ -253,14 +246,10 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
   test("metric.navigate with screen + tab — navigates to the screen and sets the tab search param", async () => {
     const navigateCalls: unknown[] = [];
     const setSearchParamsCalls: Readonly<Record<string, string | null>>[] = [];
-    const navApi: NavApi = {
-      route: undefined,
+    const navApi = createStubNav({
       navigate: (target) => navigateCalls.push(target),
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
       setSearchParams: (updates) => setSearchParamsCalls.push(updates),
-    };
+    });
     const metricsScreen: ProjectionDetailScreenDefinition = {
       ...baseScreen,
       metrics: [
@@ -317,14 +306,10 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
       searchParamsCalls: Readonly<Record<string, string | null>>[] = [],
     ): Promise<readonly unknown[]> {
       const navigateCalls: unknown[] = [];
-      const navApi: NavApi = {
-        route: undefined,
+      const navApi = createStubNav({
         navigate: (target) => navigateCalls.push(target),
-        replace: () => {},
-        hrefFor: () => "",
-        searchParams: {},
         setSearchParams: (updates) => searchParamsCalls.push(updates),
-      };
+      });
       const metricsScreen: ProjectionDetailScreenDefinition = {
         ...baseScreen,
         metrics: [{ field: "balance", label: "rentals.detail.metric.balance", navigate }],
@@ -437,18 +422,14 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
     ): Promise<unknown[]> {
       const navigateCalls: unknown[] = [];
       const knownEntities = ["unit", "property"];
-      const navApi: NavApi = {
-        route: undefined,
+      const navApi = createStubNav({
         navigate: (target) => navigateCalls.push(target),
-        replace: () => {},
         hrefFor: (target) => {
           if ("screenId" in target) return `/${target.screenId}`;
           if (!knownEntities.includes(target.entity)) throw new Error("no detail screen");
           return `/${target.entity}/${target.id}`;
         },
-        searchParams: {},
-        setSearchParams: () => {},
-      };
+      });
       const partsScreen: ProjectionDetailScreenDefinition = { ...baseScreen, header };
       render(
         <AppFeaturesProvider features={features}>
@@ -993,17 +974,13 @@ describe("KumikoScreen / projectionDetail — metric tiles render through the Me
 
 function StatefulTabNav({ children }: { readonly children: ReactNode }): ReactNode {
   const [tab, setTab] = useState<string | undefined>(undefined);
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
+  const navApi = createStubNav({
     searchParams: tab !== undefined ? { tab } : {},
     setSearchParams: (updates) => {
       const next = updates["tab"];
       setTab(next === null || next === undefined ? undefined : next);
     },
-  };
+  });
   return <NavProvider value={navApi}>{children}</NavProvider>;
 }
 
@@ -1038,14 +1015,10 @@ describe("KumikoScreen / projectionDetail — layout.mode: 'tabs'", () => {
   } {
     const setSearchParamsCalls: Readonly<Record<string, string | null>>[] = [];
     return {
-      navApi: {
-        route: undefined,
-        navigate: () => {},
-        replace: () => {},
-        hrefFor: () => "",
+      navApi: createStubNav({
         searchParams: tab !== undefined ? { tab } : {},
         setSearchParams: (updates) => setSearchParamsCalls.push(updates),
-      },
+      }),
       setSearchParamsCalls,
     };
   }

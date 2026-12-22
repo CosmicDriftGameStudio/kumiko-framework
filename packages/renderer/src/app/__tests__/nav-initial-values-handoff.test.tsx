@@ -5,8 +5,8 @@
 import { describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
+import { createStubNav } from "../../testing.ts";
 import {
-  type NavApi,
   NavProvider,
   type NavTarget,
   useInitialValuesHandoff,
@@ -52,16 +52,12 @@ function App({
   const [second, setSecond] = useState(false);
   harness.go = setScreenId;
   harness.showSecondForm = () => setSecond(true);
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { screenId },
     navigate: (target: NavTarget) => {
       if ("screenId" in target) setScreenId(target.screenId);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   return (
     <NavProvider value={nav}>
       <Opener harness={harness} />
