@@ -86,7 +86,14 @@ export const setPolicyWrite = defineWriteHandler({
         { channel },
       );
     }
-    const modeProblem = modeProblemOf(ctx.registry, mode, entries, channel, collectedHours);
+    const modeProblem = modeProblemOf(
+      ctx.registry,
+      mode,
+      // A notification that never uses this channel has no say in how the channel sends.
+      entries.filter((entry) => isChannelAllowedByCatalog(entry, channel)),
+      channel,
+      collectedHours,
+    );
     if (modeProblem !== undefined) {
       return unprocessable(DeliveryErrors[modeProblem], `delivery.errors.${modeProblem}`);
     }

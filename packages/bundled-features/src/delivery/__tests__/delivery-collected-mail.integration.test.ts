@@ -172,6 +172,19 @@ async function member(
   return id;
 }
 
+// No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
+async function withRoles(roles: string[]): Promise<string> {
+  counter += 1;
+  const { id } = await seedUser(stack.db, {
+    email: `collected-${counter}@example.com`,
+    displayName: `Person ${counter}`,
+    passwordHash: "x",
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
+  return id;
+}
+
 type Item = {
   readonly type?: string;
   readonly title?: string;
@@ -413,18 +426,6 @@ describe("what is not collected", () => {
       {},
       { projectionOnly: "test starts without earlier team defaults" },
     );
-    // No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
-    const withRoles = async (roles: string[]): Promise<string> => {
-      counter += 1;
-      const { id } = await seedUser(stack.db, {
-        email: `collected-${counter}@example.com`,
-        displayName: `Person ${counter}`,
-        passwordHash: "x",
-        emailVerified: true,
-      });
-      await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
-      return id;
-    };
     const intern = await withRoles(["Member", "Praktikum"]);
     const clerk = await withRoles(["Member"]);
     const set = await stack.http.write(
@@ -1285,6 +1286,19 @@ describe("what can be collected", () => {
       );
       expect(refused.ok).toBe(false);
     }
+  });
+
+  test("a notification of the category that never goes by mail does not block the choice", async () => {
+    const userId = await withRoles(["Member"]);
+    for (const mode of ["when-unread", "collected"] as const) {
+      await stack.http.writeOk(
+        "delivery:write:set-preference",
+        { notificationType: "category:deadlines", channel: "email", mode },
+        createTestUser({ id: userId, tenantId }),
+      );
+    }
+    await queueItem(userId);
+    expect(await waiting(userId)).toHaveLength(1);
   });
 
   test("the lifetime must span the largest gap between collection times plus two hours", () => {

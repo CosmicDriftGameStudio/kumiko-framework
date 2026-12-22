@@ -123,7 +123,11 @@ function ProjectionListContent({
   });
 
   if (listRows.firstLoad) {
-    return <QueryLoadingBanner />;
+    return (
+      <ScreenStateFrame>
+        <QueryLoadingBanner />
+      </ScreenStateFrame>
+    );
   }
   if (listRows.error && !listRows.hasData) {
     return (
@@ -158,7 +162,7 @@ function ProjectionListContent({
   // return anything at runtime (a bare array silently rendered an empty
   // table instead of surfacing the mismatch), so the shape is checked.
   if (listRows.page !== null && !Array.isArray(listRows.page.rows)) {
-    return renderBadShapeBanner(screen, { Banner, Text });
+    return <ScreenStateFrame>{renderBadShapeBanner(screen, { Banner, Text })}</ScreenStateFrame>;
   }
 
   const wrappedOnRowClick = resolveWrappedRowClick({
