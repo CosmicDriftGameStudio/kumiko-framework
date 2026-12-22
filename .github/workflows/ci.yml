@@ -719,7 +719,7 @@ jobs:
         if: always()
         uses: ./.github/actions/kumiko-services/stop
 
-  # Runs the Playwright e2e suites in three shards on separate runners; the required check is the
+  # Runs the Playwright e2e suites in two shards on separate runners; the required check is the
   # `e2e` job below. Two lanes inside one 4-vCPU job were measured first (PR #4003): every suite
   # stretched 1.6 to 2.1x from CPU contention and the step only fell from 458 s to 426 s, while
   # setup per runner is about 45 s.
@@ -732,7 +732,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [a, b, c]
+        shard: [a, b]
     permissions:
       contents: read
       packages: read
@@ -770,8 +770,7 @@ jobs:
           meilisearch-port: "17700"
 
       - name: Run e2e suites
-        # Shards are balanced by measured sequential CI seconds (a and b about 210 s each;
-        # ui-walkthrough is longer than that on its own, so it has c to itself); every suite
+        # Shards are balanced by measured sequential CI seconds (about 290 s each); every suite
         # appears in exactly one shard. All suites of a shard run through, a red one turns the
         # shard red at the end.
         env:
@@ -783,31 +782,28 @@ jobs:
         run: |
           set +e
           shard_a=(
-            samples/apps/use-all-bundled/playwright.config.ts
-            packages/renderer/playwright.config.ts
-            samples/apps/workspaces/playwright.config.ts
-            samples/recipes/writeform-section/e2e/playwright.config.ts
-          )
-          shard_b=(
-            samples/apps/styleguide/playwright.config.ts
+            samples/apps/ui-walkthrough/playwright.config.ts
             e2e/hero-demos/playwright.config.ts
-            packages/testing/e2e/playwright.config.ts
-            samples/apps/showcase/playwright.config.ts
-            samples/recipes/wizard-form/e2e/playwright.config.ts
-            samples/recipes/record-detail-layout/e2e/playwright.config.ts
-            samples/apps/admin-console/playwright.config.ts
-            samples/apps/marketing-demo/playwright.config.ts
             samples/recipes/apex-landing/playwright.config.ts
             samples/apps/config-demo/playwright.config.ts
             samples/recipes/list-table-options/e2e/playwright.config.ts
           )
-          shard_c=(
-            samples/apps/ui-walkthrough/playwright.config.ts
+          shard_b=(
+            samples/apps/use-all-bundled/playwright.config.ts
+            packages/renderer/playwright.config.ts
+            samples/apps/styleguide/playwright.config.ts
+            samples/apps/showcase/playwright.config.ts
+            packages/testing/e2e/playwright.config.ts
+            samples/recipes/wizard-form/e2e/playwright.config.ts
+            samples/apps/workspaces/playwright.config.ts
+            samples/recipes/record-detail-layout/e2e/playwright.config.ts
+            samples/recipes/writeform-section/e2e/playwright.config.ts
+            samples/apps/admin-console/playwright.config.ts
+            samples/apps/marketing-demo/playwright.config.ts
           )
           case "$SHARD" in
             a) configs=("${shard_a[@]}") ;;
             b) configs=("${shard_b[@]}") ;;
-            c) configs=("${shard_c[@]}") ;;
             *) echo "unknown shard: $SHARD"; exit 1 ;;
           esac
 
@@ -868,7 +864,7 @@ jobs:
 
   # Required check of the branch protection: rename only together with it.
   # A skipped required check counts as passed, so this job runs whenever the
-  # shards were due and passes only if every shard succeeded.
+  # shards were due and passes only if both shards succeeded.
   e2e:
     runs-on: ubuntu-latest
     needs: [version-pr-gate, e2e-shard]
@@ -876,7 +872,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require every e2e shard
+      - name: Require both e2e shards
         env:
           SHARD_RESULT: ${{ needs.e2e-shard.result }}
         run: |
