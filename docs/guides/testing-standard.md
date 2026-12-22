@@ -247,6 +247,19 @@ report more executable lines with zero hits, so unit line coverage reads
 lower without any test covering less. `scripts/coverage-badge.ts` filters
 all lcov inputs against `bunfig.ci.toml` itself.
 
+## One stack per suite
+
+`setupTestStackForSuite(() => ({ features }))` from
+`@cosmicdrift/kumiko-testing/helpers` starts the stack before the first test of
+the file or describe block and cleans it up after the last one. The returned
+object is filled by a `beforeAll`: read it in tests and in hooks registered
+after the call. Use `setupTestStack` directly when a test restarts the stack or
+the teardown does more than `stack.cleanup()`.
+
+The stack creates every table a mounted feature registers. Push a table by hand
+only when no mounted feature owns it; a manual push of a registered table does
+nothing and hides a missing `r.entity` or `r.storeTable`.
+
 ## Boot validation in test stacks
 
 `setupTestStack` checks nav, workspace and tree-action references of the mounted
