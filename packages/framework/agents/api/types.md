@@ -2575,6 +2575,7 @@ type EditFieldViewModel = {
   columns?: 1 | 2 | 3 | 4; // Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is defined — column count for the checkbox grid at the widest breakpoint.
   maxRows?: number; // Set for `type: "multiSelect"` when MultiSelectFieldDef.maxRows is defined — grid rows visible before the checkbox grid becomes scrollable.
   multiline?: boolean | { rows?: number; }; // For `type: "text"`, set when TextFieldDef.multiline is true — the renderer then renders a textarea instead of a single-line input.
+  maxLength?: number; // For `type: "text"` / `"longText"` with a declared maximum length: the web form counts characters against it and flags an overlong value before saving, without cutting it.
   fileInput?: {
     accept: string[];
   }; // From TextFieldDef.fileInput — the field can be filled from a text file.

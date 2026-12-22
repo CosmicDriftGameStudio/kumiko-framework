@@ -1905,7 +1905,7 @@ interface TextFieldProps extends FieldBase {
   autoComplete?: string;
 }
 type TextProps = { // Semantic text.
-  variant?: "body" | "small" | "code" | "required-mark" | "muted";
+  variant?: "body" | "small" | "code" | "required-mark" | "muted" | "error";
   decorative?: boolean; // Pure ornament (e.g. a separator glyph): hidden from assistive tech.
   concealed?: boolean; // A value the viewer may not see: drawn muted with a lock icon before it.
   narrow?: string; // Phone wording: `children` show from `sm` up, this text below it.
