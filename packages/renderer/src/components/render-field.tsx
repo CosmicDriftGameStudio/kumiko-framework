@@ -92,7 +92,8 @@ const TOO_BIG_I18N_KEY = "errors.validation.too_big";
 // The length counter only belongs to an editable text the person types into.
 function lengthLimitOf(field: EditFieldViewModel): number | undefined {
   const isTyped = field.type === "text" || field.type === "longText";
-  return isTyped && !field.readOnly && field.renderer === undefined && field.writeOnly !== true
+  const isPlainInput = field.editor !== "document" && field.writeOnly !== true;
+  return isTyped && !field.readOnly && field.renderer === undefined && isPlainInput
     ? field.maxLength
     : undefined;
 }
@@ -228,7 +229,7 @@ export function RenderField({
   const readOnlyText = valueDisplay === "text" && field.readOnly && field.renderer === undefined;
   const lengthLimit = lengthLimitOf(field);
   const shownIssues = withLengthIssue(issues, field, lengthLimit);
-  const rawControl = renderControl({
+  const control = renderControl({
     field,
     id,
     hasError: shownIssues !== undefined && shownIssues.length > 0,
@@ -249,12 +250,7 @@ export function RenderField({
     fillDisabled,
     ...(row !== undefined && { row }),
   });
-  const control = (
-    <>
-      {rawControl}
-      {lengthCounter(field, lengthLimit, Text)}
-    </>
-  );
+  const counter = lengthCounter(field, lengthLimit, Text);
 
   return (
     <Field
@@ -301,6 +297,7 @@ export function RenderField({
           )}
         </FillContainer>
       )}
+      {counter}
     </Field>
   );
 }

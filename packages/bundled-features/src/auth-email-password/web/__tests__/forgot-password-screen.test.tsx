@@ -27,6 +27,16 @@ describe("ForgotPasswordScreen", () => {
     expect(screen.queryByText("Reset password")).toBeNull();
   });
 
+  test("the ?first=1 link from the sign-in page switches the wording without a prop", () => {
+    window.history.pushState({}, "", "/forgot-password?first=1");
+    try {
+      renderWithProviders(<ForgotPasswordScreen />);
+      screen.getByRole("heading", { name: "Set your password" });
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   test("submit calls /api/auth/request-password-reset with the email", async () => {
     const fetchMock = mock(async () => new Response(null, { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;

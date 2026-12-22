@@ -95,6 +95,20 @@ describe("validateTemplatePlaceholders", () => {
     expect(validate("<p>x</p>", { subject: "{{/if}} a" }).unknown).toEqual(["{{/if}}"]);
   });
 
+  test("a closing if before its opening one is rejected", () => {
+    const result = validate("<p>x</p>", { subject: "{{/if}} a {{#if name}}" });
+    expect(result.unknown).toEqual(["{{#if name}}", "{{/if}}"]);
+  });
+
+  test("an else outside an if is rejected", () => {
+    expect(validate("<p>x</p>", { subject: "a {{else}} b" }).unknown).toEqual(["{{else}}"]);
+  });
+
+  test("a second else in one if is rejected", () => {
+    const result = validate("<p>x</p>", { subject: "{{#if name}}a{{else}}b{{else}}c{{/if}}" });
+    expect(result.unknown).toEqual(["{{else}}"]);
+  });
+
   test("chip, tone and footer note are checked like the subject", () => {
     const result = validate("<p>x</p>", {
       subject: "S",

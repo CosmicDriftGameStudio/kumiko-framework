@@ -68,14 +68,14 @@ function subjectKey(kind: AuthMailKind): string {
   return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subject`;
 }
 
-const KINDS_WITH_APP_SUBJECT: ReadonlySet<AuthMailKind> = new Set([
-  "passwordReset",
-  "initialPassword",
-]);
+// Mails that name the app in a line of their own, shown only when the mail has an app name; the
+// subject names it the same way.
+const APP_LINE_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["reset", "initialPassword"]);
 
 function subjectWithAppKey(kind: AuthMailKind): string | undefined {
-  return KINDS_WITH_APP_SUBJECT.has(kind)
-    ? `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subjectApp`
+  const { translationKey } = AUTH_MAIL_KINDS[kind];
+  return APP_LINE_TRANSLATION_KEYS.has(translationKey)
+    ? `auth.mail.${translationKey}.subjectApp`
     : undefined;
 }
 
@@ -85,9 +85,6 @@ function footerNoteKey(kind: AuthMailKind): string | undefined {
 
 // Mails that open with a heading before the greeting.
 const HEADED_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["activation"]);
-
-// Mails that name the app in a line of their own, shown only when the mail has an app name.
-const APP_LINE_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["reset", "initialPassword"]);
 
 const ALL_AUTH_MAIL_KINDS: readonly AuthMailKind[] = [
   "passwordReset",

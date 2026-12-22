@@ -90,6 +90,15 @@ describe("RenderField length counter", () => {
     ]);
   });
 
+  test("no counter for a document-editor field, whose value is HTML", () => {
+    const field: EditFieldViewModel = {
+      ...textField(5, 200),
+      type: "longText",
+      editor: "document",
+    };
+    expect(renderField(field).container.querySelector("span")).toBeNull();
+  });
+
   test("no counter without a limit or when the field is read-only", () => {
     expect(renderField(textField(5, undefined)).container.querySelector("span")).toBeNull();
     const readOnly = { ...textField(5, 200), readOnly: true };

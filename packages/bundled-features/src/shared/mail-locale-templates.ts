@@ -46,16 +46,13 @@ export function createMailLocaleTemplates<Kind extends string>(
     const kindSubjectKey = config.subjectKey(kind);
     const footerNoteKey = config.footerNoteKey?.(kind);
     const subjectWithAppKey = config.subjectWithAppKey?.(kind);
-    const subjectFor = (
-      locale: string,
-      plainKey: string,
-      withAppKey: string | undefined,
-      subjectKind: Kind,
-    ): string => {
-      const slots = config.subjectSlots?.(subjectKind) ?? { app: "{{appName}}" };
-      const plain = mailT(locale, plainKey, slots);
-      if (withAppKey === undefined || !hasMailTranslationKey(locale, withAppKey)) return plain;
-      return `{{#if appName}}${mailT(locale, withAppKey, slots)}{{else}}${plain}{{/if}}`;
+    const subjectFor = (locale: string): string => {
+      const slots = config.subjectSlots?.(kind) ?? { app: "{{appName}}" };
+      const plain = mailT(locale, kindSubjectKey, slots);
+      if (subjectWithAppKey === undefined || !hasMailTranslationKey(locale, subjectWithAppKey)) {
+        return plain;
+      }
+      return `{{#if appName}}${mailT(locale, subjectWithAppKey, slots)}{{else}}${plain}{{/if}}`;
     };
     return () => {
       const locales = [
@@ -70,7 +67,7 @@ export function createMailLocaleTemplates<Kind extends string>(
           {
             body: config.bodyFor(kind, locale),
             meta: {
-              subject: subjectFor(locale, kindSubjectKey, subjectWithAppKey, kind),
+              subject: subjectFor(locale),
               category: "transactional" as const,
               ...(footerNoteKey !== undefined && { footerNote: mailT(locale, footerNoteKey) }),
             },
