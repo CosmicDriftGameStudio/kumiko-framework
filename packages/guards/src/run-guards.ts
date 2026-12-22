@@ -100,6 +100,7 @@ const TYPE_CHECKER_GUARDS: ReadonlySet<(typeof GUARDS)[number]> = new Set([
   htmlEscape,
   crossFeatureImports,
   fakeTests,
+  noLogicInViews,
   i18nKeys,
   i18nLocaleMount,
   writeHandlerQns,
