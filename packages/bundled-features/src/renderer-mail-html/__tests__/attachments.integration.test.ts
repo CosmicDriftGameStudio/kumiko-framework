@@ -3,7 +3,7 @@
 // Uploads go through the real multipart POST /api/files, mails are sent by the real job runner
 // into the in-memory transport, and the payload handed to delivery.send is inspected for bytes.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BRANDING_QN,
   BRANDING_SETTINGS_SCREEN_QN,
@@ -53,8 +53,8 @@ import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createRendererMailHtmlFeature } from "../feature";
 
@@ -180,12 +180,12 @@ const loggedErrors: string[] = [];
 
 const transport = createInMemoryTransport();
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createConfigFeature(),
@@ -216,12 +216,11 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-  });
-  await seedNotificationTemplates(stack.db, stack.registry);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedNotificationTemplates(stack.db, stack.registry);
 });
 
 beforeEach(() => {

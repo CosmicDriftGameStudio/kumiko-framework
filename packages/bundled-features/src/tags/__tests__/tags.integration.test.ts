@@ -19,7 +19,11 @@ import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  expectErrorIncludes,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { ListAggregateResult } from "@cosmicdrift/kumiko-types/list-aggregate-types";
 import { v5 as uuidv5 } from "uuid";
@@ -82,22 +86,17 @@ async function seedHostRows(
   }
 }
 
-let stack: TestStack;
-
 const admin = createTestUser({ roles: ["TenantAdmin"] });
 const otherTenant = createTestUser({
   roles: ["TenantAdmin"],
   tenantId: "00000000-0000-4000-8000-0000000000aa",
 });
 
+const stack = setupTestStackForSuite(() => ({ features: [tagsFeature, hostFixturesFeature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [tagsFeature, hostFixturesFeature] });
   await seedHostRows(stack, CREDIT_TABLE, CREDIT_LABELS, admin.tenantId);
   await seedHostRows(stack, NOTE_TABLE, ["note-d1"], admin.tenantId);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

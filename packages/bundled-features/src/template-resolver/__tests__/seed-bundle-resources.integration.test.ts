@@ -1,7 +1,7 @@
 // A system mail-layout bundle with a `logo` resource is seedable at boot through the seed
 // dispatcher: the file lands in the system tenant's file space and a re-seed writes nothing.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -9,8 +9,10 @@ import {
   createInMemoryFileProvider,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { patchFileInstanceofForBunTest } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { parseLinkedResourceEntries } from "../linked-resources.ts";
 import { seedSystemTemplateBundle } from "../seeding.ts";
@@ -31,18 +33,13 @@ const layoutBundle: TemplateBundle = {
   pdfAttachments: {},
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), createTemplateResolverFeature()],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function systemRow(locale: string): Promise<TemplateResourceRow | undefined> {

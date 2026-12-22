@@ -9,7 +9,7 @@
 // createFileProviderForTenant throws "ctx.config is missing", causing every
 // export to become "failed".
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -23,8 +23,8 @@ import {
   resetTestTables,
   runInSystemRowLevelSecurityScope,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -62,46 +62,42 @@ const EXPORT_DOWNLOAD_URL = "https://app.test/user-export/by-token";
 const emailTransport = createInMemoryTransport();
 const RECIPIENT_EMAIL = "export-cron@example.test";
 
-let stack: TestStack;
 let notifyFactory: unknown;
 let lastFixtureEventId = 0n;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => RECIPIENT_EMAIL,
-      }),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      // appExportDownloadUrl set → the default export-ready mail is enabled, so
-      // this also proves the export cron's mail bridge end-to-end.
-      createUserDataRightsFeature({
-        appExportDownloadUrl: EXPORT_DOWNLOAD_URL,
-        mailDefaults: { appName: "Acme" },
-      }),
-    ],
-    extraContext: (deps) => {
-      const delivery = createDeliveryTestContext(deps);
-      notifyFactory = delivery["_notifyFactory"];
-      return delivery;
-    },
-  });
-  await seedAuthMailTemplates(stack);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => RECIPIENT_EMAIL,
+    }),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    // appExportDownloadUrl set → the default export-ready mail is enabled, so
+    // this also proves the export cron's mail bridge end-to-end.
+    createUserDataRightsFeature({
+      appExportDownloadUrl: EXPORT_DOWNLOAD_URL,
+      mailDefaults: { appName: "Acme" },
+    }),
+  ],
+  extraContext: (deps) => {
+    const delivery = createDeliveryTestContext(deps);
+    notifyFactory = delivery["_notifyFactory"];
+    return delivery;
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

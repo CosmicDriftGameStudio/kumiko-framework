@@ -2,7 +2,7 @@
 // the user-data hooks run against the real tenant db, tenant destroy runs through the real sweep.
 // Erasure and destroy go through the event store, so a projection rebuild must not bring rows back.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { buildEntityTable, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -14,8 +14,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { folderAssignmentEntity, folderEntity } from "../../folders/entity.ts";
@@ -55,26 +54,18 @@ const SCHEDULE_PROJECTION = "ledger:projection:schedule-entity";
 const FOLDER_PROJECTION = "folders:projection:folder-entity";
 const FOLDER_ASSIGNMENT_PROJECTION = "folders:projection:folder-assignment-entity";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createLedgerFeature(),
-      createFoldersFeature({ parents: ["account"] }),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createLedgerFeature(),
+    createFoldersFeature({ parents: ["account"] }),
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

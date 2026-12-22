@@ -1,14 +1,17 @@
 // Under requiredPolicy "systemAdmins" only a user holding the global SystemAdmin
 // role must enroll; a TenantAdmin without enrollment logs in normally.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -25,12 +28,10 @@ import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const TENANT_ID: TenantId = testTenantId(433);
 const PASSWORD = "correct-horse-battery-2026"; // gitleaks:allow fake login password for the seeded test user
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const authMfaFeature = createAuthMfaFeature({
@@ -40,7 +41,7 @@ beforeAll(async () => {
     requiredPolicy: "systemAdmins",
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -65,11 +66,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

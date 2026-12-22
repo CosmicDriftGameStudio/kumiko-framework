@@ -1,12 +1,15 @@
 // Code login over the real stack: request-login-code mails a 6-digit code, login-with-code
 // answers with the same shapes as POST /auth/login.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -27,15 +30,14 @@ const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PLATFORM_TITLE = "Plattform Status";
 const loginCodePage = "https://app.example.com/login";
 
-let stack: TestStack;
 // The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
 let mfaUserId: string | null = null;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -69,13 +71,11 @@ beforeAll(async () => {
         loginHandler: AuthHandlers.loginWithCode,
       },
     },
-  });
-
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

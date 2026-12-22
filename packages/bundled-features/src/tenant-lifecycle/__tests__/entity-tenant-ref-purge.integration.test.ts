@@ -2,7 +2,7 @@
 // tenant forgets the row and erases its record key, so neither the row nor its event history keeps
 // readable personal data. Rows of other tenants and rows the owner's retention may still hold stay.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configurePiiSubjectKms,
@@ -30,8 +30,8 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -122,12 +122,12 @@ const probeFeature = defineFeature("etr-probe", (r) => {
   r.entity(searchDealerEntity);
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -141,11 +141,7 @@ beforeAll(async () => {
       configEncryption: encryption,
     },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

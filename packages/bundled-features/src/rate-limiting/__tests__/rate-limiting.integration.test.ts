@@ -5,14 +5,13 @@
 // L3 dispatcher hook + resolver wiring are tested in framework-side
 // suites; here we only verify the feature's own surface area.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRateLimitingFeature } from "../feature.ts";
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
 // Helper handler with a tight rate limit so we can drain the bucket
@@ -30,29 +29,23 @@ const probeFeature = defineFeature("rl-probe", (r) => {
 const SYSADMIN_TOKEN = "kpat_rl-sysadmin";
 const STATUS_QN = "rate-limiting:query:status";
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createRateLimitingFeature(), probeFeature],
-    authConfig: {
-      membershipQuery: "rl-probe:query:nonexistent",
-      tokenVerifier: async (raw: string) =>
-        raw === SYSADMIN_TOKEN
-          ? {
-              ...TestUsers.systemAdmin,
-              pat: {
-                tokenId: "00000000-0000-4000-8000-0000000000b1",
-                scopes: [],
-                allowedQns: [STATUS_QN],
-              },
-            }
-          : null,
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createRateLimitingFeature(), probeFeature],
+  authConfig: {
+    membershipQuery: "rl-probe:query:nonexistent",
+    tokenVerifier: async (raw: string) =>
+      raw === SYSADMIN_TOKEN
+        ? {
+            ...TestUsers.systemAdmin,
+            pat: {
+              tokenId: "00000000-0000-4000-8000-0000000000b1",
+              scopes: [],
+              allowedQns: [STATUS_QN],
+            },
+          }
+        : null,
+  },
+}));
 
 beforeEach(async () => {
   await stack.redis.flushNamespace();

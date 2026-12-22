@@ -2,7 +2,7 @@
 // relax it, the app default (createAuthMfaFeature({ requiredPolicy })) applies
 // without any row, and a system write still overrides it per tenant.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
@@ -13,8 +13,8 @@ import {
   createTestEnvelopeCipher,
   expectSuccess,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
@@ -32,13 +32,11 @@ import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const TENANT_ID: TenantId = testTenantId(430);
 const PASSWORD = "correct-horse-battery-2026";
 const EMAIL = "policy-user@example.com";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const authMfaFeature = createAuthMfaFeature({
@@ -48,7 +46,7 @@ beforeAll(async () => {
     requiredPolicy: "all",
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -73,11 +71,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

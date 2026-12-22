@@ -6,7 +6,7 @@
 // guarantee comes from TenantDb.count's own readWhere narrowing instead of a
 // hand-rolled spread order.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb, type DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
@@ -18,12 +18,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -33,17 +29,13 @@ import { createStockCapGuard } from "../stock-cap-guard.ts";
 
 const { executor, table: capCounterTable } = createEntityExecutor(capCounterEntity);
 
-let stack: TestStack;
 let db: DbConnection;
 
+const stack = setupTestStackForSuite(() => ({ features: [] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   db = stack.db;
   await unsafeCreateEntityTable(db, capCounterEntity, "cap-counter");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -167,15 +159,10 @@ const stockItemFeature = defineFeature("stock-item", (r) => {
 });
 
 describe("withStockCap over HTTP — TenantAdmin-only caller, no escapeHatch", () => {
-  let httpStack: TestStack;
+  const httpStack = setupTestStackForSuite(() => ({ features: [stockItemFeature] }));
 
   beforeAll(async () => {
-    httpStack = await setupTestStack({ features: [stockItemFeature] });
     await unsafeCreateEntityTable(httpStack.db, capCounterEntity, "cap-counter");
-  });
-
-  afterAll(async () => {
-    await httpStack.cleanup();
   });
 
   beforeEach(async () => {
@@ -289,24 +276,19 @@ const stockLimitProbeFeature = defineFeature("stock-limit-probe", (r) => {
 });
 
 describe("withStockCap resolves the tier limit through ctx.config", () => {
-  let configStack: TestStack;
+  const configStack = setupTestStackForSuite(() => ({
+    features: [createConfigFeature(), stockLimitProbeFeature],
+    extraContext: ({ registry }) => {
+      const resolver = createConfigResolver();
+      return {
+        configResolver: resolver,
+        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
+      };
+    },
+  }));
 
   beforeAll(async () => {
-    configStack = await setupTestStack({
-      features: [createConfigFeature(), stockLimitProbeFeature],
-      extraContext: ({ registry }) => {
-        const resolver = createConfigResolver();
-        return {
-          configResolver: resolver,
-          configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-        };
-      },
-    });
     await unsafeCreateEntityTable(configStack.db, capCounterEntity, "cap-counter");
-  });
-
-  afterAll(async () => {
-    await configStack.cleanup();
   });
 
   test("raising the config value lets the next write through", async () => {

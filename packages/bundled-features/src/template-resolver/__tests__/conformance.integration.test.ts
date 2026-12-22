@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverApi, TemplateNotFoundError } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import {
@@ -12,18 +12,14 @@ import {
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const feature = createTemplateResolverFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 describe("template-resolver :: conformance harness", () => {

@@ -5,7 +5,7 @@
 // rejects with `unprocessable` + reason `cap_exceeded` when the
 // tenant already has >= N definitions.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -15,8 +15,8 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
@@ -66,15 +66,7 @@ const QUOTA = 3;
 const customFieldsFeature = createCustomFieldsFeature({ fieldDefinitionLimitPerTenant: QUOTA });
 const admin = createTestUser({ id: 1, roles: ["TenantAdmin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [customFieldsFeature, propertyFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [customFieldsFeature, propertyFeature] }));
 
 beforeEach(async () => {
   await resetEventStore(stack);

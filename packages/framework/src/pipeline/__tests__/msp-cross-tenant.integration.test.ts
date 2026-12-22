@@ -1,9 +1,9 @@
 // r.multiStreamProjection with crossTenant: events of every tenant land as rows of one target tenant,
 // a rebuild yields the same rows, and a tenant-handover reassigns the moved aggregate.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { deleteRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
@@ -133,23 +133,16 @@ const feature = defineFeature("xtmsp", (r) => {
 
 const MSP_NAME = "xtmsp:projection:thing-owners";
 const auditEvents: EscapeHatchUseEvent[] = [];
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [feature],
-    systemHooks: [],
-    extraContext: {
-      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-        auditEvents.push(event);
-      },
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  systemHooks: [],
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      auditEvents.push(event);
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_xtmsp_thing_owner", "read_xtmsp_thing_loaded"]);

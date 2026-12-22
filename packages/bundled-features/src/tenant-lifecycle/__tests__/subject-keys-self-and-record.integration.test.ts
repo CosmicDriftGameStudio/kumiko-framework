@@ -2,7 +2,7 @@
 // tenant key and the member keys never reach them, yet their ciphertext stays in kumiko_events, so
 // the subject-keys stage must erase those keys with the tenant.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configurePiiSubjectKms,
@@ -23,8 +23,8 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -59,12 +59,12 @@ const probeFeature = defineFeature("destroy-probe", (r) => {
   r.crud({ ...noteEntity, name: "note" }, { verbs: noCrudVerbs, write });
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -76,11 +76,7 @@ beforeAll(async () => {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable, selectMany, table, text, uuid } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { setupTestStack, type TestStack } from "../../stack/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetTestTables } from "../db-cleanup.ts";
 import { seedRowsViaEventStore, seedRowViaEventStore } from "../event-store-writes.ts";
 import { deleteRows, seedRow, seedRows, updateRows } from "../seed.ts";
@@ -27,15 +27,7 @@ const feature = defineFeature("seedviaes", (r) => {
 const TENANT_ID = "00000000-0000-4000-8000-00000000a001";
 const GADGET_ID = "00000000-0000-4000-8000-00000000b001";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [gadgetTable, eventsTable]);

@@ -2,12 +2,12 @@
 // upload response carries a handle with a claim, and only the claim binds the file to a record.
 // Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -106,18 +106,15 @@ const systemWriterFeature = defineFeature("claimsys", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), probeFeature, systemWriterFeature],
     files: { storageProvider: createInMemoryFileProvider() },
     anonymousAccess: { defaultTenantId: testTenantId(1) },
-  });
+  };
 });
-
-afterAll(() => stack.cleanup());
 
 type Upload = { readonly id: string; readonly handle: string };
 

@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -79,16 +79,11 @@ const tenantScopedFeature = defineFeature("ctxsystemdb-tenant", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [systemScopedFeature, tenantScopedFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [systemScopedFeature, tenantScopedFeature],
+}));
 
 describe("ctx.systemDb", () => {
   test("is present for r.systemScope() handlers; ctx.db and ctx.db.outsideTransaction are both fail-closed there", async () => {

@@ -8,13 +8,16 @@
 // A user without global roles still receives only the tenant membership
 // roles in the session.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
@@ -26,15 +29,14 @@ import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
 const systemAdmin = TestUsers.systemAdmin;
 const tenantA: TenantId = testTenantId(1);
 const tenantB: TenantId = testTenantId(2);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -53,11 +55,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

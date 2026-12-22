@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { RateLimitError } from "../../errors/index.ts";
@@ -130,19 +130,12 @@ const nestedFeature = defineFeature("rl-nested", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = createTestUser({ tenantId: testTenantId(9301), roles: ["Admin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [nestedFeature],
-    extraContext: { rateLimit: resolver },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [nestedFeature],
+  extraContext: { rateLimit: resolver },
+}));
 
 describe("rate limit counts a request once per bucket, however many handlers it nests", () => {
   test("a nested query hitting the same bucket costs no second token", async () => {

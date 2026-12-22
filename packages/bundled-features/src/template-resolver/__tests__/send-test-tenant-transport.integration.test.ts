@@ -1,13 +1,12 @@
 // A test mail must leave through the transport the real notification takes: a tenant with its
 // own mail provider gets the test mail from that provider, not from the app transport.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { runAsAgentToolCallEntry } from "@cosmicdrift/kumiko-framework/internal/request-context";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -52,12 +51,12 @@ const adminWithProvider = createTestUser({
   tenantId: tenantWithProvider,
 });
 
-let stack: TestStack;
 let emailStopped = false;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -86,17 +85,16 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-  });
+  };
+});
+
+beforeAll(async () => {
   await seedNotificationTemplates(stack.db, stack.registry);
   await stack.http.writeOk(
     ConfigHandlers.set,
     { key: "mail-foundation:config:provider", value: "inmemory" },
     adminWithProvider,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(() => {

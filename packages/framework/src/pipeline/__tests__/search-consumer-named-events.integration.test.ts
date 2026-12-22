@@ -2,9 +2,12 @@
 // deleted/forgotten) on an entity with searchable fields must still reach
 // the search index. The event payload only carries the named event's own
 // field slice, so the consumer reads the live projection row instead.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { configurePiiSubjectKms, InMemoryKmsAdapter, isPiiCiphertext } from "../../crypto/index.ts";
 import { asRawClient, buildEntityTable, createEventStoreExecutor } from "../../db/index.ts";
@@ -206,7 +209,6 @@ const namedSearchFeature = defineFeature("named-search", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
 function noteExecutor() {
@@ -225,25 +227,21 @@ function tenantDb() {
   });
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // The in-memory adapter only searches configured fields; the extension's
   // `extIndexed` key is not a stem field, so it has to be listed explicitly.
-  stack = await setupTestStack({
+  return {
     features: [namedSearchFeature],
     searchConfig: {
       tenantId: admin.tenantId,
       searchableFields: ["label", "extIndexed", "stateKeys"],
       rankingFields: ["label", "extIndexed", "stateKeys"],
     },
-  });
+  };
 });
 
 beforeEach(() => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

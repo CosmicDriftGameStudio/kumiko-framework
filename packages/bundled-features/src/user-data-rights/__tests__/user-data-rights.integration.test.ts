@@ -6,17 +6,15 @@
 // A deeper cross-feature test using applyExtension({ name: EXT_USER_DATA, ... }) and
 // the H1/H2 hooks is covered separately in the cross-data matrix.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { EXT_USER_DATA } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
-
-let stack: TestStack;
 
 const userFeature = createUserFeature();
 const dataRetention = createDataRetentionFeature();
@@ -24,22 +22,16 @@ const complianceProfiles = createComplianceProfilesFeature();
 const sessionsFeature = createSessionsFeature();
 const userDataRights = createUserDataRightsFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createAuthFoundationFeature(),
-      userFeature,
-      sessionsFeature,
-      dataRetention,
-      complianceProfiles,
-      userDataRights,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createAuthFoundationFeature(),
+    userFeature,
+    sessionsFeature,
+    dataRetention,
+    complianceProfiles,
+    userDataRights,
+  ],
+}));
 
 describe("user-data-rights :: feature-definition smoke", () => {
   test("Feature laedt clean (requires user + data-retention + compliance-profiles)", () => {

@@ -3,7 +3,7 @@
 // (single user, user list, tenant broadcast) must still hand the mailer the
 // plaintext address — channel-email's PII guard refuses ciphertext recipients.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   configureBlindIndexKey,
@@ -28,8 +28,8 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { seedUser } from "../../auth-email-password/seeding.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
@@ -81,43 +81,36 @@ const appFeature = defineFeature("app", (r) => {
   );
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 let tenantId: TenantId;
 const randomKeySuffix = () => crypto.randomUUID().slice(0, 8);
 let userIds: string[];
 let plainEmails: string[];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createDeliveryFeature(),
-      createPlainFallbackEmailFeature({
-        transport: emailTransport,
-        // Raw stored column, exactly like an app that reads user.email directly.
-        resolveEmail: async (userId, ctx) => {
-          const row = await fetchOne<{ email: string }>(ctx.db, userTable, {
-            id: userId,
-            tenantId: SYSTEM_TENANT_ID,
-          });
-          return row?.email ?? null;
-        },
-      }),
-      appFeature,
-    ],
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createDeliveryFeature(),
+    createPlainFallbackEmailFeature({
+      transport: emailTransport,
+      // Raw stored column, exactly like an app that reads user.email directly.
+      resolveEmail: async (userId, ctx) => {
+        const row = await fetchOne<{ email: string }>(ctx.db, userTable, {
+          id: userId,
+          tenantId: SYSTEM_TENANT_ID,
+        });
+        return row?.email ?? null;
+      },
+    }),
+    appFeature,
+  ],
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+}));
 
 beforeEach(async () => {
   // KMS before the seeds so the user rows carry the encrypted prod state.

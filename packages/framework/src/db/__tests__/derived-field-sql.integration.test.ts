@@ -2,13 +2,9 @@
 // viewer, sortable with a keyset cursor, never cached. The fixture pins orderings that differ
 // from plain id order so a passing sort assertion can only come from the derived value.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createDateField,
   createDerivedField,
@@ -196,7 +192,6 @@ type Page = {
 };
 
 describe("SQL derived fields (related)", () => {
-  let stack: TestStack;
   let today = "2026-06-15";
 
   const list = (payload: Record<string, unknown>, user: SessionUser = admin): Promise<Page> =>
@@ -204,13 +199,14 @@ describe("SQL derived fields (related)", () => {
   const ids = (page: Page): unknown[] => page.rows.map((row) => row["id"]);
   const valuesOf = (page: Page, field: string): unknown[] => page.rows.map((row) => row[field]);
 
+  const stack = setupTestStackForSuite(() => ({
+    features: [feature],
+    extraContext: {
+      clock: { now: () => Temporal.Instant.from(`${today}T12:00:00Z`) },
+    },
+  }));
+
   beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [feature],
-      extraContext: {
-        clock: { now: () => Temporal.Instant.from(`${today}T12:00:00Z`) },
-      },
-    });
     for (const [entity, name] of [
       [contactEntity, "dsql-contact"],
       [issueEntity, "dsql-issue"],
@@ -324,10 +320,6 @@ describe("SQL derived fields (related)", () => {
       ],
       { projectionOnly: "fixture plants a projection row without its event" },
     );
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("count honours the where, skips soft-deleted and foreign-tenant children", async () => {

@@ -2,7 +2,7 @@
 // hints, the page-step attribute and the contract end date in the receipt, through
 // real HTTP like contract-termination.integration.test.ts.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -14,12 +14,9 @@ import {
   expectSuccess,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -98,49 +95,42 @@ const mockProviderFeature = defineFeature("test-mock-contract-end-provider", (r)
   r.applyExtension({ name: "subscriptionProvider", entity: PROVIDER, ...plugin });
 });
 
-let stack: TestStack;
 let ipCounter = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog,
-        now: () => FIXED_NOW,
-        consumerProtection,
-      }),
-      mockProviderFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRoutes()],
-    anonymousAccess: { defaultTenantId: testTenantId(8300) },
-    jobs: {
-      consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("contract-termination-end"),
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+    createBillingFoundationFeature({
+      baseUrl: "https://app.example.com",
+      catalog,
+      now: () => FIXED_NOW,
+      consumerProtection,
+    }),
+    mockProviderFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+  }),
+  extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRoutes()],
+  anonymousAccess: { defaultTenantId: testTenantId(8300) },
+  jobs: {
+    consumerLane: "worker",
+    queueNamePrefix: testRunQueueNamePrefix("contract-termination-end"),
+  },
+}));
 
 beforeEach(async () => {
   await stack.drainJobs();

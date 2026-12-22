@@ -2,7 +2,7 @@
 // decrypted address: an update that keeps the address leaves the link valid, an address change
 // kills it, and a destroyed subject key (erasure) can never redeem one.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -13,8 +13,8 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -35,45 +35,41 @@ const BIDX_KEY = Buffer.alloc(32, 7).toString("base64");
 const EMAIL = "kms-link@example.com";
 
 const emailTransport = createInMemoryTransport();
-let stack: TestStack;
 let userId: string;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        loginLink: { appUrl: "https://app.example.com/login/link" },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      loginErrorStatusMap: { [AuthErrors.invalidLoginLink]: 422 },
-      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
-      sessionExchangeHandlers: {
-        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
-      },
+    createAuthEmailPasswordFeature({
+      loginLink: { appUrl: "https://app.example.com/login/link" },
+    }),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    loginErrorStatusMap: { [AuthErrors.invalidLoginLink]: 422 },
+    loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+    sessionExchangeHandlers: {
+      [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
     },
-  });
-  await seedAuthMailTemplates(stack);
-});
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

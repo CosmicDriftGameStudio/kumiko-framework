@@ -7,7 +7,7 @@
 // table — otherwise a full projection rebuild replays the OLD event and
 // resurrects the pre-rotation kekVersion.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -28,8 +28,10 @@ import {
   createEnvelopeCipher,
   createEnvMasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
-import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createMutableMasterKeyProvider,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../feature.ts";
 import { reencryptJob } from "../handlers/reencrypt.job.ts";
 import { createConfigResolver } from "../resolver.ts";
@@ -69,8 +71,6 @@ const rotFeature = defineFeature("kek-rot", (r) => {
 const executor = createEventStoreExecutor(configValuesTable, configValueEntity, {
   entityName: "config-value",
 });
-
-let stack: TestStack;
 
 async function seedV1Row(): Promise<void> {
   const envelope = await cipher.encrypt(JSON.stringify(PLAINTEXT), { tenantId: SYSTEM_TENANT_ID });
@@ -164,18 +164,15 @@ function jobCtx(captured?: CapturedLog): Parameters<typeof reencryptJob>[1] {
   } as unknown as Parameters<typeof reencryptJob>[1]; // @cast-boundary test-seam — job only reads db/systemDb/registry/masterKeyProvider/configEncryption/log
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), rotFeature],
+  masterKeyProvider: mutableProvider,
+  extraContext: { configResolver: resolver, configEncryption: cipher },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), rotFeature],
-    masterKeyProvider: mutableProvider,
-    extraContext: { configResolver: resolver, configEncryption: cipher },
-  });
   await seedV1Row();
   await seedGarbageRow();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("config KEK-rotation job — unrecognized values are not silently skipped", () => {

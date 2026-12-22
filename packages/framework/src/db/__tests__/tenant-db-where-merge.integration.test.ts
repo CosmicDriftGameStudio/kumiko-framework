@@ -4,9 +4,8 @@
 // rather than only as an SQL-string pin against the recording fake
 // (tenant-db-where-merge.test.ts remains as a fast pin).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   createEntity,
@@ -62,20 +61,12 @@ const probeFeature = defineFeature("where-merge-probe", (r) => {
   });
 });
 
-let stack: TestStack;
-
 const tenantA = testTenantId(81);
 const tenantB = testTenantId(82);
 const userA = createTestUser({ id: 81, tenantId: tenantA, roles: ["User"] });
 const userB = createTestUser({ id: 82, tenantId: tenantB, roles: ["User"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [probeFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [probeFeature] }));
 
 describe("tenant-db WHERE merge — full stack", () => {
   test("foreign where.tenantId in a query never returns the other tenant's rows", async () => {

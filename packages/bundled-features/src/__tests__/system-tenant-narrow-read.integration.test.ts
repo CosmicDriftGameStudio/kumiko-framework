@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTenantDb, defineUnmanagedTable } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -9,12 +9,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { systemTenantReadDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { readFileRefContent } from "../file-foundation/read-file-ref-content.ts";
 
 const tenantA = testTenantId(1);
@@ -40,7 +36,6 @@ const writeProbeTable = defineUnmanagedTable({
 });
 
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
 async function seedFileRef(id: string, tenantId: string): Promise<void> {
   await provider.write(`storage/${id}`, SYSTEM_BYTES, "application/pdf");
@@ -62,16 +57,13 @@ function filesForTenant(tenantId: string) {
   return createTenantFileContext(async () => provider, tenantId as typeof tenantA);
 }
 
+const stack = setupTestStackForSuite(() => ({ features: [createFilesFeature()] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createFilesFeature()] });
   await unsafePushTables(stack.db, { fileRefsTable });
   await seedFileRef(SYSTEM_FILE_ID, SYSTEM_TENANT_ID);
   await seedFileRef(TENANT_A_FILE_ID, tenantA);
   await seedFileRef(TENANT_B_FILE_ID, tenantB);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("readFileRefContent on file_refs (no system read policy)", () => {

@@ -2,9 +2,12 @@
 // connection that asked. Negative assertions wait until the handler ran again, so "no frame"
 // never holds just because the stream was silent.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  resetTestTables,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildEntityTable } from "../db/table-builder.ts";
 import { defineEntityWriteHandler } from "../engine/entity-handlers.ts";
@@ -83,8 +86,6 @@ function parseFrames(raw: string): SseFrame[] {
     .filter((frame): frame is SseFrame => frame.event !== undefined && frame.event !== "ping");
 }
 
-let stack: TestStack;
-
 // Reads in the background: frames land in `received` while the test drives writes.
 async function openSse(path: string, headers: Record<string, string> = {}): Promise<SseConnection> {
   const response = await stack.app.request(path, { headers });
@@ -123,14 +124,10 @@ async function createNotice(title: string, published: boolean): Promise<void> {
 
 const answerOf = (frame: SseFrame | undefined) => JSON.parse(frame?.data ?? "{}");
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [answersFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({
+  features: [answersFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noticeTable, eventsTable]);

@@ -91,17 +91,20 @@ const hooks = createLifecycleHooks({});`,
     expect(names).toEqual(["createDispatcher", "createLifecycleHooks", "createOutboxPoller"]);
   });
 
-  test("permits an integration test that goes through setupTestStack", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/feature.integration.test.ts",
-      `import { setupTestStack } from "@cosmicdrift/kumiko-testing/helpers";
+  test.each(["setupTestStack", "setupTestStackForSuite"])(
+    "permits an integration test that goes through %s",
+    (entrypoint) => {
+      const sf = parseSource(
+        "/repo/packages/framework/src/feature.integration.test.ts",
+        `import { ${entrypoint} } from "@cosmicdrift/kumiko-testing/helpers";
 import { createDispatcher } from "@cosmicdrift/kumiko-framework";
 
-const stack = setupTestStack();
+const stack = ${entrypoint}();
 const dispatcher = createDispatcher({});`,
-    );
-    expect(scanFile(sf)).toBeNull();
-  });
+      );
+      expect(scanFile(sf)).toBeNull();
+    },
+  );
 
   test("recognises an aliased setupTestStack import as server entrypoint", () => {
     const sf = parseSource(

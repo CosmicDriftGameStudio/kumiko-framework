@@ -1,11 +1,11 @@
 // A file attached to a record of tenant A is readable from tenant B only when its entity declares
 // crossTenantFileRead and the declared query admits that user. Real stack, real HTTP calls.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import * as z from "zod";
 import {
@@ -119,7 +119,6 @@ const ownerAdmin = createTestUser({ id: 1, tenantId: testTenantId(1), roles: ["A
 const grantee = createTestUser({ id: 2, tenantId: testTenantId(2), roles: ["User"] });
 const foreignAdmin = createTestUser({ id: 3, tenantId: testTenantId(2), roles: ["Admin"] });
 
-let stack: TestStack;
 let sharedFileId = "";
 let unsharedFileId = "";
 let plainFileId = "";
@@ -161,20 +160,20 @@ async function attachPhoto(entity: "request" | "plain" | "loose"): Promise<strin
   return upload(ownerAdmin, { entityType: entity, entityId: created.id, fieldName: "photo" });
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), xtFeature],
     files: { storageProvider: provider },
-  });
+  };
+});
+
+beforeAll(async () => {
   sharedFileId = await attachPhoto("request");
   unsharedFileId = await attachPhoto("request");
   plainFileId = await attachPhoto("plain");
   looseFileId = await attachPhoto("loose");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("crossTenantFileRead", () => {

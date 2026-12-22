@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
@@ -29,8 +29,6 @@ const epochMs = (iso: string): number => Temporal.Instant.from(iso).epochMillise
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-let stack: TestStack;
-
 const admin = (tenantId: string) =>
   createTestUser({ id: Number(tenantId.slice(-4)) + 1, tenantId, roles: ["TenantAdmin"] });
 
@@ -46,15 +44,12 @@ async function run(
   );
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock })],
-  });
-  await seedMetricRows(stack.db);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock })],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedMetricRows(stack.db);
 });
 
 describe("metrics aggregates", () => {

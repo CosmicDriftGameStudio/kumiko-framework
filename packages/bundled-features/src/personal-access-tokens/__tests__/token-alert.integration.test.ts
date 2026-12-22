@@ -1,14 +1,16 @@
 // The abuse alert on the real path: real tokens, the real cron job, real delivery, the inbox over
 // HTTP. Admins get it in their own language with the token's name, and the log adds up to it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createTokenAudit, type TokenAudit } from "../../audit/index.ts";
@@ -33,16 +35,16 @@ import { PatHandlers, PatQueries } from "../web/constants.ts";
 const tenantId = testTenantId(81);
 const runId = Math.random().toString(36).slice(2, 10);
 
-let stack: TestStack;
 let audit: TokenAudit;
 let helpers: ReturnType<typeof makeSessionHelpers>;
 let german: SessionUser;
 let english: SessionUser;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const cipher = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -79,7 +81,10 @@ beforeAll(async () => {
       };
     },
     jobs: { consumerLane: "worker" },
-  });
+  };
+});
+
+beforeAll(async () => {
   await stack.http.writeOk(
     TenantHandlers.create,
     { id: tenantId, key: "alert-real", name: "alert-real" },
@@ -97,10 +102,6 @@ beforeAll(async () => {
     redis: stack.redis.redis,
     meter: stack.observability.meter,
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function adminWith(name: string, locale: string): Promise<SessionUser> {

@@ -2,7 +2,7 @@
 // metering/provenance (what ai-foundation does through ctx.db.outsideTransaction): it holds no
 // transaction while the call runs, and outsideTransaction writes still work.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, type DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -10,7 +10,7 @@ import {
   type WriteHandlerDef,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { bookCapUsage } from "../book-cap-usage.ts";
 import { createCapCounterFeature } from "../feature.ts";
@@ -19,7 +19,6 @@ import { fetchCounterRow } from "./read-counter.ts";
 const CAP_NAME = "per-command-metering-cap";
 const PERIOD = "2026-08-01T00:00:00Z";
 
-let stack: TestStack;
 let db: DbConnection;
 const openTransactionsDuringExternalCall: number[] = [];
 
@@ -61,13 +60,12 @@ const probeFeature = defineFeature("percommandprobe", (r) => {
   r.writeHandler(inTransactionHandler);
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), probeFeature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), probeFeature],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 function adminFor(tenantNumber: number) {

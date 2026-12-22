@@ -1,8 +1,8 @@
 // IP-keyed handler limits count IPv6 clients per /64 and treat IPv4-mapped IPv6 like the
 // plain IPv4, so rotating the interface half of an address does not dodge the limit.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, type TenantId } from "../../engine/index.ts";
 
@@ -19,19 +19,11 @@ const pingFeature = defineFeature("ipv6ping", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [pingFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-    trustedProxyHops: 1,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [pingFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+  trustedProxyHops: 1,
+}));
 
 function ping(ip: string): Promise<Response> {
   return stack.http.raw(

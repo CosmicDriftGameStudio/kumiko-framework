@@ -18,7 +18,7 @@
 // unit tests (verify-webhook.test.ts), but only this test proves the
 // wiring from the factory to the foundation DB row.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createBillingFoundationFeature,
   createSubscriptionWebhookRoute,
@@ -27,7 +27,7 @@ import {
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   PaymentResponse as MolliePayment,
   SubscriptionResponse as MollieSubscription,
@@ -117,10 +117,9 @@ const PRICE_TO_CONFIG = {
 // Setup
 // =============================================================================
 
-let stack: TestStack;
 let db: DbConnection;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // Real factory with an injection port. This exercises factory logic
   // (drift validation, plugin registration) through the test path.
   const mollieFeature = createSubscriptionMollieFeature({
@@ -131,7 +130,7 @@ beforeAll(async () => {
     _clientShapeForTests: mollieMockClient,
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -141,12 +140,11 @@ beforeAll(async () => {
       mollieFeature,
     ],
     extraRoutes: [createSubscriptionWebhookRoute()],
-  });
-  db = stack.db;
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 beforeEach(() => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne, table as pgTable, text, uuid } from "@cosmicdrift/kumiko-framework/db";
 import {
   createAnonymousUser,
@@ -7,12 +7,8 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createAuthFoundationFeature,
@@ -94,8 +90,6 @@ const probeFeature = defineFeature("hostprobe", (r) => {
   });
 });
 
-let stack: TestStack;
-
 const systemQuery = (type: string, payload: unknown, tenantId: TenantId) =>
   stack.dispatcher.query(type, payload, createAnonymousUser(tenantId));
 
@@ -114,9 +108,10 @@ async function tenantIdOf(res: Response): Promise<string> {
   return body.data.tenantId;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const configResolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -133,7 +128,10 @@ beforeAll(async () => {
       configResolver,
       configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
     }),
-  });
+  };
+});
+
+beforeAll(async () => {
   await unsafePushTables(stack.db, { tenantProfileTable });
   for (const tenant of [ACME, GLOBEX, DISABLED]) await seedTenant(stack.db, tenant);
   for (const tenant of [ACME, GLOBEX]) {
@@ -154,8 +152,6 @@ beforeAll(async () => {
   });
   await seedRow(stack.db, tenantProfileTable, { tenantId: DISABLED.id, subdomain: "old" });
 });
-
-afterAll(async () => stack?.cleanup());
 
 describe("host-routing with a tenantBy resolver", () => {
   test("API: subdomain and custom domain from the profile table resolve to their tenant", async () => {

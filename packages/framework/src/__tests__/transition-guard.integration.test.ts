@@ -1,6 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -181,16 +180,9 @@ const feature = defineFeature("txguard", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("auto transition guard: per-entity transition map (cache key includes entity)", () => {
   test("entity A's transitions don't leak to entity B when both have `status`", async () => {

@@ -1,7 +1,7 @@
 // Boot reindex: a changed search fingerprint (or a missing marker) reindexes once; two
 // processes booting at the same time reindex once; an interrupted run is retried.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { deleteMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -16,11 +16,8 @@ import {
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   runSearchReindexOnBoot,
   SKIP_SEARCH_REINDEX_ENV,
@@ -58,10 +55,9 @@ function featureWith(noteSearchable: boolean) {
   });
 }
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [featureWith(false)] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [featureWith(false)] });
   await unsafeCreateEntityTable(stack.db, noteEntityWith(false), "note");
   for (const title of ["alpha", "beta", "gamma"]) {
     await stack.http.writeOk(
@@ -71,10 +67,6 @@ beforeAll(async () => {
     );
   }
   await createEsOperationsTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

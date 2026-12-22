@@ -2,7 +2,7 @@
 // derivatives and file_refs rows behind its personal file fields. The entity row
 // stays (crypto-shredding is not deletion); failures fail closed and roll the whole forget back.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
@@ -41,8 +41,8 @@ import {
   patchFileInstanceofForBunTest,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { PURGE_CANDIDATE_PAGE_SIZE } from "../../shared/purge-files-reaching-subject.ts";
 import { SUBJECT_FORGOTTEN_EVENT_NAME } from "../constants.ts";
@@ -180,18 +180,13 @@ function tableOf(source: string) {
   throw new Error(`${source} table is not registered`);
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createCryptoShreddingFeature(), createFilesFeature(), probeFeature],
     files: { storageProvider: flakyProvider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

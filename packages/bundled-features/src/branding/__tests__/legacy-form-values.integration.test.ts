@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { BRANDING_QN, BRANDING_TOKENS_QUERY_QN, createBrandingFeature } from "../index.ts";
@@ -27,21 +27,16 @@ const legacyKeyHolder = defineFeature("managed-pages", (r) => {
 });
 
 describe("branding :: settings form reads legacy-only values", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    stack = await setupTestStack({
+
+    return {
       features: [createConfigFeature(), createBrandingFeature(), legacyKeyHolder],
       extraContext: ({ registry }) => ({
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
+    };
   });
 
   const formValues = () =>

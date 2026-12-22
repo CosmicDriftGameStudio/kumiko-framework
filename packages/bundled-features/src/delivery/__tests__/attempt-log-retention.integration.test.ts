@@ -1,12 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -67,34 +66,30 @@ const retentionFeature = defineFeature("retention", (r) => {
   });
 });
 
-let stack: TestStack;
 let db: DbConnection;
 let deliveryService: DeliveryService;
 
 const admin = TestUsers.admin;
 const ONE_DAY_HOURS = 24;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      retentionFeature,
-    ],
-    extraContext: { configResolver: createConfigResolver() },
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    retentionFeature,
+  ],
+  extraContext: { configResolver: createConfigResolver() },
+}));
+
+beforeAll(() => {
   db = stack.db;
   deliveryService = createDeliveryService({
     db,
     registry: stack.registry,
     channels: collectChannels(stack.registry),
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

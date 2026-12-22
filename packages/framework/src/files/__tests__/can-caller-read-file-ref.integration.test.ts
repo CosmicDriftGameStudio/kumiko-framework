@@ -1,10 +1,10 @@
 // canCallerReadFileRef: the handler-side twin of GET /files/:id. Real stack, real HTTP calls.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -77,18 +77,13 @@ const owner = createTestUser({ id: 1, tenantId: tenant, roles: ["User"] });
 const clerk = createTestUser({ id: 2, tenantId: tenant, roles: ["Clerk"] });
 const admin = createTestUser({ id: 3, tenantId: tenant, roles: ["Admin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), feature],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function renderSystemFile(): Promise<string> {

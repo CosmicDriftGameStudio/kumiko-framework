@@ -9,7 +9,7 @@
 // tenant's values. The fix scopes cleanup by the deleted definition's owning
 // tenant (system-scope still cascades to all).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -22,8 +22,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
@@ -65,8 +64,6 @@ const propertyFeature = defineFeature("property-xt", (r) => {
 
 const customFieldsFeature = createCustomFieldsFeature();
 
-let stack: TestStack;
-
 const adminA = createTestUser({
   id: testUserId(1),
   tenantId: testTenantId(1),
@@ -81,13 +78,7 @@ const adminB = createTestUser({
 const PROP_A = "aaaaaaaa-aaaa-4000-8000-000000000001";
 const PROP_B = "bbbbbbbb-bbbb-4000-8000-000000000002";
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [customFieldsFeature, propertyFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [customFieldsFeature, propertyFeature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

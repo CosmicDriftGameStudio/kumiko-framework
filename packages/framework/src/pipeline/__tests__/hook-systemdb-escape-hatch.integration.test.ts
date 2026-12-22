@@ -1,7 +1,7 @@
 // A hook's own escapeHatch, not the enclosing systemScope() handler's, gates ctx.systemDb.unsafeRaw.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { selectMany } from "../../db/query.ts";
@@ -153,19 +153,12 @@ async function auditNotesFor(
   return rows.filter((r) => r.note.endsWith(`:${label}`));
 }
 
-let stack: TestStack;
 const escapeHatchAuditEvents: EscapeHatchUseEvent[] = [];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [featureA, featureB],
-    extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchAuditEvents) },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [featureA, featureB],
+  extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchAuditEvents) },
+}));
 
 describe("a postSave hook's own escapeHatch gates ctx.systemDb.unsafeRaw", () => {
   test("afterCommit, WITH escapeHatch, ctx.systemDb.unsafeRaw: cross-tenant audit row lands, reported as unsafe-raw", async () => {

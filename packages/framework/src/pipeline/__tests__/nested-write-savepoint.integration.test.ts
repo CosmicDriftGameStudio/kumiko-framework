@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
@@ -57,7 +57,6 @@ const midCrud = createEventStoreExecutor(midTable, midEntity, { entityName: "mid
 // Inner hook rejects any label carrying this marker; tests isolate themselves by unique label prefixes.
 const REJECTED_MARKER = "rejected";
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
 const afterCommitLog: string[] = [];
@@ -232,13 +231,7 @@ async function labelsOf(
     .sort();
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [nestedFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [nestedFeature] }));
 
 beforeEach(async () => {
   afterCommitLog.length = 0;

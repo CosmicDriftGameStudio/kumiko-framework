@@ -5,7 +5,7 @@
 // POST /auth/mfa/preauth-enable-start → a setupToken that the
 // (not-yet-built) confirm step will consume via verifyMfaSetupToken.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
@@ -16,8 +16,8 @@ import {
   createTestEnvelopeCipher,
   expectSuccess,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   AuthErrors as AuthEmailPasswordErrors,
   AuthHandlers as AuthEmailPasswordHandlers,
@@ -41,13 +41,11 @@ import { verifyMfaSetupToken } from "../mfa-setup-token.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 const SETUP_TOKEN_SECRET = "test-mfa-setup-token-secret-at-least-32-bytes!!";
 const TENANT_ID: TenantId = testTenantId(410);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -57,7 +55,7 @@ beforeAll(async () => {
     challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -77,11 +75,7 @@ beforeAll(async () => {
       },
       mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

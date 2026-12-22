@@ -10,7 +10,7 @@
 // configured at all here, so the download 500s even though the token/job
 // themselves are perfectly valid. The fix resolves the provider explicitly
 // for `jobRow.requestedFromTenantId` instead.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
@@ -19,12 +19,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -58,13 +57,11 @@ function buildProvider(tenantId: string): Promise<FileStorageProvider> {
   return Promise.resolve(p);
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -89,7 +86,10 @@ beforeAll(async () => {
       resolverTrust: "authoritative",
       tenantExists: async (id) => id === jobTenant || id === hostTenant,
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 
   // Only jobTenant gets a provider configured — hostTenant deliberately has
@@ -100,10 +100,6 @@ beforeAll(async () => {
     { key: "file-foundation:config:provider", value: "inmemory" },
     jobTenantAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("download-by-token under resolverTrust: authoritative, no defaultTenantId", () => {

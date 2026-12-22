@@ -13,7 +13,7 @@
 //   4. Call the branch-specific accept endpoint
 //   5. Verify database state, membership, and cookies/JWT
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createAnonymousUser,
@@ -27,8 +27,11 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -77,7 +80,6 @@ const claimsProbeFeature = defineFeature("claims-probe", (r) => {
   r.authClaims(async (user) => ({ tenant: user.tenantId }));
 });
 
-let stack: TestStack;
 let aliceId: string;
 let bobId: string;
 // Use fresh tenant IDs for each test because the event-store stream would
@@ -98,49 +100,45 @@ function extractTokenFromMail(text: string): string {
   return decodeURIComponent(match[1]);
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature({
-        assignableAppRoles: collectAssignableAppRoles([assignableRolesAppFeature]),
-      }),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        // route:{email} delivers directly — resolveEmail (userId→address) is
-        // never hit by the invite flow, but the channel requires it.
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-      }),
-      assignableRolesAppFeature,
-      claimsProbeFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature({
+      assignableAppRoles: collectAssignableAppRoles([assignableRolesAppFeature]),
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-        infoHandler: AuthQueries.inviteInfo,
-      },
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      // route:{email} delivers directly — resolveEmail (userId→address) is
+      // never hit by the invite flow, but the channel requires it.
+      resolveEmail: async () => "unused@test.local",
+    }),
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
+    }),
+    assignableRolesAppFeature,
+    claimsProbeFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    invite: {
+      acceptHandler: AuthHandlers.inviteAccept,
+      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
+      infoHandler: AuthQueries.inviteInfo,
     },
-  });
+  },
+}));
 
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -1358,7 +1356,6 @@ describe("privilege escalation via invite role", () => {
 // canAssignRole further restricts ranked roles after the default elevation
 // guard — a separate stack mounts the invite feature WITH the hook.
 describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
-  let gateStack: TestStack;
   let gateAliceId: string;
   let gateTenantId: TenantId;
   const gateTransport = createInMemoryTransport();
@@ -1367,43 +1364,43 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
     return { id: gateAliceId, tenantId: gateTenantId, roles: [...roles] };
   }
 
-  beforeAll(async () => {
-    gateStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        ...authMailRendererFeatures(),
-        createDeliveryFeature(),
-        createChannelEmailFeature({
-          transport: gateTransport,
-          resolveEmail: async () => "unused@test.local",
-        }),
-        createAuthEmailPasswordFeature({
-          invite: {
-            tokenTtlMinutes: 60,
-            appUrl: APP_ACCEPT_URL,
-            // Custom app policy: only TenantAdmin with special flag may grant "Admin"
-            canAssignRole: (inviterRoles, targetRole) =>
-              targetRole !== "Admin" || inviterRoles.includes("SpecialAdmin"),
-          },
-        }),
-      ],
-      extraContext: (deps) => ({
-        ...createDeliveryTestContext(deps),
-        configResolver: createConfigResolver(),
+  const gateStack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      ...authMailRendererFeatures(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: gateTransport,
+        resolveEmail: async () => "unused@test.local",
       }),
-      authConfig: {
-        membershipQuery: "tenant:query:memberships",
-        loginHandler: AuthHandlers.login,
+      createAuthEmailPasswordFeature({
         invite: {
-          acceptHandler: AuthHandlers.inviteAccept,
-          acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-          signupCompleteHandler: AuthHandlers.inviteSignupComplete,
+          tokenTtlMinutes: 60,
+          appUrl: APP_ACCEPT_URL,
+          // Custom app policy: only TenantAdmin with special flag may grant "Admin"
+          canAssignRole: (inviterRoles, targetRole) =>
+            targetRole !== "Admin" || inviterRoles.includes("SpecialAdmin"),
         },
+      }),
+    ],
+    extraContext: (deps) => ({
+      ...createDeliveryTestContext(deps),
+      configResolver: createConfigResolver(),
+    }),
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      invite: {
+        acceptHandler: AuthHandlers.inviteAccept,
+        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
       },
-    });
+    },
+  }));
 
+  beforeAll(async () => {
     await seedAuthMailTemplates(gateStack);
 
     gateTenantId = newTenantId("gate");
@@ -1423,10 +1420,6 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
       tenantId: gateTenantId,
       roles: ["TenantAdmin"],
     });
-  });
-
-  afterAll(async () => {
-    await gateStack.cleanup();
   });
 
   test("canAssignRole → false blocks invite-create with a role-hierarchy error, no invitation persisted", async () => {

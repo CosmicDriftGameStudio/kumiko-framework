@@ -1,10 +1,10 @@
 // A tenant that keeps opening checkouts is limited, because each start appends a ledger event to
 // its event stream; other tenants keep their own budget.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -28,24 +28,16 @@ const providerFeature = defineFeature("test-rate-limit-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: "mock", ...plugin });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({ baseUrl: "https://example.com" }),
-      providerFeature,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createBillingFoundationFeature({ baseUrl: "https://example.com" }),
+    providerFeature,
+  ],
+}));
 
 const startCheckout = (user: ReturnType<typeof createTestUser>) =>
   stack.http.write(

@@ -1,7 +1,7 @@
 // ownership.write on note-entry must gate add-note's create. The rule below
 // lets a user write only notes whose host entityId is their own user id.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -10,8 +10,11 @@ import {
   from,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectErrorIncludes,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers } from "../web/constants.ts";
 
@@ -37,8 +40,6 @@ const contactFixtureFeature = defineFeature("notes-ow-test-contact-fixture", (r)
 const owner = createTestUser({ id: 90, roles: ["TenantMember"] });
 const stranger = createTestUser({ id: 91, roles: ["TenantMember"] });
 
-let stack: TestStack;
-
 function noteCount(): Promise<number> {
   return asRawClient(stack.db)
     .unsafe<{ n: number }>(
@@ -50,26 +51,23 @@ function noteCount(): Promise<number> {
 
 const notePayload = () => ({ entityType: "contact", entityId: owner.id, body: "hello" });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createNotesHistoryFeature({
+      parents: ["contact"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      ownership: { write: { TenantMember: from("user:id", "entityId") } },
+    }),
+    contactFixtureFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createNotesHistoryFeature({
-        parents: ["contact"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        ownership: { write: { TenantMember: from("user:id", "entityId") } },
-      }),
-      contactFixtureFeature,
-    ],
-  });
   await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
     id: owner.id,
     tenantId: owner.tenantId,
     name: "own",
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("notes-history — ownership.write gates add-note", () => {

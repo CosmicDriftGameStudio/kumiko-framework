@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   createTemplateResolverFeature,
   TEXT_BLOCK_KIND,
@@ -7,7 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { type LegalContentBlock, legalContentSeed } from "../seed.ts";
 
 const BLOCKS: readonly LegalContentBlock[] = [
@@ -15,15 +15,7 @@ const BLOCKS: readonly LegalContentBlock[] = [
   { slug: "privacy", locale: "en", title: "Privacy", content: "Privacy text." },
 ];
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createTemplateResolverFeature()] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createTemplateResolverFeature()] }));
 
 async function readBlock(slug: string): Promise<TemplateResourceRow> {
   const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {

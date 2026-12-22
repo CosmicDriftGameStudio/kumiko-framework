@@ -1,7 +1,7 @@
 // reserveCalendarCapUsage over real HTTP and the job runner: exact limit under parallel reserves,
 // settle against actual usage, swept rows, systemScope handlers, tenant stamping, tenant isolation.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -16,8 +16,12 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { burst, createBarrier, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  burst,
+  createBarrier,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { bookCapUsage } from "../book-cap-usage.ts";
@@ -301,24 +305,16 @@ const OTHER_TENANT_QN = "capsys:write:reserve-for-other-tenant";
 const FOREIGN_ROW_QN = "capsys:write:settle-foreign-row";
 const JOB_QN = "capjob:job:reserve-settle";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createCapCounterFeature(),
-      tenantFeature,
-      systemFeature,
-      jobFeature,
-      meteringJobFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createCapCounterFeature(),
+    tenantFeature,
+    systemFeature,
+    jobFeature,
+    meteringJobFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   betweenReserveAndSettle = undefined;

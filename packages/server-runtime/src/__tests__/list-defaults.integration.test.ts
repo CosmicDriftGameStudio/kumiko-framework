@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   configValuesTable,
   createConfigResolver,
@@ -13,12 +13,8 @@ import {
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { composeFeatures } from "../compose-features.ts";
 
@@ -72,25 +68,23 @@ function screenFromSchema(body: SchemaBody, featureName: string, shortId: string
   return screen;
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const features = composeFeatures([shopFeature], {
     includeBundled: true,
     listDefaults: LIST_DEFAULTS,
   });
-  stack = await setupTestStack({
+
+  return {
     features,
     extraContext: () => ({ configResolver: createConfigResolver() }),
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-  });
+  };
+});
+
+beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("composeFeatures listDefaults in GET /api/schema", () => {

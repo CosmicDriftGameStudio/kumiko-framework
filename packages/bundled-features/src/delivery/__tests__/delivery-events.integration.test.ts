@@ -6,13 +6,12 @@
 // aggregateType) fails loudly instead of breaking downstream consumers
 // (MSPs, audit-feature, event-replays) who subscribe by name.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -33,25 +32,25 @@ type EventRow = {
 };
 type AttemptRow = { readonly notificationType: string };
 
-let stack: TestStack;
 let db: DbConnection;
 let deliveryService: DeliveryService;
 
 const admin = TestUsers.admin;
 const recipient = createTestUser({ id: 42, roles: ["User"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      // In-app channel is the simplest channel to wire up — no external
-      // transport needed, just writes rows to inAppMessagesTable.
-      createChannelInAppFeature(),
-    ],
-    extraContext: { configResolver: createConfigResolver() },
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    // In-app channel is the simplest channel to wire up — no external
+    // transport needed, just writes rows to inAppMessagesTable.
+    createChannelInAppFeature(),
+  ],
+  extraContext: { configResolver: createConfigResolver() },
+}));
+
+beforeAll(() => {
   db = stack.db;
 
   deliveryService = createDeliveryService({
@@ -59,10 +58,6 @@ beforeAll(async () => {
     registry: stack.registry,
     channels: collectChannels(stack.registry),
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

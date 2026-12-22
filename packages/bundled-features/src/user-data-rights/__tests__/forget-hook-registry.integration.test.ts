@@ -3,7 +3,7 @@
 // per-parent detail projections) for `<entity>.forgotten` itself, or live forget
 // orphans them (a DSGVO gap).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   buildEntityTable,
@@ -25,12 +25,11 @@ import {
   type TenantId,
   type UserDataDeleteHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -66,15 +65,15 @@ const probeFeature = defineFeature(PROBE, (r) => {
 });
 
 const FORGET_USER = "cccccccc-cccc-4ccc-8ccc-0000000000b1";
-let stack: TestStack;
 const seed = (db: unknown) =>
   // biome-ignore lint/suspicious/noExplicitAny: dummy writer; this seeder never writes binaries.
   createForgetSeeders(db as any, { write: async () => {} });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // The second suite seeds the user the first one forgot; a subject KMS left by another file would refuse that.
   resetPiiSubjectKmsForTests();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createUserFeature(),
       createAuthFoundationFeature(),
@@ -84,12 +83,11 @@ beforeAll(async () => {
       createUserDataRightsFeature(),
       probeFeature,
     ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(() => {
@@ -171,25 +169,20 @@ const cascadeFeature = defineFeature("forget-cascade-host", (r) => {
 });
 
 describe("forget hook cascade", () => {
-  let cascadeStack: TestStack;
+  const cascadeStack = setupTestStackForSuite(() => ({
+    features: [
+      createUserFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createDataRetentionFeature(),
+      createComplianceProfilesFeature(),
+      createUserDataRightsFeature(),
+      cascadeFeature,
+    ],
+  }));
 
   beforeAll(async () => {
-    cascadeStack = await setupTestStack({
-      features: [
-        createUserFeature(),
-        createAuthFoundationFeature(),
-        createSessionsFeature(),
-        createDataRetentionFeature(),
-        createComplianceProfilesFeature(),
-        createUserDataRightsFeature(),
-        cascadeFeature,
-      ],
-    });
     await unsafeCreateEntityTable(cascadeStack.db, tenantMembershipEntity);
-  });
-
-  afterAll(async () => {
-    await cascadeStack.cleanup();
   });
 
   test("a forget delete-hook that calls executor.forget clears the child projection without a manual cascade", async () => {

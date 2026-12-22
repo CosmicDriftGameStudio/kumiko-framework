@@ -1,15 +1,18 @@
 // With `tenantMayTightenRequiredPolicy` a tenant admin may raise the MFA requirement for the own
 // tenant but never lower it below the app default / system value the tenant inherits.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
@@ -27,15 +30,13 @@ import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const TENANT_ID: TenantId = testTenantId(440);
 const PASSWORD = "correct-horse-battery-2026"; // gitleaks:allow fake login password for the seeded test user
 const EMPLOYEE_EMAIL = "employee-tighten@example.com";
 const TENANT_ADMIN = createTestUser({ id: 441, tenantId: TENANT_ID, roles: ["TenantAdmin"] });
 const SYSTEM_ADMIN = createTestUser({ id: 442, tenantId: TENANT_ID, roles: ["SystemAdmin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const authMfaFeature = createAuthMfaFeature({
@@ -46,7 +47,7 @@ beforeAll(async () => {
     tenantMayTightenRequiredPolicy: true,
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -71,11 +72,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

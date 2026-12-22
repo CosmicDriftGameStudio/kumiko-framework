@@ -5,7 +5,7 @@
 // cap. Mounts small test provider features instead of relying on any
 // hardcoded allowlist/cap — there is none anymore.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   buildAgentManifest,
   buildToolCatalog,
@@ -57,14 +57,11 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
   waitFor,
   zipWithEntries,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -185,7 +182,6 @@ const attachmentNoteFeature = defineFeature("ingest-attachment-notes", (r) => {
 
 const ATTACHMENT_NOTE_CREATE = "ingest-attachment-notes:write:note:create";
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 const admin = TestUsers.admin;
@@ -233,9 +229,10 @@ const agentDeleteFileRefFeature = defineFeature("agent-tools-test-delete-fileref
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createConfigFeature(),
@@ -256,11 +253,7 @@ beforeAll(async () => {
       consumerLane: "worker",
       queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation"),
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {
@@ -1085,12 +1078,12 @@ describe("orphan extract guard", () => {
 });
 
 describe("fileRef.created — no provider mounted", () => {
-  let noProviderStack: TestStack;
   let noProviderFileProvider: InMemoryFileProvider;
 
-  beforeAll(async () => {
+  const noProviderStack = setupTestStackForSuite(() => {
     noProviderFileProvider = createInMemoryFileProvider();
-    noProviderStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createTenantFeature(),
@@ -1103,11 +1096,7 @@ describe("fileRef.created — no provider mounted", () => {
         consumerLane: "worker",
         queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation-no-provider"),
       },
-    });
-  });
-
-  afterAll(async () => {
-    await noProviderStack.cleanup();
+    };
   });
 
   test("pdf upload is skipped as unsupported-mime-type — mounting the feature with zero providers is valid", async () => {

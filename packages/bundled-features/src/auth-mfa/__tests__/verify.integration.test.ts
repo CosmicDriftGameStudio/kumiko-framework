@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -12,8 +12,8 @@ import {
   deleteRowViaEventStore,
   expectErrorIncludes,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -35,8 +35,6 @@ import { signMfaChallengeToken } from "../mfa-challenge-token.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const SETUP_TOKEN_SECRET = "test-mfa-setup-secret-at-least-32-bytes-long!!";
 const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 
@@ -46,7 +44,7 @@ const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 // not from event.user.
 const GUEST: SessionUser = createAnonymousUser("00000000-0000-4000-8000-000000000001" as TenantId);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -55,7 +53,8 @@ beforeAll(async () => {
     issuer: "Kumiko Test",
     challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -72,11 +71,7 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function enableMfaFor(

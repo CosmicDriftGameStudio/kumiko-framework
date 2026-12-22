@@ -1,9 +1,8 @@
 // defineQueryHandler with a crossTenantReads grant: ctx.crossTenantReads is typed non-optional
 // (no guard below) and wired by the real stack; agent tool calls are denied by the dispatch check.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { runAsAgentToolCallEntry } from "../../api/request-context.ts";
@@ -56,25 +55,18 @@ const ownAdmin = createTestUser({ id: 1, tenantId: testTenantId(9611), roles: ["
 const foreignAdmin = createTestUser({ id: 2, tenantId: testTenantId(9612), roles: ["Admin"] });
 
 const auditEvents: EscapeHatchUseEvent[] = [];
-let stack: TestStack;
 
 const crossTenantReadEvents = (): EscapeHatchUseEvent[] =>
   auditEvents.filter((e) => e.kind === "cross-tenant-read");
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [feature],
-    extraContext: {
-      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-        auditEvents.push(event);
-      },
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      auditEvents.push(event);
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noteTable, eventsTable]);

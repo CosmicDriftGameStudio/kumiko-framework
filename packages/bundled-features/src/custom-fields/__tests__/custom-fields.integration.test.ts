@@ -10,7 +10,7 @@
 // The pattern follows cap-counter.integration.ts: a probe feature with its own
 // entity, wired via wireCustomFieldsFor.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { asRawClient, buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -27,8 +27,7 @@ import {
   rebuildProjection,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { fieldDefinitionAggregateId } from "../aggregate-id.ts";
 import { fieldDefinitionExecutor } from "../executor.ts";
@@ -100,18 +99,12 @@ const propertyFeature = defineFeature("property-test", (r) => {
 
 const customFieldsFeature = createCustomFieldsFeature();
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [customFieldsFeature, propertyFeature],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [customFieldsFeature, propertyFeature],
-  });
-
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -9,11 +9,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
 import { tenantSecretsTable } from "../../secrets/table.ts";
@@ -72,9 +69,7 @@ const billingFeature = defineFeature("billing", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const masterKeyProvider = createEnvMasterKeyProvider({
     env: {
       KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
@@ -82,7 +77,7 @@ beforeAll(async () => {
     },
   });
 
-  stack = await setupTestStack({
+  return {
     features: [createConfigFeature(), billingFeature],
     extraContext: ({ db, registry }) => {
       const resolver = createConfigResolver();
@@ -92,12 +87,11 @@ beforeAll(async () => {
         secrets: createSecretsContext({ db, masterKeyProvider, registry: registry }),
       };
     },
-  });
-  await unsafePushTables(stack.db, { tenantSecretsTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { tenantSecretsTable });
 });
 
 type Cascades = Record<string, ConfigCascade>;

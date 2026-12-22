@@ -1,6 +1,6 @@
 // A token reads what its owner sees in the UI: the auth claims an ownership rule depends on are
 // resolved live on every token request, over the real HTTP stack (/api/query and /api/mcp).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import {
@@ -12,12 +12,11 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -114,7 +113,6 @@ const SCOPES = {
   parcels: { label: "Parcels", read: ["groups:query:parcel:*"] },
 };
 
-let stack: TestStack;
 let helpers: ReturnType<typeof makeSessionHelpers>;
 const admin: SessionUser = { ...TestUsers.admin, tenantId: TENANT };
 
@@ -183,9 +181,10 @@ async function titlesViaMcp(token: string): Promise<string[]> {
   return parsed.rows.map((row) => row.title).sort();
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -219,7 +218,10 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(TOKEN_LIMIT, 60_000),
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const entity of [
     userEntity,
     tenantEntity,
@@ -238,10 +240,6 @@ beforeAll(async () => {
   ] as const) {
     await stack.http.writeOk("groups:write:parcel:create", { groupId, title }, admin);
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("token reads the rows its owner sees", () => {

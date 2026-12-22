@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashOpaqueTokenSync } from "@cosmicdrift/kumiko-framework/crypto";
 import { fetchOne, insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
@@ -11,8 +11,10 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createAgentToolsFeature, maxRowsOfToolCall } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -82,7 +84,6 @@ const ALWAYS_ON = [
   "tenant-lifecycle",
 ];
 
-let stack: TestStack;
 let audit: TokenAudit;
 // Redis keeps the throttle counters across runs; unique ids keep a rerun from inheriting them.
 const runId = Math.random().toString(36).slice(2, 10);
@@ -92,9 +93,10 @@ const helpers = new Map<TenantId, ReturnType<typeof makeSessionHelpers>>();
 const disabledTenants = new Set<TenantId>();
 let seq = 0;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -134,7 +136,10 @@ beforeAll(async () => {
           raw,
         ),
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const [i, id] of [T1, T2, T_REQUEST, T_DESTROY, T_TOGGLE, T_MANY].entries()) {
     await stack.http.writeOk(
       TenantHandlers.create,
@@ -148,10 +153,6 @@ beforeAll(async () => {
     redis: stack.redis.redis,
     meter: stack.observability.meter,
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function userIn(tenantId: TenantId, roles: string[] = ["User"]): Promise<SessionUser> {

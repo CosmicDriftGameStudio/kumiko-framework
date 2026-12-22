@@ -1,10 +1,9 @@
 // A membership counts only while its tenant row says the tenant is enabled and active; a tenant row
 // that cannot be read is no proof of an active tenant.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -18,17 +17,9 @@ const disabledTenant = testTenantId(42);
 const destroyingTenant = testTenantId(43);
 const orphanTenant = testTenantId(44);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+}));
 
 describe("activeMemberTenantIds", () => {
   test("keeps only memberships whose tenant row is enabled and active", async () => {

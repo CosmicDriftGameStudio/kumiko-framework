@@ -14,6 +14,7 @@ import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -148,15 +149,15 @@ describe("file provider cache across instances", () => {
 describe("file provider cache on secret writes", () => {
   const counting = createCountingProvider("provider-secret");
   const declared = createDeclaredKeysFeature();
-  let stack: TestStack;
 
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     patchFileInstanceofForBunTest();
     const resolver = createConfigResolver({
       appOverrides: new Map([[FILE_PROVIDER_CONFIG_KEY, "provider-secret"]]),
     });
     const masterKeyProvider = masterKeys();
-    stack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createFilesFeature(),
@@ -170,15 +171,16 @@ describe("file provider cache on secret writes", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
         secrets: createSecretsContext({ db, masterKeyProvider, registry }),
       }),
-    });
+    };
+  });
+
+  beforeAll(async () => {
     await unsafePushTables(stack.db, {
       configValuesTable,
       fileRefsTable,
       tenant_secrets: tenantSecretsTable,
     });
   });
-
-  afterAll(async () => stack?.cleanup());
 
   test("secrets:write:set drops the cached provider so the next upload rebuilds it", async () => {
     await upload(stack);

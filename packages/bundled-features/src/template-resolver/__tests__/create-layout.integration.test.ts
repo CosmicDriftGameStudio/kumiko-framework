@@ -1,9 +1,8 @@
 // create-layout runs through the real write pipeline; nothing is mocked.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -40,8 +39,6 @@ const firstLetterOnly = createTestUser({
 });
 const mailAdmin = createTestUser({ id: 2, roles: ["MailAdmin"], tenantId: testTenantId(1) });
 
-let stack: TestStack;
-
 type Created = {
   slug: string;
   locale: string;
@@ -55,16 +52,17 @@ type Blocks = {
   blocks: { text?: string }[];
 };
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+  ],
+  extraContext: () => ({ configResolver: createConfigResolver() }),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-    ],
-    extraContext: () => ({ configResolver: createConfigResolver() }),
-  });
   await stack.http.writeOk(
     TemplateResolverHandlers.upsertSystem,
     {
@@ -90,10 +88,6 @@ beforeAll(async () => {
     },
     admin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 const create = (name: string, as = admin) =>

@@ -8,7 +8,7 @@
 // callback or fake resolver would bypass exactly this bridge. The app mounts
 // mail-foundation+transport, so GDPR emails work without callback code.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import { isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
@@ -19,13 +19,12 @@ import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTzContext, getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -62,39 +61,34 @@ const configResolver = createConfigResolver({
   appOverrides: new Map([["mail-foundation:config:provider", "inmemory"]]),
 });
 
-let stack: TestStack;
 const getKms = setupSubjectKmsForTest();
 
 type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
 const past = (): Instant => getTemporal().Instant.fromEpochMilliseconds(Date.now() - 60_000);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createMailFoundationFeature(),
-      createMailTransportInMemoryFeature(),
-      ...authMailRendererFeatures(),
-      // KEINE send*Email-Opts — die mail-foundation-Defaults muessen greifen.
-      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-      localeDe(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createFilesFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createMailFoundationFeature(),
+    createMailTransportInMemoryFeature(),
+    ...authMailRendererFeatures(),
+    // KEINE send*Email-Opts — die mail-foundation-Defaults muessen greifen.
+    createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
+    localeDe(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+}));
 
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -7,9 +7,8 @@
 // nested-write.integration.test.ts's project/task fixture. Real HTTP via
 // setupTestStack + stack.http.write — never createTestDispatcher.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { executeRawQuery } from "../../db/queries/raw-sql.ts";
@@ -192,7 +191,6 @@ const nestedOwnershipFeature = defineFeature("nested-own", (r) => {
   });
 });
 
-let stack: TestStack;
 const TENANT_A = testTenantId(9101);
 const TENANT_B = testTenantId(9102);
 const ownerUser = createTestUser({ id: 9111, tenantId: TENANT_A, roles: ["User"] });
@@ -200,14 +198,10 @@ const attackerUser = createTestUser({ id: 9112, tenantId: TENANT_A, roles: ["Use
 const tenantAOtherUser = createTestUser({ id: 9114, tenantId: TENANT_A, roles: ["User"] });
 const tenantBUser = createTestUser({ id: 9113, tenantId: TENANT_B, roles: ["User"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // Off on purpose: the fixture simulates a handler bug that returns a foreign tenant's parent row; with
   // policies the database hides that row first, so the application-level ownership check would never run.
-  stack = await setupTestStack({ features: [nestedOwnershipFeature], rowLevelSecurity: "off" });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  return { features: [nestedOwnershipFeature], rowLevelSecurity: "off" };
 });
 
 beforeEach(async () => {

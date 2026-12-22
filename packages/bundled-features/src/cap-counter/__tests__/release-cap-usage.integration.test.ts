@@ -1,9 +1,9 @@
 // releaseCapUsage through the barrel, over real HTTP: a booking is given back and the counter never drops below 0.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature, type WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { bookCapUsage, createCapCounterFeature, releaseCapUsage } from "../index.ts";
 import { fetchCounterRow } from "./read-counter.ts";
@@ -42,15 +42,9 @@ const probeFeature = defineFeature("releaseprobe", (r) => {
   r.writeHandler(releaseHandler);
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), probeFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), probeFeature],
+}));
 
 const adminFor = (tenantNumber: number) =>
   createTestUser({

@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   type ConfigResolver,
   createConfigFeature,
 } from "@cosmicdrift/kumiko-bundled-features/config";
 import { access, createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { buildBootExtraContext } from "../run-prod-app.ts";
 
 const PAGE_SIZE = "appov:config:page-size";
@@ -28,15 +28,7 @@ function isConfigResolver(value: unknown): value is ConfigResolver {
   return typeof value === "object" && value !== null && "getWithSource" in value;
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createConfigFeature(), appovFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createConfigFeature(), appovFeature] }));
 
 function bootConfigResolver(
   envSource: Record<string, string | undefined>,

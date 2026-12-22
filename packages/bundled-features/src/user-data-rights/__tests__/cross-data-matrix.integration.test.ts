@@ -13,7 +13,7 @@
 //   - Other-user isolation: Bob's notes/files remain untouched during Alice's
 //     forget operation; Bob's data does NOT appear in Alice's export bundle.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, defineUnmanagedTable, deleteMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -25,13 +25,12 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -41,8 +40,6 @@ import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defa
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { runUserExport } from "../run-user-export.ts";
-
-let stack: TestStack;
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -100,21 +97,21 @@ const testNotesFeature = defineFeature("test-notes", (r) => {
   });
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      testNotesFeature,
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createFilesFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+    testNotesFeature,
+  ],
+}));
 
+beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   // fileRef is driven by buildEntityTable (softDelete), so the real entity
   // table must be pushed instead of created manually to provide
@@ -129,10 +126,6 @@ beforeAll(async () => {
       body TEXT NOT NULL
     )
   `);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

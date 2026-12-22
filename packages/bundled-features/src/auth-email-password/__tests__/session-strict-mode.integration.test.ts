@@ -2,16 +2,15 @@
 // `jti` is rejected at the middleware. There is no relaxed mode — any app
 // that wires sessionChecker gets this for free.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/index.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 
-let stack: TestStack;
 const TENANT: TenantId = testTenantId(1);
 const userId = TestUsers.systemAdmin.id;
 
@@ -21,24 +20,18 @@ async function stubChecker(_sid: string, _expectedUserId: string): Promise<"live
   return "live";
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-    ],
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      sessionChecker: stubChecker,
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthEmailPasswordFeature(),
+  ],
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    sessionChecker: stubChecker,
+  },
+}));
 
 describe("sessionChecker wired: sidless JWTs are rejected", () => {
   test("JWT without jti → 401 with reason=no_sid", async () => {

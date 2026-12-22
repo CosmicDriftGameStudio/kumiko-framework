@@ -6,8 +6,9 @@
 // still ends up permanently dead once the budget is exhausted — the
 // mechanism is a bounded number of extra chances, not unlimited retry.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
+  setupTestStackForSuite,
   sharedWidgetEntity,
   sharedWidgetTable,
   withoutAmbientTemporal,
@@ -15,7 +16,6 @@ import {
 import {
   resetEventStore,
   setupTestStack,
-  type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -60,20 +60,16 @@ const rearmFeature = defineFeature("rearmtest", (r) => {
 
 const admin = TestUsers.admin;
 const qn = "rearmtest:projection:observer";
-let stack: TestStack;
 let tdb: TenantDb;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [rearmFeature],
+  systemHooks: [],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [rearmFeature],
-    systemHooks: [],
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

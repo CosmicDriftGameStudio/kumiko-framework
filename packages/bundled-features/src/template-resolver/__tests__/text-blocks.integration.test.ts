@@ -1,11 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { executor } from "../handlers/shared.ts";
 import { seedTextBlock } from "../seeding.ts";
@@ -61,7 +60,6 @@ const TENANT_EDITABLE = tenantEditableTemplates(
   ],
 );
 
-let stack: TestStack;
 let db: DbConnection;
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -70,13 +68,10 @@ const normalUser = createTestUser({ id: 3 });
 
 const feature = createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 describe("text-blocks :: write", () => {

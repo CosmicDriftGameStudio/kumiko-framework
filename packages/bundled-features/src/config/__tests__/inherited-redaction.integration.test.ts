@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   access,
@@ -7,8 +7,10 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { type ConfigResolver, createConfigResolver } from "../resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
@@ -18,7 +20,6 @@ import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 // receive the inherited system value through either config read handler, while
 // the SystemAdmin who owns the platform default still sees it.
 
-let stack: TestStack;
 let resolver: ConfigResolver;
 
 const systemAdmin = TestUsers.systemAdmin; // roles ["SystemAdmin"]
@@ -68,19 +69,21 @@ const platformFeature = defineFeature("platform", (r) => {
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [configFeature, platformFeature],
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configEncryption: encryption,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
+  };
+});
 
+beforeAll(async () => {
   // Seed the platform (system-row) values via the real write path.
   await stack.http.writeOk(
     ConfigHandlers.set,
@@ -97,10 +100,6 @@ beforeAll(async () => {
     { key: LIST_CAP, value: 42, scope: "system" },
     systemAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 type Cascades = Record<string, ConfigCascade>;

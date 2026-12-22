@@ -6,7 +6,7 @@
 // assert. Mirrors the mail-foundation / file-foundation integration
 // test pattern.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type DbConnection, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
@@ -15,8 +15,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { rollingCapAggregateId } from "../aggregate-id.ts";
 import { CapCounterHandlers, ROLLING_INCREMENTED_EVENT_QN } from "../constants.ts";
@@ -172,18 +171,14 @@ const enforceProbeFeature = defineFeature("cap-test", (r) => {
 
 // --- Setup ---
 
-let stack: TestStack;
 let db: DbConnection;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCapCounterFeature(), enforceProbeFeature],
-  });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), enforceProbeFeature],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 // Fixed period used for calendar-counter scenarios. Tests don't care

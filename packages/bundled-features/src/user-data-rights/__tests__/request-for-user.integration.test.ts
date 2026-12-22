@@ -2,7 +2,7 @@
 // admin's tenant, for apps that switch the privacy self-service off. The subject receives the
 // mail and may cancel; the admin is only the actor in the audit trail.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -12,8 +12,11 @@ import {
   testTenantId,
   testUserId,
 } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
@@ -53,41 +56,33 @@ const configResolver = createConfigResolver({
   appOverrides: new Map([["file-foundation:config:provider", "inmemory"]]),
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        appExportDownloadUrl: "https://app.example.test/export",
-        sendExportReadyEmail: async (args) => {
-          exportMails.push(args);
-        },
-        sendDeletionRequestedEmail: async (args) => {
-          deletionMails.push(args);
-        },
-      }),
-    ],
-    extraContext: (deps) => ({
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      appExportDownloadUrl: "https://app.example.test/export",
+      sendExportReadyEmail: async (args) => {
+        exportMails.push(args);
+      },
+      sendDeletionRequestedEmail: async (args) => {
+        deletionMails.push(args);
+      },
     }),
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  ],
+  extraContext: (deps) => ({
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   exportMails.length = 0;

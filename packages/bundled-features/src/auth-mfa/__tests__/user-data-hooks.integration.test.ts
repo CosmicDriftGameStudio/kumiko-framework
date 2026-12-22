@@ -2,11 +2,13 @@
 // TOTP secret or recovery codes, and forget must actually remove the row
 // (not just leave it dangling for a future projection rebuild to resurrect).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { configureEntityFieldEncryption, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { base32Decode } from "../../auth-mfa/base32.ts";
 import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
@@ -17,15 +19,14 @@ import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userMfaDeleteHook, userMfaExportHook } from "../user-data-hooks.ts";
 
-let stack: TestStack;
-
 const SETUP_TOKEN_SECRET = "test-setup-token-secret-do-not-use-in-prod";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -37,11 +38,7 @@ beforeAll(async () => {
       }),
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function enrollUser(userId: string) {

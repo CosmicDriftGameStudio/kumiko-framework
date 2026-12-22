@@ -1,6 +1,6 @@
 // to: { tenant, roles } narrows a tenant broadcast to members holding one of the roles.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -11,8 +11,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectSuccess, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
@@ -57,7 +56,6 @@ const roleProbeFeature = defineFeature("role-probe", (r) => {
   );
 });
 
-let stack: TestStack;
 let db: DbConnection;
 
 async function addRoleMember(user: { readonly id: string }, roles: readonly string[]) {
@@ -100,28 +98,25 @@ function broadcast(
   );
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    roleProbeFeature,
+  ],
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      roleProbeFeature,
-    ],
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
   db = stack.db;
   await addRoleMember(maintenanceLead, ["Maintenance"]);
   await addRoleMember(maintenanceAndAuditor, ["Auditor", "Maintenance"]);
   await addRoleMember(auditorOnly, ["Auditor"]);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("to { tenant, roles }", () => {

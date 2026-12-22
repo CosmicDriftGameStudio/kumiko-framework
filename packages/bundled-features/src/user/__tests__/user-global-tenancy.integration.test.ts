@@ -4,10 +4,10 @@
 // accessor is denied without one — userTable stays managed (executor-only),
 // so a hand-written write bypassing the executor must still be gated.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createUserFeature } from "../feature.ts";
 import { userTable } from "../schema/user.ts";
@@ -41,16 +41,11 @@ const globalUserAccessFeature = defineFeature("user-global-access-probe", (r) =>
   });
 });
 
-let stack: TestStack;
 const systemAdmin = TestUsers.systemAdmin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createUserFeature(), globalUserAccessFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createUserFeature(), globalUserAccessFeature],
+}));
 
 describe("Cross-tenant identity access via ctx.db.global(userTable)", () => {
   test("a handler in tenant A reads the user via db.global(userTable).fetchOne", async () => {

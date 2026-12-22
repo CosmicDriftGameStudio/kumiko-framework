@@ -2,7 +2,7 @@
 // resource-upload turns the caller's unclaimed upload into a normalized resource. Real stack,
 // real HTTP calls, no hand-fed rows.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -23,8 +23,8 @@ import {
   buildMultipartBody,
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import sharp from "sharp";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
@@ -82,22 +82,18 @@ const normalUser = createTestUser({ id: 4, tenantId: testTenantId(10) });
 const tenantB_Admin = createTestUser({ id: 3, roles: ["TenantAdmin"], tenantId: testTenantId(20) });
 
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
       noteFeature,
     ],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function png(width: number, height = width): Promise<Buffer> {

@@ -2,13 +2,16 @@
 // never on themselves, and never on a member who holds a role above their own.
 // Real HTTP via setupTestStack, no mocks.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectErrorIncludes,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createSessionsFeature, userSessionTable } from "../../sessions/index.ts";
@@ -23,7 +26,6 @@ import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
 let TENANT_A_ID: TenantId;
 let TENANT_B_ID: TenantId;
 let tenantAdminAId: string;
@@ -33,21 +35,15 @@ function tenantAdminA(): SessionUser {
   return { id: tenantAdminAId, tenantId: TENANT_A_ID, roles: ["TenantAdmin"] };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

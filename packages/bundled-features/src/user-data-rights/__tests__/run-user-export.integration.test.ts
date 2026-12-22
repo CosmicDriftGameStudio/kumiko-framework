@@ -14,7 +14,7 @@
 //   - For an orphan user with no memberships, the user-profile hook still
 //     runs through a pseudo-tenant.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -41,12 +41,9 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -64,8 +61,6 @@ import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defa
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runUserExport } from "../run-user-export.ts";
 
-let stack: TestStack;
-
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
 
@@ -77,30 +72,26 @@ const ALICE_ID = uuid(1);
 const BOB_ID = uuid(2);
 const ORPHAN_ID = uuid(3);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createFilesFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+}));
 
+beforeAll(async () => {
   // fileRef uses buildEntityTable for soft deletion; push the real entity table
   // instead of creating it manually so is_deleted, deleted_at, and deleted_by_id
   // are present.
   await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

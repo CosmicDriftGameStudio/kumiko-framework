@@ -2,12 +2,15 @@
 // without waiting for the daily maintenance run. No mail features are mounted: only the
 // job's own pipeline (claim, bundle, in-memory storage, done) is under test.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
@@ -29,33 +32,25 @@ const configResolver = createConfigResolver({
   appOverrides: new Map([["file-foundation:config:provider", "inmemory"]]),
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-    ],
-    extraContext: (deps) => ({
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
-    }),
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature(),
+  ],
+  extraContext: (deps) => ({
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

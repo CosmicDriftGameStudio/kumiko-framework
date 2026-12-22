@@ -2,7 +2,7 @@
 // is reported to that logger (redacted) and not to the console. Real Postgres,
 // real /api/write call, notify wired through buildBootExtraContext.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
@@ -17,7 +17,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildBootExtraContext } from "../run-prod-app.ts";
 
@@ -75,26 +75,18 @@ const features = [
   probeFeature,
 ];
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features,
-    extraContext: (deps) =>
-      buildBootExtraContext({
-        db: deps.db,
-        features,
-        envSource: {},
-        registry: deps.registry,
-        hasAuth: false,
-        log: spyLogger,
-      }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features,
+  extraContext: (deps) =>
+    buildBootExtraContext({
+      db: deps.db,
+      features,
+      envSource: {},
+      registry: deps.registry,
+      hasAuth: false,
+      log: spyLogger,
+    }),
+}));
 
 test("a failing channel is logged redacted to the boot logger, not the console", async () => {
   const originalConsoleError = console.error;

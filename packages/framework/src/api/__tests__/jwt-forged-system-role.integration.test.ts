@@ -1,8 +1,8 @@
 // A validly-signed token (leaked or foreign signing key) must not turn into the System
 // identity: verify() drops "system", so system-gated handlers stay closed over real HTTP.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as jose from "jose";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
@@ -25,15 +25,7 @@ const probeFeature = defineFeature("forged-role-probe", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [probeFeature], jwtSecret: JWT_SECRET });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [probeFeature], jwtSecret: JWT_SECRET }));
 
 function selfSignedToken(roles: readonly string[]): Promise<string> {
   return new jose.SignJWT({ tenantId: TestUsers.admin.tenantId, roles: [...roles] })

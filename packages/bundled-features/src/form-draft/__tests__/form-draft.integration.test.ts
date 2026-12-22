@@ -9,27 +9,20 @@
 //   - list resolves a user's open drafts for a screenId (draftKey prefix
 //     match), never another user's/tenant's rows and never the blob values
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import type { GetDraftResult } from "../handlers/get.query.ts";
 import type { ListDraftsResult } from "../handlers/list.query.ts";
 import { FormDraftHandlers, FormDraftQueries } from "../web/constants.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createFormDraftFeature(), createConfigFeature()] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createFormDraftFeature(), createConfigFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, "read_form_drafts"]);

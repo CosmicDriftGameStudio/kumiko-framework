@@ -1,13 +1,9 @@
 // Tables a SQL derived field (and its label lookup) has to find: an entity with a
 // backingTable is read from that table, and an entity may derive from itself.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
   createDerivedField,
@@ -118,12 +114,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 type Page = { readonly rows: readonly Record<string, unknown>[] };
 
 describe("derived fields over backing tables and self-relations", () => {
-  let stack: TestStack;
   const list = (entity: string, payload: Record<string, unknown>): Promise<Page> =>
     stack.http.queryOk<Page>(`dsqb:query:${entity}:list`, { limit: 10, ...payload }, admin);
 
+  const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [feature] });
     await unsafeCreateEntityTable(stack.db, personBacking, "person");
     await unsafeCreateEntityTable(stack.db, jobBacking, "job");
     const tenantId = admin.tenantId;
@@ -154,10 +150,6 @@ describe("derived fields over backing tables and self-relations", () => {
       ],
       { projectionOnly: "fixture plants a projection row without its event" },
     );
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("count and label read the related entity's backing table", async () => {

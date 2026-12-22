@@ -6,8 +6,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { inboundCredentialSecretKey, mailAccountsProjectionTable } from "../index.ts";
 import {
   adminFor,
@@ -260,18 +262,13 @@ describe("connect-routes — oauth callback", () => {
 });
 
 describe("connect-routes — oauth callback without a secrets context", () => {
-  let bareStack: TestStack;
+  const bareStack = setupTestStackForSuite(() => ({
+    features: connectRouteFeatures,
+    extraRoutes: connectRoutes(),
+  }));
 
   beforeAll(async () => {
-    bareStack = await setupTestStack({
-      features: connectRouteFeatures,
-      extraRoutes: connectRoutes(),
-    });
     await createMailAccountTables(bareStack.db);
-  });
-
-  afterAll(async () => {
-    await bareStack.cleanup();
   });
 
   test("500 secrets_context_missing and no orphan mail account is created", async () => {

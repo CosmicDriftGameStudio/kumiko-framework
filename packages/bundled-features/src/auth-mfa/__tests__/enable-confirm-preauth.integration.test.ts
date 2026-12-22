@@ -4,7 +4,7 @@
 // preauth-confirm → the minted JWT actually authenticates a follow-up
 // request. That end-to-end seam is the thing a mocked test would fake.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -15,8 +15,8 @@ import {
   createTestEnvelopeCipher,
   expectSuccess,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   AuthErrors as AuthEmailPasswordErrors,
   AuthHandlers as AuthEmailPasswordHandlers,
@@ -44,13 +44,11 @@ import { userMfaTable } from "../schema/user-mfa.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const CHALLENGE_TOKEN_SECRET = "integration-test-challenge-token-secret-not-real-0001";
 const SETUP_TOKEN_SECRET = "integration-test-setup-token-secret-not-real-0002";
 const TENANT_ID: TenantId = testTenantId(420);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -60,7 +58,7 @@ beforeAll(async () => {
     challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -83,11 +81,7 @@ beforeAll(async () => {
       mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
       mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

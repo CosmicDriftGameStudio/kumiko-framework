@@ -1,7 +1,7 @@
 // subjectForgetAfterDeleteHook: the key erase is irreversible, so it must only happen once the
 // delete (tenant scope, preDelete hooks) has accepted the row.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { TokenVerifier } from "@cosmicdrift/kumiko-framework/api";
 import {
   configurePiiSubjectKms,
@@ -23,12 +23,12 @@ import { ConflictError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  drainEventConsumers,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
 import { SUBJECT_FORGOTTEN_EVENT_NAME, SUBJECT_KEY_ERASER_CONSUMER_NAME } from "../constants.ts";
 import { createCryptoShreddingFeature } from "../feature.ts";
 import { subjectForgetAfterDeleteHook } from "../subject-forget-after-delete-hook.ts";
@@ -105,22 +105,15 @@ async function deleteWithToken(token: string, id: string): Promise<Response> {
   });
 }
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCryptoShreddingFeature(), probeFeature],
-    authConfig: {
-      membershipQuery: "after-delete-probe:query:nonexistent",
-      tokenVerifier: verifyToken,
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCryptoShreddingFeature(), probeFeature],
+  authConfig: {
+    membershipQuery: "after-delete-probe:query:nonexistent",
+    tokenVerifier: verifyToken,
+  },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [probeTable, eventsTable]);

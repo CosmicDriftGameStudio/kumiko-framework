@@ -1,7 +1,7 @@
 // The creator of a freshly scaffolded app is seeded as admin WITHOUT a password and sets one
 // through the real password-reset flow.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   AuthHandlers,
@@ -39,7 +39,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { resolveSeedShortcuts } from "../../boot-options/seed-shortcuts.ts";
@@ -54,45 +54,38 @@ const NEW_PASSWORD = "chosen-by-creator-12345";
 const APP_RESET_URL = "https://app.example.com/reset-password";
 
 const emailTransport = createInMemoryTransport();
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        passwordReset: {
-          hmacSecret: randomBytes(32).toString("base64"),
-          tokenTtlMinutes: 15,
-          appUrl: APP_RESET_URL,
-        },
-      }),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
+    }),
+    createAuthEmailPasswordFeature({
       passwordReset: {
-        requestHandler: AuthHandlers.requestPasswordReset,
-        confirmHandler: AuthHandlers.resetPassword,
+        hmacSecret: randomBytes(32).toString("base64"),
+        tokenTtlMinutes: 15,
+        appUrl: APP_RESET_URL,
       },
+    }),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    passwordReset: {
+      requestHandler: AuthHandlers.requestPasswordReset,
+      confirmHandler: AuthHandlers.resetPassword,
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);

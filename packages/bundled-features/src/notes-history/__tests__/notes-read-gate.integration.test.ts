@@ -3,7 +3,7 @@
 // `note-entry:list` returned every note of the tenant. None of the mounts
 // below set `ownership`, which used to be the only lever.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -12,12 +12,8 @@ import {
   type EntityDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { userEntity } from "../../user/index.ts";
 import { createNoteEntryEntity } from "../entity.ts";
 import { createNotesHistoryFeature } from "../feature.ts";
@@ -77,19 +73,18 @@ type Page = { rows: readonly NoteRow[]; nextCursor: string | null; total?: numbe
 
 const noteEntryEntity = createNoteEntryEntity(undefined, ["project"]);
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  // Deliberately no `ownership` — the gate must hold on a bare mount.
+  features: [
+    createNotesHistoryFeature({
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      parents: ["project"],
+    }),
+    hostFixturesFeature,
+  ],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    // Deliberately no `ownership` — the gate must hold on a bare mount.
-    features: [
-      createNotesHistoryFeature({
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        parents: ["project"],
-      }),
-      hostFixturesFeature,
-    ],
-  });
   await unsafeCreateEntityTable(stack.db, noteEntryEntity);
   await unsafeCreateEntityTable(stack.db, userEntity);
 
@@ -115,10 +110,6 @@ beforeAll(async () => {
     { entityType: "project", entityId: PROJECT_B, body: "team-b note" },
     userB,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function listNotes(payload: Record<string, unknown>, user: TestUser): Promise<Page> {
@@ -202,18 +193,17 @@ describe("notes-history read-gate — parents allowlist narrows both paths", () 
   });
   const WIDGET = "d0000000-0000-4000-8000-00000000002a";
 
-  let allowStack: TestStack;
+  const allowStack = setupTestStackForSuite(() => ({
+    features: [
+      createNotesHistoryFeature({
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        parents: ["project"],
+      }),
+      fixtures,
+    ],
+  }));
 
   beforeAll(async () => {
-    allowStack = await setupTestStack({
-      features: [
-        createNotesHistoryFeature({
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          parents: ["project"],
-        }),
-        fixtures,
-      ],
-    });
     await unsafeCreateEntityTable(allowStack.db, createNoteEntryEntity(undefined, ["project"]));
     await unsafeCreateEntityTable(allowStack.db, userEntity);
     await seedRowViaEventStore(allowStack.db, buildEntityTable(projectEntity), {
@@ -226,10 +216,6 @@ describe("notes-history read-gate — parents allowlist narrows both paths", () 
       tenantId: userA.tenantId,
       label: "w",
     });
-  });
-
-  afterAll(async () => {
-    await allowStack.cleanup();
   });
 
   test("a host type outside the allowlist is rejected on write", async () => {

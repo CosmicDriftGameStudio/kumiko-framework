@@ -10,7 +10,7 @@
 //   - cross-data matrix (cross-tenant isolation: Tenant A's fileRef forget does
 //     not affect Tenant B's files)
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import { asRawClient, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
@@ -30,12 +30,12 @@ import {
   fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  deleteRowViaEventStore,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -53,8 +53,6 @@ import {
 import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../feature.ts";
 import { fileRefDeleteHook, fileRefExportHook, userDeleteHook, userExportHook } from "../index.ts";
-
-let stack: TestStack;
 
 // Fixture: a business entity with file fields covering the three
 // field-annotation shapes fileRefDeleteHook must branch on — explicitly
@@ -128,17 +126,13 @@ const features = [
   vehicleFeature,
 ];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features });
+const stack = setupTestStackForSuite(() => ({ features }));
 
+beforeAll(async () => {
   // file_refs is now the buildEntityTable-driven fileRef entity, including softDelete
   // columns (is_deleted/deleted_at/deleted_by_id). Push the real entity table instead
   // of using hand-written CREATE so the hooks' is_deleted filter applies.
   await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";

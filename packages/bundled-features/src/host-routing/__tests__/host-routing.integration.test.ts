@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   createAnonymousUser,
   defineFeature,
@@ -6,6 +6,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
@@ -54,8 +55,6 @@ const probeFeature = defineFeature("hostprobe", (r) => {
   });
 });
 
-let stack: TestStack;
-
 function whoami(host: string, headers: Record<string, string> = {}) {
   return stack.http.raw(
     "POST",
@@ -73,24 +72,23 @@ async function errorCode(res: Response): Promise<string> {
 const systemQuery = (type: string, payload: unknown, tenantId: TenantId) =>
   stack.dispatcher.query(type, payload, createAnonymousUser(tenantId));
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthFoundationFeature(),
+    createHostRoutingFeature(options),
+    probeFeature,
+  ],
+  anonymousAccess: {},
+  enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createHostRoutingFeature(options),
-      probeFeature,
-    ],
-    anonymousAccess: {},
-    enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
-  });
   for (const tenant of [...TENANTS, DISABLED]) await seedTenant(stack.db, tenant);
   await stack.http.writeOk(TenantHandlers.disable, { id: DISABLED.id }, TestUsers.systemAdmin);
 });
-
-afterAll(async () => stack?.cleanup());
 
 async function setupApexStack(apexOptions: HostRoutingOptions): Promise<TestStack> {
   const apexStack = await setupTestStack({

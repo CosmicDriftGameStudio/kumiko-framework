@@ -4,11 +4,11 @@
 // reach the AI prompts, and neither must show up on the anonymous path that
 // serves the public legal pages.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { createAnonymousUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedTextBlock } from "../seeding.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
@@ -19,7 +19,6 @@ import {
   TemplateResolverQueries,
 } from "../web/qualified-names.ts";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"] });
@@ -56,8 +55,9 @@ const feature = createTemplateResolverFeature({
   ],
 });
 
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
   db = stack.db;
 
   // A text-block and a snippet on the same tenant with the same slug — proves
@@ -80,10 +80,6 @@ beforeAll(async () => {
     },
     agent,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("collection access :: declared roles, not hardcoded admin", () => {

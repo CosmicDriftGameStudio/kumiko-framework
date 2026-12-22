@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type {
   TemplateResolverApi,
   TemplateResource,
@@ -12,29 +12,31 @@ import {
 import { seedTextBlock } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { createRegistry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createLegalPagesFeature, runLegalPagesBootCheck } from "../feature.ts";
 import { renderMarkdownToHtml, wrapInLayout } from "../markdown.ts";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const textFeature = createTemplateResolverFeature();
 const legalFeature = createLegalPagesFeature();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // legal-pages requires two wirings:
   //   1. anonymousAccess for the /legal/* routes (which run without JWT)
   //   2. extraContext.templateResolver so the boot check and internal
   //      cross-feature lookup work without direct DB coupling
-  stack = await setupTestStack({
+  return {
     features: [textFeature, legalFeature],
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
     extraContext: ({ db, registry }) => ({
       templateResolver: createTemplateResolverApi(db, registry),
     }),
-  });
+  };
+});
+
+beforeAll(async () => {
   db = stack.db;
 
   // Seed legal blocks for SYSTEM_TENANT in DE
@@ -59,10 +61,6 @@ beforeAll(async () => {
     title: "Imprint",
     content: "## Provider\n\n**Alex Morgan**\n\nMusterstadt, Germany",
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("legal-pages :: GET /legal/impressum", () => {

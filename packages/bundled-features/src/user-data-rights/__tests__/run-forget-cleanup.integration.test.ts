@@ -14,7 +14,7 @@
 // the unit test (policy-to-strategy.test.ts), not here. This covers only the
 // end-to-end default path (delete).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -35,14 +35,10 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -69,8 +65,6 @@ import {
   setupSubjectKmsForTest,
 } from "./forget-shredding-test-helpers.ts";
 
-let stack: TestStack;
-
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
 
@@ -84,31 +78,27 @@ const ALICE_ID = uuid(1);
 const BOB_ID = uuid(2);
 const FUTURE_USER_ID = uuid(3);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createFilesFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
+beforeAll(async () => {
   // The tenant feature is not in this stack, so create the membership table
   // directly from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   // fileRef is driven by buildEntityTable (softDelete), so push the real entity
   // table instead of using hand-written SQL to include is_deleted/deleted_at/deleted_by_id.
   await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

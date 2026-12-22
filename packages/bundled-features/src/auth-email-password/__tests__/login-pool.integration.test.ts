@@ -1,7 +1,7 @@
 // Login runs in a handler transaction and must read through it. With a pool of 2,
 // three parallel logins hang if each holds a connection and waits for a second one.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -12,8 +12,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -111,14 +113,13 @@ const captureLogger: Logger = {
   },
 };
 
-let stack: TestStack;
 let memberUserId: string;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -137,8 +138,10 @@ beforeAll(async () => {
       loginHandler: AuthHandlers.login,
     },
     dbPoolMax: POOL_SIZE,
-  });
+  };
+});
 
+beforeAll(async () => {
   await stack.http.writeOk(
     TenantHandlers.create,
     { id: TENANT, key: `t-${TENANT.slice(-8)}`, name: "Tenant" },
@@ -151,10 +154,6 @@ beforeAll(async () => {
   );
   memberUserId = created.id;
   await seedTenantMembership(stack.db, { userId: created.id, tenantId: TENANT, roles: ["Member"] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("parallel logins on a saturated pool", () => {

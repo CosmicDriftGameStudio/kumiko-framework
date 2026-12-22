@@ -1,6 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
@@ -108,11 +107,11 @@ const transientFailureFeature = defineFeature("idempotencytransient", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
+const stack = setupTestStackForSuite(() => ({ features: [transientFailureFeature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [transientFailureFeature] });
   await asRawClient(stack.db).unsafe(`
     CREATE FUNCTION idempotency_transient_reject_at_commit() RETURNS trigger AS $$
     BEGIN
@@ -127,10 +126,6 @@ beforeAll(async () => {
     AFTER INSERT ON "${probeTable.tableName}"
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION idempotency_transient_reject_at_commit()`);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

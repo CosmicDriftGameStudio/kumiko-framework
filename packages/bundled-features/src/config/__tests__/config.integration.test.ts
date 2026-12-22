@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -20,8 +20,11 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   createConfigAccessor,
@@ -34,7 +37,6 @@ import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 // --- Setup ---
 
-let stack: TestStack;
 let db: DbConnection;
 let resolver: ConfigResolver;
 
@@ -325,11 +327,11 @@ const transportFeature = defineFeature("transport", (r) => {
 
 const testEncryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       configFeature,
       appFeature,
@@ -351,15 +353,14 @@ beforeAll(async () => {
       configEncryption: encryption,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
+  };
+});
+
+beforeAll(() => {
   db = stack.db;
 
   // setupTestStack already calls createEventsTable + createArchivedStreamsTable
   // for us; nothing extra needed for the config-changed event-store writes.
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // --- Scenario 1: System URL — einmal pro System ---

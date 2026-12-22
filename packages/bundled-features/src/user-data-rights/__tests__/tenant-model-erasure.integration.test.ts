@@ -12,7 +12,7 @@
 // but not that the config string + system-scope resolution actually carry the
 // value (the failure mode that shipped the ctx.config export bug).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -36,13 +36,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { buildEnvConfigOverrides, createConfigResolver } from "../../config/resolver.ts";
@@ -111,29 +110,25 @@ const membershipExecutor = createEventStoreExecutor(
   },
 );
 
-let stack: TestStack;
 const seed = (db: unknown) =>
   // biome-ignore lint/suspicious/noExplicitAny: dummy writer; this contributor has no binaries.
   createForgetSeeders(db as any, { write: async () => {} });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createConfigFeature(),
-      createUserDataRightsFeature(),
-      contributorFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createConfigFeature(),
+    createUserDataRightsFeature(),
+    contributorFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {

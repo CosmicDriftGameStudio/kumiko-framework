@@ -12,8 +12,9 @@
 // via payload, not via a wrapped DB handle. Tenant-isolation-via-MSP is
 // tested in multi-stream-projection.integration.ts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
+  setupTestStackForSuite,
   sharedWidgetEntity,
   sharedWidgetTable,
   sleep,
@@ -22,7 +23,6 @@ import {
 import {
   resetEventStore,
   setupTestStack,
-  type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -82,20 +82,16 @@ const wiringFeature = defineFeature("wiring", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 let tdb: TenantDb;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [wiringFeature],
+  systemHooks: [],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [wiringFeature],
-    systemHooks: [],
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

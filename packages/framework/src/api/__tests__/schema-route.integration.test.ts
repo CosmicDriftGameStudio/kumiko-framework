@@ -5,8 +5,8 @@
 // still 401 on a missing token and mask the "anonymous user reaches the
 // schema" bug the anonymous-401 test exists to catch.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEntity, defineFeature } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
@@ -96,18 +96,10 @@ const schemaRouteFeature = defineFeature("schema-route-fixture", (r) => {
   r.nav({ id: "admin-only", label: "Admin Only", screen: "admin-only" });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [schemaRouteFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [schemaRouteFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
 describe("GET /api/schema", () => {
   test("anonymous → 401, no schema leaked", async () => {

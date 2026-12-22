@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   createInMemoryLoginRateLimiter,
@@ -20,8 +20,8 @@ import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
@@ -57,7 +57,6 @@ import type { PatScopeConfig } from "../web/scopes.ts";
 // Only the PAT gate reads this; every tenant has the feature on.
 const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
 
-let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
 
 // `personal-access-tokens:query:mine` is now a paged handler — every caller
@@ -115,11 +114,11 @@ async function mintToken(
   return res.token;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -155,12 +154,11 @@ beforeAll(async () => {
     // /api/files) — proves the guard blocks a PAT there even though the
     // route is actually mounted and reachable for a JWT/cookie caller.
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-  h = makeSessionHelpers(stack, TENANT);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  h = makeSessionHelpers(stack, TENANT);
 });
 
 async function actorFor(email: string): Promise<SessionUser> {

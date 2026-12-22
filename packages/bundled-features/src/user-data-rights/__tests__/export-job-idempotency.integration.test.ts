@@ -8,7 +8,7 @@
 // which the pure unit test intentionally omits because it requires a real
 // Postgres + Drizzle-customType codec path.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -18,9 +18,9 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   updateRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -33,28 +33,20 @@ import {
   exportJobsTable,
 } from "../schema/export-job.ts";
 
-let stack: TestStack;
-
 const TENANT_SYSTEM = "00000000-0000-4000-8000-000000000001";
 const ALICE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
 const BOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature(),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [exportJobsTable, eventsTable]);

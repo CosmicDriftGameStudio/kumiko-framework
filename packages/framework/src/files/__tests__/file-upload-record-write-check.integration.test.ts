@@ -1,13 +1,14 @@
 // POST /files with an entityId attaches a file to a stored record, so it needs the same
 // rights as saving that record: update handler access, row and field write rules, and no
 // lock. A rejected upload must not leave bytes behind.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   createBarrier,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import {
   createBooleanField,
@@ -87,20 +88,16 @@ const gatedProvider: InMemoryFileProvider = {
     return provider.write(key, data, mimeType);
   },
 };
-let stack: TestStack;
 const admin = TestUsers.admin;
 const otherAdmin = createTestUser({ id: 5, tenantId: admin.tenantId, roles: ["Admin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), uploadFeature],
     files: { storageProvider: gatedProvider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

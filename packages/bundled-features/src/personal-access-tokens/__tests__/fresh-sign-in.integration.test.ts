@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { createAuditFeature } from "../../audit/index.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
@@ -28,13 +30,13 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 type Rows = { readonly rows: readonly { id: string }[] };
 
-let stack: TestStack;
 let sessions: ReturnType<typeof makeSessionHelpers>;
 let seq = 0;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -64,12 +66,11 @@ beforeAll(async () => {
           raw,
         ),
     },
-  });
-  sessions = makeSessionHelpers(stack, TENANT);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  sessions = makeSessionHelpers(stack, TENANT);
 });
 
 async function actorFor(): Promise<SessionUser> {

@@ -3,7 +3,7 @@
 // centrally — plaintext with a configured cipher, an explicit marker
 // (never the raw ciphertext) without one.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -25,12 +25,9 @@ import {
   createTestEnvelopeCipher,
   resetEntityFieldEncryptionCacheForTests,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -78,11 +75,11 @@ const vaultFeature = defineFeature("vault", (r) => {
   });
 });
 
-let stack: TestStack;
 let registry: ReturnType<typeof createRegistry>;
 
+const stack = setupTestStackForSuite(() => ({ features: [] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   // user-data-rights hosts EXT_USER_DATA — without it the vault feature's
   // useExtension reference fails registry creation. Its hard requires
   // (user/data-retention/compliance-profiles/sessions) come along.
@@ -130,10 +127,6 @@ beforeAll(async () => {
 
 afterEach(() => {
   resetEntityFieldEncryptionCacheForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function exportedNote(field = "note"): Promise<unknown> {

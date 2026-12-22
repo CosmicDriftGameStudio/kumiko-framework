@@ -2,17 +2,16 @@
 // API for the Forget-Flow and Cleanup-Job. Round-trip: seed an override
 // in the DB, run the query, and verify that the resolver uses the override.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createEventStoreExecutor, type DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
 import { tenantRetentionOverrideTable } from "../schema/tenant-retention-override.ts";
 
 const POLICY_FOR = "data-retention:query:policy-for";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const feature = createDataRetentionFeature();
@@ -51,13 +50,10 @@ async function seedOverride(
   }
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 describe("data-retention :: policy-for query (S2.D3)", () => {

@@ -26,8 +26,10 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { templateResourceEntity } from "../table.ts";
 import {
@@ -37,7 +39,6 @@ import {
 } from "../user-content-table.ts";
 import { collectionHandlerName, collectionQueryName } from "../web/qualified-names.ts";
 
-let stack: TestStack;
 let db: DbConnection;
 
 // Same tenant, same role, different people — the pair the user level is about.
@@ -90,13 +91,10 @@ const signature = (title: string, content: string) => ({
   contentFormat: "html" as const,
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 describe("ownership 'user' :: every user keeps their own", () => {

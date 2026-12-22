@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -7,8 +7,8 @@ import {
   createManualClock,
   type ManualClock,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   createComplianceProfilesFeature,
@@ -90,53 +90,46 @@ let secondOwnerReachable = true;
 let germanOwnerId: string | undefined;
 let ownerId = "";
 let secondOwnerId = "";
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createDeliveryFeature(),
-      captureEmailFeature,
-      mailer,
-      createLifecycleMailsFeature({
-        startDate: "2000-01-01",
-        steps: [
-          { id: "welcome", afterDays: 0, notificationType: WELCOME },
-          { id: "tips", afterDays: 4, notificationType: TIPS },
-          { id: "offer", afterDays: 30, notificationType: OFFER },
-        ],
-        announcements: [
-          {
-            id: "new-sub-processor",
-            sendFrom: "2101-01-01",
-            sendUntil: "2101-02-01",
-            notificationType: NOTICE,
-          },
-        ],
-        stopWhen: async () => stopped,
-        appName: "Acme",
-        data: async () => ({ replyTo: "help@acme.test", app: "ignored", tenant: "ignored" }),
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps, {
-        idempotencyRedis: deps.redis,
-        isChannelKilled: async () => channelKilled,
-      }),
-      clock,
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createDeliveryFeature(),
+    captureEmailFeature,
+    mailer,
+    createLifecycleMailsFeature({
+      startDate: "2000-01-01",
+      steps: [
+        { id: "welcome", afterDays: 0, notificationType: WELCOME },
+        { id: "tips", afterDays: 4, notificationType: TIPS },
+        { id: "offer", afterDays: 30, notificationType: OFFER },
+      ],
+      announcements: [
+        {
+          id: "new-sub-processor",
+          sendFrom: "2101-01-01",
+          sendUntil: "2101-02-01",
+          notificationType: NOTICE,
+        },
+      ],
+      stopWhen: async () => stopped,
+      appName: "Acme",
+      data: async () => ({ replyTo: "help@acme.test", app: "ignored", tenant: "ignored" }),
     }),
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps, {
+      idempotencyRedis: deps.redis,
+      isChannelKilled: async () => channelKilled,
+    }),
+    clock,
+  }),
+  jobs: { consumerLane: "worker" },
+}));
 
 let createdAt: Temporal.Instant;
 

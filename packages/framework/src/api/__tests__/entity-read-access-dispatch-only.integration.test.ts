@@ -1,8 +1,8 @@
 // A dispatchOnly query closes the client entry only; its access rule still grants the row gates,
 // so rows hanging on the entity follow the roles of that rule.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   defineEntityQueryHandler,
@@ -63,11 +63,11 @@ const feature = defineFeature("doread", (r) => {
 
 const user = createTestUser({ id: 2, roles: ["User"] });
 const clerk = createTestUser({ id: 3, roles: ["Clerk"] });
-let stack: TestStack;
 let vaultId: string;
 
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
   const vault = await stack.http.writeOk("doread:write:vault:create", { name: "main" }, user);
   vaultId = String(vault["id"]);
   await stack.http.writeOk(
@@ -75,10 +75,6 @@ beforeAll(async () => {
     { entityType: "vault", entityId: vaultId, label: "on-main" },
     user,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("dispatchOnly host query and server-side reads", () => {

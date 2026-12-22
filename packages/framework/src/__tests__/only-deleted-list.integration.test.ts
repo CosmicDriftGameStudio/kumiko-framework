@@ -1,9 +1,8 @@
 // Trash list: `onlyDeleted` returns just the soft-deleted rows, under the same
 // tenant/ownership rules as the live list.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature, from } from "../engine/index.ts";
 import type { SessionUser } from "../engine/types/index.ts";
@@ -65,15 +64,7 @@ const bob = createTestUser({
   roles: ["Member"],
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [trashFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [trashFeature] }));
 
 type ListResult = { rows: Array<Record<string, unknown>>; total?: number };
 

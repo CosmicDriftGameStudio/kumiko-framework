@@ -1,6 +1,6 @@
 // The access log must fill on the enforcing pool (row-level security on, no tenant set): the MCP
 // route runs before dispatch, so the audit scopes its own statements to the token's tenant.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -16,12 +16,11 @@ import {
   tenantRowLevelSecurityScope,
 } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -73,7 +72,6 @@ const ALL_FEATURES = new Set([
   "mcp-server",
 ]);
 
-let stack: TestStack;
 const tokens = new Map<TenantId, { token: string; actor: SessionUser }>();
 
 async function mint(tenantId: TenantId, email: string) {
@@ -117,9 +115,10 @@ const allRows = () =>
     details: Record<string, unknown>;
   }>(stack.db, accessLogTable, {});
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     rowLevelSecurity: "on",
     features: [
       createConfigFeature(),
@@ -157,7 +156,10 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(120, 60_000),
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity, noteEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
@@ -167,10 +169,6 @@ beforeAll(async () => {
   if (!a) throw new Error("no token for A");
   await stack.http.writeOk("notes:write:note:create", { title: "one" }, a.actor);
   await stack.http.writeOk("notes:write:note:create", { title: "two" }, a.actor);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("token access log on the enforcing pool", () => {

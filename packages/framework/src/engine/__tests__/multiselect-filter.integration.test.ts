@@ -5,9 +5,12 @@
 // runs. This proves the fix over real HTTP: eq/ne/in on a filterable
 // multiSelect field must use jsonb containment (`@>`), not scalar equality.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  resetTestTables,
+  setupTestStackForSuite,
+  updateRows,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -38,15 +41,7 @@ const checklistFeature = defineFeature("checklist", (r) => {
 });
 
 describe("multiSelect filterable — jsonb containment, not scalar equality", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [checklistFeature] });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [checklistFeature] }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "ms_filter_equipment"]);

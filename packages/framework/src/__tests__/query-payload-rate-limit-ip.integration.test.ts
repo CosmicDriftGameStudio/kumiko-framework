@@ -2,8 +2,8 @@
 // counted per (caller IP, payload value), so one caller exhausting a case id does not
 // lock the same case id for everybody else.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, type TenantId } from "../engine/index.ts";
 
@@ -23,19 +23,11 @@ const lookupFeature = defineFeature("caselookup", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [lookupFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-    trustedProxyHops: 1,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [lookupFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+  trustedProxyHops: 1,
+}));
 
 function lookup(caseId: string, ip: string): Promise<Response> {
   return stack.http.raw(

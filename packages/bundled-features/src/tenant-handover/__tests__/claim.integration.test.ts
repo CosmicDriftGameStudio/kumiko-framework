@@ -5,7 +5,7 @@
 // ../grant.ts and ../move-entity-graph.ts headers for the identity +
 // same-transaction design this exercises.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   buildEntityTable,
   createEventStoreExecutor,
@@ -30,12 +30,8 @@ import { fileRefEntity, fileRefsTable } from "@cosmicdrift/kumiko-framework/file
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { signTenantHandoverGrant } from "../grant.ts";
 import { createTenantHandoverFeature } from "../index.ts";
 
@@ -273,8 +269,6 @@ const fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-let stack: TestStack;
-
 const SOURCE_TENANT = testTenantId(3);
 
 // The claim handler rate-limits `per: "user"` — a fresh, distinct user id per
@@ -286,20 +280,17 @@ function destinationUser(tenantN: number) {
   return createTestUser({ id: nextUserId++, tenantId: testTenantId(tenantN), roles: ["User"] });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTenantHandoverFeature({ grantSecret: SECRET }),
-      handoverFixturesFeature,
-      handoverPrefixedChildFeature,
-      handoverPrefixedGrandchildFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, fileRefEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTenantHandoverFeature({ grantSecret: SECRET }),
+    handoverFixturesFeature,
+    handoverPrefixedChildFeature,
+    handoverPrefixedGrandchildFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 
 beforeEach(async () => {

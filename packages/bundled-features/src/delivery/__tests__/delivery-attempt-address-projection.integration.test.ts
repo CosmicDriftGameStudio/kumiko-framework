@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   append,
@@ -8,8 +8,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetTestTables,
+  setupTestStackForSuite,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -17,24 +20,17 @@ import { DELIVERY_ATTEMPT_EVENT } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-    ],
-    extraContext: { configResolver: createConfigResolver() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+  ],
+  extraContext: { configResolver: createConfigResolver() },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, deliveryAttemptsTable]);

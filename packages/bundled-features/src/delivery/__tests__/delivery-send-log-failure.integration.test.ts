@@ -5,8 +5,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature, type NotifyResult } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
@@ -173,22 +175,14 @@ const inlineProbeFeature = defineFeature("inline-log-probe", (r) => {
 });
 
 describe("notify with an inline channel when the attempt log write fails after the send", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createDeliveryFeature(),
-        inlineProbeFeature,
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createTenantFeature(),
+      createDeliveryFeature(),
+      inlineProbeFeature,
+    ],
+  }));
 
   test("the delivery counts as sent and the idempotency key keeps the retry from sending again", async () => {
     inlineSendCount = 0;

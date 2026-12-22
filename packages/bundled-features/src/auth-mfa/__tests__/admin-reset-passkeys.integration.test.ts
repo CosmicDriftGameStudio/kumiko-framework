@@ -2,7 +2,7 @@
 // would sign in with the device PIN alone. Passkeys are global, so the member is then signed out
 // in every tenant. A member of other tenants keeps the passkeys; without passkeys the reset stays tenant-bound.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
@@ -30,8 +30,8 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   authMailRendererFeatures,
@@ -108,10 +108,9 @@ const staleProviderFeature = defineFeature("stale-reset-provider", (r) => {
   });
 });
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const authMfaFeature = createAuthMfaFeature({
@@ -121,7 +120,8 @@ beforeAll(async () => {
     adminReset: { appName: "Test Portal" },
   });
   const mfaVerifier = mfaVerifierFromFeature(authMfaFeature);
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -159,14 +159,13 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   sessionCallbacks = createSessionCallbacks({ db: stack.db });
 
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -8,7 +8,7 @@
 //   - the record namespace never collides with a "user" subject that
 //     happens to share the same uuid
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   configurePiiSubjectKms,
@@ -34,12 +34,12 @@ import { FrameworkReasons } from "@cosmicdrift/kumiko-framework/errors";
 import { append, eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  drainEventConsumers,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import {
   createDataRetentionFeature,
@@ -99,18 +99,11 @@ const dpoUser = {
   roles: ["DataProtectionOfficer"],
 };
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCryptoShreddingFeature(), recordProbeFeature],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCryptoShreddingFeature(), recordProbeFeature],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [recordProbeTable, eventsTable]);
@@ -259,7 +252,6 @@ describe("crypto-shredding :: forget-subject (record subject)", () => {
 // (RECORD_ENTITY_NOT_REGISTERED, TARGET_RECORD_NOT_ADMIN_TENANT) get real
 // coverage.
 describe("crypto-shredding :: forget-subject (record subject) tenant gate", () => {
-  let gateStack: TestStack;
   let gateKms: InMemoryKmsAdapter;
 
   const GATE_TENANT_A: TenantId = testTenantId(22);
@@ -276,20 +268,14 @@ describe("crypto-shredding :: forget-subject (record subject) tenant gate", () =
     roles: ["DataProtectionOfficer"],
   };
 
-  beforeAll(async () => {
-    gateStack = await setupTestStack({
-      features: [
-        createCryptoShreddingFeature(),
-        createConfigFeature(),
-        createTenantFeature(),
-        recordProbeFeature,
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await gateStack.cleanup();
-  });
+  const gateStack = setupTestStackForSuite(() => ({
+    features: [
+      createCryptoShreddingFeature(),
+      createConfigFeature(),
+      createTenantFeature(),
+      recordProbeFeature,
+    ],
+  }));
 
   beforeEach(async () => {
     await resetTestTables(gateStack.db, [recordProbeTable, eventsTable]);
@@ -489,7 +475,6 @@ function blockDeleteProbeExecutor() {
 }
 
 describe("crypto-shredding :: forget-subject (record subject) retention gate", () => {
-  let retentionStack: TestStack;
   let retentionKms: InMemoryKmsAdapter;
 
   const RETENTION_TENANT: TenantId = testTenantId(24);
@@ -499,15 +484,9 @@ describe("crypto-shredding :: forget-subject (record subject) retention gate", (
     roles: ["DataProtectionOfficer"],
   };
 
-  beforeAll(async () => {
-    retentionStack = await setupTestStack({
-      features: [createCryptoShreddingFeature(), blockDeleteProbeFeature],
-    });
-  });
-
-  afterAll(async () => {
-    await retentionStack.cleanup();
-  });
+  const retentionStack = setupTestStackForSuite(() => ({
+    features: [createCryptoShreddingFeature(), blockDeleteProbeFeature],
+  }));
 
   beforeEach(async () => {
     await resetTestTables(retentionStack.db, [blockDeleteProbeTable, eventsTable]);
@@ -635,7 +614,6 @@ const overrideProbeFeature = defineFeature("forget-subject-override-probe", (r) 
 });
 
 describe("crypto-shredding :: forget-subject (record subject) tenant retention policy", () => {
-  let policyStack: TestStack;
   const POLICY_TENANT: TenantId = testTenantId(25);
   const dpoPolicyUser = {
     id: "cccccccc-cccc-4ccc-8ccc-000000000005",
@@ -643,19 +621,9 @@ describe("crypto-shredding :: forget-subject (record subject) tenant retention p
     roles: ["DataProtectionOfficer"],
   };
 
-  beforeAll(async () => {
-    policyStack = await setupTestStack({
-      features: [
-        createCryptoShreddingFeature(),
-        createDataRetentionFeature(),
-        overrideProbeFeature,
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await policyStack.cleanup();
-  });
+  const policyStack = setupTestStackForSuite(() => ({
+    features: [createCryptoShreddingFeature(), createDataRetentionFeature(), overrideProbeFeature],
+  }));
 
   beforeEach(async () => {
     await resetTestTables(policyStack.db, [

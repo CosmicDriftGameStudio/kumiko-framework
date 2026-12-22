@@ -1,9 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import {
   type LegalContentBlock,
@@ -18,16 +17,12 @@ import { TEXT_BLOCK_KIND } from "../web/constants.ts";
 // re-seeds with ifExists:"update" so a changed template body lands on an
 // already-seeded block (legal-drift guard — the load-bearing behaviour).
 
-let stack: TestStack;
 let db: DbConnection;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createTemplateResolverFeature()] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [createTemplateResolverFeature()] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 function read(slug: string, locale: string) {

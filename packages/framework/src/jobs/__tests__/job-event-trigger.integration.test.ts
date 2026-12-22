@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, emitEvent } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -79,20 +79,12 @@ const analyticsFeature = defineFeature("analytics", (r) => {
 
 // --- Setup ---
 
-let stack: TestStack;
-
 const adminUser = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [ordersFeature, notificationsFeature, analyticsFeature],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [ordersFeature, notificationsFeature, analyticsFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 // --- Tests ---
 

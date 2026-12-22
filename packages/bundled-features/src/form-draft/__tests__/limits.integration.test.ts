@@ -3,12 +3,11 @@
 // event stream without limit. Real Postgres, real dispatch — not hand-fed
 // context.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { formDraftTable } from "../executor.ts";
 import { createFormDraftFeature } from "../feature.ts";
@@ -18,17 +17,11 @@ import {
   FormDraftHandlers,
 } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const owner = createTestUser({ id: 1, roles: ["TenantMember"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createFormDraftFeature(), createConfigFeature()] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createFormDraftFeature(), createConfigFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, "read_form_drafts"]);

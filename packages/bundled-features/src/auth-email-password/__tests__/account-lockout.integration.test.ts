@@ -9,13 +9,16 @@
 //   - Redis unset: handler still works, lockout is silently skipped (degrades
 //     gracefully to the IP-rate-limiter at the edge)
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
@@ -29,8 +32,6 @@ import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { getLockoutState, type LockoutState } from "../lockout-store.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const systemAdmin = TestUsers.systemAdmin;
 const encryptionKey = randomBytes(32).toString("base64");
 
@@ -40,11 +41,11 @@ const encryptionKey = randomBytes(32).toString("base64");
 const MAX_ATTEMPTS = 3;
 const LOCK_MINUTES = 1;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -66,11 +67,7 @@ beforeAll(async () => {
         [AuthErrors.accountLocked]: 423,
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

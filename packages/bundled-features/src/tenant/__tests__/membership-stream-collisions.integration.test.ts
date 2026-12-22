@@ -3,7 +3,7 @@
 // (userId, tenantId) pair, and every later rebuild of the membership projection failed on
 // read_tenant_memberships_unique. The old seed path is the plain executor create used here.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createEventStoreExecutor,
   entityEventName,
@@ -23,8 +23,7 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
@@ -44,13 +43,9 @@ const membershipExecutor = createEventStoreExecutor(
   { entityName: "tenant-membership" },
 );
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [
@@ -60,10 +55,6 @@ beforeEach(async () => {
     eventsTable,
     archivedStreamsTable,
   ]);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function memberTenantDb(tenantId: TenantId) {

@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
@@ -15,8 +15,6 @@ const MULTI_SLUG = "overridden-by-multi";
 const systemAdmin = TestUsers.systemAdmin;
 const adminOf = (index: number) =>
   createTestUser({ id: 200 + index, roles: ["TenantAdmin"], tenantId: testTenantId(index) });
-
-let stack: TestStack;
 
 const mailPayload = {
   slug: SLUG,
@@ -33,17 +31,18 @@ async function overview(user: ReturnType<typeof adminOf> | typeof systemAdmin) {
   return (await stack.http.queryOk(TemplateResolverQueries.overview, {}, user)) as OverviewResponse;
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature({
+      tenantEditable: tenantEditableTemplates(["mail"], [SLUG, MULTI_SLUG]),
+    }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({
-        tenantEditable: tenantEditableTemplates(["mail"], [SLUG, MULTI_SLUG]),
-      }),
-    ],
-  });
   // Index 1 is the SystemAdmin test user's own tenant, which would put its override into the admin's own view.
   for (const index of [2, 3]) {
     await seedTenant(stack.db, { id: testTenantId(index), key: `ovb-${index}`, name: `T${index}` });
@@ -54,10 +53,6 @@ beforeAll(async () => {
     { ...mailPayload, status: "active" },
     adminOf(2),
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: overview overriddenBy", () => {

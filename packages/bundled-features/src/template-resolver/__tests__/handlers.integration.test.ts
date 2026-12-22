@@ -1,10 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
@@ -47,8 +46,6 @@ const TENANT_EDITABLE = tenantEditableTemplates(
   ],
 );
 
-let stack: TestStack;
-
 const systemAdmin = TestUsers.systemAdmin;
 // Explicit, distinct tenantIds — createTestUser defaults to
 // TestUsers.admin.tenantId (all users would otherwise share one tenant).
@@ -67,13 +64,7 @@ const normalUser = createTestUser({ id: 4, tenantId: testTenantId(10) });
 
 const feature = createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 const basePayload = {
   slug: "test-slug",

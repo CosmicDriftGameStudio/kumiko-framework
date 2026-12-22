@@ -1,16 +1,16 @@
 // A user without a stored locale gets the GDPR mail in the language of the request
 // and under the app name, the same way the auth mails of the app resolve them.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -30,33 +30,29 @@ const EMAIL = "no-locale@example.test";
 const APP_NAME = "Acme Hausverwaltung";
 
 const transport = createInMemoryTransport();
-let stack: TestStack;
+
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      deletionTokenSecret: "mail-request-locale-secret-0123456789abcdef",
+      deletionVerifyUrl: "https://app.example.test/delete-account/confirm",
+      mailDefaults: { appName: APP_NAME, locale: "de" },
+    }),
+    ...deletionMailFeatures(transport),
+    localeDe(),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        deletionTokenSecret: "mail-request-locale-secret-0123456789abcdef",
-        deletionVerifyUrl: "https://app.example.test/delete-account/confirm",
-        mailDefaults: { appName: APP_NAME, locale: "de" },
-      }),
-      ...deletionMailFeatures(transport),
-      localeDe(),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await prepareDeletionMailStack(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

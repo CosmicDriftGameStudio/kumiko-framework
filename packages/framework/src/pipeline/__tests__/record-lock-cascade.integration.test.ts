@@ -2,8 +2,8 @@
 // raw queries that bypass the executor, so a locked child has to block the parent delete in
 // the delete lifecycle's cascade.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor, WritePurposes } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
@@ -189,16 +189,9 @@ const cascadeFeature = defineFeature("lockcascade", (r) => {
   }
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [cascadeFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [cascadeFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await withEsMaintenance(stack.db, (tx) =>

@@ -11,7 +11,7 @@
 // same visibility rule to its cascade and refuses while a record the caller cannot
 // see carries the tag.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -20,8 +20,11 @@ import {
   type EntityDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { deleteRowViaEventStore, seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  deleteRowViaEventStore,
+  seedRowsViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers } from "../web/constants.ts";
@@ -92,19 +95,19 @@ const PROJECT_B = "b0000000-0000-4000-8000-000000000011";
 const PROJECT_B_GONE = "b0000000-0000-4000-8000-000000000012";
 const PROJECT_A_DEL = "b0000000-0000-4000-8000-000000000013";
 
-let stack: TestStack;
 let tagId: string;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTagsFeature({
+      parents: ["project"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTagsFeature({
-        parents: ["project"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
   const { tenantId } = userA;
   await seedRowsViaEventStore(stack.db, projectTable, [
     { id: PROJECT_A, tenantId, teamId: "team-a", name: "Project A" },
@@ -121,10 +124,6 @@ beforeAll(async () => {
     userA,
   );
   tagId = tag.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function activeAssignmentsFor(entityId: string): Promise<number> {

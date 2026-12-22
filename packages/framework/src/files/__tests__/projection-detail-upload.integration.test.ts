@@ -2,12 +2,12 @@
 // so a handler that saves it through that entity's executor binds it: another record reader can
 // then download it. Real stack, real HTTP calls.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -85,8 +85,6 @@ const uploader = TestUsers.admin;
 const otherReader = createTestUser({ id: 31, tenantId: tenant, roles: ["User"] });
 const PDF_BYTES = "%PDF-1.4 detail upload";
 
-let stack: TestStack;
-
 // The request the footer's file field sends: entityType and fieldName, no entityId.
 async function uploadAsFooterDoes(): Promise<string> {
   const fd = new FormData();
@@ -112,16 +110,13 @@ async function download(as: SessionUser, fileRefId: string): Promise<Response> {
   });
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), probeFeature],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("projectionDetail writeForm file upload via uploadEntity", () => {

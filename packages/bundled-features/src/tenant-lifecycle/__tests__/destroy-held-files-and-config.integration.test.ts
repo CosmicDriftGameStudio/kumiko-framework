@@ -1,7 +1,7 @@
 // A destroyHeld tenant keeps the files its held rows point at (fileRef row + bytes) and its retention
 // configuration until the retention cleanup has removed the last held row and released the tenant.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
@@ -33,12 +33,9 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import {
@@ -128,11 +125,11 @@ const holdFixturesFeature = defineFeature("hold-files-fixtures", (r) => {
 const clockStart = getTemporal().Now.instant();
 const clock = createManualClock(clockStart);
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -153,12 +150,11 @@ beforeAll(async () => {
     },
     files: { storageProvider: provider },
     jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, fileRefEntity);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 
 beforeEach(async () => {

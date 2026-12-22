@@ -1,16 +1,18 @@
 // An app with the `oauth` option answers every 401 on /api/mcp with a pointer to its protected
 // resource metadata, and serves that document anonymously (RFC 9728).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { McpOAuthDiscovery } from "@cosmicdrift/kumiko-framework/api";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createWorkerEntrypoint } from "@cosmicdrift/kumiko-framework/entrypoint";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
-  type TestStack,
   testRunQueueNamePrefix,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
@@ -49,7 +51,6 @@ const FEATURE_NAMES: ReadonlySet<string> = new Set([
   "mcp-server",
 ]);
 
-let stack: TestStack;
 let helpers: ReturnType<typeof makeSessionHelpers>;
 
 function ping(token?: string): Promise<Response> {
@@ -93,9 +94,10 @@ async function bootWith(oauth: McpOAuthDiscovery): Promise<void> {
   await failed.cleanup();
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -137,15 +139,14 @@ beforeAll(async () => {
           raw,
         ),
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
   helpers = makeSessionHelpers(stack, TENANT);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 const CHALLENGE = `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp", scope="mcp:read"`;

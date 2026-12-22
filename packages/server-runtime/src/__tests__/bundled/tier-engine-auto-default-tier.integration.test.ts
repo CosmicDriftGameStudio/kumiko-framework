@@ -10,7 +10,7 @@
 //   1. tenant:write:create fires the postSave hook with isNew=true
 //   2. The hook creates the tier-assignment row in the NEW tenant, not in the caller tenant
 //   3. Idempotency: a tenant update does not create another row
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   TenantHandlers,
@@ -26,11 +26,8 @@ import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 
 const TEST_TIER_MAP: TierMap<{ readonly maxItems: number }> = {
   free: { features: [], caps: { maxItems: 1 } },
@@ -43,7 +40,6 @@ const features = composeFeatures(
   { includeBundled: true },
 );
 
-let stack: TestStack;
 const PLATFORM_TENANT = "00000000-0000-4000-8000-000000000001";
 const sysadmin = createTestUser({
   id: "platform-sysadmin",
@@ -51,8 +47,9 @@ const sysadmin = createTestUser({
   roles: ["SystemAdmin"],
 });
 
+const stack = setupTestStackForSuite(() => ({ features }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features });
   await unsafePushTables(stack.db, {
     config_values: configValuesTable,
     users: userTable,
@@ -60,8 +57,6 @@ beforeAll(async () => {
     tenant_memberships: tenantMembershipsTable,
   });
 });
-
-afterAll(async () => stack?.cleanup());
 
 describe("auto-default-tier postSave hook on tenant-create", () => {
   test("sysadmin creates a new tenant → free tier-assignment-row angelegt", async () => {

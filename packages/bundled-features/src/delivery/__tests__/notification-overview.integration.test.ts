@@ -2,7 +2,7 @@
 // and tenant, what the owner sees of the team, and that a write never leaves the person's own
 // memberships.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -10,8 +10,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   NotificationSettingsResult,
   SetPreferenceResult,
@@ -197,28 +196,28 @@ const probe = defineFeature("ovw", (r) => {
   });
 });
 
-let stack: TestStack;
 let counter = 0;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: createInMemoryTransport(),
+      resolveEmail: async () => null,
+    }),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createJobsFeature(),
+    createChannelPushFeature({ transport: createInMemoryPushTransport() }),
+    probe,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createChannelEmailFeature({
-        transport: createInMemoryTransport(),
-        resolveEmail: async () => null,
-      }),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createJobsFeature(),
-      createChannelPushFeature({ transport: createInMemoryPushTransport() }),
-      probe,
-    ],
-  });
   for (const [id, key, name] of [
     [tenantA, "berger", "Hausverwaltung Berger"],
     [tenantB, "nord", "WEG-Verwaltung Nord"],
@@ -231,10 +230,6 @@ beforeAll(async () => {
   ] as const) {
     await seedTenant(stack.db, { id, key, name });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function person(displayName: string, memberOf: readonly TenantId[], roles = ["Member"]) {

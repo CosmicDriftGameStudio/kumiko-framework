@@ -3,15 +3,17 @@
 // plugin's `send` seam (egress blocks private hosts); everything on our side of
 // it is the real stack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
@@ -119,9 +121,7 @@ const catalog: BillingPlanCatalog = {
 
 const sysAdmin = createTestUser({ id: 9100, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
   const masterKeyProvider = createEnvMasterKeyProvider({
@@ -130,7 +130,8 @@ beforeAll(async () => {
       KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
     },
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createSecretsFeature(),
@@ -155,16 +156,15 @@ beforeAll(async () => {
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
     extraRoutes: [createSubscriptionWebhookRoute()],
-  });
+  };
+});
+
+beforeAll(async () => {
   await stack.http.writeOk(
     "config:write:set",
     { key: BILLING_LIVE_CONFIG_QN, value: true, scope: "system" },
     sysAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(() => {

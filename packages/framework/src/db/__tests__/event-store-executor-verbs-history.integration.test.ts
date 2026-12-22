@@ -1,8 +1,9 @@
 // Named entity verbs (`verbs` + update({ verb })) and the executor's history/listAsOf reads,
 // driven through real handlers over HTTP.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { parseTenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
 import {
@@ -139,15 +140,8 @@ type AsOfRow = { readonly id: string; readonly status: string };
 const IMPLICIT_PROJECTION = "verbhist:projection:ticket-entity";
 const admin = TestUsers.admin;
 const plainUser = TestUsers.user;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [verbFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [verbFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_verbhist_tickets"]);

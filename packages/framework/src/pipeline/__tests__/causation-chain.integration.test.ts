@@ -15,8 +15,9 @@
 // The active propagation into cascaded writes is covered by
 // msp-multi-hop.integration.ts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { requestContext } from "../../api/request-context.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -96,19 +97,12 @@ const causationFeature = defineFeature("causation", (r) => {
 
 // --- Stack ---
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [causationFeature],
-    systemHooks: [],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [causationFeature],
+  systemHooks: [],
+}));
 
 afterEach(async () => {
   applyObservations.length = 0;

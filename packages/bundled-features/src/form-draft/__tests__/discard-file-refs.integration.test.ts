@@ -26,7 +26,7 @@
 // draft's initial values, which must NOT be releasable (see
 // db/queries/owned-file-refs.ts and handlers/cleanup.job.ts).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
@@ -35,36 +35,31 @@ import {
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import type { GetDraftResult } from "../handlers/get.query.ts";
 import { FormDraftHandlers, FormDraftQueries } from "../web/constants.ts";
 import { seedUploadedFileRef } from "./seed-uploaded-file-ref.ts";
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 const owner = createTestUser({ id: 1, roles: ["TenantMember"] });
 // ctx.services.files only accepts keys inside the caller's tenant prefix.
 const tenantKey = (path: string) => `${owner.tenantId}/${path}`;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [createFormDraftFeature(), createConfigFeature()],
     files: { storageProvider: provider },
-  });
-  await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
 });
 
 beforeEach(async () => {

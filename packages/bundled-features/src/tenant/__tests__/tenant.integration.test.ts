@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { access } from "@cosmicdrift/kumiko-framework/engine";
@@ -7,8 +7,8 @@ import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   rolesOf,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessor, createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../../config/web/constants.ts";
@@ -19,7 +19,6 @@ import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 // --- Setup ---
 
-let stack: TestStack;
 let db: DbConnection;
 let resolver: ConfigResolver;
 
@@ -30,19 +29,18 @@ const configFeature = createConfigFeature();
 const tenantFeature = createTenantFeature();
 const testEncryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [configFeature, tenantFeature],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-  db = stack.db;
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 // --- Scenario 1: SystemAdmin erstellt Tenant ---

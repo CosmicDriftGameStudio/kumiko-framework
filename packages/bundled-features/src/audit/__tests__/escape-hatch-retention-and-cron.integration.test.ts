@@ -1,6 +1,6 @@
 // Declared escape hatches of system crons are audited once per process (with a use counter),
 // and the daily retention job prunes only old escapeHatchUse events through pruneEvents.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -13,12 +13,8 @@ import {
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import {
-  drainEventConsumers,
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { drainEventConsumers, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -55,11 +51,11 @@ const cronProbeFeature = defineFeature("cron-probe", (r) => {
 });
 
 const metricEvents: MetricEvent[] = [];
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const noop = createNoopProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       cronProbeFeature,
       createConfigFeature(),
@@ -75,11 +71,7 @@ beforeAll(async () => {
         appOverrides: new Map([[ESCAPE_HATCH_RETENTION_DAYS_KEY, RETENTION_OVERRIDE_DAYS]]),
       }),
     }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

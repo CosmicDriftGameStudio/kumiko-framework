@@ -1,7 +1,7 @@
 // Reservation lifecycle of withCapEnforcement over real HTTP: gate order before the reservation,
 // TTL sweep of orphaned reservations, a release after a committed confirm, and wrapper composition.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   createTenantDb,
@@ -18,8 +18,7 @@ import { RateLimitError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   RateLimitConfig,
   RateLimitDecision,
@@ -221,19 +220,15 @@ const capGateFeature = defineFeature("capgate", (r) => {
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 
-let stack: TestStack;
 let db: DbConnection;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCapCounterFeature(), capGateFeature],
-    extraContext: { rateLimit: countingRateLimiter },
-  });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), capGateFeature],
+  extraContext: { rateLimit: countingRateLimiter },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 beforeEach(async () => {

@@ -3,7 +3,7 @@
 // Real Postgres + Redis, real /api/write call, notify wired through
 // buildBootExtraContext.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
@@ -16,7 +16,7 @@ import {
   type NotifyFn,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildBootExtraContext } from "../run-prod-app.ts";
 
@@ -66,26 +66,18 @@ const features = [
   probeFeature,
 ];
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features,
-    extraContext: (deps) =>
-      buildBootExtraContext({
-        db: deps.db,
-        features,
-        envSource: {},
-        registry: deps.registry,
-        hasAuth: false,
-        redis: deps.redis,
-      }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features,
+  extraContext: (deps) =>
+    buildBootExtraContext({
+      db: deps.db,
+      features,
+      envSource: {},
+      registry: deps.registry,
+      hasAuth: false,
+      redis: deps.redis,
+    }),
+}));
 
 test("two notify calls with the same idempotencyKey deliver once", async () => {
   const payload = { idempotencyKey: "boot-idem-1" };

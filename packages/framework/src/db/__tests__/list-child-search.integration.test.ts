@@ -2,8 +2,8 @@
 // through children the viewer may read whose detail handler admits them, with every searchable
 // child field readable by them.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   defineEntityQueryHandler,
   defineEntityWriteHandler,
@@ -164,15 +164,7 @@ function mkAgent(n: number): SessionUser {
   });
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [helpdeskFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [helpdeskFeature] }));
 
 async function createTicket(subject: string): Promise<string> {
   return (

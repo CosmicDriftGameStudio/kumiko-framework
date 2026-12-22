@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createRegistry,
@@ -8,7 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
@@ -17,7 +17,6 @@ import { seedNotificationTemplates } from "../seeding.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers } from "../web/qualified-names.ts";
 
-let stack: TestStack;
 let db: DbConnection;
 
 function mailerFeature(bodyDe: string) {
@@ -45,20 +44,17 @@ function mailerFeature(bodyDe: string) {
 
 const bodyV1 = '<p>Hallo <span data-variable="name"></span></p>';
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailerFeature(bodyV1),
-    ],
-  });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    mailerFeature(bodyV1),
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 const platformAdmin = createTestUser({

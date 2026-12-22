@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
@@ -33,12 +36,11 @@ async function checkerStatus(
   return typeof result === "string" ? result : result.status;
 }
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
 const SETUP_TOKEN_SECRET = "test-mfa-setup-secret-at-least-32-bytes-long!!";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -47,7 +49,8 @@ beforeAll(async () => {
     issuer: "Kumiko Test",
     challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -57,13 +60,11 @@ beforeAll(async () => {
       mfaFeature,
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-
-  sessionCallbacks = createSessionCallbacks({ db: stack.db });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  sessionCallbacks = createSessionCallbacks({ db: stack.db });
 });
 
 beforeEach(async () => {

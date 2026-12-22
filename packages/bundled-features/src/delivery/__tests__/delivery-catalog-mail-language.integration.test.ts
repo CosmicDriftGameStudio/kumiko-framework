@@ -1,7 +1,7 @@
 // A catalog mail goes out in the recipient's language, also when the app's template function
 // has no context parameter, and the footer speaks the same language.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createSystemDbView } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -14,8 +14,10 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
@@ -135,7 +137,6 @@ const silentLog: Logger = {
   child: () => silentLog,
 };
 
-let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 
@@ -160,9 +161,10 @@ function jobContext(): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   localeDe();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -180,11 +182,7 @@ beforeAll(async () => {
       service = scopedForTest(ctx.deliveryService);
       return ctx;
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function annaWithGerman(): Promise<string> {

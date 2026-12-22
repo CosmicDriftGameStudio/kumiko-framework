@@ -9,7 +9,7 @@
 //   - the host entity's retention strategy (anonymize/blockDelete) does NOT
 //     block the shred: the note text is free PII, the strategy protects the row
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -33,13 +33,9 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import {
   ComplianceProfileHandlers,
   createComplianceProfilesFeature,
@@ -109,26 +105,25 @@ const CONTACT_1 = "40000000-0000-4000-8000-000000000001";
 const INVOICE_1 = "40000000-0000-4000-8000-000000000002";
 const SUBJECT_S = "40000000-0000-4000-8000-0000000000ff";
 
-let stack: TestStack;
 let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
-      contactFixtureFeature,
-      invoiceFixtureFeature,
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFilesFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
+    contactFixtureFeature,
+    invoiceFixtureFeature,
+  ],
+}));
 
+beforeAll(async () => {
   await unsafePushTables(stack.db, { fileRefsTable });
   // No tenant feature is mounted here, so the membership table the forget
   // cleanup iterates is created from its entity.
@@ -149,10 +144,6 @@ beforeAll(async () => {
     tenantRetentionOverrideEntity,
     { entityName: "tenant-retention-override" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -5,7 +5,7 @@
 // pattern as jobs/__tests__/reindex-entity-job.integration.test.ts, since
 // setupTestStack's jobRunner has nothing extra to wire for a plain manual job.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   createEventStoreExecutor,
@@ -24,12 +24,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -41,7 +41,6 @@ const fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 const noopLogger: JobContext["obs"]["log"] = {
@@ -123,21 +122,20 @@ function derivativeOf(originalKey: string): string {
   return `${originalKey.slice(0, lastDot)}.thumb-0123456789abcdef${originalKey.slice(lastDot)}`;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [createConfigFeature(), createTenantFeature(), createFilesFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     files: { storageProvider: provider },
-  });
-  await unsafeCreateEntityTable(stack.db, fileRefEntity);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 
 beforeEach(async () => {

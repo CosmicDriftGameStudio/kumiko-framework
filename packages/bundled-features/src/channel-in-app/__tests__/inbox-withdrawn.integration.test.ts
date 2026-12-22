@@ -1,7 +1,7 @@
 // Withdrawing an occasion marks its in-app messages as resolved: they stop counting as unread and
 // the inbox reports resolvedAt. A message the reader already opened stays read.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createSseBroker } from "@cosmicdrift/kumiko-framework/api";
 import {
   createSystemUser,
@@ -10,7 +10,7 @@ import {
   tenantChannel,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   IN_APP_NOTIFICATION_RESOLVED_EVENT,
   type InAppInboxResult,
@@ -77,12 +77,12 @@ const resolveApp = defineFeature("withdraw-app", (r) => {
   );
 });
 
-let stack: TestStack;
 const pushed: Array<{ channel: string; type: string; data: Record<string, unknown> }> = [];
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const memoryBroker = createSseBroker();
-  stack = await setupTestStack({
+
+  return {
     sseBroker: {
       ...memoryBroker,
       pushToChannel: async (channel, event) => {
@@ -98,11 +98,7 @@ beforeAll(async () => {
       probe,
       resolveApp,
     ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 const deliver = (title: string, subjectKey?: string) =>

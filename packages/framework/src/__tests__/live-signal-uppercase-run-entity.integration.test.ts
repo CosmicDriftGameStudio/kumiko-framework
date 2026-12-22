@@ -3,9 +3,8 @@
 // same way, or signed-in clients never get the live signal the renderer subscribes to
 // (liveEntitiesForQuery listens on the entity segment of the query type, toKebab-ed).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readSseFrames } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { readSseFrames, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -45,13 +44,7 @@ const feature = defineFeature("urlchecks", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("live signal for an entity name with an uppercase run", () => {
   test("a signed-in reader gets the signal under the kebab entity the client subscribes to", async () => {

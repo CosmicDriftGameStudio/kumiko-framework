@@ -4,7 +4,7 @@
 // idempotent re-runs, and the security negatives around the system-only
 // invite variant (a TenantAdmin can never hand out global roles).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -24,8 +24,8 @@ import {
   getSetCookieValue,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -91,50 +91,45 @@ const configProbeFeature = defineFeature("bootstrap-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 let tenantAId: TenantId;
 let tenantBId: TenantId;
 let seededTenantIds: TenantId[];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      configProbeFeature,
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver({ cipher: configCipher }),
-      configEncryption: configCipher,
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    configProbeFeature,
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-        infoHandler: AuthQueries.inviteInfo,
-      },
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
+    }),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver({ cipher: configCipher }),
+    configEncryption: configCipher,
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    invite: {
+      acceptHandler: AuthHandlers.inviteAccept,
+      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
+      infoHandler: AuthQueries.inviteInfo,
     },
-  });
+  },
+}));
 
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

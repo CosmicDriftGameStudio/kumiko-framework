@@ -11,7 +11,7 @@
 // same stream), leaving a regression to `event.user` undetected—the exact seam
 // where production fails.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -32,9 +32,9 @@ import {
   createLateBoundHolder,
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import {
@@ -66,7 +66,6 @@ const T_ACTIVE: TenantId = testTenantId(2);
 const ALICE_EMAIL = "alice.rebuild@example.com";
 const ALICE_PW = "alice-pw-long-enough";
 
-let stack: TestStack;
 let registry: Registry;
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
 const encryptionKey = randomBytes(32).toString("base64");
@@ -85,12 +84,12 @@ function buildFeatures() {
   ];
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
   const bound = sessionCallbacksFromLateBound(callbacks);
 
-  stack = await setupTestStack({
+  return {
     features: buildFeatures(),
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
@@ -98,16 +97,15 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   callbacks.set(createSessionCallbacks({ db: stack.db }));
   // Separate registry for the rebuild; it contains the implicit read_users projection.
   registry = createRegistry(buildFeatures());
 
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -9,7 +9,7 @@
 // registered entity, and the host row must be visible through that entity's own
 // read path (tenant scope plus its `access.read` ownership).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -18,8 +18,7 @@ import {
   type EntityDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRowsViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createFoldersFeature } from "../feature.ts";
 import { FoldersHandlers } from "../web/constants.ts";
 
@@ -84,19 +83,19 @@ const PROJECT_A2 = "c0000000-0000-4000-8000-000000000002";
 // Never filed anywhere — the "no assignment" half of the oracle check.
 const PROJECT_A3 = "c0000000-0000-4000-8000-000000000003";
 
-let stack: TestStack;
 let folderId: string;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createFoldersFeature({
+      parents: ["project"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createFoldersFeature({
-        parents: ["project"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
   await seedRowsViaEventStore(stack.db, buildEntityTable(projectEntity), [
     { id: PROJECT_A, tenantId: userA.tenantId, teamId: "team-a", name: "Project A" },
     { id: PROJECT_A2, tenantId: userA.tenantId, teamId: "team-a", name: "Project A2" },
@@ -109,10 +108,6 @@ beforeAll(async () => {
     userA,
   );
   folderId = folder.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function activeAssignmentsFor(entityId: string): Promise<number> {

@@ -27,15 +27,14 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRow,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestDb,
   createTestRedis,
-  setupTestStack,
   type TestDb,
   type TestRedis,
-  type TestStack,
   testRunQueueNamePrefix,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
@@ -505,25 +504,21 @@ describe("jobs stale-run sweep error column under KMS", () => {
 // (wrong AAD field name, log-array key access, the row/log spread) fails a
 // test instead of shipping ciphertext to the job-run detail screen.
 describe("jobs:query:details decrypts log messages and error end-to-end", () => {
-  let detailStack: TestStack;
   let detailLogger: ReturnType<typeof createJobRunLogger>;
 
   const DETAIL_USER_ID = "u-pii-detail-1";
   const SECRET_DETAIL_LOG = "user export contained iban DE89370400440532013000";
 
-  beforeAll(async () => {
-    detailStack = await setupTestStack({
-      features: [createJobsFeature()],
-      jobs: {
-        consumerLane: "worker",
-        queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-detail-pii-test"),
-      },
-    });
-    detailLogger = createJobRunLogger({ db: detailStack.db, registry: detailStack.registry });
-  });
+  const detailStack = setupTestStackForSuite(() => ({
+    features: [createJobsFeature()],
+    jobs: {
+      consumerLane: "worker",
+      queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-detail-pii-test"),
+    },
+  }));
 
-  afterAll(async () => {
-    await detailStack.cleanup();
+  beforeAll(() => {
+    detailLogger = createJobRunLogger({ db: detailStack.db, registry: detailStack.registry });
   });
 
   beforeEach(() => {
@@ -660,7 +655,6 @@ describe("jobs:query:details decrypts log messages and error end-to-end", () => 
 // regression (missing decrypt, wrong AAD field name, sentinel mishandled)
 // fails a test instead of shipping a crash to the retry button.
 describe("jobs:write:retry decrypts payload before dispatch", () => {
-  let retryStack: TestStack;
   let retryLogger: ReturnType<typeof createJobRunLogger>;
   let retryKms: InMemoryKmsAdapter;
 
@@ -698,19 +692,16 @@ describe("jobs:write:retry decrypts payload before dispatch", () => {
     });
   });
 
-  beforeAll(async () => {
-    retryStack = await setupTestStack({
-      features: [retryAppFeature, createJobsFeature()],
-      jobs: {
-        consumerLane: "worker",
-        queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-retry-pii-test"),
-      },
-    });
-    retryLogger = createJobRunLogger({ db: retryStack.db, registry: retryStack.registry });
-  });
+  const retryStack = setupTestStackForSuite(() => ({
+    features: [retryAppFeature, createJobsFeature()],
+    jobs: {
+      consumerLane: "worker",
+      queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-retry-pii-test"),
+    },
+  }));
 
-  afterAll(async () => {
-    await retryStack.cleanup();
+  beforeAll(() => {
+    retryLogger = createJobRunLogger({ db: retryStack.db, registry: retryStack.registry });
   });
 
   beforeEach(() => {

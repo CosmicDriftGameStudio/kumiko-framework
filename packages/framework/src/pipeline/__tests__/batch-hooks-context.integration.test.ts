@@ -1,6 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -39,34 +38,26 @@ const noteFeature = defineFeature("batchhook", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [noteFeature],
-    lifecycleSystemHooks: {
-      postSaveBatch: [
-        {
-          name: "test:observe-batch",
-          priority: 0,
-          fn: async (saves, ctx) => {
-            observations.push({
-              userId: ctx.user.id,
-              tenantId: ctx.user.tenantId,
-              savedTitles: saves.map((save) => String(save.changes["title"])),
-              hasLogger: typeof ctx.obs.log.info === "function",
-              visibleRowCount: (await selectMany(ctx.db, noteTable)).length,
-            });
-          },
+const stack = setupTestStackForSuite(() => ({
+  features: [noteFeature],
+  lifecycleSystemHooks: {
+    postSaveBatch: [
+      {
+        name: "test:observe-batch",
+        priority: 0,
+        fn: async (saves, ctx) => {
+          observations.push({
+            userId: ctx.user.id,
+            tenantId: ctx.user.tenantId,
+            savedTitles: saves.map((save) => String(save.changes["title"])),
+            hasLogger: typeof ctx.obs.log.info === "function",
+            visibleRowCount: (await selectMany(ctx.db, noteTable)).length,
+          });
         },
-      ],
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+      },
+    ],
+  },
+}));
 
 beforeEach(async () => {
   observations.length = 0;
@@ -104,15 +95,7 @@ describe("postSaveBatch system hook context", () => {
 });
 
 describe("a stack without batch hooks", () => {
-  let hooklessStack: TestStack;
-
-  beforeAll(async () => {
-    hooklessStack = await setupTestStack({ features: [noteFeature] });
-  });
-
-  afterAll(async () => {
-    await hooklessStack.cleanup();
-  });
+  const hooklessStack = setupTestStackForSuite(() => ({ features: [noteFeature] }));
 
   test("a non-empty batch still saves", async () => {
     const res = await hooklessStack.http.batch(

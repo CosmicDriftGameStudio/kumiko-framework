@@ -1,19 +1,14 @@
 // Catalog + trigger hardening — manual and maintenance jobs only.
 // Real HTTP via setupTestStack — no mocks, mirrors jobs-security.integration.test.ts.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createJobsFeature } from "../feature.ts";
 import { JobErrors, JobHandlers, JobQueries } from "../web/constants.ts";
-
-let stack: TestStack;
 
 const systemAdmin = TestUsers.systemAdmin;
 const tenantAdmin = createTestUser({ id: 3, roles: ["TenantAdmin"] });
@@ -29,19 +24,13 @@ const appFeature = defineFeature("catalog-app", (r) => {
   r.job({ name: "dailyCleanup", trigger: { maintenance: true }, handler: async () => {} });
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [appFeature, createJobsFeature()],
-    jobs: {
-      consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-catalog-test"),
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [appFeature, createJobsFeature()],
+  jobs: {
+    consumerLane: "worker",
+    queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-catalog-test"),
+  },
+}));
 
 describe("jobs:query:catalog", () => {
   test("lists manual and maintenance jobs including framework builtins", async () => {

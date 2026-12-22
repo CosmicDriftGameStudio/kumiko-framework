@@ -11,7 +11,7 @@
 //   - softDelete/anonymize entities with file fields never touch bytes
 //   - the registered cron handler forwards ctx.services.files, not just direct calls
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   asRawClient,
@@ -47,15 +47,11 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   deleteRowViaEventStore,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   updateRowViaEventStore,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
@@ -147,19 +143,22 @@ const noopLogger: JobContext["obs"]["log"] = {
 const T1 = "33333333-3333-3333-3333-333333333333";
 const T2 = "44444444-4444-4444-4444-444444444444";
 
-let stack: TestStack;
 let provider: ReturnType<typeof createInMemoryFileProvider>;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 let pastIso: string;
 let withinIso: string;
 let fileRefCrud: ReturnType<typeof createEventStoreExecutor>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [createDataRetentionFeature(), c8Feature],
     files: { storageProvider: provider },
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const e of [docEntity, softDocEntity, anonDocEntity, otherDocEntity, strictDocEntity]) {
     await unsafeCreateEntityTable(stack.db, e);
   }
@@ -167,10 +166,6 @@ beforeAll(async () => {
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString();
   withinIso = now.subtract({ hours: 10 * 24 }).toString();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function filesCtx(p: FileStorageProvider = provider) {

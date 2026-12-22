@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { NotifyFactory } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -104,19 +104,12 @@ const notifyFeature = defineFeature("nfy", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [notifyFeature],
-    extraContext: { _notifyFactory: notifyFactory },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [notifyFeature],
+  extraContext: { _notifyFactory: notifyFactory },
+}));
 
 beforeEach(async () => {
   notifyCalls.length = 0;

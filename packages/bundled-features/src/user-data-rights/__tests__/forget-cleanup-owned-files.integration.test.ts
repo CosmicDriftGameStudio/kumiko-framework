@@ -1,7 +1,7 @@
 // runForgetCleanup also removes files of a userOwned file field that another user uploaded:
 // the fileRef hook only sees files the forgotten user uploaded (insertedById).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { type DbConnection, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -22,13 +22,9 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -68,16 +64,16 @@ function uuid(suffix: number): string {
   return `bbbbbbbb-bbbb-4bbb-8bbb-${suffix.toString(16).padStart(12, "0")}`;
 }
 
-let stack: TestStack;
 let db: DbConnection;
 let provider: InMemoryFileProvider;
 let seed: ForgetSeeders;
 let failDeletes = false;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -91,15 +87,14 @@ beforeAll(async () => {
       ownedDocFeature,
     ],
     files: { storageProvider: provider },
-  });
+  };
+});
+
+beforeAll(async () => {
   db = stack.db;
   seed = createForgetSeeders(db, provider);
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
   await unsafePushTables(db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

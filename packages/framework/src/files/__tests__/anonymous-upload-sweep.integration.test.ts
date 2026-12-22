@@ -2,13 +2,14 @@
 // Real uploads over HTTP, time injected; fileRef rows carry the database's insert time, so the
 // injected clock moves the sweep's cutoff relative to rows uploaded in beforeAll.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   createManualClock,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -81,22 +82,25 @@ async function isDeleted(stack: TestStack, id: string): Promise<unknown> {
 }
 
 describe("createFilesFeature without pendingUploadGraceHours", () => {
-  let stack: TestStack;
   let unbound: Upload;
   let bound: Upload;
   let signedIn: Upload;
   const uploadedAt = Temporal.Now.instant();
 
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     patchFileInstanceofForBunTest();
     clock.set(uploadedAt);
-    stack = await setupTestStack({
+
+    return {
       features: [createFilesFeature(), probeFeature],
       files: { storageProvider: createInMemoryFileProvider() },
       anonymousAccess: { defaultTenantId: tenant },
       extraContext: { clock },
       jobs: { consumerLane: "worker", getActiveTenantIds: async () => [tenant] },
-    });
+    };
+  });
+
+  beforeAll(async () => {
     unbound = await upload(stack);
     bound = await upload(stack);
     signedIn = await upload(stack, admin);
@@ -105,10 +109,6 @@ describe("createFilesFeature without pendingUploadGraceHours", () => {
       payload: { shot: bound.handle },
     });
     expect(saved.status).toBe(200);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("an anonymous upload younger than the grace period stays", async () => {

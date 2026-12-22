@@ -1,12 +1,12 @@
 // copyPendingFileRefsToTenant as a systemScope handler uses it: a form upload is pending in the
 // caller's tenant, the record lives in another tenant. Real uploads over HTTP via setupTestStack.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -97,20 +97,16 @@ const probeFeature = defineFeature("copyprobe", (r) => {
   });
 });
 
-let stack: TestStack;
 const reporter = createTestUser({ id: 1, roles: ["Admin"] });
 const otherUser = createTestUser({ id: 2, roles: ["Admin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), probeFeature],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function upload(as: typeof reporter, name: string): Promise<string> {

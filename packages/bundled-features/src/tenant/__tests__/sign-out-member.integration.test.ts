@@ -1,12 +1,16 @@
 // signOutMember ends a member's sessions in the caller's session tenant and nothing else: the membership,
 // the member's sessions in another tenant and their access tokens stay. Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { expectErrorIncludes, resetTestTables, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectErrorIncludes,
+  resetTestTables,
+  seedRow,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
@@ -30,30 +34,23 @@ import { TenantHandlers } from "../web/constants.ts";
 
 const PASSWORD = "pw-sign-out-1234"; // gitleaks:allow fake login password for the seeded test user
 
-let stack: TestStack;
 let TENANT_A: TenantId;
 let TENANT_B: TenantId;
 let admin: SessionUser;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createAuditFeature(),
-      createPersonalAccessTokensFeature({
-        scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
-      }),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createAuditFeature(),
+    createPersonalAccessTokensFeature({
+      scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
+    }),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [
@@ -289,23 +286,15 @@ describe("signOutMember", () => {
 });
 
 describe("signOutMember without the sessions feature", () => {
-  let bareStack: TestStack;
-
-  beforeAll(async () => {
-    bareStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthFoundationFeature(),
-        createAuditFeature(),
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await bareStack.cleanup();
-  });
+  const bareStack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthFoundationFeature(),
+      createAuditFeature(),
+    ],
+  }));
 
   test("fails with 422 sessions_not_mounted and writes no audit event", async () => {
     const tenantId = crypto.randomUUID() as TenantId;

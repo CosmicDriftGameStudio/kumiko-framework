@@ -1,7 +1,7 @@
 // An admin resets a member's second factor: tenant boundary, rank, re-confirmation with own
 // password and authenticator code, session revoke, mail to the member and the audit trail.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
@@ -21,8 +21,8 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -63,10 +63,9 @@ const APP_NAME = "Test Portal";
 const emailTransport = createInMemoryTransport();
 const emailByUserId = new Map<string, string>();
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const authMfaFeature = createAuthMfaFeature({
@@ -77,7 +76,8 @@ beforeAll(async () => {
     factors: ["totp", "email"],
     tenantMayTightenRequiredPolicy: true,
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -108,14 +108,13 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   sessionCallbacks = createSessionCallbacks({ db: stack.db });
 
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

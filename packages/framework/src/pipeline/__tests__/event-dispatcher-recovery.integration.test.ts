@@ -14,14 +14,13 @@
 //                    will never succeed (broken payload, removed code).
 //   (list/status are read-only; covered by event-dispatcher wiring tests.)
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, sharedWidgetTable } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  sharedWidgetTable,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient } from "../../db/query.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
@@ -64,20 +63,16 @@ const recoveryFeature = defineFeature("recoverytest", (r) => {
 
 const admin = TestUsers.admin;
 const qn = "recoverytest:projection:observer";
-let stack: TestStack;
 let tdb: TenantDb;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [recoveryFeature],
+  systemHooks: [],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [recoveryFeature],
-    systemHooks: [],
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

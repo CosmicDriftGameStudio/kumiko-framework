@@ -2,7 +2,7 @@
 // have the mention-bearing notes in T shredded: the forget run reaches tenants
 // from membership history, not only live memberships.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -26,8 +26,9 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -85,26 +86,25 @@ const CONTACT_V = "50000000-0000-4000-8000-000000000002";
 const noteAuthorInT = createTestUser({ id: 1, tenantId: TENANT_T, roles: ["TenantMember"] });
 const noteAuthorInV = createTestUser({ id: 2, tenantId: TENANT_V, roles: ["TenantMember"] });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFilesFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createNotesHistoryFeature({ parents: ["contact"] }),
+    contactFixtureFeature,
+    hookProbeFeature,
+  ],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createNotesHistoryFeature({ parents: ["contact"] }),
-      contactFixtureFeature,
-      hookProbeFeature,
-    ],
-  });
   for (const [id, tenantId] of [
     [CONTACT_T, TENANT_T],
     [CONTACT_V, TENANT_V],
@@ -115,10 +115,6 @@ beforeAll(async () => {
       name: "Contact",
     });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

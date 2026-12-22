@@ -2,12 +2,11 @@
 // fallback, and the notificationType/recipientAddress → type/recipient
 // field-mapping the query handler now owns (see log.query.ts).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { encodeCursor } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { DeliveryQueries } from "../constants.ts";
@@ -23,27 +22,27 @@ type LogRow = {
   readonly status: string;
 };
 
-let stack: TestStack;
 const subjectCalls: { readonly entityId: string | undefined; readonly tenantId: TenantId }[] = [];
 const tenantId = testTenantId(701);
 const otherTenantId = testTenantId(702);
 const admin = createTestUser({ id: 701, roles: ["TenantAdmin"], tenantId });
 const systemAdmin = createTestUser({ id: 709, roles: ["SystemAdmin"], tenantId });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature({
+      notificationSubjectFor: (target, args) => {
+        subjectCalls.push({ entityId: target.entityId, tenantId: args.tenantId });
+        if (target.entityId === "8") throw new Error("the loan list is down");
+        return `Kredit Nordstraße ${target.entityId}`;
+      },
+    }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature({
-        notificationSubjectFor: (target, args) => {
-          subjectCalls.push({ entityId: target.entityId, tenantId: args.tenantId });
-          if (target.entityId === "8") throw new Error("the loan list is down");
-          return `Kredit Nordstraße ${target.entityId}`;
-        },
-      }),
-    ],
-  });
   await seedRows(stack.db, deliveryAttemptsTable, [
     {
       id: crypto.randomUUID(),
@@ -86,10 +85,6 @@ beforeAll(async () => {
       status: "sent",
     },
   ]);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("delivery:query:log — PagedRows contract", () => {

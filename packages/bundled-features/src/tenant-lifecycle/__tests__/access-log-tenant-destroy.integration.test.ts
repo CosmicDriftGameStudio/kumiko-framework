@@ -1,11 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
@@ -19,25 +18,17 @@ import { driveDestructionToCompletion, seedDestroyingTenant } from "../testing.t
 const tenantOne = testTenantId(41);
 const tenantTwo = testTenantId(42);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createComplianceProfilesFeature(),
-      createAuditFeature(),
-      createTenantLifecycleFeature(),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createComplianceProfilesFeature(),
+    createAuditFeature(),
+    createTenantLifecycleFeature(),
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 async function seedAccessRow(tenantId: TenantId): Promise<void> {
   await createTenantDb({

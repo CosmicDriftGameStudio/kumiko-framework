@@ -6,8 +6,8 @@
 //
 // Bun.SQL-only setup via setupTestStack.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createEntity,
   createTextField,
@@ -33,13 +33,7 @@ const widgetFeature = defineFeature("limitwidgets", (r) => {
 });
 
 describe("entity list limit/offset validation", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [widgetFeature] });
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({ features: [widgetFeature] }));
 
   test("fractional limit is rejected with 400, not a 500 from the raw SQL LIMIT", async () => {
     const res = await stack.http.query(

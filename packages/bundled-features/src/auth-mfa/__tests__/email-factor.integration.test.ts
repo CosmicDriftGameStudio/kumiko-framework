@@ -2,7 +2,7 @@
 // challenge, lockout, resend, one-factor rule and credential revocation. Real
 // HTTP through setupTestStack with the in-memory mail transport.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
@@ -20,8 +20,8 @@ import {
   expectErrorIncludes,
   expectSuccess,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
@@ -58,11 +58,10 @@ const GUEST: SessionUser = createAnonymousUser(TENANT_ID);
 const PASSWORD = "correct-horse-battery-2026"; // gitleaks:allow fake login password for the seeded test user
 
 const mailTransport = createInMemoryTransport();
-let stack: TestStack;
 let clientIpCounter = 0;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -73,7 +72,7 @@ beforeAll(async () => {
     factors: ["totp", "email"],
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -103,14 +102,13 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   sessionCallbacks = createSessionCallbacks({ db: stack.db });
 
   await seedNotificationTemplates(stack.db, stack.registry);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -1,12 +1,13 @@
 // Uploads into an actionForm files field: the file is pending under the screen QN until the
 // form's handler binds it. Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -102,23 +103,19 @@ const PNG_BYTES = new Uint8Array([
   ...Array(12).fill(0),
 ]);
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 let priorFileRefIds: ReadonlySet<string> = new Set();
 const tenantUser = createTestUser({ id: 1, roles: ["Admin"] });
 const noHandlerAccess = createTestUser({ id: 2, roles: ["User"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature({ maxUploadSize: "1kb" }), probeFeature],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

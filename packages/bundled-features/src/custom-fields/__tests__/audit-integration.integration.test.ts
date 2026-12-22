@@ -10,7 +10,7 @@
 // directly) picks them up automatically. This suite is the evidence that
 // the promise holds end-to-end.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -20,8 +20,8 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
@@ -72,24 +72,16 @@ const adminWithAudit = createTestUser({ roles: ["TenantAdmin", "Admin"] });
 // `adminWithAudit` defaults to `testTenantId(1)` via `TestUsers.admin`.
 const otherTenantAdmin = TestUsers.otherTenant;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      customFieldsFeature,
-      propertyFeature,
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createAuditFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    customFieldsFeature,
+    propertyFeature,
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createAuditFeature(),
+  ],
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack);

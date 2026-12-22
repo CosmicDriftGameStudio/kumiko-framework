@@ -5,21 +5,13 @@
 // and cron trigger) is not covered here. This smoke test catches boot
 // validation or entity-definition failures early.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createDataRetentionFeature } from "../feature.ts";
-
-let stack: TestStack;
 
 const feature = createDataRetentionFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("data-retention :: feature-definition smoke", () => {
   test("Feature laedt clean (Boot-Validation passed)", () => {

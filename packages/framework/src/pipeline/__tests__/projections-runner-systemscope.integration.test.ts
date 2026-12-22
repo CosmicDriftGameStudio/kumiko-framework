@@ -1,8 +1,9 @@
 // Pins the in-transaction inline-projection path over real HTTP for an
 // r.systemScope() feature — the tenant-mode path is covered by domain-events-projections.integration.test.ts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import {
   integer as pgInteger,
   table as pgTable,
@@ -61,16 +62,9 @@ const sysProjFeature = defineFeature("sysproj", (r) => {
   );
 });
 
-let stack: TestStack;
 const systemAdmin = TestUsers.systemAdmin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [sysProjFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [sysProjFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_sysproj_items", "read_sysproj_item_audit"]);

@@ -1,13 +1,9 @@
 // aggregate on the entity list query: groups and measures are computed in SQL over the same WHERE
 // as the rows, so what a table shows per group always adds up to what the list itself returns.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 
 import { eventsTable } from "../../event-store/index.ts";
@@ -29,17 +25,13 @@ function eur(value: number): { currency: string; value: number } {
 type ListResult = { readonly rows: readonly { readonly id: string }[]; readonly total?: number };
 
 describe("list aggregate", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
 
+  const stack = setupTestStackForSuite(() => ({ features: [aggFeature] }));
+
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [aggFeature] });
     await unsafeCreateEntityTable(stack.db, customerEntity);
     await unsafeCreateEntityTable(stack.db, orderEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   beforeEach(async () => {

@@ -1,25 +1,16 @@
 // Full-stack integration for the ledger totals queries: report:subject-totals
 // (per-subject saldo in one call) and schedule-actuals (forecast vs. actual feed).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createLedgerFeature } from "../feature.ts";
 import { type LedgerTxRow, mergeScheduleActuals, projectSchedule } from "../recurring.ts";
 import type { Posting } from "../schemas.ts";
 import { type AccountType, LedgerHandlers, LedgerQueries } from "../web/constants.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createLedgerFeature()] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createLedgerFeature()] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

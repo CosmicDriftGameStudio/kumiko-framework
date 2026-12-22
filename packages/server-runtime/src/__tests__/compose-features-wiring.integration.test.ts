@@ -53,7 +53,7 @@ import { SYSTEM_TENANT_ID, type TenantId } from "@cosmicdrift/kumiko-framework/e
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -407,17 +407,17 @@ describe("composeFeatures wiring — accountLockout", () => {
   // buildComposeAuthOptions would have dropped it anyway. Unlike those flows,
   // accountLockout has no dedicated routes, so login behavior proves that the
   // option reached createLoginHandler's accountLockout parameter.
-  let stack: TestStack;
   const MAX_ATTEMPTS = 2;
 
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     const features = composeFeatures([], {
       includeBundled: true,
       authOptions: {
         accountLockout: { maxFailedAttempts: MAX_ATTEMPTS, lockoutDurationMinutes: 1 },
       },
     });
-    stack = await setupTestStack({
+
+    return {
       features,
       extraContext: { configResolver: createConfigResolver() },
       authConfig: {
@@ -429,14 +429,13 @@ describe("composeFeatures wiring — accountLockout", () => {
           [AuthErrors.accountLocked]: 423,
         },
       },
-    });
+    };
+  });
+
+  beforeAll(async () => {
     await unsafeCreateEntityTable(stack.db, userEntity);
     await unsafeCreateEntityTable(stack.db, tenantEntity);
     await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   afterEach(async () => {

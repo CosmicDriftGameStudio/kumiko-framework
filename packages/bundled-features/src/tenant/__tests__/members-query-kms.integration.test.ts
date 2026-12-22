@@ -4,7 +4,7 @@
 // configured, so a later refactor can't silently re-introduce the
 // ciphertext leak.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -14,8 +14,11 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
@@ -36,17 +39,13 @@ class CountingKmsAdapter extends InMemoryKmsAdapter {
   }
 }
 
-let stack: TestStack;
-
 function tenantAdmin(userId: string): SessionUser {
   return { id: userId, tenantId, roles: ["TenantAdmin"] };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
@@ -55,10 +54,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetPiiSubjectKmsForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("members query — decrypt-on-read with an active KMS", () => {

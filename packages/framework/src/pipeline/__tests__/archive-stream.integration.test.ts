@@ -5,8 +5,9 @@
 // Kumiko carries this as a sparse kumiko_archived_streams table so active
 // streams never pay for extra metadata writes.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -159,25 +160,18 @@ const archFeature = defineFeature("archtest", (r) => {
 
 type ErrorBody = { error: { code: string; details: Record<string, unknown> } };
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const auditEvents: EscapeHatchUseEvent[] = [];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [archFeature],
-    systemHooks: [],
-    extraContext: {
-      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-        auditEvents.push(event);
-      },
+const stack = setupTestStackForSuite(() => ({
+  features: [archFeature],
+  systemHooks: [],
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      auditEvents.push(event);
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 afterEach(async () => {
   auditEvents.length = 0;

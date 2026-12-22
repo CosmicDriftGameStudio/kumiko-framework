@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbConnection, DbTx } from "../../db/connection.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
@@ -45,15 +45,10 @@ const jobLoadFeature = defineFeature("jobload", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [jobLoadFeature], jobs: { consumerLane: "worker" } });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [jobLoadFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 afterEach(async () => {
   loaded.length = 0;

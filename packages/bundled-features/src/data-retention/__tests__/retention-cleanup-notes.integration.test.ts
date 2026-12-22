@@ -1,7 +1,7 @@
 // A hardDeleted parent takes the note bodies hanging on it along: note bodies are keyed per note, so
 // the parent's own key never reaches them. Notes of a global parent sit in the tenant that wrote them.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -26,13 +26,10 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
@@ -66,27 +63,23 @@ const fixtureFeature = defineFeature("notes-retention-fixtures", (r) => {
 
 const writer = createTestUser({ id: 1, roles: ["TenantMember", "SystemAdmin"] });
 
-let stack: TestStack;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createDataRetentionFeature(),
+    createNotesHistoryFeature({
+      parents: ["notes-retention-scoped-doc", "notes-retention-global-doc"],
+    }),
+    fixtureFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createDataRetentionFeature(),
-      createNotesHistoryFeature({
-        parents: ["notes-retention-scoped-doc", "notes-retention-global-doc"],
-      }),
-      fixtureFeature,
-    ],
-  });
   for (const entity of [tenantRetentionOverrideEntity, scopedEntity, globalEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
   now = getTemporal().Now.instant();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -2,7 +2,7 @@
 // land in the table of the host that emitted them, and a definition delete
 // only strips the key from its own entity's table.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -14,8 +14,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
@@ -83,8 +82,6 @@ const estateFeature = defineFeature("estate-hv", (r) => {
   );
 });
 
-let stack: TestStack;
-
 const admin = createTestUser({
   id: testUserId(1),
   tenantId: testTenantId(1),
@@ -94,13 +91,9 @@ const admin = createTestUser({
 const PROP_ID = "aaaaaaaa-aaaa-4000-8000-000000000001";
 const UNIT_ID = "bbbbbbbb-bbbb-4000-8000-000000000002";
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCustomFieldsFeature(), estateFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCustomFieldsFeature(), estateFeature],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

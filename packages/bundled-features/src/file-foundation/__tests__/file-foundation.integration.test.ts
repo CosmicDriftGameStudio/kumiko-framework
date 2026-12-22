@@ -2,7 +2,7 @@
 // provider-factory through the dispatcher so the real config-resolver
 // + secrets-context + tenant-scoped reads are exercised.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   access,
@@ -19,8 +19,8 @@ import {
   createMutableMasterKeyProvider,
   createTestEnvelopeCipher,
   type MutableMasterKeyProvider,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -89,7 +89,6 @@ const testProbeFeature = defineFeature("file-test", (r) => {
 
 // --- Setup ---
 
-let stack: TestStack;
 let resolver: ConfigResolver;
 let envOverrides: Map<string, string | number | boolean>;
 let providerRef: MutableMasterKeyProvider;
@@ -97,7 +96,7 @@ let providerRef: MutableMasterKeyProvider;
 const testEncryptionKey = randomBytes(32).toString("base64");
 const ENV_SELECTED_PROVIDER = "s3-env";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
 
   const initialKp = createEnvMasterKeyProvider({
@@ -108,7 +107,7 @@ beforeAll(async () => {
   });
   providerRef = createMutableMasterKeyProvider(initialKp);
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -136,11 +135,7 @@ beforeAll(async () => {
         secrets: createSecretsContext({ db, masterKeyProvider: providerRef, registry: registry }),
       };
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 function adminFor(tenantNumber: number) {

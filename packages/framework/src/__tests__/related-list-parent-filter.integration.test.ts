@@ -7,8 +7,8 @@
 //
 // Bun.SQL-only setup via setupTestStack.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createEntity,
   createTextField,
@@ -39,11 +39,9 @@ const ordersFeature = defineFeature("akteorders", (r) => {
 });
 
 describe("relatedList parentFilter against the generic <entity>:list query", () => {
-  let stack: TestStack;
+  const stack = setupTestStackForSuite(() => ({ features: [ordersFeature] }));
 
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [ordersFeature] });
-
     await stack.http.writeOk(
       "akteorders:write:item:create",
       { name: "Alice Corp", orderId: "order-1" },
@@ -63,8 +61,6 @@ describe("relatedList parentFilter against the generic <entity>:list query", () 
     // query below relies on `search` finding these rows.
     await stack.eventDispatcher?.runOnce();
   });
-
-  afterAll(() => stack.cleanup());
 
   test("filter: eq on the parent id returns only that parent's rows", async () => {
     const res = await stack.http.query(

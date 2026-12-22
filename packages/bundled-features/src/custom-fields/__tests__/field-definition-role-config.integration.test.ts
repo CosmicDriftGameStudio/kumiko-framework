@@ -6,13 +6,12 @@
 // documented), and that a definer without an explicit fieldDefinitionListRoles
 // override can still list what they defined.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -47,20 +46,12 @@ function defPayload(fieldKey: string) {
 }
 
 describe("custom-fields fieldDefinitionWriteRoles", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [
-        createCustomFieldsFeature({ fieldDefinitionWriteRoles: ["Admin"] }),
-        customerHostFeature,
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({
+    features: [
+      createCustomFieldsFeature({ fieldDefinitionWriteRoles: ["Admin"] }),
+      customerHostFeature,
+    ],
+  }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "read_custom_field_definitions"]);

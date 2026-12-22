@@ -14,12 +14,16 @@
 //      moment delivery latency regresses from TCP-round-trip to
 //      pollIntervalMs.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  waitFor,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   resetEventStore,
   setupTestStack,
-  type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient, selectMany, updateMany } from "../../db/query.ts";
@@ -61,18 +65,14 @@ type ConsumerStateRow = {
 };
 
 const admin = TestUsers.admin;
-let stack: TestStack;
+
+const stack = setupTestStackForSuite(() => ({
+  features: [auditFeature],
+  systemHooks: [],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [auditFeature],
-    systemHooks: [],
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

@@ -7,18 +7,18 @@
 // Exercises the complete flow through real /api/write calls without auth
 // (anonymousAccess).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { UNKNOWN_CLIENT_IP } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
 import {
   createComplianceProfilesFeature,
@@ -51,32 +51,27 @@ const ALICE_EMAIL = "alice.anon@example.com";
 
 const transport = createInMemoryTransport();
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      deletionTokenSecret: DELETION_SECRET,
+      deletionVerifyUrl: VERIFY_URL,
+      mailDefaults: { appName: "Acme" },
+    }),
+    ...deletionMailFeatures(transport),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  anonymousAccess: { defaultTenantId: tenantA },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        deletionTokenSecret: DELETION_SECRET,
-        deletionVerifyUrl: VERIFY_URL,
-        mailDefaults: { appName: "Acme" },
-      }),
-      ...deletionMailFeatures(transport),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    anonymousAccess: { defaultTenantId: tenantA },
-  });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await prepareDeletionMailStack(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -408,23 +403,23 @@ describe("anonymous deletion flow", () => {
 });
 
 describe("anonymous deletion flow — not configured (no secret)", () => {
-  let bareStack: TestStack;
   const bareTransport = createInMemoryTransport();
 
+  const bareStack = setupTestStackForSuite(() => ({
+    features: [
+      createUserFeature(),
+      createDataRetentionFeature(),
+      createComplianceProfilesFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
+      ...deletionMailFeatures(bareTransport),
+    ],
+    extraContext: (deps) => createDeliveryTestContext(deps),
+    anonymousAccess: { defaultTenantId: tenantA },
+  }));
+
   beforeAll(async () => {
-    bareStack = await setupTestStack({
-      features: [
-        createUserFeature(),
-        createDataRetentionFeature(),
-        createComplianceProfilesFeature(),
-        createAuthFoundationFeature(),
-        createSessionsFeature(),
-        createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-        ...deletionMailFeatures(bareTransport),
-      ],
-      extraContext: (deps) => createDeliveryTestContext(deps),
-      anonymousAccess: { defaultTenantId: tenantA },
-    });
     await prepareDeletionMailStack(bareStack);
     await seedRowViaEventStore(bareStack.db, userTable, {
       id: aliceUser.id,
@@ -437,10 +432,6 @@ describe("anonymous deletion flow — not configured (no secret)", () => {
       status: USER_STATUS.Active,
       gracePeriodEnd: null,
     });
-  });
-
-  afterAll(async () => {
-    await bareStack.cleanup();
   });
 
   test("request-by-email without secret → success no-op, NO email", async () => {

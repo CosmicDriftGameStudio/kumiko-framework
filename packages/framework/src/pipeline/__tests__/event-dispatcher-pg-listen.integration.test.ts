@@ -7,18 +7,15 @@
 // working. The poll interval is 60s here; assert delivery inside 5s —
 // if LISTEN is dead the timer cannot rescue the assertion.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
+  setupTestStackForSuite,
   sharedWidgetEntity,
   sharedWidgetTable,
   sleep,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -52,24 +49,20 @@ const listenFeature = defineFeature("listen", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 let tdb: TenantDb;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [listenFeature],
+  systemHooks: [],
+  // Timer effectively off. If LISTEN is
+  // broken, delivery only happens via this timer, so nothing arrives
+  // before the 60s mark; the tests below wait a mere 5s.
+  eventDispatcherPollIntervalMs: 60_000,
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [listenFeature],
-    systemHooks: [],
-    // Timer effectively off. If LISTEN is
-    // broken, delivery only happens via this timer, so nothing arrives
-    // before the 60s mark; the tests below wait a mere 5s.
-    eventDispatcherPollIntervalMs: 60_000,
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // --- Tests ---

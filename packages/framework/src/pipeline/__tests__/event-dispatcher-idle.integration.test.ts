@@ -7,11 +7,14 @@
 // system column `xmax`: unchanged across an idle runOnce() means no lock
 // was ever taken on it.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, sharedWidgetTable } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  sharedWidgetTable,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   resetEventStore,
-  setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
@@ -49,20 +52,16 @@ const idleFeature = defineFeature("idletest", (r) => {
 
 const admin = TestUsers.admin;
 const qn = "idletest:projection:observer";
-let stack: TestStack;
 let tdb: TenantDb;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [idleFeature],
+  systemHooks: [],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [idleFeature],
-    systemHooks: [],
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

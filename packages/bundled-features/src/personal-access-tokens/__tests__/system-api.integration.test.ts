@@ -1,6 +1,6 @@
 // The in-process token API of an app's own authorization server: issue, rekey, revoke and look up
 // `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -8,8 +8,10 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { createAuditFeature } from "../../audit/index.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
@@ -94,12 +96,12 @@ const probeFeature = defineFeature("pat-system-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 let sessions: ReturnType<typeof makeSessionHelpers>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -132,12 +134,11 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(100, 60_000),
     },
-  });
-  sessions = makeSessionHelpers(stack, TENANT);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  sessions = makeSessionHelpers(stack, TENANT);
 });
 
 async function newUser(email: string): Promise<SessionUser> {

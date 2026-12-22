@@ -2,7 +2,7 @@
 // a quantity on a running subscription). Real HTTP through setupTestStack; the mail is captured by
 // the in-memory email transport after the job cascade drained.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -11,12 +11,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -121,41 +121,33 @@ const chargeApp = defineFeature("test-charge-app", (r) => {
   r.translations({ keys: { "seat.label": { en: "Additional app" } } });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({ baseUrl: "https://app.example.com", consumerProtection }),
-      providerFeature,
-      chargeApp,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-      configResolver: configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("charge-consent") },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+    createBillingFoundationFeature({ baseUrl: "https://app.example.com", consumerProtection }),
+    providerFeature,
+    chargeApp,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+    configResolver: configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("charge-consent") },
+}));
 
 beforeEach(async () => {
   emailTransport.sent.length = 0;

@@ -4,12 +4,9 @@
 // A normal tenancy: "tenant" table is unaffected and still isolates by tenant.
 // Follows tenant-db-where-merge.integration.test.ts's setupTestStack pattern.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { AccessDeniedError } from "../../errors/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
 import type { TableColumns } from "../dialect.ts";
@@ -47,13 +44,12 @@ const tenantItemsTable = defineUnmanagedTable({
   ],
 });
 
-let stack: TestStack;
-
 const tenantA = testTenantId(93);
 const tenantB = testTenantId(94);
 
+const stack = setupTestStackForSuite(() => ({ features: [] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   await unsafePushTables(stack.db, {
     globalItems: globalItemsTable,
     tenantItems: tenantItemsTable,
@@ -63,10 +59,6 @@ beforeAll(async () => {
   await insertOne(stack.db, globalItemsTable, { someField: "no-match" });
   await insertOne(stack.db, tenantItemsTable, { tenantId: tenantA, someField: "match" });
   await insertOne(stack.db, tenantItemsTable, { tenantId: tenantB, someField: "match" });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("TenantDb.global() — reads, real Postgres", () => {

@@ -5,12 +5,11 @@
 // registered no escapeHatch/systemScope override — a SystemAdmin acting in
 // tenant A saw only tenant A's export jobs, never tenant B's.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -22,30 +21,22 @@ const REQUEST_EXPORT = "user-data-rights:write:request-export";
 const EXPORT_JOB_LIST = "user-data-rights:query:export-job:list";
 const EXPORT_JOB_DETAIL = "user-data-rights:query:export-job:detail";
 
-let stack: TestStack;
-
 const tenantA = testTenantId(1);
 const tenantB = testTenantId(2);
 const aliceInA = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
 const bobInB = createTestUser({ id: 43, tenantId: tenantB, roles: ["Member"] });
 const sysadminInA = createTestUser({ id: 1, tenantId: tenantA, roles: ["SystemAdmin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature(),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [exportJobsTable, eventsTable]);

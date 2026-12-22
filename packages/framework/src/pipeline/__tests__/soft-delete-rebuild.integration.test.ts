@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -43,15 +43,8 @@ const softFeature = defineFeature("softrebuild", (r) => {
 
 const IMPLICIT_PROJECTION = "softrebuild:projection:soft-item-entity";
 const admin = TestUsers.admin;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [softFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [softFeature] }));
 
 async function createItem(label: string): Promise<string> {
   const res = await stack.http.writeOk("softrebuild:write:item:create", { label }, admin);

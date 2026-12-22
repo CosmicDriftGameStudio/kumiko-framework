@@ -1,8 +1,8 @@
 // r.httpRoute handlers run write and query handlers in-process through deps.dispatch: the same
 // access checks as /api/write, no HTTP loop, and the system caller reaches only handlers that
 // grant the system role.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, SYSTEM_ROLE } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
@@ -122,15 +122,7 @@ const feature = defineFeature("route-dispatch", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("r.httpRoute deps.dispatch", () => {
   test("a listed handler runs in-process and stays closed over /api/write", async () => {

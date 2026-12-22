@@ -1,8 +1,9 @@
 // An update that changes no searchable field must not rebuild the search document; an entity
 // with a search payload extension still reindexes on every update, because the extension may
 // read anything.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
@@ -51,23 +52,16 @@ const relevanceFeature = defineFeature("update-relevance", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [relevanceFeature],
-    searchConfig: {
-      tenantId: admin.tenantId,
-      searchableFields: ["label", "extIndexed"],
-      rankingFields: ["label", "extIndexed"],
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [relevanceFeature],
+  searchConfig: {
+    tenantId: admin.tenantId,
+    searchableFields: ["label", "extIndexed"],
+    rankingFields: ["label", "extIndexed"],
+  },
+}));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_update_relevance_memos", "read_update_relevance_memo_exts"]);

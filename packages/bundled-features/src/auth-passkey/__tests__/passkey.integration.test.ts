@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
@@ -9,8 +9,8 @@ import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -48,13 +48,12 @@ const FOREIGN_ORIGIN = "https://evil.example";
 
 const emailTransport = createInMemoryTransport();
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
 type LoginOptionsData = { challengeId: string; options: { challenge: string } };
 type PasskeyListData = { rows: { id: string }[] };
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -64,7 +63,8 @@ beforeAll(async () => {
     challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
   });
   const mfaVerifier = mfaVerifierFromFeature(authMfaFeature);
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -101,13 +101,12 @@ beforeAll(async () => {
         verifyHandler: AuthPasskeyHandlers.loginVerify,
       },
     },
-  });
-  sessionCallbacks = createSessionCallbacks({ db: stack.db });
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  sessionCallbacks = createSessionCallbacks({ db: stack.db });
+  await seedAuthMailTemplates(stack);
 });
 
 const passwordByUserId = new Map<string, string>();

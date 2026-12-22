@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildEntityTable,
   createTenantDataDestroyDb,
@@ -7,8 +7,7 @@ import {
 import type { TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
@@ -28,22 +27,14 @@ const adminTwo = createTestUser({ roles: ["TenantAdmin"], tenantId: tenantTwo })
 const folderTable = buildEntityTable(folderEntity);
 const REASON = "test: batched archive-and-delete of folder rows";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createFoldersFeature({ parents: ["account"] }),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createFoldersFeature({ parents: ["account"] }),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, "read_folders"]);

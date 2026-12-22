@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -13,12 +13,9 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRow,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  drainEventConsumers,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -41,24 +38,16 @@ const dpoUser = {
   roles: ["DataProtectionOfficer"],
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createCryptoShreddingFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createConfigFeature(),
-      createAuthFoundationFeature(),
-      createPersonalAccessTokensFeature({ scopes: {} }),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createCryptoShreddingFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createConfigFeature(),
+    createAuthFoundationFeature(),
+    createPersonalAccessTokensFeature({ scopes: {} }),
+  ],
+}));
 
 afterEach(() => {
   resetPiiSubjectKmsForTests();

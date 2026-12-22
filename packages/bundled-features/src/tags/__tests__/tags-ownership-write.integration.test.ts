@@ -2,7 +2,7 @@
 // remove-tag (delete), not only the framework's generic paths. The rule below
 // lets a user write only assignments whose host entityId is their own user id.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -11,8 +11,11 @@ import {
   from,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes, seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectErrorIncludes,
+  seedRowsViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers } from "../web/constants.ts";
 
@@ -38,7 +41,6 @@ const hostFixturesFeature = defineFeature("tags-ow-test-fixtures", (r) => {
 const owner = createTestUser({ id: 80, roles: ["TenantMember"] });
 const stranger = createTestUser({ id: 81, roles: ["TenantMember"] });
 
-let stack: TestStack;
 let tagId: string;
 
 function activeAssignmentCount(): Promise<number> {
@@ -52,17 +54,18 @@ function activeAssignmentCount(): Promise<number> {
 
 const assignment = () => ({ tagId, entityType: "project", entityId: owner.id });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTagsFeature({
+      parents: ["project"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      ownership: { write: { TenantMember: from("user:id", "entityId") } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTagsFeature({
-        parents: ["project"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        ownership: { write: { TenantMember: from("user:id", "entityId") } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
   await seedRowsViaEventStore(stack.db, buildEntityTable(projectEntity), [
     { id: owner.id, tenantId: owner.tenantId, name: "own" },
     { id: stranger.id, tenantId: owner.tenantId, name: "other" },
@@ -73,10 +76,6 @@ beforeAll(async () => {
     owner,
   );
   tagId = tag.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("tags — ownership.write gates assign-tag and remove-tag", () => {

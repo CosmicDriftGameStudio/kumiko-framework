@@ -3,8 +3,8 @@
 // real HTTP (stack.http.write) — never createTestDispatcher. Modelled on
 // rate-limit/__tests__/dispatcher-l3.integration.test.ts.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { requestContext } from "../../api/request-context.ts";
 import { runAuthStepOutsideTokenScope } from "../../api/request-context-scopes.ts";
@@ -81,22 +81,18 @@ const rlDefaultFeature = defineFeature("rl-default", (r) => {
   });
 });
 
-let stack: TestStack;
 let calls: Array<{ bucket: string; config: RateLimitConfig }>;
 const TENANT = testTenantId(9201);
 const admin = createTestUser({ tenantId: TENANT, roles: ["Admin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const { resolver, calls: recorded } = fakeResolver();
   calls = recorded;
-  stack = await setupTestStack({
+
+  return {
     features: [rlDefaultFeature],
     extraContext: { rateLimit: resolver },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("systemScope default rate limit", () => {

@@ -13,7 +13,7 @@
 //   5. appendRaw stays unstamped — historical rows keep their metadata verbatim
 //      and stay readable without the new fields.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import {
   buildEntityTable,
@@ -26,8 +26,8 @@ import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { appendRaw } from "@cosmicdrift/kumiko-framework/event-store/admin-api";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId as uuid } from "@cosmicdrift/kumiko-framework/utils";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { UNATTRIBUTED_ORIGIN, type WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
 import * as z from "zod";
 import { createLiveDispatcher } from "../index.ts";
@@ -170,21 +170,14 @@ const attributionFeature = defineFeature("attribution", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [attributionFeature],
-    systemHooks: [],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [attributionFeature],
+  systemHooks: [],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+  jobs: { consumerLane: "worker" },
+}));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_attribution_orders"]);

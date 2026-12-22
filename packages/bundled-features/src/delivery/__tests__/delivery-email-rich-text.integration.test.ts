@@ -1,7 +1,7 @@
 // A richText variable reaches the sent mail as sanitized HTML; a text variable
 // carrying the same markup stays escaped.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   defineFeature,
   defineWriteHandler,
@@ -9,7 +9,7 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   authMailRendererFeatures,
@@ -73,26 +73,21 @@ const richTextProbeFeature = defineFeature("email-rich-text-probe", (r) => {
   });
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    ...authMailRendererFeatures(),
+    richTextProbeFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      ...authMailRendererFeatures(),
-      richTextProbeFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function sendNote(data: { note: string; plain: string }) {

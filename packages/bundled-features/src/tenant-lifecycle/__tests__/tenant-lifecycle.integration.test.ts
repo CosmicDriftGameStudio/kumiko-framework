@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
@@ -14,8 +14,11 @@ import {
 import { append, eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -59,15 +62,14 @@ const REQUEST = TenantLifecycleHandlers.requestDestruction;
 const CANCEL = TenantLifecycleHandlers.cancelDestruction;
 const SET_PROFILE = "compliance-profiles:write:set-profile";
 
-let stack: TestStack;
 let db: DbConnection;
 const tenantAdmin = TestUsers.admin;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -84,12 +86,11 @@ beforeAll(async () => {
         return gate ? { status: gate.status } : null;
       },
     } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-  });
-  db = stack.db;
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 beforeEach(async () => {
@@ -221,12 +222,11 @@ describe("tenant-lifecycle :: gate cache is bounded", () => {
 });
 
 describe("tenant-lifecycle :: pipeline abandon / destroyFailed", () => {
-  let poisonStack: TestStack;
-
-  beforeAll(async () => {
+  const poisonStack = setupTestStackForSuite(() => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const resolver = createConfigResolver({ cipher: encryption });
-    poisonStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createTenantFeature(),
@@ -241,11 +241,7 @@ describe("tenant-lifecycle :: pipeline abandon / destroyFailed", () => {
           return gate ? { status: gate.status } : null;
         },
       } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-    });
-  });
-
-  afterAll(async () => {
-    await poisonStack.cleanup();
+    };
   });
 
   beforeEach(async () => {
@@ -463,14 +459,14 @@ describe("tenant-lifecycle :: sweep waits for the gate to settle", () => {
 });
 
 describe("tenant-lifecycle :: sweep isolates one tenant's failure from another's progress", () => {
-  let isolationStack: TestStack;
   const tenantA = tenantAdmin.tenantId; // poisoned
   const tenantB = testTenantId(9002); // healthy
 
-  beforeAll(async () => {
+  const isolationStack = setupTestStackForSuite(() => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const resolver = createConfigResolver({ cipher: encryption });
-    isolationStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createTenantFeature(),
@@ -479,11 +475,7 @@ describe("tenant-lifecycle :: sweep isolates one tenant's failure from another's
         createSelectivePoisonTenantDataFeature(),
       ],
       extraContext: { configResolver: resolver, configEncryption: encryption },
-    });
-  });
-
-  afterAll(async () => {
-    await isolationStack.cleanup();
+    };
   });
 
   beforeEach(async () => {
@@ -580,12 +572,11 @@ describe("tenant-lifecycle :: sweep isolates one tenant's failure from another's
 // mounted tenantLifecycleStatus provider. The last describe pins that an
 // explicit auth.resolveTenantLifecycleStatus wins over the derived one.
 describe("tenant-lifecycle :: 410 gate derived from the mounted provider", () => {
-  let derivedStack: TestStack;
-
-  beforeAll(async () => {
+  const derivedStack = setupTestStackForSuite(() => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const resolver = createConfigResolver({ cipher: encryption });
-    derivedStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createUserFeature(),
@@ -596,11 +587,7 @@ describe("tenant-lifecycle :: 410 gate derived from the mounted provider", () =>
         createTenantLifecycleFeature(),
       ],
       extraContext: { configResolver: resolver, configEncryption: encryption },
-    });
-  });
-
-  afterAll(async () => {
-    await derivedStack.cleanup();
+    };
   });
 
   beforeEach(async () => {
@@ -676,12 +663,11 @@ describe("tenant-lifecycle :: 410 gate derived from the mounted provider", () =>
 });
 
 describe("tenant-lifecycle :: explicit auth override beats the mounted provider", () => {
-  let overrideStack: TestStack;
-
-  beforeAll(async () => {
+  const overrideStack = setupTestStackForSuite(() => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const resolver = createConfigResolver({ cipher: encryption });
-    overrideStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createUserFeature(),
@@ -697,11 +683,7 @@ describe("tenant-lifecycle :: explicit auth override beats the mounted provider"
           status: "active" as const,
         }),
       } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-    });
-  });
-
-  afterAll(async () => {
-    await overrideStack.cleanup();
+    };
   });
 
   beforeEach(async () => {
@@ -736,7 +718,6 @@ describe("tenant-lifecycle :: explicit auth override beats the mounted provider"
 
 describe("tenant-lifecycle :: resumable stages (done:false continuation)", () => {
   const PARTIAL_CALLS_BEFORE_DONE = 5;
-  let resumableStack: TestStack;
   let hookCalls = 0;
   const seenDeadlines: Array<number | undefined> = [];
 
@@ -755,10 +736,11 @@ describe("tenant-lifecycle :: resumable stages (done:false continuation)", () =>
     });
   });
 
-  beforeAll(async () => {
+  const resumableStack = setupTestStackForSuite(() => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const resolver = createConfigResolver({ cipher: encryption });
-    resumableStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createUserFeature(),
@@ -776,11 +758,7 @@ describe("tenant-lifecycle :: resumable stages (done:false continuation)", () =>
           return gate ? { status: gate.status } : null;
         },
       } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-    });
-  });
-
-  afterAll(async () => {
-    await resumableStack.cleanup();
+    };
   });
 
   beforeEach(async () => {
@@ -849,7 +827,6 @@ describe("tenant-lifecycle :: resumable stages (done:false continuation)", () =>
 
 describe("tenant-lifecycle :: stage tick without progress", () => {
   const STAGE_MAX_ATTEMPTS = 3;
-  let stuckStack: TestStack;
   let hookCalls = 0;
 
   const stuckFeature = defineFeature("test-stuck-tenant-data", (r) => {
@@ -864,10 +841,11 @@ describe("tenant-lifecycle :: stage tick without progress", () => {
     });
   });
 
-  beforeAll(async () => {
+  const stuckStack = setupTestStackForSuite(() => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const resolver = createConfigResolver({ cipher: encryption });
-    stuckStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createUserFeature(),
@@ -885,11 +863,7 @@ describe("tenant-lifecycle :: stage tick without progress", () => {
           return gate ? { status: gate.status } : null;
         },
       } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-    });
-  });
-
-  afterAll(async () => {
-    await stuckStack.cleanup();
+    };
   });
 
   beforeEach(async () => {

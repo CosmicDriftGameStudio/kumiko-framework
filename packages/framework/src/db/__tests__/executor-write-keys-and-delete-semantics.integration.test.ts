@@ -1,8 +1,8 @@
 // The executor keeps tenant and unknown keys out of the stored event, and a deleted event
 // records whether the row was hard-deleted so a rebuild does not depend on today's softDelete.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { append } from "../../event-store/index.ts";
 import { createProjectionStateTable, rebuildProjection } from "../../pipeline/index.ts";
@@ -31,18 +31,14 @@ const FOREIGN_TENANT = "00000000-0000-4000-8000-0000000000f1";
 const AGGREGATE_ID = "00000000-0000-4000-8000-0000000000bb";
 const PROJECTION = "keyednote:projection:keyed-note-entity";
 
-let stack: TestStack;
 let tdb: TenantDb;
 const crud = createEventStoreExecutor(noteTable, noteEntity, { entityName: "keyed-note" });
 
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
   await createProjectionStateTable(stack.db);
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

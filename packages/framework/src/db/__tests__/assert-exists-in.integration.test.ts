@@ -3,13 +3,9 @@
 // use before writing. If it incorrectly returns null (= exists), the handler
 // writes a dangling/cross-tenant reference. Focus: tenant isolation.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createEntity, createTextField } from "../../engine/index.ts";
 import { NotFoundError } from "../../errors/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
@@ -30,10 +26,9 @@ const ID_A = "11111111-1111-4111-8111-1111110000a1";
 const ID_B = "22222222-2222-4222-8222-2222220000b2";
 const MISSING = "99999999-9999-4999-8999-999999990000";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   await unsafeCreateEntityTable(stack.db, orderEntity);
   await seedRows(
     stack.db,
@@ -44,10 +39,6 @@ beforeAll(async () => {
     ],
     { projectionOnly: "fixture plants a projection row without its event" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("assertExistsIn — DbConnection + explizite tenantId", () => {

@@ -2,8 +2,8 @@
 // WITH it the write succeeds, WITHOUT it the same handler rejects with access_denied.
 // Real HTTP calls + setupTestStack — never createTestDispatcher.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -58,20 +58,13 @@ const escapeHatchFeature = defineFeature("escape-hatch-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 const user = createTestUser({
   id: 91,
   tenantId: "11111111-0000-4000-8000-000000000091",
   roles: ["User"],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [escapeHatchFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [escapeHatchFeature] }));
 
 describe("write handler escapeHatch gates ctx.db.global() writes", () => {
   test("WITH escapeHatch: the write succeeds", async () => {

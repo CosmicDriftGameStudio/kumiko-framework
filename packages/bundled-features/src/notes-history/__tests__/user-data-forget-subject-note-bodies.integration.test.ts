@@ -3,7 +3,7 @@
 // only the AUTHOR leaves bodies readable. Without these, forget-subject(contact)
 // would leave every note about that contact in plaintext.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -21,11 +21,10 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   drainEventConsumers,
-  setupTestStack,
-  type TestStack,
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
@@ -97,27 +96,26 @@ const FORGET = "crypto-shredding:write:forget-subject";
 const REASON = "authority request for contact erasure";
 const dpo = createTestUser({ id: 2, roles: ["DataProtectionOfficer"] });
 
-let stack: TestStack;
 let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
-      createCryptoShreddingFeature(),
-      contactFixtureFeature,
-      invoiceFixtureFeature,
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFilesFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
+    createCryptoShreddingFeature(),
+    contactFixtureFeature,
+    invoiceFixtureFeature,
+  ],
+}));
 
+beforeAll(async () => {
   await unsafePushTables(stack.db, { fileRefsTable });
   // No tenant feature is mounted here, so the membership table the forget
   // cleanup iterates is created from its entity.
@@ -144,10 +142,6 @@ beforeAll(async () => {
     tenantRetentionOverrideEntity,
     { entityName: "tenant-retention-override" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

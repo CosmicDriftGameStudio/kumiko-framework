@@ -4,7 +4,7 @@
 // declared variant on an entityType being implicitly public once the
 // entityType-level check passes.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createEntity,
   createImageField,
@@ -23,8 +23,8 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import { createConfigFeature } from "../../config/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
@@ -80,11 +80,10 @@ const provider = createInMemoryFileProvider();
 const readerWithoutUpdate = createTestUser({ id: 2, tenantId: TENANT, roles: ["User"] });
 const foreignTenantAdmin = createTestUser({ id: 3, tenantId: testTenantId(8), roles: ["Admin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFileFoundationFeature(),
@@ -95,17 +94,16 @@ beforeAll(async () => {
       gadgetPredicateFeature,
     ],
     files: { storageProvider: provider },
-  });
+  };
+});
+
+beforeAll(async () => {
   const created = await stack.http.writeOk<{ id: string }>(
     "publicvariantpredicateargstest:write:gadget:create",
     {},
     user,
   );
   entityId = created.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

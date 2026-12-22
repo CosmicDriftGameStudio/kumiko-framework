@@ -1,7 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTemplateResolverApi,
   TemplateNotFoundError,
@@ -18,7 +17,6 @@ import {
   type TemplateStatus,
 } from "../web/constants.ts";
 
-let stack: TestStack;
 let db: DbConnection;
 let api: TemplateResolverApi;
 
@@ -80,14 +78,11 @@ const feature = createTemplateResolverFeature({
   ),
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
+beforeAll(() => {
   db = stack.db;
   api = createTemplateResolverApi(db, stack.registry);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // Seeds the database directly to bypass write handlers.

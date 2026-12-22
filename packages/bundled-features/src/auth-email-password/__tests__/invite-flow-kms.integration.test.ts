@@ -4,7 +4,7 @@
 // email_bidx column (equality lookup) and decryptStoredEmail
 // (comparison/reuse); KMS had silently broken each path.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   configureBlindIndexKey,
@@ -20,8 +20,8 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -52,7 +52,6 @@ const BIDX_KEY = Buffer.alloc(32, 7).toString("base64");
 
 const emailTransport = createInMemoryTransport();
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 let aliceId: string;
 let bobId: string;
@@ -65,42 +64,38 @@ function extractTokenFromMail(text: string): string {
   return decodeURIComponent(match[1]);
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      },
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
+    }),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    invite: {
+      acceptHandler: AuthHandlers.inviteAccept,
+      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
     },
-  });
+  },
+}));
 
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

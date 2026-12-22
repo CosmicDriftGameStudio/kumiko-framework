@@ -27,13 +27,10 @@ import {
   createTestEnvelopeCipher,
   expectSuccess,
   resetBlindIndexKeyForTests,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as jose from "jose";
 import * as z from "zod";
 import { createInMemoryTransport, type EmailMessage } from "../../channel-email/types.ts";
@@ -83,7 +80,6 @@ import { scopedForTest } from "./scoped-delivery-service.ts";
 
 // --- Setup ---
 
-let stack: TestStack;
 let db: DbConnection;
 let deliveryService: DeliveryService;
 const UNSUBSCRIBE_SECRET = "test-stack-unsubscribe-secret-32-chars-min!!";
@@ -440,23 +436,24 @@ const features = [
   systemBroadcastFeature,
 ] as const;
 
+const stack = setupTestStackForSuite(() => ({
+  features,
+  extraContext: (deps) => {
+    const ctx = createDeliveryTestContext(deps, {
+      tenantUserIdsQuery: TenantQueries.resolveUserIds,
+      rateLimit: { redis: deps.redis, maxPerHour: 100, keyPrefix: "test:delivery:rate" },
+      isChannelKilled: async (tenantId, channelName) => {
+        const key = `test:delivery:kill:${tenantId}:${channelName}`;
+        return (await deps.redis.get(key)) === "1";
+      },
+    });
+    deliveryService = scopedForTest(ctx.deliveryService);
+    return ctx;
+  },
+  extraRoutes: [...createUnsubscribeRoutes({ secret: UNSUBSCRIBE_SECRET })],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features,
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        rateLimit: { redis: deps.redis, maxPerHour: 100, keyPrefix: "test:delivery:rate" },
-        isChannelKilled: async (tenantId, channelName) => {
-          const key = `test:delivery:kill:${tenantId}:${channelName}`;
-          return (await deps.redis.get(key)) === "1";
-        },
-      });
-      deliveryService = scopedForTest(ctx.deliveryService);
-      return ctx;
-    },
-    extraRoutes: [...createUnsubscribeRoutes({ secret: UNSUBSCRIBE_SECRET })],
-  });
   db = stack.db;
 
   await seedNotificationTemplates(db, stack.registry);
@@ -478,10 +475,6 @@ beforeAll(async () => {
       ),
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // Reset transient state between tests (DB state persists intentionally —

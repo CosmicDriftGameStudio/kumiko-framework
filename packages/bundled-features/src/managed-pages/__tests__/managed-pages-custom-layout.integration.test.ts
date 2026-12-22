@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { BRANDING_QN, createBrandingFeature } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -18,18 +18,20 @@ const managed = createManagedPagesFeature({
 
 const admin = createTestUser({ id: 40, roles: ["TenantAdmin"], tenantId: TENANT });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [createConfigFeature(), createBrandingFeature(), managed],
     anonymousAccess: { tenantExists: async (id) => id === TENANT },
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
+  };
+});
+
+beforeAll(async () => {
   await seedPage(stack.db, {
     tenantId: TENANT,
     slug: "about",
@@ -39,10 +41,6 @@ beforeAll(async () => {
     body: "hello",
     published: true,
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("managed-pages :: custom wrapLayout receives escaped parts", () => {

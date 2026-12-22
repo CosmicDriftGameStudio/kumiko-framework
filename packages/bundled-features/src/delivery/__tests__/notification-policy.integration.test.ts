@@ -1,16 +1,7 @@
 // The team default for email: who may set it, which messages it can cover, how it combines with a
 // person's own choice (a locked default is a floor, never a ceiling), and what the send job does with it.
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setSystemTime,
-  test,
-} from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   createSystemDbView,
   createTenantDataDestroyDb,
@@ -27,12 +18,11 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -134,7 +124,6 @@ const runner: NotifyJobDispatcher = {
   },
 };
 
-let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 
@@ -170,30 +159,27 @@ function jobContext(delays: number[]): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      probeChannels,
-      catalogFeature,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
-        addressCipher: cipher,
-      });
-      service = scopedForTest(ctx.deliveryService);
-      return ctx;
-    },
-  });
-  await unsafePushTables(stack.db, { inAppMessagesTable });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    probeChannels,
+    catalogFeature,
+  ],
+  extraContext: (deps) => {
+    const ctx = createDeliveryTestContext(deps, {
+      jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
+      addressCipher: cipher,
+    });
+    service = scopedForTest(ctx.deliveryService);
+    return ctx;
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { inAppMessagesTable });
 });
 
 beforeEach(() => {

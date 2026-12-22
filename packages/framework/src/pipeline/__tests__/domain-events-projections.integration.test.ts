@@ -9,8 +9,9 @@
 // Without all three pieces wired together (registry opens defineEvent names,
 // projections-runner fires on appendEvent, dispatcher routes appendEvent to
 // the aggregate stream), any of the assertions below go red.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { applyStreamVersionToEntityRow } from "../../db/apply-entity-event.ts";
 import {
@@ -186,19 +187,12 @@ const shippingFeature = defineFeature("shipping", (r) => {
 
 // --- Test stack ---
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [shippingFeature],
-    systemHooks: [],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [shippingFeature],
+  systemHooks: [],
+}));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_domain_shipments", "read_domain_shipment_billing"]);

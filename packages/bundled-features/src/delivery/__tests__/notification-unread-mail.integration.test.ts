@@ -2,7 +2,7 @@
 // notify(), the person reads it over HTTP, and the queued mail job then sends nothing; unread,
 // the same job sends the mail.
 
-import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createSystemDbView, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -15,8 +15,10 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { InAppHandlers } from "../../channel-in-app/constants.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
@@ -114,7 +116,6 @@ const silentLog: Logger = {
   child: () => silentLog,
 };
 
-let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 
@@ -142,36 +143,30 @@ function jobContext(delays: number[], jobTenantId: TenantId = tenantId): JobCont
   } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      mailProbe,
-      catalogFeature,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
-        addressCipher: cipher,
-        unsubscribeLinks: {
-          secret: "unread-mail-test-secret-32-chars-min",
-          baseUrl: "https://app.test",
-          settingsUrl: SETTINGS_URL,
-        },
-      });
-      service = scopedForTest(ctx.deliveryService);
-      return ctx;
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    mailProbe,
+    catalogFeature,
+  ],
+  extraContext: (deps) => {
+    const ctx = createDeliveryTestContext(deps, {
+      jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
+      addressCipher: cipher,
+      unsubscribeLinks: {
+        secret: "unread-mail-test-secret-32-chars-min",
+        baseUrl: "https://app.test",
+        settingsUrl: SETTINGS_URL,
+      },
+    });
+    service = scopedForTest(ctx.deliveryService);
+    return ctx;
+  },
+}));
 
 afterEach(() => setSystemTime());
 

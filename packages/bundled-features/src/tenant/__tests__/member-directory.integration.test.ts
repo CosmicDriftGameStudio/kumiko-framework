@@ -4,14 +4,17 @@
 // tenant and gets no more than id + display name, while a SystemAdmin keeps the
 // global reach the roster gave them.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { REFERENCE_LOOKUP_SOURCES } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userTable } from "../../user/schema/user.ts";
@@ -25,8 +28,6 @@ const ownTenantId = testTenantId(1);
 const foreignTenantId = testTenantId(2);
 
 type DirectoryRow = Readonly<Record<string, unknown>>;
-
-let stack: TestStack;
 
 function tenantAdmin(userId: string): SessionUser {
   return { id: userId, tenantId: ownTenantId, roles: ["TenantAdmin"] };
@@ -58,11 +59,9 @@ async function queryDirectory(
   return result.rows;
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
@@ -76,10 +75,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetPiiSubjectKmsForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("tenant:query:member-directory", () => {

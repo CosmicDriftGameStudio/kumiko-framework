@@ -1,7 +1,7 @@
 // The run-tenant-destruction cron judges "due" by ctx.tz.now(), so a test advances an injected
 // clock past the grace period instead of patching Temporal.Now.
 
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -12,8 +12,8 @@ import {
   createManualClock,
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -34,11 +34,10 @@ const SET_PROFILE = "compliance-profiles:write:set-profile";
 const tenantAdmin = TestUsers.admin;
 const clock = createManualClock(getTemporal().Now.instant());
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -54,11 +53,7 @@ beforeAll(async () => {
       clock,
     },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

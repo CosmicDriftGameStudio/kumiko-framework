@@ -1,6 +1,6 @@
 // generatedTools: false over the real route: tools/list shows only the allowlisted query and a
 // generated tool called by name answers like a tool that never existed.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -12,12 +12,11 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
@@ -83,7 +82,6 @@ const shop = defineFeature("shop", (r) => {
   });
 });
 
-let stack: TestStack;
 let token: string;
 
 type RpcJson = {
@@ -100,10 +98,11 @@ async function rpc(body: unknown): Promise<RpcJson> {
   return (await res.json()) as RpcJson;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const effectiveFeatures = () => FEATURES;
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -143,7 +142,10 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(120, 60_000),
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity, orderEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
@@ -160,10 +162,6 @@ beforeAll(async () => {
     actor,
   );
   token = created.token;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("generatedTools off", () => {

@@ -3,9 +3,8 @@
 // only this HTTP path catches a broken wiring (e.g. a wrong bare-vs-qualified
 // entity name for a cross-feature reference).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -60,10 +59,9 @@ const TICKET_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TICKET_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const TICKET_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [peopleFeature, ticketFeature] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [peopleFeature, ticketFeature] });
   await seedRows(
     stack.db,
     personTable,
@@ -102,10 +100,6 @@ beforeAll(async () => {
     ],
     { projectionOnly: "fixture plants a projection row without its event" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function listIds(sort: string): Promise<unknown[]> {

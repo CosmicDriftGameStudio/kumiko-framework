@@ -8,9 +8,9 @@
 //
 // Bun.SQL-only setup. KEIN postgres-js, KEIN setupTestStack.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { seedRow, sleep } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { seedRow, setupTestStackForSuite, sleep } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbConnection, DbTx } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -165,16 +165,9 @@ const asOfFeature = defineFeature("asoftest", (r) => {
 
 // --- Test stack ---
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [asOfFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [asOfFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_asof_invoices"]);

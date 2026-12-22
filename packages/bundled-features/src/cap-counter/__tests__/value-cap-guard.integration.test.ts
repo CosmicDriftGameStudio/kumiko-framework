@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
@@ -7,8 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { capCounterEntity } from "../entity.ts";
 import { createCapCounterFeature } from "../feature.ts";
@@ -75,16 +74,14 @@ const SAVE_QN = "retention:write:save-retention";
 const UPDATE_QN = "retention:write:update-retention";
 const COUNTED_QN = "retention:write:save-retention-counted";
 
-let stack: TestStack;
 let db: DbConnection;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), retentionFeature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), retentionFeature],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 beforeEach(async () => {

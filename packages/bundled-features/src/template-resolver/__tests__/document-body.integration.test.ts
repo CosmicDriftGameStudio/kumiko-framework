@@ -1,15 +1,14 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate } from "../seeding.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { collectionHandlerName, TemplateResolverHandlers } from "../web/qualified-names.ts";
 import { documentBodyFixture } from "./document-body-fixture";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -33,13 +32,10 @@ const feature = createTemplateResolverFeature({
   ],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 const pdfPayload = {

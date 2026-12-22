@@ -3,9 +3,8 @@
 // (and patId for tokens), stamped by the framework, never by the caller.
 // Real HTTP calls + setupTestStack, never createTestDispatcher.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -272,18 +271,10 @@ const cookieSysAdmin = createTestUser({
   roles: ["Admin", "SystemAdmin"],
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [probeFeature, systemFeature, catalogFeature, conventionFeature, hookFeature],
-    authConfig: { membershipQuery: `${FEATURE}:query:nonexistent`, tokenVerifier: verifyToken },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [probeFeature, systemFeature, catalogFeature, conventionFeature, hookFeature],
+  authConfig: { membershipQuery: `${FEATURE}:query:nonexistent`, tokenVerifier: verifyToken },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noteTable, catalogTable, gadgetTable, hookedTable, eventsTable]);

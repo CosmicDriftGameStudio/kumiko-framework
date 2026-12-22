@@ -1,15 +1,6 @@
 // calendarCapReservationHandle over real HTTP: a handler reserves, later requests consume per unit.
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setSystemTime,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
@@ -18,8 +9,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { burst, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  burst,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
@@ -128,15 +122,9 @@ const RELEASE_QN = "caphandle:write:release";
 const SETTLE_QN = "caphandle:write:settle";
 const SWEEP_QN = "caphandle:write:sweep";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), capHandleFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), capHandleFeature],
+}));
 
 afterEach(() => {
   setSystemTime();

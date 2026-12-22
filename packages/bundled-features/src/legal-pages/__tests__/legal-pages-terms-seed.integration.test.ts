@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   createTemplateResolverApi,
   createTemplateResolverFeature,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createLegalPagesFeature } from "../feature.ts";
 import { createLegalPagesLayout } from "../layout.ts";
 import { legalContentSeed } from "../seed.ts";
@@ -13,35 +13,30 @@ import { LEGAL_TERMS_ROUTES, legalPagePath } from "../web/constants.ts";
 
 const FIXTURE_PATH = join(import.meta.dir, "fixtures", "legal-content.json");
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature(),
+    createLegalPagesFeature({
+      terms: true,
+      wrapLayout: createLegalPagesLayout({
+        siteName: "Test <App>",
+        css: ".prose{max-width:40rem}",
+        headerHtml: (lang, alternates) =>
+          `<header data-lang="${lang}">nav</header><nav>${Object.entries(alternates ?? {})
+            .map(([locale, path]) => `<a hreflang="${locale}" href="${path}">${locale}</a>`)
+            .join("")}</nav>`,
+        contentClass: "prose",
+      }),
+    }),
+  ],
+  anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
+  extraContext: ({ db, registry }) => ({
+    templateResolver: createTemplateResolverApi(db, registry),
+  }),
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature(),
-      createLegalPagesFeature({
-        terms: true,
-        wrapLayout: createLegalPagesLayout({
-          siteName: "Test <App>",
-          css: ".prose{max-width:40rem}",
-          headerHtml: (lang, alternates) =>
-            `<header data-lang="${lang}">nav</header><nav>${Object.entries(alternates ?? {})
-              .map(([locale, path]) => `<a hreflang="${locale}" href="${path}">${locale}</a>`)
-              .join("")}</nav>`,
-          contentClass: "prose",
-        }),
-      }),
-    ],
-    anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-    extraContext: ({ db, registry }) => ({
-      templateResolver: createTemplateResolverApi(db, registry),
-    }),
-  });
   await legalContentSeed({ path: FIXTURE_PATH })({ db: stack.db });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("legal-pages terms routes with seeded content", () => {

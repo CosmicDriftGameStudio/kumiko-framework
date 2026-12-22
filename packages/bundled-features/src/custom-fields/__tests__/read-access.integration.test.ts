@@ -2,7 +2,7 @@
 // postQuery output is filtered by fieldAccess.read, the search index only
 // receives searchable fields without a read restriction.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -15,8 +15,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createProjectionStateTable } from "@cosmicdrift/kumiko-framework/pipeline";
 import { reindexEntity } from "@cosmicdrift/kumiko-framework/search";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
@@ -59,18 +58,13 @@ const admin = createTestUser({ roles: ["TenantAdmin"] });
 const viewer = createTestUser({ roles: ["Viewer"] });
 const PROPERTY_ID = "11111111-1111-4000-8000-000000000001";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [createCustomFieldsFeature(), propertyFeature],
+  searchConfig: { tenantId: admin.tenantId, searchableFields: [], rankingFields: [] },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCustomFieldsFeature(), propertyFeature],
-    searchConfig: { tenantId: admin.tenantId, searchableFields: [], rankingFields: [] },
-  });
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

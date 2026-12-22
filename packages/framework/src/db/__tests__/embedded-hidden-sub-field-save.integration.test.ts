@@ -2,12 +2,12 @@
 // rows back must keep the hidden values (and their files) instead of replacing the whole field.
 // Real stack, real HTTP calls.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createEmbeddedField,
@@ -129,8 +129,6 @@ const clerk = createTestUser({ id: 31, tenantId: tenant, roles: ["Clerk"] });
 
 const PDF_BYTES = "%PDF-1.4 hidden sub-field";
 
-let stack: TestStack;
-
 async function uploadScan(): Promise<string> {
   const fd = new FormData();
   fd.append("entityType", "ledger");
@@ -182,16 +180,13 @@ async function update(as: SessionUser, id: string, changes: Record<string, unkno
   );
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), hiddenSubFieldFeature],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("a writer saves back the rows he got without the sub-fields he may not read", () => {

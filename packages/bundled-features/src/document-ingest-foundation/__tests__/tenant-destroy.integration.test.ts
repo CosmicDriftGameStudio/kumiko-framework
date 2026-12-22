@@ -1,7 +1,7 @@
 // Drives the real tenant-lifecycle destruction sweep: a direct hook call with a raw DbRunner
 // hides the TenantDb shape the "app-data" stage actually passes.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   decryptPiiValueForSubject,
@@ -19,8 +19,11 @@ import {
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -44,27 +47,23 @@ const documentExtractCrud = createEventStoreExecutor(documentExtractsTable, docu
   entityName: "document-extract",
 });
 
-let stack: TestStack;
 let db: DbConnection;
 
 const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createDocumentIngestFoundationFeature(),
-    ],
-  });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createDocumentIngestFoundationFeature(),
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 beforeEach(async () => {

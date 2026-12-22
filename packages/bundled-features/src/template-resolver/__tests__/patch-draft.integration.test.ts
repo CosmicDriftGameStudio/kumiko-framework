@@ -1,6 +1,6 @@
 // patch-draft and document-blocks run through the real write pipeline; nothing is mocked.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -12,8 +12,8 @@ import {
   buildMultipartBody,
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -88,11 +88,10 @@ const invMailer = defineFeature("inv-mailer", (r) => {
 const adminOf = (id: number) =>
   createTestUser({ id, roles: ["TenantAdmin"], tenantId: testTenantId(id) });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     files: { storageProvider: createInMemoryFileProvider() },
     features: [
       createFilesFeature(),
@@ -113,7 +112,10 @@ beforeAll(async () => {
       ...createDeliveryTestContext(deps),
       configResolver: createConfigResolver(),
     }),
-  });
+  };
+});
+
+beforeAll(async () => {
   await seedNotificationTemplates(stack.db, stack.registry);
   await stack.http.writeOk(
     TemplateResolverHandlers.upsertSystem,
@@ -144,10 +146,6 @@ beforeAll(async () => {
     },
     TestUsers.systemAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -1,8 +1,9 @@
 // listAsOf with an aggregate id filter and erased subject keys, driven through real handlers
 // over HTTP.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { InMemoryKmsAdapter, PII_ERASED_SENTINEL } from "../../crypto/index.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
@@ -84,15 +85,8 @@ const AUTHOR_DELETED = "00000000-0000-4000-8000-0000000000a4";
 const AUTHOR_ERASED = "00000000-0000-4000-8000-0000000000a5";
 const AUTHOR_KEPT = "00000000-0000-4000-8000-0000000000a6";
 const AUTHOR_ERASED_OTHER = "00000000-0000-4000-8000-0000000000a7";
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [asOfFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [asOfFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_asof_drafts"]);

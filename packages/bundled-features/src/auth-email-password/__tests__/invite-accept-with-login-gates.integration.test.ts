@@ -4,7 +4,7 @@
 // an MFA-enrolled invitee gets a challenge instead of a session, and a
 // restricted/deleted invitee never gets a session at all.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -13,8 +13,8 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   AuthMfaHandlers,
   base32Decode,
@@ -46,7 +46,6 @@ const ALICE_EMAIL = "alice@example.com";
 
 const emailTransport = createInMemoryTransport();
 
-let stack: TestStack;
 let aliceId: string;
 let TENANT_A_ID: TenantId;
 
@@ -60,7 +59,7 @@ function extractTokenFromMail(text: string): string {
   return decodeURIComponent(match[1]);
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -70,7 +69,7 @@ beforeAll(async () => {
     challengeTokenSecret: "test-mfa-challenge-token-secret-at-least-32-bytes!!",
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -103,13 +102,11 @@ beforeAll(async () => {
         signupCompleteHandler: AuthHandlers.inviteSignupComplete,
       },
     },
-  });
-
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

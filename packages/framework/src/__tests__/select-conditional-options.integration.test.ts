@@ -2,8 +2,8 @@
 // an option whose condition on a sibling field does not hold, for create and for
 // update against the merged row.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor, WritePurposes } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -74,14 +74,9 @@ const CREATE = "monitoring:write:monitor:create";
 const UPDATE = "monitoring:write:monitor:update";
 
 describe("SelectFieldDef.conditionalOptions — server enforcement", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [monitoring] });
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({ features: [monitoring] }));
 
   async function createMonitor(fields: Record<string, unknown>): Promise<{ id: string }> {
     return stack.http.writeOk<{ id: string }>(CREATE, { name: "m", ...fields }, admin);

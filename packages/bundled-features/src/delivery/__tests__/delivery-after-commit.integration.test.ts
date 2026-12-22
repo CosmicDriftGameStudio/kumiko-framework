@@ -3,7 +3,7 @@
 // rolled-back write. Deferred delivery runs after commit; immediate: true runs
 // inside the write on the outside-tx pool.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -14,8 +14,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectSuccess, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectSuccess,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
@@ -104,24 +107,23 @@ const probeFeature = defineFeature("after-commit-probe", (r) => {
   );
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    queuedChannelFeature,
+    probeFeature,
+  ],
+  dbPoolMax: POOL_MAX,
+  outsideTransactionPoolMax: POOL_MAX,
+  jobs: { consumerLane: "worker" },
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      queuedChannelFeature,
-      probeFeature,
-    ],
-    dbPoolMax: POOL_MAX,
-    outsideTransactionPoolMax: POOL_MAX,
-    jobs: { consumerLane: "worker" },
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
   await stack.http.writeOk(
     "tenant:write:create",
     { key: "test", name: "Test Tenant" },
@@ -136,10 +138,6 @@ beforeAll(async () => {
       ),
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function inboxTitlesOf(userId: string, type: string): Promise<string[]> {

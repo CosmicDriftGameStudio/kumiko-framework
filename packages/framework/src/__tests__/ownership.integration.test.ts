@@ -4,9 +4,9 @@
 // entity-write, field-level) into one file with shared fixtures. Each
 // `describe` block maps to a cell of the core-auth.md Policy-Matrix.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature, from } from "../engine/index.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
@@ -112,15 +112,7 @@ function mkUser(n: number, roles: readonly string[], team: string | undefined): 
 
 // ── Test stack ─────────────────────────────────────────────────────────────
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [teamsFeature, contractsFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [teamsFeature, contractsFeature] }));
 
 let engRow: { id: string; version: number };
 let opsRow: { id: string; version: number };

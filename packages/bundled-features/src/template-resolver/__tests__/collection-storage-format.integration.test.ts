@@ -1,15 +1,14 @@
 // The storage format of a collection entry follows from the collection's editor format on the
 // server; a client cannot pick it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { collectionHandlerName } from "../web/qualified-names.ts";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const agent = createTestUser({ id: 4, roles: ["Agent"] });
@@ -43,13 +42,10 @@ const feature = createTemplateResolverFeature({
   ],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 function rowOf(kind: string, slug: string) {

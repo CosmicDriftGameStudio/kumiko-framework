@@ -2,13 +2,14 @@
 // projection column (file fields are excluded from PII encryption), detail/list/
 // rebuild read the array back, and the file routes follow the record.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { buildEntityTable } from "../../db/index.ts";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -52,18 +53,13 @@ const DETAIL = "pluralfilepii:query:album:detail";
 const LIST = "pluralfilepii:query:album:list";
 const PROJECTION = "pluralfilepii:projection:album-entity";
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), feature],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {

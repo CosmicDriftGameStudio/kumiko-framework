@@ -2,7 +2,7 @@
 // tenant scope), protects formula cells, never carries a payload and refuses oversized selections.
 // Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -16,8 +16,8 @@ import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/ev
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { parseCsv } from "@cosmicdrift/kumiko-framework/utils";
-import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -52,7 +52,6 @@ const widgetFeature = defineFeature("audit-export-widgets", (r) => {
 type ExportResult = { fileName: string; csv: string };
 type ListResult = { rows: readonly { aggregateId: string; createdBy: string }[] };
 
-let stack: TestStack;
 let tenantId: TenantId;
 let annaId: string;
 let formulaUserId: string;
@@ -67,21 +66,15 @@ function otherTenantAdmin(): SessionUser {
   return { id: "other-tenant-admin", tenantId: testTenantId(2), roles: ["Admin"] };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      widgetFeature,
-      createAuditFeature({ exportMaxRows: EXPORT_LIMIT }),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    widgetFeature,
+    createAuditFeature({ exportMaxRows: EXPORT_LIMIT }),
+  ],
+}));
 
 async function seedMember(email: string, displayName: string): Promise<string> {
   const { id } = await seedUser(stack.db, {

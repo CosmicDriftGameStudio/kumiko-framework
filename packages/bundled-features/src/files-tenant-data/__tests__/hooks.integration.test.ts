@@ -7,7 +7,7 @@
 // own "pipeline abandon / destroyFailed" describe block, which sidesteps that
 // handler's user/auth/sessions feature requirements entirely.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -39,13 +39,10 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -69,19 +66,18 @@ const fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-let stack: TestStack;
 let db: DbConnection;
 let provider: InMemoryFileProvider;
 
 const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -92,14 +88,13 @@ beforeAll(async () => {
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     files: { storageProvider: provider },
-  });
+  };
+});
+
+beforeAll(async () => {
   db = stack.db;
 
   await unsafeCreateEntityTable(db, fileRefEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

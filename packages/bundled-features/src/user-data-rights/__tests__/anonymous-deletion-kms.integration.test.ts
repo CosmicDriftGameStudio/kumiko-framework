@@ -3,7 +3,7 @@
 // find the user through the email_bidx column and send the verification email
 // to the plaintext address (previously, the ciphertext address made delivery fail).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   configureBlindIndexKey,
@@ -18,12 +18,9 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
 import {
   createComplianceProfilesFeature,
@@ -55,33 +52,29 @@ const tenantA = testTenantId(1);
 
 const transport = createInMemoryTransport();
 
-let stack: TestStack;
 let aliceId: string;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      deletionTokenSecret: DELETION_SECRET,
+      deletionVerifyUrl: VERIFY_URL,
+      mailDefaults: { appName: "Acme" },
+    }),
+    ...deletionMailFeatures(transport),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  anonymousAccess: { defaultTenantId: tenantA },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        deletionTokenSecret: DELETION_SECRET,
-        deletionVerifyUrl: VERIFY_URL,
-        mailDefaults: { appName: "Acme" },
-      }),
-      ...deletionMailFeatures(transport),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    anonymousAccess: { defaultTenantId: tenantA },
-  });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await prepareDeletionMailStack(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

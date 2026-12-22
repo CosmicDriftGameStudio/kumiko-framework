@@ -1,6 +1,6 @@
 // A system tenant mail sent outside a handler (wire hook, worker component) reads its attachments
 // through the file context the wire deps carry, built from the post-buildServer AppContext.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { buildSystemChannelContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -14,24 +14,16 @@ import {
   createInMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { makeFilesForTenant } from "../files-for-tenant.ts";
 
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3]);
 const otherTenantId = testTenantId(1);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createFilesFeature()],
-    files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createFilesFeature()],
+  files: { storageProvider: createInMemoryFileProvider() },
+}));
 
 const filesForTenant = () => makeFilesForTenant(stack.context);
 

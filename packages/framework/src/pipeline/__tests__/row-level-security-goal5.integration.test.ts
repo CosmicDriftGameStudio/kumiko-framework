@@ -1,7 +1,7 @@
 // Enforcement and escape hatches of row-level security on a test stack running as the application role.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { integer, table, text, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -132,18 +132,13 @@ const systemFeature = defineFeature("goal5sys", (r) => {
   );
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [feature, systemFeature] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature, systemFeature] });
   await unsafePushTables(stack.unscopedDb, { items: itemsTable });
   await createProjectionStateTable(stack.unscopedDb);
   await insertOne(stack.db, itemsTable, { tenantId: admin.tenantId, label: "own" });
   await insertOne(stack.db, itemsTable, { tenantId: other.tenantId, label: "foreign" });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("enforcement", () => {

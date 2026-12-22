@@ -1,9 +1,12 @@
 // The schema lets a caller id through, but only a system identity gets it honored; HTTP users
 // can never present one (SYSTEM_ROLE is reserved), so the system half runs in-process.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectError, expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import {
+  expectError,
+  expectSuccess,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import {
   createEntity,
@@ -28,16 +31,9 @@ const feature = defineFeature("callerid", (r) => {
   r.writeHandler(defineEntityCreateHandler("thing", thingEntity, { access: { roles: ["Admin"] } }));
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("entity create — caller-chosen id", () => {
   test("system-identity caller: the chosen id is honored", async () => {

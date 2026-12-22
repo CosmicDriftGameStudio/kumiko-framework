@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -6,8 +6,7 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
@@ -57,17 +56,9 @@ const systemTenantAdmin = createTestUser({
   tenantId: SYSTEM_TENANT_ID,
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), mailer],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), mailer],
+}));
 
 const body = '<p>Hi <span data-variable="name"></span></p>';
 

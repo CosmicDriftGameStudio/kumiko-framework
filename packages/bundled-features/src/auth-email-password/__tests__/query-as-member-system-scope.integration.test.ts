@@ -2,7 +2,7 @@
 // the READ ONLY view: reads work, no raw runner, no outside-transaction door, no writes.
 // Real HTTP via setupTestStack — never createTestDispatcher.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { deriveEntityTableMeta, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
@@ -19,12 +19,9 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRow,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createComplianceProfilesFeature,
@@ -140,14 +137,13 @@ const systemFeature = defineFeature("qamsys", (r) => {
   );
 });
 
-let stack: TestStack;
-
 const TENANT_A: TenantId = testTenantId(1);
 const admin: SessionUser = { ...TestUsers.admin, tenantId: TENANT_A };
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -165,13 +161,11 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
     },
-  });
-
-  await unsafeCreateEntityTable(stack.db, guardEntity, "guard");
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, guardEntity, "guard");
 });
 
 beforeEach(async () => {

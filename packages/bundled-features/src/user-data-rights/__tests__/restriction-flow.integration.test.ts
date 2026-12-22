@@ -10,7 +10,7 @@
 //   - State-transition matrix: Active↔Restricted; other transitions fail
 //     with clear error codes
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -21,8 +21,8 @@ import {
   createLateBoundHolder,
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import {
@@ -52,7 +52,6 @@ import { createUserDataRightsFeature } from "../feature.ts";
 const RESTRICT = "user-data-rights:write:restrict-account";
 const LIFT = "user-data-rights:write:lift-restriction";
 
-let stack: TestStack;
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
 const encryptionKey = randomBytes(32).toString("base64");
 const TENANT: TenantId = testTenantId(1);
@@ -60,12 +59,12 @@ const TENANT: TenantId = testTenantId(1);
 const ALICE_EMAIL = "alice.restrict@example.com";
 const ALICE_PW = "alice-pw-long-enough";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
   const bound = sessionCallbacksFromLateBound(callbacks);
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -83,12 +82,11 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
     },
-  });
-  callbacks.set(createSessionCallbacks({ db: stack.db }));
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  callbacks.set(createSessionCallbacks({ db: stack.db }));
 });
 
 beforeEach(async () => {

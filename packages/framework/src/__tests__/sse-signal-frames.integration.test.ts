@@ -3,10 +3,9 @@
 // Every negative assertion waits for a sentinel frame that MUST arrive first,
 // otherwise "PII is absent" would hold trivially on a silent stream.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -98,8 +97,6 @@ function parseFrames(raw: string): SseFrame[] {
     .filter((frame): frame is SseFrame => frame.event !== undefined && frame.event !== "ping");
 }
 
-let stack: TestStack;
-
 async function openSse(headers: Record<string, string>): Promise<SseConnection> {
   const response = await stack.app.request("/api/sse", { headers });
   expect(response.status).toBe(200);
@@ -139,14 +136,10 @@ async function createBanner(title: string): Promise<void> {
   await stack.http.writeOk("sigframes:write:banner:create", { title }, TestUsers.admin);
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [signalFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({
+  features: [signalFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [ledgerTable, bannerTable, eventsTable]);

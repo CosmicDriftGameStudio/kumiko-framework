@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createMetricsFeature, createSystemMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -17,25 +17,20 @@ import {
   TENANT_B,
 } from "./metrics-fixtures.ts";
 
-let stack: TestStack;
-
 const tenantAdminA = createTestUser({ id: 7101, tenantId: TENANT_A, roles: ["TenantAdmin"] });
 const tenantAdminB = createTestUser({ id: 7102, tenantId: TENANT_B, roles: ["TenantAdmin"] });
 const plainUserA = createTestUser({ id: 7103, tenantId: TENANT_A, roles: ["User"] });
 const systemAdmin = createTestUser({ id: 7104, tenantId: TENANT_A, roles: ["SystemAdmin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock }),
-      createSystemMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock }),
-    ],
-  });
-  await seedMetricRows(stack.db);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock }),
+    createSystemMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock }),
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedMetricRows(stack.db);
 });
 
 describe("metrics tenant isolation", () => {

@@ -2,7 +2,7 @@
 // path and under the tenant key on the anonymous token path, while list-download-attempts can
 // still filter by IP through the blind index.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
@@ -33,13 +33,9 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -90,13 +86,13 @@ type AttemptRow = {
   via: string;
 };
 
-let stack: TestStack;
 let provider: FileStorageProvider;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFilesFeature(),
@@ -117,14 +113,13 @@ beforeAll(async () => {
     }),
     anonymousAccess: { defaultTenantId: tenantA },
     trustedProxyHops: 1,
-  });
+  };
+});
+
+beforeAll(async () => {
   await createProjectionStateTable(stack.db);
   await unsafePushTables(stack.db, { fileRefsTable });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { TenantHandlers } from "../../tenant/index.ts";
@@ -18,8 +18,6 @@ const systemAdmin = TestUsers.systemAdmin;
 const adminOf = (index: number) =>
   createTestUser({ id: 100 + index, roles: ["TenantAdmin"], tenantId: testTenantId(index) });
 
-let stack: TestStack;
-
 function payload(extra: Record<string, unknown> = {}) {
   return {
     slug: SLUG,
@@ -34,15 +32,16 @@ function payload(extra: Record<string, unknown> = {}) {
   };
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-    ],
-  });
   for (const index of [1, 2, 3, 4]) {
     await seedTenant(stack.db, { id: testTenantId(index), key: `ovr-${index}`, name: `T${index}` });
   }
@@ -72,10 +71,6 @@ beforeAll(async () => {
     payload({ status: "active" }),
     adminOf(4),
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: tenant-overrides with the tenant feature", () => {

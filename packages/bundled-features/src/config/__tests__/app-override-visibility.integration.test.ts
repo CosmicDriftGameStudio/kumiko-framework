@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   access,
   type ConfigCascade,
@@ -6,7 +6,7 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { buildEnvConfigOverrides, createConfigResolver } from "../resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
@@ -19,8 +19,6 @@ import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 //     tenant-side viewer through the app-override rung (the regression guard
 //     for the redaction, which previously only stripped system-row);
 //   - a tenant's own row still beats the app-override.
-
-let stack: TestStack;
 
 const systemAdmin = TestUsers.systemAdmin; // roles ["SystemAdmin"]
 const tenantAdmin = createTestUser({ id: 2 }); // roles ["Admin"]
@@ -62,24 +60,18 @@ type Cascades = Record<string, ConfigCascade>;
 const overrideLevel = (c: Cascades, key: string) =>
   c[key]?.levels.find((l) => l.source === "app-override");
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), appcfgFeature],
-    extraContext: ({ registry }) => {
-      const resolver = createConfigResolver({
-        appOverrides: buildEnvConfigOverrides(registry, FAKE_ENV),
-      });
-      return {
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      };
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), appcfgFeature],
+  extraContext: ({ registry }) => {
+    const resolver = createConfigResolver({
+      appOverrides: buildEnvConfigOverrides(registry, FAKE_ENV),
+    });
+    return {
+      configResolver: resolver,
+      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
+    };
+  },
+}));
 
 describe("ENV→app-override bridge — config:query:values", () => {
   test("D3: a transparently-inherited key surfaces the ENV app-override, not keyDef.default", async () => {

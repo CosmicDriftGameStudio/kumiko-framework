@@ -7,7 +7,7 @@
 // SYSTEM_TENANT_ID run-tenant) — a two-tenant, two-provider setup below
 // proves rows never cross providers.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { qn, type TenantId, toKebab } from "@cosmicdrift/kumiko-framework/engine";
@@ -21,14 +21,10 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
@@ -41,8 +37,6 @@ import {
 import { FORM_DRAFT_FEATURE_NAME, FormDraftHandlers } from "../web/constants.ts";
 import { seedUploadedFileRef } from "./seed-uploaded-file-ref.ts";
 
-let stack: TestStack;
-
 const systemAdmin = createTestUser({ id: 1, roles: ["SystemAdmin"] });
 const owner = createTestUser({ id: 2, roles: ["TenantMember"] });
 
@@ -52,12 +46,12 @@ const ownerTenantB = createTestUser({ id: 3, roles: ["TenantMember"], tenantId: 
 const providerA: InMemoryFileProvider = createInMemoryFileProvider();
 const providerB: InMemoryFileProvider = createInMemoryFileProvider();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const testEncryptionKey = randomBytes(32).toString("base64");
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [createFormDraftFeature(), createConfigFeature()],
     jobs: {
       consumerLane: "worker",
@@ -74,12 +68,11 @@ beforeAll(async () => {
       _fileProviderResolver: (tenantId: TenantId) =>
         Promise.resolve(tenantId === TENANT_B ? providerB : providerA),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
 });
 
 beforeEach(async () => {

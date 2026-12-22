@@ -6,18 +6,18 @@
 //
 // This covers setting the deadline; expiry cleanup is handled separately.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -32,8 +32,6 @@ import { createUserDataRightsFeature } from "../feature.ts";
 const REQUEST_DELETION = "user-data-rights:write:request-deletion";
 const CANCEL_DELETION = "user-data-rights:write:cancel-deletion";
 const SET_PROFILE = "compliance-profiles:write:set-profile";
-
-let stack: TestStack;
 
 const tenantA = testTenantId(1);
 // Tenant admin required because choosing a profile is privileged.
@@ -58,13 +56,10 @@ const features = [
   createUserDataRightsFeature(),
 ];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({ features }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {

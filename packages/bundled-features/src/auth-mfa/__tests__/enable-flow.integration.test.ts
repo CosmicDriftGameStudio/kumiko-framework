@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -13,17 +16,16 @@ import { createAuthMfaFeature } from "../feature.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers, AuthMfaQueries } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const SETUP_TOKEN_SECRET = "test-setup-token-secret-do-not-use-in-prod";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // totpSecret is `encrypted: true` — needs a cipher configured before any
   // enable-confirm write, same as any other encrypted-entity-field test.
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -35,11 +37,7 @@ beforeAll(async () => {
       }),
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("enable-start + enable-confirm round trip", () => {

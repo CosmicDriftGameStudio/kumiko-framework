@@ -1,6 +1,6 @@
 // With compliance-profiles mounted, the retention job prunes per tenant after the profile's
 // auditLog.retention (eu-dsgvo 24 months, no profile row -> minimal-no-region 3 months).
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -8,12 +8,8 @@ import { appendRaw } from "@cosmicdrift/kumiko-framework/event-store/admin-api";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import {
-  drainEventConsumers,
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { drainEventConsumers, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -35,24 +31,16 @@ const tenantC = testTenantId(13);
 const adminB = createTestUser({ id: 13, tenantId: tenantC, roles: ["TenantAdmin"] });
 const adminA = createTestUser({ id: 11, tenantId: tenantA, roles: ["TenantAdmin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createComplianceProfilesFeature(),
-      createAuditFeature(),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createComplianceProfilesFeature(),
+    createAuditFeature(),
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack, ["read_tenant_compliance_profiles"]);

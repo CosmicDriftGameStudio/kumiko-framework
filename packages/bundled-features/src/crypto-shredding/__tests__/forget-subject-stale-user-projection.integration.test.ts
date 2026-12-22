@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createEventStoreExecutor, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -17,12 +17,9 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  drainEventConsumers,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
@@ -44,7 +41,6 @@ const dpoUser = {
   roles: ["DataProtectionOfficer"],
 };
 
-let stack: TestStack;
 let registry: Registry;
 const USER_PROJECTION = "user:projection:user-entity";
 const userExecutor = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
@@ -60,14 +56,11 @@ function buildFeatures() {
   ];
 }
 
+const stack = setupTestStackForSuite(() => ({ features: buildFeatures() }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: buildFeatures() });
   registry = createRegistry(buildFeatures());
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(() => {

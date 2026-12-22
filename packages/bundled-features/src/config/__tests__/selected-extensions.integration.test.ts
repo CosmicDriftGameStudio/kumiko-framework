@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   access,
@@ -7,8 +7,10 @@ import {
   selectablePluginIds,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
@@ -76,13 +78,12 @@ const openPlugin = defineFeature("probe-open-plugin", (r) => {
   r.applyExtension({ name: "probeOpenTransport", entity: "open" });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver({
     cipher: createTestEnvelopeCipher(randomBytes(32).toString("base64")),
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       transportFoundation,
@@ -97,11 +98,7 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 function tenantAdmin(tenantNumber: number) {

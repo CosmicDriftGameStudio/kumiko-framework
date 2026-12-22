@@ -5,7 +5,7 @@
 // rest (projection AND event payload), the plaintext on every raw-read
 // query path, and the backfill of pre-KMS plaintext events.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -16,8 +16,11 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { backfillEventPiiEncryption, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
@@ -32,8 +35,6 @@ import { updateTenantViaEventStore } from "../testing.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 const systemAdmin = TestUsers.systemAdmin;
-
-let stack: TestStack;
 
 async function createTenant(key: string, name: string): Promise<TenantId> {
   const created = await stack.http.writeOk<{ id: TenantId }>(
@@ -56,11 +57,9 @@ async function eventNames(tenantId: string): Promise<unknown[]> {
   return events.map((event) => event.payload["name"]).filter((name) => name !== undefined);
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, tenantTable, eventsTable]);
@@ -69,10 +68,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetPiiSubjectKmsForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("tenant.name encryption at rest", () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -7,8 +7,11 @@ import {
   type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { expectErrorIncludes, expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectErrorIncludes,
+  expectSuccess,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -24,7 +27,6 @@ const appFeature = defineFeature("assignable-roles-app", (r) => {
   r.applyExtension({ name: EXT_ASSIGNABLE_ROLE, entity: "Auditor", assignableFrom: "TenantAdmin" });
 });
 
-let stack: TestStack;
 let tenantId: TenantId;
 let memberId: string;
 let counter = 0;
@@ -46,21 +48,18 @@ async function setRoles(roles: string[], role: string) {
   );
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature({ assignableAppRoles: collectAssignableAppRoles([appFeature]) }),
+    appFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature({ assignableAppRoles: collectAssignableAppRoles([appFeature]) }),
-      appFeature,
-    ],
-  });
   tenantId = crypto.randomUUID() as TenantId;
   await seedTenant(stack.db, { id: tenantId, key: "assignable-roles", name: "Assignable Roles" });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("app-declared assignable roles via updateMemberRoles", () => {

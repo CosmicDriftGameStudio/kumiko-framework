@@ -1,10 +1,10 @@
 // Without `desiredQuantities` billing-foundation never touches quantities: no reconcile handler, no
 // activation job, and the daily sync-subscriptions job only syncs status.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -47,25 +47,17 @@ const mockProviderFeature = defineFeature("test-mock-absent-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: "mock-absent-provider", ...plugin });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({ baseUrl: "https://example.com" }),
-      mockProviderFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createBillingFoundationFeature({ baseUrl: "https://example.com" }),
+    mockProviderFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 describe("billing-foundation without desiredQuantities", () => {
   test("registers no reconcile handler or activation job and the daily sync never sets quantities", async () => {

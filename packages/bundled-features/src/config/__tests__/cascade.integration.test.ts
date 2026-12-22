@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { seedConfigValues } from "@cosmicdrift/kumiko-framework/db";
 import type {
   ConfigCascade,
@@ -15,13 +15,12 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { buildEnvConfigOverrides, type ConfigResolver, createConfigResolver } from "../resolver.ts";
 import { configValueEntity, configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
-let stack: TestStack;
 let db: import("@cosmicdrift/kumiko-framework/db").DbConnection;
 let resolver: ConfigResolver;
 
@@ -121,16 +120,19 @@ const COMPUTED_KEY = "cascade-test:config:computed-key";
 const COMPUTED_WITH_ROW_KEY = "cascade-test:config:computed-with-row-key";
 const ENV_KEY = "cascade-test:config:env-key";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   resolver = createConfigResolver();
 
-  stack = await setupTestStack({
+  return {
     features: [configFeature, cascadeFeature],
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
+  };
+});
+
+beforeAll(async () => {
   db = stack.db;
 
   // Execute seeds defined in the cascade-test feature
@@ -138,10 +140,6 @@ beforeAll(async () => {
     .getAllConfigSeeds()
     .filter((s) => s.key.startsWith("cascade-test:"));
   await seedConfigValues(seedDefs, configValuesTable, configValueEntity, stack.registry, db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("getCascade", () => {

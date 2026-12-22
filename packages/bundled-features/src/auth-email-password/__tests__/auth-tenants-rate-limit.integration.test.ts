@@ -1,12 +1,14 @@
 // GET /api/auth/tenants is exempt from the L2 auth-endpoint rate limit;
 // credential endpoints on the same /api/auth/* mount (e.g. login) keep the default limit.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -16,15 +18,14 @@ import { UserHandlers } from "../../user/index.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
 const encryptionKey = randomBytes(32).toString("base64");
 const membershipTenantId = "00000000-0000-4000-8000-000000000001";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -44,11 +45,7 @@ beforeAll(async () => {
     // Tests below assert the literal IP in the rate-limit bucket key, so the
     // resolver needs a trusted hop to read x-forwarded-for at all.
     trustedProxyHops: 1,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function getTenants(token: string, ip: string): Promise<Response> {

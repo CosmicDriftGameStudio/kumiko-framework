@@ -2,7 +2,7 @@
 // provider webhooks through the real signature extraRoute, the mail captured by
 // the in-memory email transport after the job cascade drained.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
@@ -13,12 +13,9 @@ import {
   expectSuccess,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
@@ -166,51 +163,44 @@ const mockProviderFeature = defineFeature("test-mock-confirm-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: PROVIDER, ...plugin });
 });
 
-let stack: TestStack;
 // Stored events are stamped by the database; only the handler's clock can move away from them.
 let billingClockOffsetHours = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog,
-        consumerProtection,
-        now: () => Temporal.Now.instant().add({ hours: billingClockOffsetHours }),
-      }),
-      mockProviderFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-      configResolver: configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    extraRoutes: [createSubscriptionWebhookRoute()],
-    jobs: {
-      consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("contract-confirmation"),
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+    createBillingFoundationFeature({
+      baseUrl: "https://app.example.com",
+      catalog,
+      consumerProtection,
+      now: () => Temporal.Now.instant().add({ hours: billingClockOffsetHours }),
+    }),
+    mockProviderFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+    configResolver: configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  extraRoutes: [createSubscriptionWebhookRoute()],
+  jobs: {
+    consumerLane: "worker",
+    queueNamePrefix: testRunQueueNamePrefix("contract-confirmation"),
+  },
+}));
 
 beforeEach(async () => {
   emailTransport.sent.length = 0;

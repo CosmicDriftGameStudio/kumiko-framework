@@ -1,9 +1,8 @@
 // An entity with only an owner read rule (no access.write) must not let a
 // tenant member who cannot read a row change, delete, restore or learn about it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
 import { createTenantDb } from "../db/tenant-db.ts";
@@ -54,15 +53,7 @@ function member(n: number): SessionUser {
 const userA = member(1);
 const userB = member(2);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [notesFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [notesFeature] }));
 
 async function createNoteOfA(): Promise<{ id: string; version: number }> {
   const res = await stack.http.writeOk<{ id: string; data: { version: number } }>(

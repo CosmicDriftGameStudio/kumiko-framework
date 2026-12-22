@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   access,
@@ -7,8 +7,10 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
@@ -28,20 +30,21 @@ const platformFeature = defineFeature("platform", (r) => {
 
 type Values = Record<string, { value: unknown; scope: string; source: string }>;
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [createConfigFeature(), platformFeature],
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configEncryption: encryption,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
+  };
+});
 
+beforeAll(async () => {
   await stack.http.writeOk(
     ConfigHandlers.set,
     { key: PLAN_NAME, value: "platform-default", scope: "system" },
@@ -52,10 +55,6 @@ beforeAll(async () => {
     { key: PLAN_NAME, value: "own-tenant-value", scope: "tenant" },
     systemAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("config:query:values with a read scope", () => {

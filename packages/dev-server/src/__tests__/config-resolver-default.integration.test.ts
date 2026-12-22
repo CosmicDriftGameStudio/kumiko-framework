@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   createConfigAccessorFactory,
   createConfigFeature,
@@ -11,7 +11,7 @@ import {
   defineQueryHandler,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { mergeConfigResolverDefault } from "../run-dev-app.ts";
 
@@ -53,24 +53,16 @@ const devcfgFeature = defineFeature("devcfg", (r) => {
 // ctx=undefined → object form, configResolver is the only key (test boundary).
 type ExtraObj = { configResolver: ReturnType<typeof createConfigResolver> };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), devcfgFeature],
-    extraContext: ({ registry }) => {
-      const bootResolver = createConfigResolver();
-      return {
-        configResolver: bootResolver,
-        configAccessorFactory: createConfigAccessorFactory(registry, bootResolver),
-      };
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), devcfgFeature],
+  extraContext: ({ registry }) => {
+    const bootResolver = createConfigResolver();
+    return {
+      configResolver: bootResolver,
+      configAccessorFactory: createConfigAccessorFactory(registry, bootResolver),
+    };
+  },
+}));
 
 function resolverFor(envSource: Record<string, string | undefined>) {
   const extra = mergeConfigResolverDefault(undefined, stack.registry, envSource) as ExtraObj;

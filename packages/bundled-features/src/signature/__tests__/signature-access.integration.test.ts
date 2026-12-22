@@ -1,7 +1,7 @@
 // The `access` option replaces the default roles on the signed-in handlers: an app that never
 // hands out TenantMember mounts the feature with its own role.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
   createFilesFeature,
@@ -10,8 +10,7 @@ import {
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { PDFDocument } from "pdf-lib";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -37,15 +36,15 @@ const CUSTOM_ROLE_USER = createTestUser({ id: 1, tenantId: TENANT, roles: ["Cust
 const MEMBER_USER = createTestUser({ id: 2, tenantId: TENANT, roles: ["TenantMember"] });
 
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
 const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createUserFeature(),
       createAuthFoundationFeature(),
@@ -74,11 +73,7 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function seedDocument(): Promise<string> {

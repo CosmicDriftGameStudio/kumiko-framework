@@ -2,7 +2,7 @@
 // parks the tenant in destroyHeld (account stays locked) and only tombstones it once the
 // retention cleanup has removed the last held row.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configurePiiSubjectKms,
@@ -33,8 +33,8 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import {
@@ -167,11 +167,11 @@ const holdFixturesFeature = defineFeature("hold-fixtures", (r) => {
 
 const clockStart = getTemporal().Now.instant();
 const clock = createManualClock(clockStart);
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -189,11 +189,7 @@ beforeAll(async () => {
       clock,
     },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

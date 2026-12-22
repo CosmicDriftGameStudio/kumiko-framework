@@ -25,7 +25,7 @@
 //      the DB unique index together with the generateUniqueName-
 //      isAvailable check).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { LOCALE_HEADER_NAME } from "@cosmicdrift/kumiko-framework/api";
 
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -33,8 +33,7 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -107,63 +106,57 @@ registerMailTranslations("de", localeDeBundle);
 // directly (no jobRunner in the test stack → inline send).
 const emailTransport = createInMemoryTransport();
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      // route:{email} delivers directly — resolveEmail (userId→address) is
+      // never hit by the signup flow, but the channel requires it.
+      resolveEmail: async () => "unused@test.local",
+    }),
+    createAuthEmailPasswordFeature({
+      signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
+    }),
+    // Regression-proof: seedTenant must fire the entity postSave
+    // hook on self-signup too, not just on the TenantHandlers.create path.
+    createTierEngineFeature({
+      defaultTier: "free",
+      tierMap: { free: { features: [], caps: {} } },
+    }),
+    userHookVendorFeature,
+    tenantMembershipHookVendorFeature,
+    claimsProbeFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    signup: {
+      requestHandler: AuthHandlers.signupRequest,
+      confirmHandler: AuthHandlers.signupConfirm,
+    },
+  },
+  // signup-request declares rateLimit: { per: "ip+handler", limit: 10 }.
+  // Since e7bf543ad, an unset socket address resolves to the shared
+  // "unknown" IP rather than skipping the bucket — every postSignupRequest
+  // call in this file (14+ across all tests) would otherwise collapse
+  // into that one 10/60s bucket and fail later tests with rate_limited,
+  // regardless of the test's own scenario. trustedProxyHops: 1 lets
+  // postSignupRequest hand each distinct signup its own resolved IP via
+  // X-Forwarded-For, mirroring distinct real callers instead of one.
+  trustedProxyHops: 1,
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        // route:{email} delivers directly — resolveEmail (userId→address) is
-        // never hit by the signup flow, but the channel requires it.
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-      }),
-      // Regression-proof: seedTenant must fire the entity postSave
-      // hook on self-signup too, not just on the TenantHandlers.create path.
-      createTierEngineFeature({
-        defaultTier: "free",
-        tierMap: { free: { features: [], caps: {} } },
-      }),
-      userHookVendorFeature,
-      tenantMembershipHookVendorFeature,
-      claimsProbeFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
-    }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
-    },
-    // signup-request declares rateLimit: { per: "ip+handler", limit: 10 }.
-    // Since e7bf543ad, an unset socket address resolves to the shared
-    // "unknown" IP rather than skipping the bucket — every postSignupRequest
-    // call in this file (14+ across all tests) would otherwise collapse
-    // into that one 10/60s bucket and fail later tests with rate_limited,
-    // regardless of the test's own scenario. trustedProxyHops: 1 lets
-    // postSignupRequest hand each distinct signup its own resolved IP via
-    // X-Forwarded-For, mirroring distinct real callers instead of one.
-    trustedProxyHops: 1,
-  });
-
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -556,42 +549,38 @@ describe("POST /api/auth/signup-request — opts.locale stays a real fallback", 
   // on the app context either) — a request with no X-Locale header must
   // still land in the handler's configured language, not "en".
   const optsLocaleTransport = createInMemoryTransport();
-  let optsLocaleStack: TestStack;
+
+  const optsLocaleStack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      ...authMailRendererFeatures(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: optsLocaleTransport,
+        resolveEmail: async () => "unused@test.local",
+      }),
+      createAuthEmailPasswordFeature({
+        signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL, locale: "de" },
+      }),
+    ],
+    extraContext: (deps) => ({
+      ...createDeliveryTestContext(deps),
+      configResolver: createConfigResolver(),
+    }),
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      signup: {
+        requestHandler: AuthHandlers.signupRequest,
+        confirmHandler: AuthHandlers.signupConfirm,
+      },
+    },
+  }));
 
   beforeAll(async () => {
-    optsLocaleStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        ...authMailRendererFeatures(),
-        createDeliveryFeature(),
-        createChannelEmailFeature({
-          transport: optsLocaleTransport,
-          resolveEmail: async () => "unused@test.local",
-        }),
-        createAuthEmailPasswordFeature({
-          signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL, locale: "de" },
-        }),
-      ],
-      extraContext: (deps) => ({
-        ...createDeliveryTestContext(deps),
-        configResolver: createConfigResolver(),
-      }),
-      authConfig: {
-        membershipQuery: "tenant:query:memberships",
-        loginHandler: AuthHandlers.login,
-        signup: {
-          requestHandler: AuthHandlers.signupRequest,
-          confirmHandler: AuthHandlers.signupConfirm,
-        },
-      },
-    });
     await seedAuthMailTemplates(optsLocaleStack);
-  });
-
-  afterAll(async () => {
-    await optsLocaleStack.cleanup();
   });
 
   test("no X-Locale header → falls back to the handler's configured opts.locale, not English", async () => {
@@ -612,45 +601,41 @@ describe("POST /api/auth/signup-request — appUrl as a function picks the activ
   // function instead of a plain string, and the resolved locale must land
   // in the link the user actually clicks — not just the mail's language.
   const appUrlTransport = createInMemoryTransport();
-  let appUrlStack: TestStack;
+
+  const appUrlStack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      ...authMailRendererFeatures(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: appUrlTransport,
+        resolveEmail: async () => "unused@test.local",
+      }),
+      createAuthEmailPasswordFeature({
+        signup: {
+          tokenTtlMinutes: 60,
+          appUrl: (locale) => `https://app.example.com/${locale}/activate`,
+        },
+      }),
+    ],
+    extraContext: (deps) => ({
+      ...createDeliveryTestContext(deps),
+      configResolver: createConfigResolver(),
+    }),
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      signup: {
+        requestHandler: AuthHandlers.signupRequest,
+        confirmHandler: AuthHandlers.signupConfirm,
+      },
+    },
+  }));
 
   beforeAll(async () => {
-    appUrlStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        ...authMailRendererFeatures(),
-        createDeliveryFeature(),
-        createChannelEmailFeature({
-          transport: appUrlTransport,
-          resolveEmail: async () => "unused@test.local",
-        }),
-        createAuthEmailPasswordFeature({
-          signup: {
-            tokenTtlMinutes: 60,
-            appUrl: (locale) => `https://app.example.com/${locale}/activate`,
-          },
-        }),
-      ],
-      extraContext: (deps) => ({
-        ...createDeliveryTestContext(deps),
-        configResolver: createConfigResolver(),
-      }),
-      authConfig: {
-        membershipQuery: "tenant:query:memberships",
-        loginHandler: AuthHandlers.login,
-        signup: {
-          requestHandler: AuthHandlers.signupRequest,
-          confirmHandler: AuthHandlers.signupConfirm,
-        },
-      },
-    });
     await seedAuthMailTemplates(appUrlStack);
-  });
-
-  afterAll(async () => {
-    await appUrlStack.cleanup();
   });
 
   test("X-Locale: de → the activation link in the sent mail points at /de/activate", async () => {

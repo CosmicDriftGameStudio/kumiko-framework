@@ -1,38 +1,30 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 
 const LIMIT = 2;
 const CLIENT_IP = "2001:db8::7";
 const TARGET_EMAIL = "victim@example.com";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [],
-    // Without a trusted hop the resolver ignores x-forwarded-for and the
-    // middleware would key on the shared "unknown" IP.
-    trustedProxyHops: 1,
-    rateLimit: {
-      auth: {
-        path: "/api/auth/*",
-        limit: LIMIT,
-        windowSeconds: 60,
-        extractTarget: async (c) => {
-          const parsed: unknown = await c.req.raw.clone().json();
-          if (typeof parsed !== "object" || parsed === null || !("email" in parsed)) {
-            return undefined;
-          }
-          return typeof parsed.email === "string" ? parsed.email : undefined;
-        },
+const stack = setupTestStackForSuite(() => ({
+  features: [],
+  // Without a trusted hop the resolver ignores x-forwarded-for and the
+  // middleware would key on the shared "unknown" IP.
+  trustedProxyHops: 1,
+  rateLimit: {
+    auth: {
+      path: "/api/auth/*",
+      limit: LIMIT,
+      windowSeconds: 60,
+      extractTarget: async (c) => {
+        const parsed: unknown = await c.req.raw.clone().json();
+        if (typeof parsed !== "object" || parsed === null || !("email" in parsed)) {
+          return undefined;
+        }
+        return typeof parsed.email === "string" ? parsed.email : undefined;
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 beforeEach(async () => {
   await stack.redis.flushNamespace();

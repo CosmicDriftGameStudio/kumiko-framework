@@ -10,14 +10,9 @@
 //      it hits the events-table. Mismatches throw ValidationError.
 //   3. r.defineEvent returns `{ name: qualifiedName, schema }` — callers
 //      pass `def.name` to ctx.events.append without building the qn manually.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -144,18 +139,14 @@ type StoredEventRow = {
 };
 
 const admin = TestUsers.admin;
-let stack: TestStack;
+
+const stack = setupTestStackForSuite(() => ({
+  features: [emitterFeature, neighborFeature],
+  systemHooks: [],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [emitterFeature, neighborFeature],
-    systemHooks: [],
-  });
   await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

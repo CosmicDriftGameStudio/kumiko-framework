@@ -18,8 +18,8 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { hashPassword } from "../../shared/index.ts";
@@ -33,16 +33,14 @@ import { softDeleteUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const systemAdmin = TestUsers.systemAdmin;
 const encryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -58,11 +56,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {
@@ -526,14 +520,12 @@ describe("scenario 7: multi-membership tenant resolution", () => {
 // --- Scenario 7b: Login rate-limit / brute-force protection ---
 
 describe("scenario 7b: login rate limiting", () => {
-  let rlStack: TestStack;
-
-  beforeAll(async () => {
+  const rlStack = setupTestStackForSuite(async () => {
     const encryption = createTestEnvelopeCipher(encryptionKey);
     const resolver = createConfigResolver({ cipher: encryption });
     const { createInMemoryLoginRateLimiter } = await import("@cosmicdrift/kumiko-framework/api");
 
-    rlStack = await setupTestStack({
+    return {
       features: [
         createConfigFeature(),
         createUserFeature(),
@@ -551,8 +543,10 @@ describe("scenario 7b: login rate limiting", () => {
         // Tight limit so the test finishes fast: 3 attempts per small window
         loginRateLimit: createInMemoryLoginRateLimiter(3, 60_000),
       },
-    });
+    };
+  });
 
+  beforeAll(async () => {
     // Seed one real user
     const hash = await hashPassword("right-password");
     const created = await rlStack.http.writeOk<{ id: string }>(
@@ -565,10 +559,6 @@ describe("scenario 7b: login rate limiting", () => {
       tenantId: "00000000-0000-4000-8000-000000000001",
       roles: ["User"],
     });
-  });
-
-  afterAll(async () => {
-    await rlStack.cleanup();
   });
 
   test("repeated failed logins get 429 after threshold", async () => {

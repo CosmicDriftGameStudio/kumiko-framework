@@ -3,12 +3,12 @@
 // handler. Real HTTP calls + setupTestStack — never createTestDispatcher.
 // Modelled on audit.integration.test.ts for users/tenant setup + resetEventStore.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -61,30 +61,22 @@ const crossTenantProbeFeature = defineFeature("escape-hatch-audit-cross-tenant-p
   });
 });
 
-let stack: TestStack;
-
 const tenantId = testTenantId(1);
 const user: SessionUser = createTestUser({ id: 9, tenantId, roles: ["User"] });
 const adminOfSameTenant: SessionUser = createTestUser({ id: 10, tenantId, roles: ["Admin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      probeFeature,
-      failingProbeFeature,
-      crossTenantProbeFeature,
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createAuditFeature(),
-    ],
-    extraContext: ({ db }) => ({ _escapeHatchAuditSink: createEscapeHatchAuditSink({ db }) }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    probeFeature,
+    failingProbeFeature,
+    crossTenantProbeFeature,
+    createConfigFeature(),
+    createTenantFeature(),
+    createUserFeature(),
+    createAuditFeature(),
+  ],
+  extraContext: ({ db }) => ({ _escapeHatchAuditSink: createEscapeHatchAuditSink({ db }) }),
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack);

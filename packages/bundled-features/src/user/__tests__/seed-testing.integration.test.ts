@@ -6,19 +6,16 @@
 //   4. The `passwordHash` field is optional (users without a password, such
 //      as SSO federation users, must also work)
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createUserFeature } from "../feature.ts";
 import { userTable } from "../schema/user.ts";
 import { seedUser } from "../seeding.ts";
-
-let stack: TestStack;
 
 type EventRow = {
   readonly type: string;
@@ -26,16 +23,13 @@ type EventRow = {
   readonly payload: Record<string, unknown>;
 };
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [createConfigFeature(), createUserFeature()],
     extraContext: { configResolver: resolver },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

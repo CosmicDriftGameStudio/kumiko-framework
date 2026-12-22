@@ -1,8 +1,8 @@
 // The public createTenantDb builds tenant-mode handles only, and neither it nor
 // scopeTenantDbToTenant can be used to move a handle to another tenant.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, parseTenantId } from "../../engine/index.ts";
 import { UnprocessableError } from "../../errors/index.ts";
@@ -109,21 +109,14 @@ const pubdbSystemFeature = defineFeature("pubdbsys", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const own = testTenantId(1);
 const other = testTenantId(2);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [pubdbFeature, pubdbSystemFeature],
-    systemHooks: [],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [pubdbFeature, pubdbSystemFeature],
+  systemHooks: [],
+}));
 
 describe("public tenant db", () => {
   test("public createTenantDb refuses a runner from unsafeRaw()", async () => {

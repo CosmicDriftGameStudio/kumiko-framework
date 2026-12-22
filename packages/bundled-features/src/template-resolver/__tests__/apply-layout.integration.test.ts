@@ -1,9 +1,9 @@
 // apply-layout, publish-templates, the PDF layout usage list and the empty company data hint
 // run through the real write pipeline; nothing is mocked.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -48,8 +48,6 @@ const LAYOUT_HTML =
 
 const admin = createTestUser({ id: 1, roles: ["TenantAdmin"], tenantId: testTenantId(1) });
 const plainUser = createTestUser({ id: 2, roles: ["User"], tenantId: testTenantId(1) });
-
-let stack: TestStack;
 
 const documentPayload = (slug: string, extra: Record<string, unknown> = {}) => ({
   slug,
@@ -99,16 +97,17 @@ const draftMetaOf = async (slug: string) =>
     )
   ).meta;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+  ],
+  extraContext: () => ({ configResolver: createConfigResolver() }),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-    ],
-    extraContext: () => ({ configResolver: createConfigResolver() }),
-  });
   for (const slug of [LAYOUT, OTHER_LAYOUT, NAMESPACED_LAYOUT]) {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
@@ -128,10 +127,6 @@ beforeAll(async () => {
       admin,
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: apply-layout", () => {

@@ -6,7 +6,7 @@
 //   - cap enforcement: a caller without the list handler's required role
 //     gets denied, not an empty-but-"ok" result.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -18,8 +18,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, toolNameForQn } from "../tool-catalog.ts";
@@ -201,22 +200,14 @@ const crossTenantProbeFeature = defineFeature("agent-tools-test-xtr", (r) => {
 
 const escapeHatchAuditKinds: string[] = [];
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [vendorFeature, gizmoFeature, scribeFeature, crossTenantProbeFeature],
-    extraContext: {
-      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-        escapeHatchAuditKinds.push(event.kind);
-      },
+const stack = setupTestStackForSuite(() => ({
+  features: [vendorFeature, gizmoFeature, scribeFeature, crossTenantProbeFeature],
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      escapeHatchAuditKinds.push(event.kind);
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

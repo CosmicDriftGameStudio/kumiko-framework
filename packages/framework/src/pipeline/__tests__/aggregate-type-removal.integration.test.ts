@@ -3,8 +3,8 @@
 // byte-identical, and that the projection rebuild `schema apply` runs is green afterwards even
 // when old events of a removed type violate a NOT NULL column on replay.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createRegistry } from "../../engine/registry.ts";
 import { rebuildProjectionOrMultiStream } from "../../migrations/index.ts";
 import { generateId } from "../../utils/index.ts";
@@ -25,18 +25,13 @@ import {
 
 const DB_NAME = `kumiko_evprune_${generateId().slice(-8)}`;
 
-let stack: TestStack;
-
 const sql = <T>(text: string) => sqlIn<T>(stack, text);
 const count = (table: string, where?: string) => countIn(stack, table, where);
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], dbName: DB_NAME });
-  await createFixtureTables(stack);
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature], dbName: DB_NAME }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await createFixtureTables(stack);
 });
 
 beforeEach(async () => {

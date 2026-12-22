@@ -1,6 +1,6 @@
 // The minute cron only takes ctx.db.unsafeRaw() when a tenant is due: the idle probe runs
 // through ctx.crossTenantReads and reports a cross-tenant-read instead of an unsafe-raw.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -15,8 +15,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/observability";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -31,7 +34,6 @@ const DUE_TENANT = testTenantId(9101) as TenantId;
 
 const meter = createPrometheusMeter();
 const auditEvents: EscapeHatchUseEvent[] = [];
-let stack: TestStack;
 
 function auditedKinds(): string[] {
   return auditEvents.filter((e) => e.handler === JOB).map((e) => e.kind);
@@ -44,9 +46,10 @@ function meteredUses(kind: string): number {
     .reduce((sum, s) => sum + ("value" in s ? s.value : 0), 0);
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -62,11 +65,7 @@ beforeAll(async () => {
     },
     observability: { ...createNoopProvider(), meter },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

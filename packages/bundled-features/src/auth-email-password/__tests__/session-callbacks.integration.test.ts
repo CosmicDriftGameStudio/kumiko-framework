@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as jose from "jose";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -78,7 +81,6 @@ function* deterministicSids(): Generator<string> {
   }
 }
 
-let stack: TestStack;
 let store: FakeStore;
 let sidStream: Generator<string>;
 
@@ -88,7 +90,7 @@ const encryptionKey = randomBytes(32).toString("base64");
 const TENANT_A: TenantId = "00000000-0000-4000-8000-0000000000a1";
 const TENANT_B: TenantId = "00000000-0000-4000-8000-0000000000b1";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
@@ -96,7 +98,7 @@ beforeAll(async () => {
   sidStream = deterministicSids();
   const callbacks = createSessionCallbacks(store, sidStream);
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -119,8 +121,10 @@ beforeAll(async () => {
     // by sessionCreator, so the resolver needs a trusted hop to read
     // x-forwarded-for at all.
     trustedProxyHops: 1,
-  });
+  };
+});
 
+beforeAll(async () => {
   // Prime request-helper's per-user sid cache for systemAdmin (the seed
   // actor every test's seedUser() call authenticates as) here, once,
   // before any test's observation window opens — otherwise whichever
@@ -139,10 +143,6 @@ beforeAll(async () => {
   store.live.clear();
   store.created.length = 0;
   store.revoked.length = 0;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

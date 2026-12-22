@@ -30,6 +30,7 @@ import {
   resetTestTables,
   seedRow,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   updateRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -56,29 +57,25 @@ import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { hashDownloadToken } from "../token-helpers.ts";
 import { changeExportJob } from "./export-job-writes.ts";
 
-let stack: TestStack;
 let providerPerTenant: Map<string, ReturnType<typeof createInMemoryFileProvider>>;
 
 const tenantA = testTenantId(1);
 const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature(),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-    ],
-  });
   // runUserExport iterates the user's memberships across tenants.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

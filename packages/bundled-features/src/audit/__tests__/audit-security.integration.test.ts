@@ -1,7 +1,7 @@
 // Security integration tests for audit-log HTTP surface.
 // Real HTTP via setupTestStack — no mocks.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
@@ -24,8 +24,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { rolesOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
@@ -121,7 +121,6 @@ const restrictedFeature = defineFeature("audit-sec-restricted", (r) => {
   });
 });
 
-let stack: TestStack;
 let TENANT_ID: TenantId;
 let tenantAdminId: string;
 let hrAdminId: string;
@@ -140,22 +139,16 @@ function regularUser(): SessionUser {
   return createTestUser({ id: 42, tenantId: TENANT_ID, roles: ["User"] });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      widgetFeature,
-      restrictedFeature,
-      createAuditFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    widgetFeature,
+    restrictedFeature,
+    createAuditFeature(),
+  ],
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack, ["audit_sec_widgets", "audit_sec_dossiers", "audit_sec_memos"]);

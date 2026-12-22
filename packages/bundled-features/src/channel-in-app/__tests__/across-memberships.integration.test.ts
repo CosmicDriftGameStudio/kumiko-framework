@@ -1,12 +1,11 @@
 // channel-in-app with acrossMemberships: one list over every active administration of the person,
 // each row naming its tenant; nothing of ended memberships, third tenants or other people.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
@@ -57,23 +56,15 @@ const probe = defineFeature("across-probe", (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature({ acrossMemberships: true }),
-      probe,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature({ acrossMemberships: true }),
+    probe,
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

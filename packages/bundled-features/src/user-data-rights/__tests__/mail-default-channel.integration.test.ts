@@ -3,7 +3,7 @@
 // provider of its own still gets the confirmation over the app transport, and the
 // send leaves no delivery-attempt row behind (the user is already erased).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
@@ -12,12 +12,12 @@ import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTzContext, getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -57,49 +57,44 @@ const appTransport = createInMemoryTransport();
 // No provider override and no tenant row: the tenant has no mail provider of its own.
 const configResolver = createConfigResolver();
 
-let stack: TestStack;
 setupSubjectKmsForTest();
 
 type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
 const past = (): Instant => getTemporal().Instant.fromEpochMilliseconds(Date.now() - 60_000);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createMailFoundationFeature(),
-      createMailTransportInMemoryFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: appTransport,
-        tenantTransport: tenantMailTransport,
-        resolveEmail: async () => null,
-      }),
-      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-      localeDe(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createFilesFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createMailFoundationFeature(),
+    createMailTransportInMemoryFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: appTransport,
+      tenantTransport: tenantMailTransport,
+      resolveEmail: async () => null,
     }),
-  });
+    createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
+    localeDe(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+}));
 
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
   await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

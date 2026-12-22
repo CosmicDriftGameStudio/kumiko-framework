@@ -29,7 +29,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -267,9 +271,7 @@ describe("unqualified where-rule fails closed, not open", () => {
     },
   };
 
-  let unqualifiedStack: TestStack;
-
-  beforeAll(async () => {
+  const unqualifiedStack = setupTestStackForSuite(() => {
     // Reaching this point at all proves the boot guard doesn't false-positive
     // on this rule: PROBE_USER carries no claims, so `where()` throws before
     // the lint ever sees the bad SQL, and boot-validator/ownership.ts's
@@ -278,12 +280,15 @@ describe("unqualified where-rule fails closed, not open", () => {
     // add-note's parent-visibility check is unconditional, so this stack also
     // needs the PASS_CLAUSE project fixture mounted — this block otherwise
     // stays focused on the note-entry ownership rule.
-    unqualifiedStack = await setupTestStack({
+    return {
       features: [
         createNotesHistoryFeature({ parents: ["project"], ownership: unqualifiedOwnership }),
         projectFixtureFeature,
       ],
-    });
+    };
+  });
+
+  beforeAll(async () => {
     await unsafeCreateEntityTable(
       unqualifiedStack.db,
       createNoteEntryEntity(unqualifiedOwnership, ["project"]),
@@ -292,10 +297,6 @@ describe("unqualified where-rule fails closed, not open", () => {
       `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
     );
     await insertProjects(unqualifiedStack, userB.tenantId, [PROJ_B]);
-  });
-
-  afterAll(async () => {
-    await unqualifiedStack.cleanup();
   });
 
   test("list() fails closed instead of leaking userB's row to userA", async () => {

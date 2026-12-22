@@ -1,8 +1,8 @@
 // ctx.dispatch.queryAs/ctx.dispatch.writeAs to anyone but the caller itself (or a role subset) needs
 // r.systemScope() or { escapeHatch }. Real HTTP calls + setupTestStack — never createTestDispatcher.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/index.ts";
@@ -495,15 +495,7 @@ const systemScopeFeature = defineFeature("idswitch-probe-system", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [probeFeature, systemScopeFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [probeFeature, systemScopeFeature] }));
 
 describe("ctx.dispatch.writeAs(SYSTEM, ...) — gated by the calling handler's escapeHatch", () => {
   test("WITHOUT escapeHatch: fails with access_denied", async () => {

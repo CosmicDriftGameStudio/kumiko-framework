@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { OverviewResponse } from "../index.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
@@ -46,12 +46,11 @@ function mailPayload(slug: string, content: string, extra: Record<string, unknow
   };
 }
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), account],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), account],
-  });
   for (const slug of [SYSTEM_ONLY_SLUG, EDITABLE_SLUG]) {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
@@ -59,10 +58,6 @@ beforeAll(async () => {
       systemAdmin,
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function overviewSlugs(user: typeof tenantAdmin): Promise<readonly string[]> {

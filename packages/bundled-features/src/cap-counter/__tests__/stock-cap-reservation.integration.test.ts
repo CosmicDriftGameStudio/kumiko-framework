@@ -1,7 +1,7 @@
 // Two parallel writes at an empty tenant with limit 1 must not both pass the stock-cap check:
 // withStockCap serialises count-then-write per tenant and cap with an advisory xact lock.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
@@ -10,12 +10,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { capCounterEntity } from "../entity.ts";
 import { createStockCapGuard } from "../stock-cap-guard.ts";
@@ -66,15 +62,10 @@ const reservationFeature = defineFeature("stock-reservation", (r) => {
 const CREATE_QN = "stock-reservation:write:create-item";
 
 describe("withStockCap reservation", () => {
-  let stack: TestStack;
+  const stack = setupTestStackForSuite(() => ({ features: [reservationFeature] }));
 
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [reservationFeature] });
     await unsafeCreateEntityTable(stack.db, capCounterEntity, "cap-counter");
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   beforeEach(async () => {

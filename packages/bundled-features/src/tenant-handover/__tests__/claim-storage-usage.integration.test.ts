@@ -6,7 +6,7 @@
 // rebuild put the row back into the source tenant. See ../move-entity-graph.ts
 // and framework/src/files/storage-tracking.ts for the fix.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
@@ -32,7 +32,7 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { signTenantHandoverGrant } from "../grant.ts";
 import { createTenantHandoverFeature } from "../index.ts";
 
@@ -63,8 +63,6 @@ const fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-let stack: TestStack;
-
 const SOURCE_TENANT = testTenantId(4);
 let nextUserId = 1000;
 
@@ -72,20 +70,14 @@ function destinationUser(tenantN: number) {
   return createTestUser({ id: nextUserId++, tenantId: testTenantId(tenantN), roles: ["User"] });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTenantHandoverFeature({ grantSecret: SECRET }),
-      handoverStorageFixturesFeature,
-      createFilesFeature(),
-      filesStorageTrackingFeature,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTenantHandoverFeature({ grantSecret: SECRET }),
+    handoverStorageFixturesFeature,
+    createFilesFeature(),
+    filesStorageTrackingFeature,
+  ],
+}));
 
 beforeEach(async () => {
   stack.events.reset();

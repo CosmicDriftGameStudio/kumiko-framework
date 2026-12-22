@@ -7,7 +7,7 @@
 // Plus audit updates (useCount, lastUsedAt, IP, UA), TTL checks,
 // cross-user isolation, cross-tenant same-user.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -23,12 +23,9 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -50,7 +47,6 @@ import { exportDownloadTokensTable } from "../schema/download-token.ts";
 import { exportJobsTable } from "../schema/export-job.ts";
 import { changeExportJob, changeExportTokenOfJob } from "./export-job-writes.ts";
 
-let stack: TestStack;
 let providerPerTenant: Map<string, ReturnType<typeof createInMemoryFileProvider>>;
 
 const tenantA = testTenantId(1);
@@ -105,11 +101,11 @@ const noSignedUrlProviderFeature = defineFeature("test-no-signed-url-provider", 
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -136,12 +132,11 @@ beforeAll(async () => {
     // "download-by-job" below asserts the literal ip stored by requestContext,
     // so the resolver needs a trusted hop to read x-forwarded-for at all.
     trustedProxyHops: 1,
-  });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {

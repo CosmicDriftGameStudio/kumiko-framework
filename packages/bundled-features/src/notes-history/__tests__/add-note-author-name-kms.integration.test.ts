@@ -11,7 +11,7 @@
 // this file writes a note to — orthogonal to what this file actually tests
 // (authorName stamping).
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { TokenVerifier } from "@cosmicdrift/kumiko-framework/api";
 import {
   configurePiiSubjectKms,
@@ -29,8 +29,8 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createUserFeature } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -58,7 +58,6 @@ const contactFixtureFeature = defineFeature("notes-kms-test-contact-fixture", (r
 });
 const CONTACT_KMS_AUTHOR = "40000000-0000-4000-8000-000000000001";
 
-let stack: TestStack;
 const tokenUsers = new Map<string, SessionUser>();
 const verifyToken: TokenVerifier = async (raw) => tokenUsers.get(raw) ?? null;
 
@@ -66,20 +65,17 @@ function memberUser(userId: string): SessionUser {
   return { id: userId, tenantId, roles: ["TenantMember"] };
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createUserFeature(), notesHistoryFeature, contactFixtureFeature],
+  authConfig: { membershipQuery: "notes-history:query:nonexistent", tokenVerifier: verifyToken },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createUserFeature(), notesHistoryFeature, contactFixtureFeature],
-    authConfig: { membershipQuery: "notes-history:query:nonexistent", tokenVerifier: verifyToken },
-  });
   await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
     id: CONTACT_KMS_AUTHOR,
     tenantId,
     name: CONTACT_KMS_AUTHOR,
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(() => {

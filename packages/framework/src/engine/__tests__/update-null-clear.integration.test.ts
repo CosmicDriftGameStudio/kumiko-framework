@@ -1,8 +1,7 @@
 // Update payloads and preSave hook output may clear an optional stored field
 // with `null`; a required field must keep rejecting it.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { PreSaveHookFn } from "@cosmicdrift/kumiko-types/hooks";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -49,15 +48,7 @@ const DETAIL = "update-null-clear:query:note:detail";
 type Created = { data: { data: { id: string; version: number } } };
 
 describe("update clears optional fields with null", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [noteFeature] });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [noteFeature] }));
 
   beforeEach(async () => {
     hookClearsEndpoint = false;

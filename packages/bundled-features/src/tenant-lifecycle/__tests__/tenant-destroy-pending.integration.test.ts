@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -11,8 +11,11 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   createComplianceProfilesFeature,
@@ -47,7 +50,6 @@ const STAGE_MAX_ATTEMPTS = 3;
 const EXTERNAL_STAGE = "external-resources";
 const tenantAdmin = TestUsers.admin;
 
-let stack: TestStack;
 let hookCalls = 0;
 let answerHook: (call: number) => TenantDestroyHookResult = () => ({ done: true });
 
@@ -63,10 +65,11 @@ const externalTeardownFeature = defineFeature("test-pending-external-teardown", 
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -84,11 +87,7 @@ beforeAll(async () => {
         return gate ? { status: gate.status } : null;
       },
     } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

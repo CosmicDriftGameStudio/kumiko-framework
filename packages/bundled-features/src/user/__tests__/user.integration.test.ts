@@ -1,11 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
-import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  expectErrorIncludes,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
@@ -14,20 +17,12 @@ import { userTable } from "../schema/user.ts";
 import { softDeleteUserViaEventStore } from "../testing.ts";
 import { UserErrors, UserHandlers, UserQueries } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const systemAdmin = TestUsers.systemAdmin;
 const userFeature = createUserFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [userFeature, createConfigFeature(), createTenantFeature()],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [userFeature, createConfigFeature(), createTenantFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, eventsTable]);

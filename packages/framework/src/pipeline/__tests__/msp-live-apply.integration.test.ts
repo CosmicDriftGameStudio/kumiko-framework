@@ -1,9 +1,8 @@
 // The live MSP consumer upcasts stored events like rebuild does, and applies inside the
 // dispatcher's turn tx: a throwing apply leaves no partial writes behind for the retry.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { table as pgTable, text as pgText, uuid as pgUuid } from "../../db/dialect.ts";
 import { insertOne, selectMany } from "../../db/query.ts";
@@ -56,15 +55,7 @@ const mspLiveFeature = defineFeature("msp-live", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [mspLiveFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [mspLiveFeature], systemHooks: [] }));
 
 beforeEach(() => {
   flakyCalls = 0;

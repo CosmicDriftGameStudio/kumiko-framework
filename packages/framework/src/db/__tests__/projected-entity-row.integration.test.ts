@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { SingleStreamApplyFn } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
 import {
@@ -156,15 +157,7 @@ const peFeature = defineFeature("pe", (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [peFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [peFeature] }));
 
 async function receiptRow(id: string): Promise<Record<string, unknown>> {
   const [row] = await selectMany(stack.db, receiptTable, { id });

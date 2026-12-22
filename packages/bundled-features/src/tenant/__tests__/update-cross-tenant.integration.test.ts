@@ -3,27 +3,18 @@
 // TenantAdmin/Admin role could pass a foreign tenantId as payload.id and update another
 // tenant's row. Real HTTP via setupTestStack — no mocks.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../feature.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createTenantFeature()],
-    extraContext: { configResolver: createConfigResolver() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createTenantFeature()],
+  extraContext: { configResolver: createConfigResolver() },
+}));
 
 describe("tenant:write:update cross-tenant self-check", () => {
   test("Admin can update its own tenant", async () => {

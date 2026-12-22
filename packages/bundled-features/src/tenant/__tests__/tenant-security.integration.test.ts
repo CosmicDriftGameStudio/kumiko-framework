@@ -2,7 +2,7 @@
 // Real HTTP via setupTestStack — no mocks. Proves access.admin alignment and
 // tenant isolation before the MembersScreen ships to apps.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   asRawClient,
   createEventStoreExecutor,
@@ -24,8 +24,8 @@ import {
   resetTestTables,
   rolesOf,
   seedRow,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -61,7 +61,6 @@ const emailTransport = createInMemoryTransport();
 const APP_ACCEPT_URL = "https://app.example.com/invite/accept";
 const FORBIDDEN_ROLES = ["SystemAdmin", "system", "all", "anonymous"] as const;
 
-let stack: TestStack;
 let TENANT_A_ID: TenantId;
 let TENANT_B_ID: TenantId;
 let tenantAdminAId: string;
@@ -79,48 +78,44 @@ function regularUserB(): SessionUser {
   return { id: regularUserBId, tenantId: TENANT_B_ID, roles: ["User"] };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      // inviteScreen: this suite dispatches AuthHandlers.inviteCreate and
-      // needs /members' invite-create actionForm screen registered too.
-      createTenantFeature({ inviteScreen: true }),
-      // Sessions required so updateMemberRoles can revoke target JWTs via
-      // sessions:write:user-session:revoke-all-for-user (best-effort lookup).
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    // inviteScreen: this suite dispatches AuthHandlers.inviteCreate and
+    // needs /members' invite-create actionForm screen registered too.
+    createTenantFeature({ inviteScreen: true }),
+    // Sessions required so updateMemberRoles can revoke target JWTs via
+    // sessions:write:user-session:revoke-all-for-user (best-effort lookup).
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      },
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
+    }),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    invite: {
+      acceptHandler: AuthHandlers.inviteAccept,
+      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
     },
-  });
+  },
+}));
 
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

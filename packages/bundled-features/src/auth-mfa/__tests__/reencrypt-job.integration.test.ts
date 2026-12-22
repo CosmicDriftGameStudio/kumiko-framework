@@ -11,7 +11,7 @@
 //      UPDATE on the projection table — this test is the regression guard
 //      for that specific design choice.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -26,8 +26,10 @@ import {
   createEnvMasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createMutableMasterKeyProvider,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -42,7 +44,6 @@ import { AuthMfaHandlers } from "../web/constants.ts";
 const SETUP_TOKEN_SECRET = "test-setup-token-secret-do-not-use-in-prod";
 const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 
-let stack: TestStack;
 const v1Key = randomBytes(32).toString("base64");
 const v2Key = randomBytes(32).toString("base64");
 const mutableProvider = createMutableMasterKeyProvider(
@@ -54,11 +55,12 @@ const mutableProvider = createMutableMasterKeyProvider(
   }),
 );
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const cipher = createEnvelopeCipher(mutableProvider, {});
   configureEntityFieldEncryption(cipher);
   const resolver = createConfigResolver({ cipher });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -71,11 +73,7 @@ beforeAll(async () => {
     ],
     masterKeyProvider: mutableProvider,
     extraContext: { configResolver: resolver, configEncryption: cipher },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 type RawUserMfaRow = {

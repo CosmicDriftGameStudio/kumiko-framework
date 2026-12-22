@@ -1,8 +1,8 @@
 // An executor write on a pool-bound TenantDb opens its own transaction: append, entity row and
 // custom projection commit or roll back together, and concurrent writers never tear a stream.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createBarrier } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { createBarrier, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
@@ -67,15 +67,8 @@ const poolAtomicFeature = defineFeature("poolatomic", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [poolAtomicFeature], dbPoolMax: 10 });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [poolAtomicFeature], dbPoolMax: 10 }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_poolatomic_ledgers", "read_poolatomic_ledger_log"]);

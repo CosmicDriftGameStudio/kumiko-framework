@@ -1,7 +1,7 @@
 // ctx.dispatch.queryAsMember in Handler-, Hook- and Job-Context. Real HTTP + a real
 // BullMQ worker via setupTestStack — never createTestDispatcher.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { SchemaTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -32,13 +32,10 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRow,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createComplianceProfilesFeature,
@@ -507,16 +504,14 @@ const systemScopeProbeFeature = defineFeature("queryasmembersystemscope", (r) =>
   });
 });
 
-let stack: TestStack;
-
 const TENANT_A: TenantId = testTenantId(1);
 const TENANT_B: TenantId = testTenantId(2);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
@@ -533,14 +528,12 @@ beforeAll(async () => {
       loginHandler: AuthHandlers.login,
     },
     jobs: { consumerLane: "worker" },
-  });
-
-  await unsafeCreateEntityTable(stack.db, guardNoteEntity, "guardNote");
-  noteTable = entityTableFromRegistry(stack.registry, "note", noteEntity);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, guardNoteEntity, "guardNote");
+  noteTable = entityTableFromRegistry(stack.registry, "note", noteEntity);
 });
 
 beforeEach(async () => {

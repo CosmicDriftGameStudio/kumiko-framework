@@ -23,7 +23,10 @@ import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import Stripe from "stripe";
 import {
@@ -624,9 +627,7 @@ describe("scenario 5: runtime-secret resolution", () => {
 const BILLING_LIVE_CONFIG_QN = "subscription-stripe:config:billing-live";
 
 describe("billing-live gate end-to-end", () => {
-  let gateStack: TestStack;
-
-  beforeAll(async () => {
+  const gateStack = setupTestStackForSuite(() => {
     const stripeFeature = createSubscriptionStripeFeature({
       priceToTier: PRICE_TO_TIER,
       // A fallback key so isBillingEnabled (checkout-core's pre-flight
@@ -642,7 +643,8 @@ describe("billing-live gate end-to-end", () => {
         KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
       },
     });
-    gateStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createSecretsFeature(),
@@ -664,11 +666,7 @@ describe("billing-live gate end-to-end", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
         secrets: createSecretsContext({ db: ctxDb, masterKeyProvider, registry: registry }),
       }),
-    });
-  });
-
-  afterAll(async () => {
-    await gateStack.cleanup();
+    };
   });
 
   const checkoutPayload = {

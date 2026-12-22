@@ -1,10 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { SessionUser } from "../../../engine/index.ts";
 import type { TenantId } from "../../../engine/types/identifiers.ts";
 import { eventsTable } from "../../../event-store/index.ts";
@@ -47,24 +43,20 @@ type ErrorBody = {
 };
 
 describe("POST /api/export/xlsx", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
   // The token bucket refills by elapsed time; on a slow runner 60 exports take over a
   // second and refill a token, so the limit test runs on a clock that only tests move.
   let rateLimitClockMs = 1_700_000_000_000;
 
+  const stack = setupTestStackForSuite(() => ({
+    features: [exportFeature],
+    authConfig: { membershipQuery: "xl:query:nonexistent", tokenVerifier },
+    rateLimitNowMs: () => rateLimitClockMs,
+  }));
+
   beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [exportFeature],
-      authConfig: { membershipQuery: "xl:query:nonexistent", tokenVerifier },
-      rateLimitNowMs: () => rateLimitClockMs,
-    });
     await unsafeCreateEntityTable(stack.db, customerEntity);
     await unsafeCreateEntityTable(stack.db, itemEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   beforeEach(async () => {

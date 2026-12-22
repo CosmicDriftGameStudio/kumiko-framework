@@ -3,7 +3,7 @@
 // the assignment. Assignments of gone hosts are now cleaned up by folder:delete
 // itself; assignments of live hosts keep blocking.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
@@ -18,8 +18,11 @@ import {
   type EntityDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  deleteRowViaEventStore,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createFoldersFeature } from "../feature.ts";
 import { FoldersHandlers } from "../web/constants.ts";
 
@@ -63,24 +66,17 @@ const hostFixturesFeature = defineFeature("folders-orphan-test-fixtures", (r) =>
 const userA = createTestUser({ id: 80, roles: ["TenantMember"], claims: { team: "team-a" } });
 const userB = createTestUser({ id: 81, roles: ["TenantMember"], claims: { team: "team-b" } });
 
-let stack: TestStack;
 let docCounter = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createFoldersFeature({
-        parents: ["doc"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createFoldersFeature({
+      parents: ["doc"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
 
 async function createDocIn(folderId: string, team: string): Promise<string> {
   docCounter += 1;

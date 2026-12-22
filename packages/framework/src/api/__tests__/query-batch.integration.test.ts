@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import {
@@ -70,20 +70,15 @@ const countOf = (type: string) => ({ type, payload: COUNT_PAYLOAD });
 
 type Slot = { data?: { total?: number }; error?: { code: string }; httpStatus?: number };
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  authConfig: { membershipQuery: "qb:query:nonexistent", tokenVerifier },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [feature],
-    authConfig: { membershipQuery: "qb:query:nonexistent", tokenVerifier },
-  });
   for (const entity of [itemEntity, noteEntity, secretEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

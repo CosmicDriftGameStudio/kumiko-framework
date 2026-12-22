@@ -6,13 +6,9 @@
 // hit this on every non-integer result. Fix: `integer: true` → `integer`
 // column, otherwise → `double precision` (fractional values round-trip).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createEntity, createNumberField } from "../../engine/index.ts";
@@ -27,14 +23,11 @@ const statsEntity = createEntity({
 });
 const statsTable = buildEntityTable(statsEntity);
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   await unsafeCreateEntityTable(stack.db, statsEntity, "nff-stats");
 });
-
-afterAll(async () => stack?.cleanup());
 
 describe("createNumberField() without integer:true — fractional values round-trip", () => {
   test("INSERT accepts a non-integer value and SELECT returns it unchanged", async () => {

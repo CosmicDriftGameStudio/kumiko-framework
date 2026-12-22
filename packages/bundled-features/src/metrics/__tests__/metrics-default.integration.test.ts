@@ -1,7 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
@@ -24,14 +23,13 @@ const attempts: readonly Attempt[] = [
   { tenantId: TENANT_B, channel: "email", status: "failed", createdAt: "2026-03-10T11:30:00Z" },
 ];
 
-let stack: TestStack;
-
 const adminA = createTestUser({ id: 7201, tenantId: TENANT_A, roles: ["TenantAdmin"] });
 const systemAdmin = createTestUser({ id: 7202, tenantId: TENANT_A, roles: ["SystemAdmin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const metrics = [failedDeliveriesMetric, deliveriesByChannelMetric];
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -39,7 +37,10 @@ beforeAll(async () => {
       createMetricsFeature({ metrics, now: fixedClock }),
       createSystemMetricsFeature({ metrics, now: fixedClock }),
     ],
-  });
+  };
+});
+
+beforeAll(async () => {
   for (const attempt of attempts) {
     await seedRow(stack.db, deliveryAttemptsTable, {
       id: crypto.randomUUID(),
@@ -50,10 +51,6 @@ beforeAll(async () => {
       createdAt: Temporal.Instant.from(attempt.createdAt),
     });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("default delivery metrics over the real table", () => {

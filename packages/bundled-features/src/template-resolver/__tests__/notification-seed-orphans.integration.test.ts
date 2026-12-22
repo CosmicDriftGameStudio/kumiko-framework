@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
@@ -20,7 +20,6 @@ const UNMOUNTED = "elsewhere:notify:unknown";
 const CONDITIONAL = "mailer:notify:conditional";
 const EDITED_BODY = "<p>Edited by a system admin</p>";
 
-let stack: TestStack;
 let db: DbConnection;
 
 const tenantAdmin = createTestUser({
@@ -67,22 +66,19 @@ async function seedSystem(slug: string) {
   });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature({
-        tenantEditable: tenantEditableTemplates(["mail"], [REMOVED]),
-      }),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailerFeature,
-    ],
-  });
-  db = stack.db;
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature({
+      tenantEditable: tenantEditableTemplates(["mail"], [REMOVED]),
+    }),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    mailerFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  db = stack.db;
 });
 
 describe("seedNotificationTemplates orphan cleanup", () => {

@@ -1,7 +1,7 @@
 // channel-in-app over the real stack: the probe handler delivers through the real inAppChannel.send
 // (real TenantDb, real insert), the assertions read the inbox over HTTP like the shell bell does.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
 import { createSseBroker } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -11,7 +11,7 @@ import {
   defineWriteHandler,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   InAppInboxResult,
   InAppNotificationTarget,
@@ -75,23 +75,15 @@ const deliverProbeFeature = defineFeature("inapp-probe", (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      deliverProbeFeature,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    deliverProbeFeature,
+  ],
+}));
 
 async function deliver(
   userId: string,

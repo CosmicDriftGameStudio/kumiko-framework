@@ -2,12 +2,12 @@
 // file routes: the field is stripped from the record, so its file stays closed too. Real stack,
 // real HTTP calls.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import {
   createEmbeddedField,
@@ -124,7 +124,6 @@ const otherTenantAdmin = TestUsers.otherTenant;
 
 const PDF_BYTES = "%PDF-1.4 field read";
 
-let stack: TestStack;
 let dossierId: string;
 const files = {
   scan: "",
@@ -166,9 +165,10 @@ async function downloadStatus(as: SessionUser, fileRefId: string): Promise<numbe
   return (await get(as, fileRefId)).status;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), fieldReadFeature],
     files: {
       storageProvider: {
@@ -176,8 +176,10 @@ beforeAll(async () => {
         getSignedUrl: async (storageKey) => `https://files.example.test/${storageKey}`,
       },
     },
-  });
+  };
+});
 
+beforeAll(async () => {
   files.scan = await upload({ entityType: "dossier", fieldName: "scan" });
   files.docsA = await upload({ entityType: "dossier", fieldName: "docs" });
   files.docsB = await upload({ entityType: "dossier", fieldName: "docs" });
@@ -205,10 +207,6 @@ beforeAll(async () => {
     },
     uploader,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("file download honours the read access of the file's field", () => {

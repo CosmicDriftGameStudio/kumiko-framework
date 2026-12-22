@@ -9,13 +9,12 @@
 // real registered fixture. The assertion is about the export hook's isDeleted
 // filter, not about ownership — the fixture is deliberately unrestricted.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
 import { buildEntityTable, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRowsViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
 import { folderAssignmentExportHook } from "../user-data-hooks.ts";
 
@@ -39,21 +38,17 @@ const hostFixturesFeature = defineFeature("folders-export-test-host-fixtures", (
 const CREDIT_KEPT = "d0000000-0000-4000-8000-000000000001";
 const CREDIT_CLEARED = "d0000000-0000-4000-8000-000000000002";
 
-let stack: TestStack;
 const admin = createTestUser({ roles: ["TenantAdmin"] });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createFoldersFeature({ parents: ["credit"] }), hostFixturesFeature],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createFoldersFeature({ parents: ["credit"] }), hostFixturesFeature],
-  });
   await seedRowsViaEventStore(stack.db, buildEntityTable(creditEntity), [
     { id: CREDIT_KEPT, tenantId: admin.tenantId, name: "kept" },
     { id: CREDIT_CLEARED, tenantId: admin.tenantId, name: "cleared" },
   ]);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("folderAssignmentExportHook", () => {

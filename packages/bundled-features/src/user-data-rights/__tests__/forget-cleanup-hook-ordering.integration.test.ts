@@ -13,7 +13,7 @@
 // without it the host-first entity would leave it behind (the redact matches
 // 0 rows after the owner column is nulled).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -24,13 +24,12 @@ import {
   EXT_USER_DATA_ORDER,
   type UserDataDeleteHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { customFieldsField } from "../../custom-fields/wire-for-entity.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -158,28 +157,24 @@ const hostFirstFeature = defineFeature(HOST_FIRST.featureName, (r) => {
 
 const FORGET_USER = "cccccccc-cccc-4ccc-8ccc-0000000000a1";
 
-let stack: TestStack;
 // biome-ignore lint/suspicious/noExplicitAny: dummy file-writer; these seeders never write binaries.
 const seed = (db: unknown) => createForgetSeeders(db as any, { write: async () => {} });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
-      cfFirstFeature,
-      hostFirstFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createUserDataRightsFeature(),
+    cfFirstFeature,
+    hostFirstFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 async function seedAnonymizeOverride(entityName: string) {

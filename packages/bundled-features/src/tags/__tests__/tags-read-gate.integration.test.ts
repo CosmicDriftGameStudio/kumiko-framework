@@ -5,7 +5,7 @@
 // is default-on: none of the mounts below set `ownership`, which used to be
 // the only lever.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -14,8 +14,7 @@ import {
   type EntityDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { tagAssignmentEntity } from "../entity.ts";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers, TagsQueries } from "../web/constants.ts";
@@ -90,21 +89,20 @@ const ORPHAN_HOST_ID = "c0000000-0000-4000-8000-0000000000ff";
 type AssignmentRow = { id: string; tagId: string; entityType: string; entityId: string };
 type Page = { rows: readonly AssignmentRow[]; nextCursor: string | null; total?: number };
 
-let stack: TestStack;
 let tagId: string;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    // Deliberately no `ownership` — the gate must hold on a bare mount.
-    features: [
-      createTagsFeature({
-        parents: ["project"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  // Deliberately no `ownership` — the gate must hold on a bare mount.
+  features: [
+    createTagsFeature({
+      parents: ["project"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
 
+beforeAll(async () => {
   const projectTable = buildEntityTable(projectEntity);
   for (const [i, id] of [...TEAM_A_PROJECTS, ...TEAM_B_PROJECTS].entries()) {
     await seedRowViaEventStore(stack.db, projectTable, {
@@ -136,10 +134,6 @@ beforeAll(async () => {
       userB,
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function listAssignments(payload: Record<string, unknown>, user: TestUser): Promise<Page> {
@@ -301,32 +295,32 @@ describe("tags read-gate — ownership narrows further, it does not replace the 
     claims: { team: "team-a", hostKind: "something-else" },
   });
 
-  let ownedStack: TestStack;
   let ownedTagId: string;
 
-  beforeAll(async () => {
-    ownedStack = await setupTestStack({
-      features: [
-        createTagsFeature({
-          parents: ["project"],
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          // An extra row rule on the assignment row itself, unrelated to who
-          // may see the host: the caller's claim must name the row's host type.
-          ownership: {
-            read: {
-              TenantMember: {
-                kind: "where",
-                where: (user, ctx) => ({
-                  sqlText: `${ctx.tableName}.entity_type = $${ctx.paramStart}`,
-                  params: [user.claims?.["hostKind"] ?? null],
-                }),
-              },
+  const ownedStack = setupTestStackForSuite(() => ({
+    features: [
+      createTagsFeature({
+        parents: ["project"],
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        // An extra row rule on the assignment row itself, unrelated to who
+        // may see the host: the caller's claim must name the row's host type.
+        ownership: {
+          read: {
+            TenantMember: {
+              kind: "where",
+              where: (user, ctx) => ({
+                sqlText: `${ctx.tableName}.entity_type = $${ctx.paramStart}`,
+                params: [user.claims?.["hostKind"] ?? null],
+              }),
             },
           },
-        }),
-        ownedFixtures,
-      ],
-    });
+        },
+      }),
+      ownedFixtures,
+    ],
+  }));
+
+  beforeAll(async () => {
     await seedRowViaEventStore(ownedStack.db, buildEntityTable(ownedEntity), {
       id: HOST,
       tenantId: tagger.tenantId,
@@ -343,10 +337,6 @@ describe("tags read-gate — ownership narrows further, it does not replace the 
       { tagId: ownedTagId, entityType: "project", entityId: HOST },
       tagger,
     );
-  });
-
-  afterAll(async () => {
-    await ownedStack.cleanup();
   });
 
   test("a caller passing both the host gate and the extra row rule still sees the row", async () => {

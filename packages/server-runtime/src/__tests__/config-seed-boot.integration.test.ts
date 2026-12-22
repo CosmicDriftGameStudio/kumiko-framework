@@ -12,7 +12,7 @@
 //   3. an admin set on top of a seed wins the resolver cascade; coexistence
 //      vs. override semantics depend on the admin user's tenantId.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   configValuesTable,
   createConfigAccessorFactory,
@@ -29,7 +29,7 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { applyBootSeeds } from "../boot/apply-boot-seeds.ts";
 
 const bootSeedsFeature = defineFeature("boot-seeds-test", (r) => {
@@ -57,22 +57,15 @@ const bootSeedsFeature = defineFeature("boot-seeds-test", (r) => {
 const SITE_KEY = "boot-seeds-test:config:site-name";
 const MAINT_KEY = "boot-seeds-test:config:maintenance";
 
-let stack: TestStack;
 const resolver = createConfigResolver();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), bootSeedsFeature],
-    extraContext: ({ registry }) => ({
-      configResolver: resolver,
-      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-    }),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), bootSeedsFeature],
+  extraContext: ({ registry }) => ({
+    configResolver: resolver,
+    configAccessorFactory: createConfigAccessorFactory(registry, resolver),
+  }),
+}));
 
 describe("config-seed boot wiring", () => {
   test("first boot: applyBootSeeds writes one row per seed", async () => {

@@ -9,8 +9,8 @@
 // attempt at failureTime + delay using the same wall clock this test reads,
 // so a >= assertion is flake-free without inflating the wait budget.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, emitEvent } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -113,18 +113,10 @@ const backoffFixtureFeature = defineFeature("backofffixture", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [backoffFixtureFeature],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [backoffFixtureFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(() => {
   exponentialDefaultStarts.length = 0;

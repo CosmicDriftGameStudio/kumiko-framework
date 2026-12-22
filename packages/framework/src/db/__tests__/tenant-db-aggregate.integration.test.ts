@@ -1,9 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { testTenantId } from "../../seeding/seed-users.ts";
 import { defineUnmanagedTable } from "../entity-table-meta.ts";
 import { insertOne } from "../query.ts";
@@ -67,10 +64,9 @@ const seedRows: readonly SeedRow[] = [
 
 const epochMs = (iso: string): number => Temporal.Instant.from(iso).epochMilliseconds;
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   await unsafePushTables(stack.db, { items: itemsTable });
   for (const row of seedRows) {
     await insertOne(stack.db, itemsTable, {
@@ -78,10 +74,6 @@ beforeAll(async () => {
       createdAt: Temporal.Instant.from(row.createdAt),
     });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("TenantDb.aggregate — measures", () => {

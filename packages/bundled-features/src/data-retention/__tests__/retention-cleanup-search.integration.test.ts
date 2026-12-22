@@ -1,6 +1,6 @@
 // A retention hardDelete must drop the row's search document too; the sweep takes the adapter as an argument.
 
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -15,13 +15,10 @@ import {
   deleteRows,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
@@ -40,18 +37,17 @@ const fixtureFeature = defineFeature("retention-search-fixtures", (r) => {
 const writer = createTestUser({ id: 1, roles: ["TenantMember"] });
 const search = createInMemorySearchAdapter();
 
-let stack: TestStack;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createDataRetentionFeature(), fixtureFeature],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createDataRetentionFeature(), fixtureFeature] });
   for (const entity of [tenantRetentionOverrideEntity, docEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
   now = getTemporal().Now.instant();
-});
-afterAll(async () => {
-  await stack.cleanup();
 });
 beforeEach(async () => {
   await resetTestTables(stack.db, ["read_retention_search_docs", eventsTable]);

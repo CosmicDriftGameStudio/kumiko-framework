@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createSeedMigrationContext } from "@cosmicdrift/kumiko-framework/es-ops";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate } from "../seeding.ts";
 import { TemplateResolverHandlers } from "../web/qualified-names.ts";
@@ -12,14 +12,14 @@ const TENANT_EDITABLE = tenantEditableTemplates(["mail", "ai-prompt"], ["seed-co
 
 // Runs findTemplateResources against the table template-resolver really
 // builds, so a query that assumes a column the entity does not have fails here.
-let stack: TestStack;
 
 const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"], tenantId: testTenantId(31) });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE })],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE })],
-  });
   for (const locale of ["en", "de"]) {
     await seedSystemTemplate(stack.db, {
       slug: "seed-context-welcome",
@@ -42,10 +42,6 @@ beforeAll(async () => {
     },
     tenantAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function buildContext() {

@@ -2,7 +2,7 @@
 // mailed to the new address is opened. Plus a QN pin for the user-data-rights constants (the
 // ProfileScreen's danger zone dispatches exactly these strings).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   configureBlindIndexKey,
@@ -19,8 +19,8 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -67,60 +67,56 @@ import {
 
 const emailTransport = createInMemoryTransport();
 const PASSWORD = "correct-horse-1";
-let stack: TestStack;
 
 const systemAdmin = TestUsers.systemAdmin;
 const TENANT: TenantId = "00000000-0000-4000-8000-000000000001" as TenantId; // @cast-boundary test-fixture
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    now: new Date().toISOString(),
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        emailChange: { appUrl: "https://app.example.com/verify-email" },
-        loginLink: { appUrl: "https://app.example.com/login/link" },
-      }),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createUserProfileFeature(),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  now: new Date().toISOString(),
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      loginErrorStatusMap: {
-        [AuthErrors.invalidCredentials]: 401,
-        [AuthErrors.noMembership]: 403,
-        [AuthErrors.invalidLoginLink]: 422,
-      },
-      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
-      sessionExchangeHandlers: {
-        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
-      },
+    createAuthEmailPasswordFeature({
+      emailChange: { appUrl: "https://app.example.com/verify-email" },
+      loginLink: { appUrl: "https://app.example.com/login/link" },
+    }),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createFilesFeature(),
+    createUserDataRightsFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createUserProfileFeature(),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    loginErrorStatusMap: {
+      [AuthErrors.invalidCredentials]: 401,
+      [AuthErrors.noMembership]: 403,
+      [AuthErrors.invalidLoginLink]: 422,
     },
-  });
-  await seedAuthMailTemplates(stack);
-});
+    loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+    sessionExchangeHandlers: {
+      [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+    },
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

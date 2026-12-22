@@ -15,7 +15,7 @@
 // (RETENTION_PRESETS["dsgvo-hgb"].invoice = blockDelete/10y) since no bundled
 // feature ships a real invoice entity.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -37,12 +37,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   ComplianceProfileHandlers,
@@ -129,7 +125,6 @@ const TENANT_A = "00000000-0000-4000-8000-0000000000e1";
 const TENANT_B = "00000000-0000-4000-8000-0000000000e2";
 const FORGET_USER = "cccccccc-cccc-4ccc-8ccc-0000000000e1";
 
-let stack: TestStack;
 const seed = (db: TestStack["db"]) => createForgetSeeders(db, { write: async () => {} });
 
 function tenantAdmin(id: string, tenantId: string) {
@@ -146,23 +141,20 @@ async function fetchInvoice(
   return rows[0] ?? null;
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
-      testInvoiceFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createUserDataRightsFeature(),
+    testInvoiceFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {

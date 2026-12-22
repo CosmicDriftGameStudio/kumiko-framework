@@ -1,13 +1,12 @@
 // Defaults per role over HTTP: only the lead may set them, an unknown role is rejected, a
 // Verwaltung never sees or changes another one, and a new person starts with the default of their role.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -50,28 +49,21 @@ const probe = defineFeature("roles-probe", (r) => {
 
 const DEADLINE = "roles-probe:notify:deadline";
 
-let stack: TestStack;
 let counter = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: createInMemoryTransport(),
-        resolveEmail: async () => null,
-      }),
-      probe,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: createInMemoryTransport(),
+      resolveEmail: async () => null,
+    }),
+    probe,
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, notificationPoliciesTable, tenantMembershipsTable]);

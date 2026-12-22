@@ -1,0 +1,26 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { setupTestStackForSuite } from "../helpers/test-stack-for-suite.ts";
+import type { TestStack } from "../stack/index.ts";
+
+let stackOfFirstBlock: TestStack;
+
+describe("setupTestStackForSuite", () => {
+  const stack = setupTestStackForSuite(() => ({ features: [] }));
+  let answerFromLaterHook: unknown;
+
+  beforeAll(async () => {
+    [answerFromLaterHook] = await asRawClient(stack.db).unsafe("SELECT 1 AS answer");
+    stackOfFirstBlock = stack;
+  });
+
+  test("hooks registered after it reach the started stack", () => {
+    expect(answerFromLaterHook).toEqual({ answer: 1 });
+  });
+});
+
+describe("after the block", () => {
+  test("the stack is cleaned up", async () => {
+    await expect(asRawClient(stackOfFirstBlock.db).unsafe("SELECT 1")).rejects.toThrow();
+  });
+});

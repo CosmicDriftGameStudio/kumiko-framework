@@ -15,15 +15,19 @@
 // stays unrestricted (no `access`) on purpose — every host row this file files
 // is seeded in beforeAll.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { v5 as uuidv5 } from "uuid";
 import { createFoldersFeature } from "../feature.ts";
@@ -85,21 +89,16 @@ async function seedHostRows(
   }
 }
 
-let stack: TestStack;
-
 const admin = createTestUser({ roles: ["TenantAdmin"] });
 const otherTenant = createTestUser({
   roles: ["TenantAdmin"],
   tenantId: "00000000-0000-4000-8000-0000000000aa",
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [foldersFeature, hostFixturesFeature] });
-  await seedHostRows(stack, CREDIT_LABELS, admin.tenantId);
-});
+const stack = setupTestStackForSuite(() => ({ features: [foldersFeature, hostFixturesFeature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedHostRows(stack, CREDIT_LABELS, admin.tenantId);
 });
 
 beforeEach(async () => {
@@ -330,24 +329,20 @@ describe("folders integration — multi-tenant isolation", () => {
 // openToAll lets a user WITHOUT any default folder role file freely (the exact
 // failure that bit money-horse, whose signup users carry "Admin").
 describe("folders integration — openToAll access model", () => {
-  let openStack: TestStack;
   const unprivileged = createTestUser({ roles: ["Viewer"] });
 
-  beforeAll(async () => {
-    openStack = await setupTestStack({
-      features: [
-        createFoldersFeature({
-          parents: ["credit"],
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-        hostFixturesFeature,
-      ],
-    });
-    await seedHostRows(openStack, ["c-1"], unprivileged.tenantId);
-  });
+  const openStack = setupTestStackForSuite(() => ({
+    features: [
+      createFoldersFeature({
+        parents: ["credit"],
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      }),
+      hostFixturesFeature,
+    ],
+  }));
 
-  afterAll(async () => {
-    await openStack.cleanup();
+  beforeAll(async () => {
+    await seedHostRows(openStack, ["c-1"], unprivileged.tenantId);
   });
 
   test("a non-folder-role user can create, set, list and clear", async () => {

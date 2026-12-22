@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -17,25 +20,20 @@ import { TierEngineHandlers, TierEngineQueries } from "../web/constants.ts";
 // It also guarantees that the list test sees exactly 1 row because no other
 // test activity runs in its tenant.
 
-let stack: TestStack;
 let resolver: ConfigResolver;
 
 const configFeature = createConfigFeature();
 const tenantFeature = createTenantFeature();
 const testEncryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [configFeature, tenantFeature, createTierEngineFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 // Per-test admin-user factory — fresh tenant per scenario.
