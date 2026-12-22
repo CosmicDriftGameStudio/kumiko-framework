@@ -8,10 +8,10 @@ import {
   createIndexIfNotExists,
   executeDdlStatement,
 } from "./queries/ddl.ts";
-import { renderTableDdl } from "./render-ddl.ts";
+import { renderTableDdl, renderTablesDdl } from "./render-ddl.ts";
 import type { RowLevelSecurityMode } from "./render-rls-ddl.ts";
 import { rowLevelSecurityModeOf } from "./row-level-security-connection.ts";
-import { tableExists } from "./schema-inspection.ts";
+import { relationNamesInPublicSchema, tableExists } from "./schema-inspection.ts";
 import { buildEntityTable, toTableName } from "./table-builder.ts";
 import { asEntityTableMeta } from "./table-introspection.ts";
 
@@ -130,6 +130,21 @@ export async function unsafePushTables(
     }
     if (rowLevelSecurity === "on") await applyTableRowLevelSecurity(db, meta);
   }
+}
+
+// One round trip for all missing tables. Only for a database without a parallel pusher: the lock
+// and the policy shape check of applyTableRowLevelSecurity are skipped.
+export async function unsafeCreateMissingTables(
+  db: DbConnection,
+  metas: readonly EntityTableMeta[],
+  options: { readonly rowLevelSecurity?: RowLevelSecurityMode } = {},
+): Promise<void> {
+  const rowLevelSecurity = options.rowLevelSecurity ?? rowLevelSecurityModeOf(db);
+  const existing = await relationNamesInPublicSchema(db);
+  const missing = metas.filter((meta) => !existing.has(meta.tableName));
+  // skip: nothing to create
+  if (missing.length === 0) return;
+  await executeDdlStatement(db, renderTablesDdl(missing, { rowLevelSecurity }).join("\n"));
 }
 
 // Idempotent bootstrap for a framework meta-table that several boot paths create.
