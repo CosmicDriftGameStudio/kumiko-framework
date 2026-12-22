@@ -15,6 +15,7 @@ import {
 import { assertSessionCallbacksPaired } from "./auth-routes.ts";
 import { csrfMiddleware } from "./csrf-middleware.ts";
 import type { JwtHelper } from "./jwt.ts";
+import { isMcpRouteMounted } from "./mcp-route.ts";
 import { observabilityMiddleware } from "./observability-middleware.ts";
 import {
   assertOriginGuardConfig,
@@ -310,6 +311,7 @@ function buildJwtGuard(
     ...(options.auth?.tokenVerifier ? { tokenVerifier: options.auth.tokenVerifier } : {}),
     ...(tenantLifecycleResolver ? { resolveTenantLifecycleStatus: tenantLifecycleResolver } : {}),
     ...(options.anonymousAccess ? { anonymousAccess: options.anonymousAccess } : {}),
+    mcpRouteMounted: isMcpRouteMounted(options.registry),
     ...(normalizedForeignCookieOrigins
       ? { foreignCookieOrigins: normalizedForeignCookieOrigins }
       : {}),
