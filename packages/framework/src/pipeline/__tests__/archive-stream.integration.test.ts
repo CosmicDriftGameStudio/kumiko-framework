@@ -6,12 +6,7 @@
 // streams never pay for extra metadata writes.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -178,7 +173,6 @@ beforeAll(async () => {
       },
     },
   });
-  await unsafeCreateEntityTable(stack.db, itemEntity, "arch-item");
 });
 
 afterAll(async () => {

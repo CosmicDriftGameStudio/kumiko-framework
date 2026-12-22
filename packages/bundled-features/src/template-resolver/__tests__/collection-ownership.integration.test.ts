@@ -27,11 +27,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { templateResourceEntity } from "../table.ts";
 import {
@@ -97,8 +93,6 @@ const signature = (title: string, content: string) => ({
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
   db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-  await unsafeCreateEntityTable(db, userContentEntryEntity);
 });
 
 afterAll(async () => {

@@ -9,12 +9,7 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   authMailRendererFeatures,
@@ -23,10 +18,7 @@ import {
 import { createEmailChannel } from "../../channel-email/email-channel.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -96,8 +88,6 @@ beforeAll(async () => {
     extraContext: (deps) =>
       createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
   });
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   await seedAuthMailTemplates(stack);
 });
 

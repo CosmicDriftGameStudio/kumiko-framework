@@ -4,24 +4,17 @@ import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as jose from "jose";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
@@ -127,10 +120,6 @@ beforeAll(async () => {
     // x-forwarded-for at all.
     trustedProxyHops: 1,
   });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 
   // Prime request-helper's per-user sid cache for systemAdmin (the seed
   // actor every test's seedUser() call authenticates as) here, once,

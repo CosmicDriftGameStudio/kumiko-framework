@@ -8,11 +8,9 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createJobsFeature } from "../feature.ts";
-import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
 import { JobErrors, JobHandlers, JobQueries } from "../web/constants.ts";
 
 let stack: TestStack;
@@ -39,7 +37,6 @@ beforeAll(async () => {
       queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-catalog-test"),
     },
   });
-  await unsafePushTables(stack.db, { jobRunsTable, jobRunLogsTable });
 });
 
 afterAll(async () => {

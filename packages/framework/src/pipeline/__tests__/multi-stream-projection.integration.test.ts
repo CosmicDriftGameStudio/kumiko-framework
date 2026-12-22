@@ -7,12 +7,7 @@
 // per MSP consumer, dead-letters on repeated handler failures.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -156,8 +151,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [mspFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, shipmentEntity, "msp-shipment");
-  await unsafeCreateEntityTable(stack.db, refundEntity, "msp-refund");
 });
 
 afterAll(async () => {

@@ -23,12 +23,10 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { capCounterEntity } from "../entity.ts";
 import { createStockCapGuard } from "../stock-cap-guard.ts";
@@ -305,7 +303,6 @@ describe("withStockCap resolves the tier limit through ctx.config", () => {
       },
     });
     await unsafeCreateEntityTable(configStack.db, capCounterEntity, "cap-counter");
-    await unsafePushTables(configStack.db, { configValuesTable });
   });
 
   afterAll(async () => {

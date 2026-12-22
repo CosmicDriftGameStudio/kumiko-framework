@@ -15,23 +15,14 @@ import {
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createLateBoundHolder, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import {
   AUTH_SELF_REGISTRATION_FEATURE,
@@ -84,16 +75,6 @@ beforeAll(async () => {
     },
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  // globalFeatureStateTable is auto-provisioned by setupTestStack — no
-  // manual push needed (that used to mask a missing r.storeTable()
-  // registration entirely).
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedAuthMailTemplates(stack);
 
   runtime = new GlobalFeatureToggleRuntime(stack.db, stack.registry);
@@ -212,13 +193,6 @@ describe("auth-self-registration toggle — companion feature NOT composed", () 
       },
     });
 
-    await unsafeCreateEntityTable(bareStack.db, userEntity);
-    await unsafeCreateEntityTable(bareStack.db, tenantEntity);
-    await unsafePushTables(bareStack.db, {
-      configValuesTable,
-      tenantMembershipsTable,
-      notificationPreferencesTable,
-    });
     await seedAuthMailTemplates(bareStack);
 
     bareRuntime = new GlobalFeatureToggleRuntime(bareStack.db, bareStack.registry);

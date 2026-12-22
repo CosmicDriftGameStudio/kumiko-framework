@@ -13,11 +13,7 @@ import {
   reindexTenantsSearch,
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
 const noteEntity = createEntity({
@@ -56,8 +52,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [noteFeature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, platformNoteEntity, "platformNote");
   const executor = createEventStoreExecutor(noteTable, noteEntity, { entityName: "note" });
   const tenantDb = createTenantDb({
     db: stack.db,

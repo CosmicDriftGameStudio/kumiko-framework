@@ -5,11 +5,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { defineFeature } from "../../engine/define-feature.ts";
 import {
   createEntity,
@@ -50,7 +46,6 @@ describe("list() gates companion columns by the declared field's read access", (
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [companionOffersFeature] });
-    await unsafeCreateEntityTable(stack.db, offerEntity);
   });
 
   afterAll(async () => {

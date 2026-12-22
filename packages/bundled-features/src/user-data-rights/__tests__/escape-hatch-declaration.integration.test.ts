@@ -29,13 +29,10 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
@@ -60,8 +57,6 @@ function baseFeatures(): NonNullable<Parameters<typeof setupTestStack>[0]["featu
 }
 
 async function bootBaseTables(stack: TestStack): Promise<void> {
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 }
 

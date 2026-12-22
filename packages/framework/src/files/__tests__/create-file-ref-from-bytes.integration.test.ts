@@ -3,11 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { entityEventName } from "../../db/index.ts";
 import { selectMany } from "../../db/query.ts";
@@ -241,7 +237,6 @@ beforeAll(async () => {
     files: { storageProvider: provider },
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, reportEntity);
 });
 
 afterAll(async () => {

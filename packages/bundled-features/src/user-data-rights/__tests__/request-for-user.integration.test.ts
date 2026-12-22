@@ -13,35 +13,22 @@ import {
   testUserId,
 } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { DELETION_REQUESTED_FOR_USER_EVENT_QN } from "../events.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import type { SendDeletionRequestedEmailFn } from "../handlers/request-deletion.write.ts";
 import type { SendExportReadyEmailFn } from "../run-export-jobs.ts";
-import { exportDownloadTokenEntity } from "../schema/download-token.ts";
-import { EXPORT_JOB_STATUS, exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
 
 const TENANT_A = testTenantId(1);
@@ -96,12 +83,6 @@ beforeAll(async () => {
     }),
     jobs: { consumerLane: "worker" },
   });
-  await unsafePushTables(stack.db, { configValuesTable });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 afterAll(async () => {

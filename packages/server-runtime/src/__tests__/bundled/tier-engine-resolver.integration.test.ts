@@ -19,15 +19,9 @@ import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import {
   createTierEngineFeature,
   TierAssignmentSources,
-  tierAssignmentEntity,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
-import {
-  asRawClient,
-  buildEntityTable,
-  selectMany,
-  withEsMaintenance,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, selectMany, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   findTierResolverUsage,
@@ -70,8 +64,6 @@ const featProFeature = defineFeature("feat-pro", (r) => {
   });
 });
 
-const tierAssignmentTable = buildEntityTable(tierAssignmentEntity);
-
 const features = composeFeatures(
   [createTierEngineFeature({ tierMap: TEST_TIER_MAP }), featProFeature],
   { includeBundled: true },
@@ -109,7 +101,6 @@ beforeAll(async () => {
     tenants: tenantTable,
     tenant_memberships: tenantMembershipsTable,
     tenant_secrets: tenantSecretsTable,
-    tier_assignments: tierAssignmentTable,
   });
 });
 

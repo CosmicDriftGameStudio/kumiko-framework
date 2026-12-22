@@ -3,11 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -383,7 +379,6 @@ const otherAdmin = createTestUser({ id: 2, tenantId: testTenantId(9502), roles: 
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
 });
 
 afterAll(async () => {

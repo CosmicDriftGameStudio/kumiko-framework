@@ -25,18 +25,10 @@ import {
   resetPiiSubjectKmsForTests,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { ImapFlow } from "imapflow";
 import { createTransport } from "nodemailer";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
@@ -47,16 +39,8 @@ import {
   InboundMailFoundationQueries,
   type InboundMailProviderPlugin,
   inboundCredentialSecretKey,
-  ingestFailureEntity,
-  quarantineEntity,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../../inbound-mail-foundation/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { imapInboundMailPlugin } from "../feature.ts";
@@ -164,12 +148,6 @@ beforeAll(async () => {
   });
   db = stack.db;
   secrets = createSecretsContext({ db, masterKeyProvider: providerRef, registry: stack.registry });
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, syncCursorEntity);
-  await unsafeCreateEntityTable(db, seenMessageEntity);
-  await unsafeCreateEntityTable(db, quarantineEntity);
-  await unsafeCreateEntityTable(db, ingestFailureEntity);
-  await unsafePushTables(db, { tenant_secrets: tenantSecretsTable });
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

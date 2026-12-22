@@ -11,23 +11,12 @@ import {
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/feature.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createMailTransportSmtpFeature } from "../feature.ts";
 
 const PROVIDER_FIELD = "mail-foundation-provider";
@@ -85,8 +74,6 @@ beforeAll(async () => {
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenant_secrets: tenantSecretsTable });
 
   const generated = buildConfigFeatureSchema(stack.registry).screens.find(
     (screen) => screen.id === "mail-foundation-tenant",

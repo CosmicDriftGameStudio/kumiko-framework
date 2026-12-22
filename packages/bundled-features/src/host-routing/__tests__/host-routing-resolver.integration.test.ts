@@ -11,7 +11,6 @@ import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
@@ -21,21 +20,15 @@ import {
 } from "../../auth-foundation/index.ts";
 import { createBrandingFeature } from "../../branding/index.ts";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
 } from "../../config/index.ts";
-import { createManagedPagesFeature, pageEntity } from "../../managed-pages/index.ts";
+import { createManagedPagesFeature } from "../../managed-pages/index.ts";
 import { seedPage } from "../../managed-pages/seeding.ts";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "../../tenant/index.ts";
+import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { createHostDispatch } from "../dispatch.ts";
 import { createHostRoutingFeature } from "../feature.ts";
 import type { HostRoutingOptions, HostTenantResolver } from "../options.ts";
@@ -141,14 +134,7 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenantProfileTable,
-  });
+  await unsafePushTables(stack.db, { tenantProfileTable });
   for (const tenant of [ACME, GLOBEX, DISABLED]) await seedTenant(stack.db, tenant);
   for (const tenant of [ACME, GLOBEX]) {
     await seedPage(stack.db, {

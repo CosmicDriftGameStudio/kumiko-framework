@@ -5,12 +5,7 @@
 // grant — r.systemScope() or a declared escapeHatch on the handler.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import type { ProjectionTable } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
@@ -231,7 +226,6 @@ beforeAll(async () => {
     systemHooks: [],
     extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchEvents) },
   });
-  await unsafeCreateEntityTable(stack.db, widgetEntity, "qp-widget");
 });
 
 afterAll(async () => {

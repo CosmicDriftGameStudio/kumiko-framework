@@ -8,14 +8,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 const PLAN_NAME = "platform:config:plan-name";
@@ -46,7 +41,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  await unsafePushTables(stack.db, { configValuesTable });
 
   await stack.http.writeOk(
     ConfigHandlers.set,

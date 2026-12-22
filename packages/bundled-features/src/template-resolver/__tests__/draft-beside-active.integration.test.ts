@@ -12,11 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
@@ -157,7 +153,6 @@ beforeAll(async () => {
       mailer,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

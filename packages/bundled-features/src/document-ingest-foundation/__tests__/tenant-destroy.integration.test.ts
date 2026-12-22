@@ -20,20 +20,14 @@ import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/e
 import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
@@ -67,11 +61,6 @@ beforeAll(async () => {
     ],
   });
   db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(db, documentExtractEntity);
 });
 
 afterAll(async () => {

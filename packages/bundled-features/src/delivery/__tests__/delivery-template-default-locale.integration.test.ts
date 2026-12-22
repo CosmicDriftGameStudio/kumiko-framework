@@ -9,19 +9,12 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryTestContext } from "../testing.ts";
@@ -80,12 +73,6 @@ beforeAll(async () => {
       return ctx;
     },
   });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

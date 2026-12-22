@@ -29,11 +29,7 @@ import {
   createEnvMasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../feature.ts";
 import { reencryptJob } from "../handlers/reencrypt.job.ts";
 import { createConfigResolver } from "../resolver.ts";
@@ -174,7 +170,6 @@ beforeAll(async () => {
     masterKeyProvider: mutableProvider,
     extraContext: { configResolver: resolver, configEncryption: cipher },
   });
-  await unsafePushTables(stack.db, { configValuesTable });
   await seedV1Row();
   await seedGarbageRow();
 });

@@ -15,15 +15,8 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { folderAssignmentEntity, folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
@@ -38,7 +31,6 @@ import {
 import { createUserFeature } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { softDeleteUserViaEventStore } from "../../user/testing.ts";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
 import { accountTable, scheduleTable, transactionTable } from "../executor.ts";
 import { createLedgerFeature } from "../feature.ts";
 import {
@@ -78,12 +70,6 @@ beforeAll(async () => {
     ],
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
 });
 
 afterAll(async () => {

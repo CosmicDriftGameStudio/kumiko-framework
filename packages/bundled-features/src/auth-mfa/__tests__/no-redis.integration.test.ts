@@ -20,11 +20,7 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -35,7 +31,6 @@ import { createAuthMfaFeature } from "../feature.ts";
 import { signMfaChallengeToken } from "../mfa-challenge-token.ts";
 import { signMfaSetupToken } from "../mfa-setup-token.ts";
 import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { generateTotpSecret } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
@@ -76,9 +71,6 @@ beforeAll(async () => {
       redis: undefined,
     }),
   });
-
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
 });
 
 afterAll(async () => {

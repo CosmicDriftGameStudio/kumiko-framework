@@ -7,12 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../../../user/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createUserFeature, USER_STATUS, userTable } from "../../../../user/index.ts";
 import { selectUsersDueForForgetCleanup } from "../forget-cleanup.ts";
 
 let stack: TestStack;
@@ -21,7 +17,6 @@ const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createUserFeature()] });
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

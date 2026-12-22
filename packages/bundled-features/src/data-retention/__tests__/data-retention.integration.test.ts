@@ -6,12 +6,8 @@
 // validation or entity-definition failures early.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createDataRetentionFeature } from "../feature.ts";
 
 let stack: TestStack;
 
@@ -19,7 +15,6 @@ const feature = createDataRetentionFeature();
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
 });
 
 afterAll(async () => {

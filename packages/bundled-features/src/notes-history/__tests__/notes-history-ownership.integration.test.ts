@@ -35,7 +35,7 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createNoteEntryEntity, noteEntryEntity, noteMentionEntity } from "../entity.ts";
+import { createNoteEntryEntity } from "../entity.ts";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -129,8 +129,6 @@ beforeAll(async () => {
     ],
   });
   await unsafeCreateEntityTable(scopedStack.db, createNoteEntryEntity(teamOwnership, ["project"]));
-  await unsafeCreateEntityTable(scopedStack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(scopedStack.db, projectEntity);
   await asRawClient(scopedStack.db).unsafe(
     `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
   );
@@ -143,9 +141,6 @@ beforeAll(async () => {
   defaultStack = await setupTestStack({
     features: [createNotesHistoryFeature({ parents: ["project"] }), projectFixtureFeature],
   });
-  await unsafeCreateEntityTable(defaultStack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(defaultStack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(defaultStack.db, projectEntity);
   await insertProjects(defaultStack, userA.tenantId, [PROJ_1]);
 });
 
@@ -293,8 +288,6 @@ describe("unqualified where-rule fails closed, not open", () => {
       unqualifiedStack.db,
       createNoteEntryEntity(unqualifiedOwnership, ["project"]),
     );
-    await unsafeCreateEntityTable(unqualifiedStack.db, noteMentionEntity);
-    await unsafeCreateEntityTable(unqualifiedStack.db, projectEntity);
     await asRawClient(unqualifiedStack.db).unsafe(
       `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
     );

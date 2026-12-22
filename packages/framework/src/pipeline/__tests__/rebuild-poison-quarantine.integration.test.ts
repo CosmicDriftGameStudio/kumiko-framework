@@ -18,7 +18,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import {
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
@@ -153,12 +152,8 @@ const executor = createEventStoreExecutor(itemTable, itemEntity, { entityName: "
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity, "poison-item");
   await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, {
-    poisonCounter: counterTable,
-    poisonMspCounter: mspCounterTable,
-  });
+  await unsafePushTables(stack.db, { poisonCounter: counterTable });
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 

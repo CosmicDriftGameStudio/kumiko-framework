@@ -8,20 +8,13 @@ import {
   expectErrorIncludes,
   rolesOf,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessor, createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers, ConfigQueries } from "../../config/web/constants.ts";
 import { createTenantFeature } from "../feature.ts";
 import { tenantInvitationEntity } from "../invitation-table.ts";
 import { tenantMembershipEntity } from "../membership-table.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 // --- Setup ---
@@ -46,9 +39,6 @@ beforeAll(async () => {
     extraContext: { configResolver: resolver, configEncryption: encryption },
   });
   db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, { configValuesTable });
 });
 
 afterAll(async () => {

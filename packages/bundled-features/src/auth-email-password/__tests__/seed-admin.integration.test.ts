@@ -15,21 +15,15 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, type StoredEvent } from "@cosmicdrift/kumiko-framework/event-store";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { verifyPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedAdmin } from "../testing.ts";
 
 let stack: TestStack;
@@ -43,9 +37,6 @@ beforeAll(async () => {
     features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
     extraContext: { configResolver: resolver },
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {

@@ -7,11 +7,7 @@
 // Bun.SQL-only setup via setupTestStack.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createEntity,
   createTextField,
@@ -41,7 +37,6 @@ describe("entity list limit/offset validation", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [widgetFeature] });
-    await unsafeCreateEntityTable(stack.db, widgetEntity);
   });
 
   afterAll(() => stack.cleanup());

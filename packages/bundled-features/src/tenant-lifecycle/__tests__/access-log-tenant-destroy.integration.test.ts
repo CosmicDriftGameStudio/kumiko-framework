@@ -5,17 +5,10 @@ import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
@@ -40,7 +33,6 @@ beforeAll(async () => {
     ],
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
 });
 
 afterAll(async () => {

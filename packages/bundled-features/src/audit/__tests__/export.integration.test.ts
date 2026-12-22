@@ -17,21 +17,12 @@ import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { parseCsv } from "@cosmicdrift/kumiko-framework/utils";
 import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { accessLogTable } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
@@ -86,10 +77,6 @@ beforeAll(async () => {
       createAuditFeature({ exportMaxRows: EXPORT_LIMIT }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-  await unsafePushTables(stack.db, { tenantMembershipsTable });
 });
 
 afterAll(async () => {

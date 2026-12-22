@@ -2,19 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverApi } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate, seedTextBlock } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../web/constants.ts";
 
 let stack: TestStack;
@@ -25,7 +17,6 @@ const feature = createTemplateResolverFeature();
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

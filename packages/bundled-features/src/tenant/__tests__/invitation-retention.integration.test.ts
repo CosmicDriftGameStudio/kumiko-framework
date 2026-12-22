@@ -14,7 +14,6 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
@@ -27,20 +26,17 @@ import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   createDataRetentionFeature,
   tenantRetentionOverrideEntity,
 } from "../../data-retention/feature.ts";
 import { runRetentionCleanup } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { createTenantFeature } from "../feature.ts";
 import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
-import { tenantMembershipsTable } from "../membership-table.ts";
 import { tenantEntity, tenantTable } from "../schema/tenant.ts";
 import { seedTenant } from "../seeding.ts";
 
@@ -91,11 +87,6 @@ beforeAll(async () => {
   ]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedAuthMailTemplates(stack);
 });
 

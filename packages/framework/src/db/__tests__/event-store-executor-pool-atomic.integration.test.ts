@@ -2,12 +2,7 @@
 // custom projection commit or roll back together, and concurrent writers never tear a stream.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createBarrier } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
@@ -76,7 +71,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [poolAtomicFeature], dbPoolMax: 10 });
-  await unsafeCreateEntityTable(stack.db, ledgerEntity, "ledger");
 });
 
 afterAll(async () => {

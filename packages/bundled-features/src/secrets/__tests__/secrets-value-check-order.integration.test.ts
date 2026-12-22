@@ -15,15 +15,10 @@ import {
   runInRowLevelSecurityScope,
   tenantRowLevelSecurityScope,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createSecretsFeature } from "../feature.ts";
 import { createSecretsContext } from "../secrets-context.ts";
-import { tenantSecretsTable } from "../table.ts";
 import { isInvalidSecretValueError } from "../write-gate.ts";
 
 const INVALID_VALUE = "not-a-url";
@@ -59,7 +54,6 @@ beforeAll(async () => {
       return { secrets: programmaticSecrets };
     },
   });
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
 });
 
 afterAll(async () => {

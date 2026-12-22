@@ -15,29 +15,16 @@ import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliverySendJob, deliverySendJob } from "../jobs.ts";
 import type { NotificationLinkFor } from "../notification-link.ts";
-import {
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
@@ -193,14 +180,6 @@ beforeAll(async () => {
       service = scopedForTest(ctx.deliveryService);
       return ctx;
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
   });
 });
 

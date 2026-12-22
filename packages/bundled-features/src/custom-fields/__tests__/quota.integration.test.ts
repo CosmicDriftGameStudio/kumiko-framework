@@ -16,14 +16,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -76,9 +70,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [customFieldsFeature, propertyFeature] });
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
-  await unsafeCreateEntityTable(stack.db, buildingEntity);
 });
 
 afterAll(async () => {

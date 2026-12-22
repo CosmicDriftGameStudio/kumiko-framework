@@ -13,12 +13,8 @@ import {
   resetEventStore,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -52,7 +48,6 @@ beforeAll(async () => {
     ],
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
 });
 
 afterAll(async () => {

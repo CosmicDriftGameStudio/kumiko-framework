@@ -39,11 +39,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/index.ts";
@@ -211,7 +207,6 @@ beforeAll(async () => {
     ],
     files: { storageProvider: createInMemoryFileProvider() },
   });
-  await unsafeCreateEntityTable(stack.db, gadgetEntity);
 });
 
 afterAll(async () => {

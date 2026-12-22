@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -190,9 +186,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, invoiceEntity);
-  await unsafeCreateEntityTable(stack.db, orderEntity);
-  await unsafeCreateEntityTable(stack.db, ticketEntity);
 });
 
 afterAll(async () => {

@@ -1,18 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { BRANDING_QN, createBrandingFeature } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createManagedPagesFeature } from "../feature.ts";
 import { seedPage } from "../seeding.ts";
-import { pageEntity } from "../table.ts";
 
 const TENANT = "55555555-5555-4555-8555-555555555555";
 
@@ -37,8 +30,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
   await seedPage(stack.db, {
     tenantId: TENANT,
     slug: "about",

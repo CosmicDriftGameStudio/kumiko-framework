@@ -25,7 +25,6 @@ import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const admin = createTestUser({ id: 801, roles: ["SystemAdmin"], tenantId: testTenantId(801) });
@@ -66,7 +65,6 @@ describe("template-resolver :: send-test-status with an email channel", () => {
     });
     await unsafeCreateEntityTable(stack.db, userEntity);
     await unsafeCreateEntityTable(stack.db, tenantEntity);
-    await unsafeCreateEntityTable(stack.db, templateResourceEntity);
     await unsafePushTables(stack.db, {
       configValuesTable,
       tenantMembershipsTable,

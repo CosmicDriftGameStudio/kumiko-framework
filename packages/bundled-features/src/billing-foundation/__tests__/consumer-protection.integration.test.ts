@@ -14,25 +14,16 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
 import { createTemplateResolverApi } from "../../template-resolver/api.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../../template-resolver/table.ts";
+import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { paymentAggregateId, subscriptionAggregateId } from "../aggregate-id.ts";
@@ -194,10 +185,6 @@ beforeAll(async () => {
       templateResolver: createTemplateResolverApi(deps.db, deps.registry),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, notificationPreferenceEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

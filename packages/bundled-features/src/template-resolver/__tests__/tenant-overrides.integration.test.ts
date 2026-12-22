@@ -1,20 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { TenantHandlers } from "../../tenant/index.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -50,9 +43,6 @@ beforeAll(async () => {
       createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   for (const index of [1, 2, 3, 4]) {
     await seedTenant(stack.db, { id: testTenantId(index), key: `ovr-${index}`, name: `T${index}` });
   }

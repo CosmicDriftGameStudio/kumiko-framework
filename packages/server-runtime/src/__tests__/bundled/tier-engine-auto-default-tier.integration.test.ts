@@ -58,7 +58,6 @@ beforeAll(async () => {
     users: userTable,
     tenants: tenantTable,
     tenant_memberships: tenantMembershipsTable,
-    tier_assignments: tierAssignmentTable,
   });
 });
 

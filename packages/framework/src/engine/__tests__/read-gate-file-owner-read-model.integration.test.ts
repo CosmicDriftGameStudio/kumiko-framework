@@ -7,11 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createFilesFeature } from "../../files/feature.ts";
@@ -114,9 +110,6 @@ beforeAll(async () => {
     features: [createFilesFeature(), feature],
     files: { storageProvider: createLocalProvider(storagePath) },
   });
-  await unsafeCreateEntityTable(stack.db, readableOwnerEntity, "readable-owner");
-  await unsafeCreateEntityTable(stack.db, ruleLessOwnerEntity, "rule-less-owner");
-  await unsafeCreateEntityTable(stack.db, documentEntity, "document");
   await seedRows(
     stack.db,
     readableOwnerTable,

@@ -519,7 +519,6 @@ describe("jobs:query:details decrypts log messages and error end-to-end", () => 
         queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-detail-pii-test"),
       },
     });
-    await unsafePushTables(detailStack.db, { jobRunsTable, jobRunLogsTable, tenantJobRunsTable });
     detailLogger = createJobRunLogger({ db: detailStack.db, registry: detailStack.registry });
   });
 
@@ -707,7 +706,6 @@ describe("jobs:write:retry decrypts payload before dispatch", () => {
         queueNamePrefix: testRunQueueNamePrefix("kumiko-jobs-retry-pii-test"),
       },
     });
-    await unsafePushTables(retryStack.db, { jobRunsTable, jobRunLogsTable, tenantJobRunsTable });
     retryLogger = createJobRunLogger({ db: retryStack.db, registry: retryStack.registry });
   });
 

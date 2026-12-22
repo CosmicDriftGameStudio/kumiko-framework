@@ -3,25 +3,16 @@ import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-
 import { AccessDeniedError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   createTierEngineFeature,
   TierEngineHandlers,
-  tierAssignmentEntity,
   tierAssignmentTable,
 } from "../../tier-engine/index.ts";
 import { createCapOverviewFeature } from "../feature.ts";
@@ -71,9 +62,6 @@ beforeAll(async () => {
       createCapOverviewFeature({ caps: [unfilteredAssignmentCountCap, unsafeRawProbeCap] }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 
   for (const [tenantId, ownerId] of [

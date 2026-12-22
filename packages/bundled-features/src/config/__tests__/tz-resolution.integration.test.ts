@@ -7,15 +7,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { access, createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 
 const tenantFeature = defineFeature("tenant", (r) => {
   r.requires({ features: ["config"] });
@@ -72,7 +67,6 @@ describe("buildHandlerContext ctx.tz resolution", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(stack.db, { configValuesTable });
   });
 
   afterAll(async () => {

@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -104,9 +100,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, parentEntity, "rb-parent");
-  await unsafeCreateEntityTable(stack.db, cascadeChildEntity, "rb-cascade-child");
-  await unsafeCreateEntityTable(stack.db, setNullChildEntity, "rb-setnull-child");
 });
 
 afterAll(async () => {

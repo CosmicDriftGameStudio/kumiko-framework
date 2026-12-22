@@ -5,11 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -68,8 +64,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [peopleFeature, ticketFeature] });
-  await unsafeCreateEntityTable(stack.db, personEntity, "person");
-  await unsafeCreateEntityTable(stack.db, ticketEntity, "ticket");
   await seedRows(
     stack.db,
     personTable,

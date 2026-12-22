@@ -1,14 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   BRANDING_QN,
   BRANDING_TOKENS_QUERY_QN,
@@ -36,7 +31,6 @@ describe("branding :: standalone (no managed-pages)", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(stack.db, { configValuesTable });
   });
 
   afterAll(async () => {
@@ -105,7 +99,6 @@ describe("branding :: custom CSS gate", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(cssStack.db, { configValuesTable });
   });
 
   afterAll(async () => {

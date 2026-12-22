@@ -19,7 +19,6 @@ import { createTenantFeature, tenantEntity, tenantMembershipsTable } from "../..
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../feature.ts";
-import { userEntity } from "../schema/user.ts";
 import { UserHandlers, UserQueries } from "../web/constants.ts";
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -45,7 +44,6 @@ describe("user:list without the tenant feature", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [createUserFeature()] });
-    await unsafeCreateEntityTable(stack.db, userEntity);
   });
 
   afterAll(async () => {
@@ -86,7 +84,6 @@ describe("user:list with the tenant feature", () => {
     stack = await setupTestStack({
       features: [createUserFeature(), createConfigFeature(), createTenantFeature()],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
   });
 
   afterAll(async () => {
@@ -119,7 +116,6 @@ describe("user:list tenants column under an active PII KMS", () => {
     stack = await setupTestStack({
       features: [createUserFeature(), createConfigFeature(), createTenantFeature()],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
     await unsafeCreateEntityTable(stack.db, tenantEntity);
     await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
     configurePiiSubjectKms(new InMemoryKmsAdapter());

@@ -3,11 +3,7 @@ import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createMetricsFeature } from "../feature.ts";
 import { defineMetric, type MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -97,9 +93,6 @@ beforeAll(async () => {
       }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, teamEntity, "team");
-  await unsafeCreateEntityTable(stack.db, vaultTeamEntity, "vaultTeam");
-  await unsafeCreateEntityTable(stack.db, ticketEntity, "ticket");
   await seedRows(
     stack.db,
     teamTable,

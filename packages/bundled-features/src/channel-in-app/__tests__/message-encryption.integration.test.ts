@@ -10,18 +10,12 @@ import {
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTenantDb, resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createChannelInAppFeature } from "../feature.ts";
 import { inAppChannel } from "../in-app-channel.ts";
 import { deleteExpiredInAppMessages } from "../retention.job.ts";
@@ -55,11 +49,6 @@ beforeAll(async () => {
     ],
   });
   db = createTenantDb({ db: stack.db, tenantId: reader.tenantId });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-  });
 });
 
 afterAll(async () => {

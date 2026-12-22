@@ -16,18 +16,10 @@ import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { ImapFlow } from "imapflow";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
@@ -37,18 +29,10 @@ import {
   InboundMailFoundationHandlers,
   InboundMailLastErrors,
   inboundCredentialSecretKey,
-  ingestFailureEntity,
   mailAccountsProjectionTable,
-  quarantineEntity,
   quarantineTable,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../../inbound-mail-foundation/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
@@ -99,12 +83,6 @@ beforeAll(async () => {
     }),
   });
   secrets = createSecretsContext({ db: stack.db, masterKeyProvider, registry: stack.registry });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, syncCursorEntity);
-  await unsafeCreateEntityTable(stack.db, seenMessageEntity);
-  await unsafeCreateEntityTable(stack.db, quarantineEntity);
-  await unsafeCreateEntityTable(stack.db, ingestFailureEntity);
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

@@ -12,13 +12,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { folderAssignmentEntity, folderEntity } from "../entity.ts";
 import { createFoldersFeature } from "../feature.ts";
 import { FoldersHandlers, FoldersQueries } from "../web/constants.ts";
 
@@ -77,9 +72,6 @@ beforeAll(async () => {
       hostFixturesFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
   await stack.http.writeOk(
     "folders-ow-test-fixtures:write:project:seed",
     { id: owner.id, name: "own" },

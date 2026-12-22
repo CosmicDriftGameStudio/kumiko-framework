@@ -26,11 +26,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type {
   DerivativeRendererPlugin,
   VariantSpec,
@@ -166,8 +162,6 @@ beforeAll(async () => {
     ],
     files: { storageProvider: countingProvider },
   });
-  await unsafeCreateEntityTable(stack.db, widgetEntity, "widget");
-  await unsafeCreateEntityTable(stack.db, noPredicateEntity, "nopredicate");
   const createRecord = async (entityName: string): Promise<string> =>
     (
       await stack.http.writeOk<{ id: string }>(

@@ -6,11 +6,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -148,8 +144,6 @@ beforeAll(async () => {
     features: [signalFeature],
     anonymousAccess: { defaultTenantId: TENANT_ID },
   });
-  await unsafeCreateEntityTable(stack.db, ledgerEntity);
-  await unsafeCreateEntityTable(stack.db, bannerEntity);
 });
 
 afterAll(() => stack.cleanup());

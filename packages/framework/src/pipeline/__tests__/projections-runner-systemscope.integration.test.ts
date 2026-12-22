@@ -2,12 +2,7 @@
 // r.systemScope() feature — the tenant-mode path is covered by domain-events-projections.integration.test.ts.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   integer as pgInteger,
   table as pgTable,
@@ -71,7 +66,6 @@ const systemAdmin = TestUsers.systemAdmin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [sysProjFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, sysItemEntity, "sysproj-item");
 });
 
 afterAll(async () => {

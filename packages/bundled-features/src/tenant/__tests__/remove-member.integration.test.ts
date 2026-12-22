@@ -8,28 +8,18 @@ import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import {
-  createSessionsFeature,
-  userSessionEntity,
-  userSessionTable,
-} from "../../sessions/index.ts";
+import { createSessionsFeature, userSessionTable } from "../../sessions/index.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
+import { tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
@@ -53,12 +43,6 @@ beforeAll(async () => {
       createSessionsFeature(),
     ],
   });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {

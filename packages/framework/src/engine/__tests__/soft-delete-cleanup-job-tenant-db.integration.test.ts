@@ -2,11 +2,7 @@
 // tenant-filtered TenantDb: a run purges only its own tenant's expired rows.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -71,8 +67,6 @@ beforeAll(async () => {
       getActiveTenantIds: async () => [TestUsers.admin.tenantId],
     },
   });
-  await unsafeCreateEntityTable(stack.db, itemEntity, "item");
-  await unsafeCreateEntityTable(stack.db, globalItemEntity, "globalItem");
 });
 
 afterAll(async () => {

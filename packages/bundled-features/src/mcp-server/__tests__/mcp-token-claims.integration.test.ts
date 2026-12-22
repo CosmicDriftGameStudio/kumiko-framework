@@ -17,18 +17,15 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
-import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
@@ -36,7 +33,6 @@ import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity } from "../../sessions/schema/user-session.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
@@ -233,7 +229,6 @@ beforeAll(async () => {
   ]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
   helpers = makeSessionHelpers(stack, TENANT);
 
   for (const [groupId, title] of [

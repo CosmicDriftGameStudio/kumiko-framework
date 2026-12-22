@@ -11,22 +11,16 @@ import {
   defineWriteHandler,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type {
   InAppInboxResult,
   InAppNotificationTarget,
 } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { collectChannels } from "../../delivery/delivery-service.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createChannelInAppFeature } from "../feature.ts";
 import { inAppChannel } from "../in-app-channel.ts";
 import { inAppTarget } from "../in-app-target.ts";
@@ -92,11 +86,6 @@ beforeAll(async () => {
       createChannelInAppFeature(),
       deliverProbeFeature,
     ],
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
   });
 });
 

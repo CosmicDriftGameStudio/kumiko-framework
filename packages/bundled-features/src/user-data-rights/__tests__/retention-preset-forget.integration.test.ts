@@ -47,18 +47,16 @@ import * as z from "zod";
 import {
   ComplianceProfileHandlers,
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import {
   createDataRetentionFeature,
   resolveRetentionPolicyForTenant,
-  tenantRetentionOverrideEntity,
   tenantRetentionOverrideTable,
 } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
@@ -160,10 +158,6 @@ beforeAll(async () => {
       testInvoiceFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, invoiceEntity, "invoice");
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

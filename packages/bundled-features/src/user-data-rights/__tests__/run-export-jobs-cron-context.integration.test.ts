@@ -24,39 +24,26 @@ import {
   runInSystemRowLevelSecurityScope,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createChannelEmailFeature } from "../../channel-email/feature.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
+import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
-import { exportDownloadTokenEntity } from "../schema/download-token.ts";
-import { EXPORT_JOB_STATUS, exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
 
 const TENANT = "00000000-0000-4000-8000-0000000009a1";
@@ -110,13 +97,7 @@ beforeAll(async () => {
       return delivery;
     },
   });
-  await unsafePushTables(stack.db, { configValuesTable, notificationPreferencesTable });
   await seedAuthMailTemplates(stack);
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 afterAll(async () => {

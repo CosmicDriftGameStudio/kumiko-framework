@@ -4,11 +4,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { buildEntityTable } from "../db/table-builder.ts";
 import { defineEntityWriteHandler } from "../engine/entity-handlers.ts";
@@ -132,7 +128,6 @@ beforeAll(async () => {
     features: [answersFeature],
     anonymousAccess: { defaultTenantId: TENANT_ID },
   });
-  await unsafeCreateEntityTable(stack.db, noticeEntity);
 });
 
 afterAll(() => stack.cleanup());

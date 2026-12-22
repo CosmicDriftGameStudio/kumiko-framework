@@ -3,12 +3,7 @@
 // delete() builds `previous` from the rehydrated domain form; restore must match.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEntity, createMoneyField, defineFeature } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -62,7 +57,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [ledgerFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, ledgerEntity, "ledger-entry");
 });
 
 afterAll(async () => {

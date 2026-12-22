@@ -5,11 +5,7 @@
 // the layer app authors actually depend on.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { type KumikoError, NotFoundError, UnprocessableError } from "../../errors/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
@@ -148,9 +144,6 @@ describe("preSave hooks use the real dispatcher path", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [contactFeature, throwingFeature, codeFeature] });
-    await unsafeCreateEntityTable(stack.db, contactEntity);
-    await unsafeCreateEntityTable(stack.db, throwingEntity);
-    await unsafeCreateEntityTable(stack.db, codeEntity);
   });
 
   afterAll(async () => {

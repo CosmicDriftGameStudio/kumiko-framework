@@ -5,11 +5,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import * as z from "zod";
 import {
@@ -171,9 +167,6 @@ beforeAll(async () => {
     features: [createFilesFeature(), xtFeature],
     files: { storageProvider: provider },
   });
-  await unsafeCreateEntityTable(stack.db, requestEntity, "request");
-  await unsafeCreateEntityTable(stack.db, plainEntity, "plain");
-  await unsafeCreateEntityTable(stack.db, looseEntity, "loose");
   sharedFileId = await attachPhoto("request");
   unsharedFileId = await attachPhoto("request");
   plainFileId = await attachPhoto("plain");

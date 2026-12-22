@@ -2,12 +2,7 @@
 // with a search payload extension still reindexes on every update, because the extension may
 // read anything.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
@@ -68,8 +63,6 @@ beforeAll(async () => {
       rankingFields: ["label", "extIndexed"],
     },
   });
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-  await unsafeCreateEntityTable(stack.db, memoExtEntity, "memoExt");
 });
 
 afterAll(async () => {

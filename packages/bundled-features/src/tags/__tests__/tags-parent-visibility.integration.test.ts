@@ -21,13 +21,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { deleteRowViaEventStore, seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { tagAssignmentEntity, tagEntity } from "../entity.ts";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers } from "../web/constants.ts";
 
@@ -110,9 +105,6 @@ beforeAll(async () => {
       hostFixturesFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tagEntity);
-  await unsafeCreateEntityTable(stack.db, tagAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
   const { tenantId } = userA;
   await seedRowsViaEventStore(stack.db, projectTable, [
     { id: PROJECT_A, tenantId, teamId: "team-a", name: "Project A" },

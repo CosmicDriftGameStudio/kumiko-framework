@@ -2,12 +2,7 @@
 // ctx.db.selectMany, against a real Postgres.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createEntity,
@@ -84,7 +79,6 @@ const otherTenantAdmin = {
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [distinctFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, docEntity, "doc");
 });
 
 afterAll(async () => {

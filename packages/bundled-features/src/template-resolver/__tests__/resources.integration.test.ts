@@ -24,14 +24,9 @@ import {
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import sharp from "sharp";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -99,8 +94,6 @@ beforeAll(async () => {
     ],
     files: { storageProvider: provider },
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
 });
 
 afterAll(async () => {

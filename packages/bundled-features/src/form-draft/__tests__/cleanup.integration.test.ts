@@ -28,14 +28,11 @@ import {
   type TestStack,
   testRunQueueNamePrefix,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { selectStaleDraftsBatch } from "../db/queries/cleanup.ts";
-import { formDraftEntity } from "../entity.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import {
   deleteStaleDraftsBatch,
@@ -78,9 +75,7 @@ beforeAll(async () => {
         Promise.resolve(tenantId === TENANT_B ? providerB : providerA),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
   await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

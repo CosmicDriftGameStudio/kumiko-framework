@@ -4,12 +4,7 @@
 // field slice, so the consumer reads the live projection row instead.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { configurePiiSubjectKms, InMemoryKmsAdapter, isPiiCiphertext } from "../../crypto/index.ts";
 import { asRawClient, buildEntityTable, createEventStoreExecutor } from "../../db/index.ts";
@@ -241,10 +236,6 @@ beforeAll(async () => {
       rankingFields: ["label", "extIndexed", "stateKeys"],
     },
   });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, secretEntity, "secret");
-  await unsafeCreateEntityTable(stack.db, extOnlyEntity, "ext-only");
-  await unsafeCreateEntityTable(stack.db, vaultEntity, "vault");
 });
 
 beforeEach(() => {

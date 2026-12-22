@@ -7,20 +7,14 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { runAsAgentToolCallEntry } from "@cosmicdrift/kumiko-framework/internal/request-context";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { maskRecipientAddress } from "../../delivery/mask-recipient-address.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
+import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/feature.ts";
 import { tenantMailTransport } from "../../mail-foundation/index.ts";
 import {
@@ -31,13 +25,9 @@ import {
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedNotificationTemplates } from "../seeding.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TEST_MAIL_NOTIFICATION_TYPE } from "../web/constants.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 
@@ -96,15 +86,6 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    deliveryAttemptsTable,
   });
   await seedNotificationTemplates(stack.db, stack.registry);
   await stack.http.writeOk(

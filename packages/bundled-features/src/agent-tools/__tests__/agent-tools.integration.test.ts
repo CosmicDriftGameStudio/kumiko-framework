@@ -12,11 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { reraiseAsKumikoError, type WriteErrorInfo } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, toolNameForQn } from "../tool-catalog.ts";
@@ -69,7 +65,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [widgetFeature] });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
 });
 
 afterAll(async () => {

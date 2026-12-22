@@ -12,24 +12,15 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
 import { createTemplateResolverApi } from "../../template-resolver/api.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../../template-resolver/table.ts";
+import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
@@ -140,10 +131,6 @@ async function setup(consumerProtection: ConsumerProtectionOptions): Promise<Tes
       templateResolver: createTemplateResolverApi(deps.db, deps.registry),
     }),
   });
-  await unsafeCreateEntityTable(built.db, tenantEntity);
-  await unsafeCreateEntityTable(built.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(built.db, templateResourceEntity);
-  await unsafeCreateEntityTable(built.db, notificationPreferenceEntity);
   return built;
 }
 

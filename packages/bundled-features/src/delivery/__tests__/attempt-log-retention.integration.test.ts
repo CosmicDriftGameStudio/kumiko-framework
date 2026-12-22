@@ -6,22 +6,14 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature, tenantEntity } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
 import { runAttemptLogRetention } from "../attempt-log-retention.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 
 const SECURITY_TYPE = "retention:notify:sign-in";
@@ -94,13 +86,6 @@ beforeAll(async () => {
     extraContext: { configResolver: createConfigResolver() },
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-    notificationPreferencesTable,
-  });
   deliveryService = createDeliveryService({
     db,
     registry: stack.registry,

@@ -48,7 +48,6 @@ import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
@@ -497,9 +496,6 @@ describe("defineWriteHandler({ perform: stepsPipeline(...) }) — real dispatche
     // Push the read-side-projection table — not registered as an entity,
     // so push-entity-projection-tables doesn't pick it up automatically.
     await unsafePushTables(stack.db, { pipeline_demo_log: pipelineDemoLogTable });
-    // Aggregate-projection table for the widget entity. setupTestStack
-    // doesn't push entity-tables out of the box for ad-hoc test entities.
-    await unsafeCreateEntityTable(stack.db, widgetEntity);
   });
 
   afterAll(async () => {

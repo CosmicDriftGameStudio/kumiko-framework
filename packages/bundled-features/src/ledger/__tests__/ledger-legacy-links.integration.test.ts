@@ -12,12 +12,7 @@ import {
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createLedgerFeature } from "../feature.ts";
 import { LedgerHandlers, LedgerQueries } from "../web/constants.ts";
 
@@ -28,9 +23,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [ledgerFeature] });
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
   await createProjectionStateTable(stack.db);
 });
 

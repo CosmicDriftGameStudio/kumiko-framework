@@ -32,11 +32,7 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { signTenantHandoverGrant } from "../grant.ts";
 import { createTenantHandoverFeature } from "../index.ts";
 
@@ -85,7 +81,6 @@ beforeAll(async () => {
       filesStorageTrackingFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, runEntity, "run");
 });
 
 afterAll(async () => {

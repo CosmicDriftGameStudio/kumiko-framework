@@ -29,27 +29,20 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { seedUser } from "../../auth-email-password/seeding.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationPreferencesTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
 
@@ -119,13 +112,6 @@ beforeAll(async () => {
     ],
     extraContext: (deps) =>
       createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
   });
 });
 

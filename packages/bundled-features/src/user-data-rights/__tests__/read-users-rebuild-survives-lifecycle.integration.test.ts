@@ -34,32 +34,24 @@ import {
   resetTestTables,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature, tenantMembershipsTable } from "../../tenant/index.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { UserHandlers } from "../../user/web/constants.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { backfillUserLifecycleEvents, updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
@@ -111,12 +103,7 @@ beforeAll(async () => {
   // Separate registry for the rebuild; it contains the implicit read_users projection.
   registry = createRegistry(buildFeatures());
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {

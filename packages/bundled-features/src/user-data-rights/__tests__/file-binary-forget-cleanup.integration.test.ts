@@ -28,18 +28,14 @@ import { createComplianceProfilesFeature } from "../../compliance-profiles/index
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import {
   createFileFoundationFeature,
   makeTenantStorageProviderResolver,
 } from "../../file-foundation/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
@@ -106,10 +102,7 @@ beforeAll(async () => {
     handlerName: "test-forget-cleanup",
   });
 
-  await unsafeCreateEntityTable(db, userEntity);
-  await unsafeCreateEntityTable(db, userSessionEntity);
-  await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
-  await unsafePushTables(db, { fileRefsTable, configValuesTable });
+  await unsafePushTables(db, { fileRefsTable });
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
 });
 

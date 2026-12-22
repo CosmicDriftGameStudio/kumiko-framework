@@ -16,12 +16,7 @@
 // msp-multi-hop.integration.ts.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { requestContext } from "../../api/request-context.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -109,7 +104,6 @@ beforeAll(async () => {
     features: [causationFeature],
     systemHooks: [],
   });
-  await unsafeCreateEntityTable(stack.db, orderEntity, "causation-order");
 });
 
 afterAll(async () => {

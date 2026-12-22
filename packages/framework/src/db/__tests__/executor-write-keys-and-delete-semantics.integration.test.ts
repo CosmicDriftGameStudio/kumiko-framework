@@ -2,11 +2,7 @@
 // records whether the row was hard-deleted so a rebuild does not depend on today's softDelete.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { append } from "../../event-store/index.ts";
 import { createProjectionStateTable, rebuildProjection } from "../../pipeline/index.ts";
@@ -41,7 +37,6 @@ const crud = createEventStoreExecutor(noteTable, noteEntity, { entityName: "keye
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "keyed-note");
   await createProjectionStateTable(stack.db);
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });

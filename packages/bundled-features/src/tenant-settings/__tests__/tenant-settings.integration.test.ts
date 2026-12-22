@@ -3,7 +3,6 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
@@ -23,7 +22,6 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { defineCreateWithTenantDefaults } from "../tenant-defaults.ts";
 
@@ -83,7 +81,6 @@ describe("without tenant-settings mount", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(stack.db, { configValuesTable });
     await unsafeCreateEntityTable(stack.db, invoiceEntity);
     await pushEntityProjectionTables(stack, stack.registry);
   });
@@ -127,7 +124,6 @@ describe("caller-supplied id", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(stack.db, { configValuesTable });
     await unsafeCreateEntityTable(stack.db, noteEntity);
     await pushEntityProjectionTables(stack, stack.registry);
   });

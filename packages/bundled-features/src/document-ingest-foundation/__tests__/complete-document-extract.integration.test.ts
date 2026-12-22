@@ -15,15 +15,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { completeDocumentExtract } from "../complete-document-extract.ts";
 import {
@@ -91,7 +86,6 @@ beforeAll(async () => {
     ],
     files: { storageProvider: createInMemoryFileProvider() },
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
   await stack.eventDispatcher?.ensureRegistered();
 });
 

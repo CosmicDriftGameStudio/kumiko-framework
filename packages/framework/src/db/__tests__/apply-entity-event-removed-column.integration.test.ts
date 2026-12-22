@@ -3,11 +3,7 @@
 // rebuild must drop the unknown column instead of failing the whole rebuild.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { append } from "../../event-store/index.ts";
 import { createProjectionStateTable, rebuildProjection } from "../../pipeline/index.ts";
@@ -40,7 +36,6 @@ let tdb: TenantDb;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "removed-note");
   await createProjectionStateTable(stack.db);
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });

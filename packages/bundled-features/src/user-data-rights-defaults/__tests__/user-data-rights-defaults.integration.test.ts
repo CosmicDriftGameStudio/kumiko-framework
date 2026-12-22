@@ -34,7 +34,6 @@ import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumik
 import {
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
@@ -131,11 +130,6 @@ const features = [
 
 beforeAll(async () => {
   stack = await setupTestStack({ features });
-
-  // Migrate userEntity through the framework helper because it knows about softDelete and
-  // the automatic tenant_id column; manual CREATE would conflict with
-  // Drizzle-generated queries.
-  await unsafeCreateEntityTable(stack.db, userEntity);
 
   // file_refs is now the buildEntityTable-driven fileRef entity, including softDelete
   // columns (is_deleted/deleted_at/deleted_by_id). Push the real entity table instead

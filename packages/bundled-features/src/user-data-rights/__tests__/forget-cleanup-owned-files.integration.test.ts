@@ -31,13 +31,10 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
@@ -97,11 +94,7 @@ beforeAll(async () => {
   });
   db = stack.db;
   seed = createForgetSeeders(db, provider);
-  await unsafeCreateEntityTable(db, userEntity);
-  await unsafeCreateEntityTable(db, userSessionEntity);
-  await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(db, ownedDocEntity, "owned-doc");
   await unsafePushTables(db, { fileRefsTable });
 });
 

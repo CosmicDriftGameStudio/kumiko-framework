@@ -27,13 +27,10 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
 import { createForgetSeeders } from "./forget-test-helpers.ts";
@@ -80,8 +77,6 @@ describe("escape-hatch audit :: real run-forget-cleanup job forwards _escapeHatc
         auditedFeature,
       ],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
     await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
     await asRawClient(stack.db).unsafe(`
       CREATE TABLE IF NOT EXISTS test_audited_entity (

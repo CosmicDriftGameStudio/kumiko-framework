@@ -10,17 +10,13 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
-import { exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { exportJobsTable } from "../schema/export-job.ts";
 
 const REQUEST_EXPORT = "user-data-rights:write:request-export";
 const EXPORT_JOB_LIST = "user-data-rights:query:export-job:list";
@@ -45,7 +41,6 @@ beforeAll(async () => {
       createUserDataRightsFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
 });
 
 afterAll(async () => {

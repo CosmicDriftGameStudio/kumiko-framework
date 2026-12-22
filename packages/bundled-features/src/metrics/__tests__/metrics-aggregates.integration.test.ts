@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
@@ -16,9 +12,7 @@ import {
   byStatusMetric,
   byStatusOverTimeMetric,
   countMetric,
-  eventsTable,
   fixedClock,
-  globalTable,
   manyUsersMetric,
   maximumMetric,
   seedMetricRows,
@@ -56,7 +50,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createMetricsFeature({ metrics: ALL_TEST_METRICS, now: fixedClock })],
   });
-  await unsafePushTables(stack.db, { eventsTable, globalTable });
   await seedMetricRows(stack.db);
 });
 

@@ -18,7 +18,6 @@ import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { userTable } from "../../user/index.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationPoliciesTable, notificationPreferencesTable } from "../tables.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
 import { upsertPreference } from "../upsert-preference.ts";
 
@@ -90,11 +89,7 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature(), appFeature],
   });
-  await unsafePushTables(stack.db, {
-    notificationPoliciesTable,
-    notificationPreferencesTable,
-    userTable,
-  });
+  await unsafePushTables(stack.db, { userTable });
 });
 
 afterAll(async () => {

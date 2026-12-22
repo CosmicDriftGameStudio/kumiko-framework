@@ -1,12 +1,7 @@
 // `excludeFields` on entity-list: the SQL never reads the excluded columns, every other
 // column stays, and the cursor still works.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -75,7 +70,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [listExcludeFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "brief-note");
 });
 
 afterAll(async () => {

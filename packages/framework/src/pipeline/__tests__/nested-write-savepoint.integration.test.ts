@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
@@ -238,9 +234,6 @@ async function labelsOf(
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [nestedFeature] });
-  await unsafeCreateEntityTable(stack.db, outerEntity);
-  await unsafeCreateEntityTable(stack.db, innerEntity);
-  await unsafeCreateEntityTable(stack.db, midEntity);
 });
 
 afterAll(async () => {

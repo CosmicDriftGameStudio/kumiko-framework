@@ -27,23 +27,15 @@ import {
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaReencryptJob } from "../handlers/reencrypt.job.ts";
-import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
+import { userMfaTable } from "../schema/user-mfa.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
@@ -80,10 +72,6 @@ beforeAll(async () => {
     masterKeyProvider: mutableProvider,
     extraContext: { configResolver: resolver, configEncryption: cipher },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

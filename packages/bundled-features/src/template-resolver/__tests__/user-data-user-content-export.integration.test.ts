@@ -20,22 +20,14 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { runUserExport } from "../../user-data-rights/run-user-export.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
-import {
-  type UserContentEntryRow,
-  userContentEntriesTable,
-  userContentEntryEntity,
-} from "../user-content-table.ts";
+import { type UserContentEntryRow, userContentEntriesTable } from "../user-content-table.ts";
 import { collectionHandlerName } from "../web/qualified-names.ts";
 
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000fe" as TenantId;
@@ -72,11 +64,7 @@ beforeAll(async () => {
   });
   // After the stack: the stack setup can reset the KMS, which would leave the fields in plaintext.
   configurePiiSubjectKms(new InMemoryKmsAdapter());
-  await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, userContentEntryEntity);
 });
 
 afterAll(async () => {

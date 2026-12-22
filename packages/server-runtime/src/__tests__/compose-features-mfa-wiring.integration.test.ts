@@ -17,8 +17,6 @@ import {
   base32Decode,
   createAuthMfaFeature,
   mfaRequiredConfigHandle,
-  userMfaEmailEntity,
-  userMfaEntity,
 } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { currentTotpCode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/testing";
 import {
@@ -78,8 +76,6 @@ async function bootStack(): Promise<TestStack> {
 
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 

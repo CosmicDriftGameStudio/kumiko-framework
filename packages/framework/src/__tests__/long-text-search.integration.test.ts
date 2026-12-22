@@ -7,11 +7,7 @@ import {
   meiliAvailable,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Meilisearch } from "meilisearch";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "../crypto/index.ts";
 import { buildEntityTable, createEventStoreExecutor, selectMany } from "../db/index.ts";
@@ -80,7 +76,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [feature],
   });
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
 });
 
 afterAll(async () => {

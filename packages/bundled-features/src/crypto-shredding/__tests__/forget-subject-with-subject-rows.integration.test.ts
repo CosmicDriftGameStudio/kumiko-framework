@@ -151,9 +151,6 @@ describe("crypto-shredding :: forget-subject forgets forgetWithSubject rows", ()
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [createCryptoShreddingFeature(), probeFeature] });
-    await unsafeCreateEntityTable(stack.db, subscriberEntity, "subscriber");
-    await unsafeCreateEntityTable(stack.db, supportNoteEntity, "support-note");
-    await unsafeCreateEntityTable(stack.db, plainNoteEntity, "plain-note");
   });
 
   afterAll(async () => {
@@ -247,9 +244,6 @@ describe("crypto-shredding :: forget-subject keeps a row under tenant blockDelet
     stack = await setupTestStack({
       features: [createCryptoShreddingFeature(), createDataRetentionFeature(), probeFeature],
     });
-    await unsafeCreateEntityTable(stack.db, subscriberEntity, "subscriber");
-    await unsafeCreateEntityTable(stack.db, supportNoteEntity, "support-note");
-    await unsafeCreateEntityTable(stack.db, plainNoteEntity, "plain-note");
     await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   });
 

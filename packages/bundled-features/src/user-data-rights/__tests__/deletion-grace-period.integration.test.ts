@@ -13,15 +13,14 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { seedComplianceProfile } from "../../compliance-profiles/seeding.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 
 const REQUEST_DELETION = "user-data-rights:write:request-deletion";
@@ -46,9 +45,6 @@ beforeAll(async () => {
       createUserDataRightsFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

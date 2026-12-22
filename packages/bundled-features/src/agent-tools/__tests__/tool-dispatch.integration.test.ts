@@ -19,11 +19,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, toolNameForQn } from "../tool-catalog.ts";
@@ -216,9 +212,6 @@ beforeAll(async () => {
       },
     },
   });
-  await unsafeCreateEntityTable(stack.db, vendorEntity);
-  await unsafeCreateEntityTable(stack.db, gizmoEntity, "gizmo");
-  await unsafeCreateEntityTable(stack.db, scribeEntity, "scribe");
 });
 
 afterAll(async () => {

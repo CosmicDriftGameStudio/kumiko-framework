@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
@@ -22,13 +21,8 @@ import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sess
 import {
   createTemplateResolverFeature,
   TemplateResolverHandlers,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import {
-  createTenantFeature,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
@@ -44,13 +38,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTenantDb, resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { renderedPdfEntity, renderedPdfsTable } from "../entity";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { renderedPdfsTable } from "../entity";
 import { createRendererPuppeteerClientFeature } from "../feature";
 
 const SERVICE_TOKEN = "draft-test-service-token";
@@ -134,10 +123,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafeCreateEntityTable(stack.db, renderedPdfEntity, "rendered-pdf");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 
   const system = (payload: Record<string, unknown>) =>
     stack.http.writeOk(

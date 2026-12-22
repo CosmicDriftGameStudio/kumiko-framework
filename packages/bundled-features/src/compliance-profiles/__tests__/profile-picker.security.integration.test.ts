@@ -3,16 +3,9 @@ import { access } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../feature.ts";
-import {
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../schema/profile-selection.ts";
+import { tenantComplianceProfileTable } from "../schema/profile-selection.ts";
 import {
   COMPLIANCE_PROFILE_SCREEN_ID,
   ComplianceProfileHandlers,
@@ -25,7 +18,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createComplianceProfilesFeature()],
   });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
 });
 
 afterAll(async () => {

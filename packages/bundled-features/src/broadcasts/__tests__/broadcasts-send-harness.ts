@@ -17,14 +17,12 @@ import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   createDeliveryJobContext,
   createRecordingJobRunner,
@@ -39,28 +37,16 @@ import {
 } from "../../delivery/constants.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { deliverySendJob } from "../../delivery/jobs.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryHoldsTable,
-  deliveryWithdrawalsTable,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../../delivery/tables.ts";
+import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createDeliveryTestContext } from "../../delivery/testing.ts";
 import type { ChannelResult, DeliveryService } from "../../delivery/types.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { BroadcastHandlers, BroadcastQueries } from "../constants.ts";
 import { createBroadcastsFeature } from "../feature.ts";
 import { sendBroadcasts, startDueBroadcasts } from "../send-job.ts";
 import { settleBroadcastResults } from "../settle-results.ts";
-import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
 import {
   firstTenantId,
   type Operator,
@@ -157,22 +143,7 @@ export async function setupSendStack(
       return ctx;
     },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    deliveryHoldsTable,
-    deliveryWithdrawalsTable,
-    inAppMessagesTable,
-    broadcastsTable,
-    broadcastRecipientsTable,
-    ...extra.tables,
-  });
+  await unsafePushTables(stack.db, { ...extra.tables });
   await seedTenant(stack.db, {
     id: firstTenantId,
     key: `t-${firstTenantId}`,

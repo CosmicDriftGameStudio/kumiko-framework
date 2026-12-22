@@ -5,11 +5,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -207,7 +203,6 @@ const guest = createTestUser({ id: 2, roles: ["Guest"] });
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [errorFeature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity);
 });
 afterAll(async () => stack?.cleanup());
 beforeEach(async () => {

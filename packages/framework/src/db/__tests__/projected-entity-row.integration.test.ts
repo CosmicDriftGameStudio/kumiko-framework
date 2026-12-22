@@ -1,10 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { SingleStreamApplyFn } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
 import {
@@ -165,8 +160,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [peFeature] });
-  await unsafeCreateEntityTable(stack.db, orderEntity, "pe-order");
-  await unsafeCreateEntityTable(stack.db, receiptEntity, "pe-receipt");
 });
 
 afterAll(async () => {

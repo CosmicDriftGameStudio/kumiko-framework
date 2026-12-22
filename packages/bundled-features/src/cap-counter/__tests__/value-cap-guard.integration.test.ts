@@ -8,11 +8,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { capCounterEntity } from "../entity.ts";
 import { createCapCounterFeature } from "../feature.ts";
@@ -85,7 +81,6 @@ let db: DbConnection;
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createCapCounterFeature(), retentionFeature] });
   db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity);
 });
 
 afterAll(async () => {

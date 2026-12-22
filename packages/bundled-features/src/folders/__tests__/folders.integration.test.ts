@@ -23,14 +23,9 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { v5 as uuidv5 } from "uuid";
-import { folderAssignmentEntity, folderEntity } from "../entity.ts";
 import { createFoldersFeature } from "../feature.ts";
 import { folderAssignmentDeleteHook, folderDeleteHook } from "../user-data-hooks.ts";
 import { FoldersHandlers, FoldersQueries } from "../web/constants.ts";
@@ -100,9 +95,6 @@ const otherTenant = createTestUser({
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [foldersFeature, hostFixturesFeature] });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, creditEntity);
   await seedHostRows(stack, CREDIT_LABELS, admin.tenantId);
 });
 
@@ -351,9 +343,6 @@ describe("folders integration — openToAll access model", () => {
         hostFixturesFeature,
       ],
     });
-    await unsafeCreateEntityTable(openStack.db, folderEntity);
-    await unsafeCreateEntityTable(openStack.db, folderAssignmentEntity);
-    await unsafeCreateEntityTable(openStack.db, creditEntity);
     await seedHostRows(openStack, ["c-1"], unprivileged.tenantId);
   });
 

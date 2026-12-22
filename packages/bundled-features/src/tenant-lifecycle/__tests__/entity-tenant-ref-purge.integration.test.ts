@@ -31,11 +31,7 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -146,11 +142,6 @@ beforeAll(async () => {
     },
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, importedDealerEntity);
-  await unsafeCreateEntityTable(stack.db, trashDealerEntity);
-  await unsafeCreateEntityTable(stack.db, periodDealerEntity);
-  await unsafeCreateEntityTable(stack.db, ghostDealerEntity);
-  await unsafeCreateEntityTable(stack.db, searchDealerEntity);
 });
 
 afterAll(async () => {

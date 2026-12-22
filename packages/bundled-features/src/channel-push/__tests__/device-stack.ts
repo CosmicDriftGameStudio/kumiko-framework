@@ -16,34 +16,28 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   createDeliveryFeature,
   DELIVERY_KILL_SWITCH_EXTENSION_KEY,
   deliveryAttemptsTable,
   type KillSwitchResolver,
-  notificationPreferencesTable,
 } from "../../delivery/index.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../../sessions/testing.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
-import { pushDeviceEntity } from "../entity.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { pushDeviceTable } from "../executor.ts";
 import { createChannelPushFeature } from "../feature.ts";
 import { createInMemoryPushTransport } from "../types.ts";
@@ -113,15 +107,6 @@ export async function setupDeviceStack(
   if (jobRunner === undefined) throw new Error("device stack: the test stack has no job runner");
   const h = makeSessionHelpers(stack, DEVICE_TENANT, mintSession);
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, pushDeviceEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedTenant(stack.db, { id: DEVICE_TENANT, key: "devices", name: "Devices" });
 
   return {

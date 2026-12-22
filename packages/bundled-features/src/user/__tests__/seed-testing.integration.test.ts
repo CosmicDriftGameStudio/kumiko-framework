@@ -11,17 +11,11 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createUserFeature } from "../feature.ts";
-import { userEntity, userTable } from "../schema/user.ts";
+import { userTable } from "../schema/user.ts";
 import { seedUser } from "../seeding.ts";
 
 let stack: TestStack;
@@ -38,8 +32,6 @@ beforeAll(async () => {
     features: [createConfigFeature(), createUserFeature()],
     extraContext: { configResolver: resolver },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

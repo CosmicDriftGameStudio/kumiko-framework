@@ -7,7 +7,6 @@ import {
   resetEventStore,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbTx } from "../../db/connection.ts";
@@ -92,7 +91,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [extensionFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, viewEntity, "ext-idem-view");
 });
 
 afterAll(async () => {

@@ -8,18 +8,13 @@ import {
   type ManualClock,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
@@ -136,11 +131,6 @@ beforeAll(async () => {
       clock,
     }),
     jobs: { consumerLane: "worker" },
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    notificationPreferencesTable,
-    lifecycleMailStepTable,
   });
 });
 

@@ -198,7 +198,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [itemFeature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity);
   await unsafeCreateEntityTable(stack.db, auditEntity);
 });
 

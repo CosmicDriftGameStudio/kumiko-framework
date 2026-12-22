@@ -12,12 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes, seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { tagAssignmentEntity, tagEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers } from "../web/constants.ts";
 
@@ -68,9 +63,6 @@ beforeAll(async () => {
       hostFixturesFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tagEntity);
-  await unsafeCreateEntityTable(stack.db, tagAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
   await seedRowsViaEventStore(stack.db, buildEntityTable(projectEntity), [
     { id: owner.id, tenantId: owner.tenantId, name: "own" },
     { id: stranger.id, tenantId: owner.tenantId, name: "other" },

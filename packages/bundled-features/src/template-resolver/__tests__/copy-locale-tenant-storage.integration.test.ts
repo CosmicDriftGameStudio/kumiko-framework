@@ -16,13 +16,9 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -61,7 +57,6 @@ beforeAll(async () => {
       _fileProviderResolver: withUploadLedger(async (tenantId) => providerOf(tenantId), deps.db),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

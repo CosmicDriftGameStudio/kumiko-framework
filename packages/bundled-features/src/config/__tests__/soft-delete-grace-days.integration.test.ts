@@ -14,15 +14,9 @@ import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/ev
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 
 const GRACE_DAYS_KEY = "soft-delete:config:grace-days";
 const CLEANUP_JOB = "soft-delete:job:cleanup";
@@ -61,8 +55,6 @@ beforeAll(async () => {
       getActiveTenantIds: async () => [TestUsers.admin.tenantId, TestUsers.otherTenant.tenantId],
     },
   });
-  await unsafePushTables(stack.db, { configValuesTable });
-  await unsafeCreateEntityTable(stack.db, thingEntity, "thing");
 });
 
 afterAll(async () => {

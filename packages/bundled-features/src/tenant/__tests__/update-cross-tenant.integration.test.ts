@@ -6,17 +6,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
 let stack: TestStack;
@@ -26,9 +19,6 @@ beforeAll(async () => {
     features: [createConfigFeature(), createTenantFeature()],
     extraContext: { configResolver: createConfigResolver() },
   });
-
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

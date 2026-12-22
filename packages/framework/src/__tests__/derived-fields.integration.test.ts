@@ -6,11 +6,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../db/query.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
 import {
@@ -82,7 +78,6 @@ describe("EntityDefinition.derivedFields — read-time computed columns", () => 
       features: [shopFeature],
       extraContext: { clock: { now: () => readInstant } },
     });
-    await unsafeCreateEntityTable(stack.db, gadgetEntity);
   });
 
   afterAll(() => stack.cleanup());

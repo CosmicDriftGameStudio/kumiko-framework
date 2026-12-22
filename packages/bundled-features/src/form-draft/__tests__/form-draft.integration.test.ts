@@ -14,13 +14,8 @@ import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import { formDraftEntity } from "../entity.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import type { GetDraftResult } from "../handlers/get.query.ts";
 import type { ListDraftsResult } from "../handlers/list.query.ts";
@@ -30,7 +25,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createFormDraftFeature(), createConfigFeature()] });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
 });
 
 afterAll(async () => {

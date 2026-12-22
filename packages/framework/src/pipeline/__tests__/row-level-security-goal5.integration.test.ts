@@ -136,7 +136,7 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature, systemFeature] });
-  await unsafePushTables(stack.unscopedDb, { items: itemsTable, counts: countsTable });
+  await unsafePushTables(stack.unscopedDb, { items: itemsTable });
   await createProjectionStateTable(stack.unscopedDb);
   await insertOne(stack.db, itemsTable, { tenantId: admin.tenantId, label: "own" });
   await insertOne(stack.db, itemsTable, { tenantId: other.tenantId, label: "foreign" });

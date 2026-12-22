@@ -2,12 +2,7 @@
 // over HTTP.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { InMemoryKmsAdapter, PII_ERASED_SENTINEL } from "../../crypto/index.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
@@ -93,7 +88,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [asOfFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, draftEntity);
 });
 
 afterAll(async () => {

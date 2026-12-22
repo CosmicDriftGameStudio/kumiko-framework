@@ -19,11 +19,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type {
   RateLimitConfig,
   RateLimitDecision,
@@ -234,7 +230,6 @@ beforeAll(async () => {
     extraContext: { rateLimit: countingRateLimiter },
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity);
 });
 
 afterAll(async () => {

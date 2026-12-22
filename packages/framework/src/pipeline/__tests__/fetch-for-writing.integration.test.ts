@@ -8,11 +8,7 @@
 //      consecutive versions without re-reading the DB.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
@@ -225,7 +221,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [cartFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, cartEntity, "f4wCart");
 });
 
 afterAll(async () => {

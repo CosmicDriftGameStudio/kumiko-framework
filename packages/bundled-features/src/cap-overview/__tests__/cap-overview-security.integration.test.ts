@@ -13,25 +13,16 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
 import { updateTenantViaEventStore } from "../../tenant/testing.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import {
-  createTierEngineFeature,
-  TierEngineHandlers,
-  tierAssignmentEntity,
-} from "../../tier-engine/index.ts";
+import { createTierEngineFeature, TierEngineHandlers } from "../../tier-engine/index.ts";
 import { createCapOverviewFeature } from "../feature.ts";
 import type { CapSpec } from "../types.ts";
 import { CapOverviewQueries } from "../web/constants.ts";
@@ -111,9 +102,6 @@ beforeAll(async () => {
     ],
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(kms);
 
   await seedTenant(db, { id: TENANT_A, key: `cap-overview-a-${TENANT_A}`, name: "Tenant A" });

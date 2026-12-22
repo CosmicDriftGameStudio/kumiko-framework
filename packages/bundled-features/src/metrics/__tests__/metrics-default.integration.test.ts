@@ -1,16 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
-import { createTenantFeature, tenantEntity } from "../../tenant/index.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
 import { deliveriesByChannelMetric, failedDeliveriesMetric } from "../default-metrics.ts";
 import { createMetricsFeature, createSystemMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
@@ -44,7 +40,6 @@ beforeAll(async () => {
       createSystemMetricsFeature({ metrics, now: fixedClock }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
   for (const attempt of attempts) {
     await seedRow(stack.db, deliveryAttemptsTable, {
       id: crypto.randomUUID(),

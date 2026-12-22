@@ -27,29 +27,19 @@ import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { InboundMailFoundationHandlers, InboundMailFoundationQueries } from "../constants.ts";
-import { seenMessageEntity, seenMessageTable, syncCursorEntity } from "../entities.ts";
+import { seenMessageTable } from "../entities.ts";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import { createInboundMailFoundationFeature } from "../feature.ts";
-import { ingestFailureEntity } from "../ingest-failures.ts";
 import { inboundMessagesProjectionTable, mailAccountsProjectionTable } from "../projection.ts";
-import { quarantineEntity } from "../quarantine-entities.ts";
 
 // =============================================================================
 // Setup
@@ -70,13 +60,6 @@ beforeAll(async () => {
     ],
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  // Direct-write stores are unmanaged: no r.entity and no automatic push.
-  await unsafeCreateEntityTable(db, syncCursorEntity);
-  await unsafeCreateEntityTable(db, seenMessageEntity);
-  await unsafeCreateEntityTable(db, quarantineEntity);
-  await unsafeCreateEntityTable(db, ingestFailureEntity);
   // PII fields are tenantOwned; handlers call configuredPiiSubjectKms()
   // directly (raw r.projection, without executor wiring), as run{Prod,Dev}App
   // does at boot.

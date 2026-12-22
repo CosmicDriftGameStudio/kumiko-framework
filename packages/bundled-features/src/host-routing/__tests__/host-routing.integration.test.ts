@@ -6,26 +6,16 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createAuthFoundationFeature,
   resolveAnonymousAccessFromRegistry,
 } from "../../auth-foundation/index.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "../../tenant/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
+import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { createHostDispatch } from "../dispatch.ts";
 import { createHostRoutingFeature } from "../feature.ts";
 import type { HostRoutingOptions } from "../options.ts";
@@ -96,9 +86,6 @@ beforeAll(async () => {
     anonymousAccess: {},
     enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   for (const tenant of [...TENANTS, DISABLED]) await seedTenant(stack.db, tenant);
   await stack.http.writeOk(TenantHandlers.disable, { id: DISABLED.id }, TestUsers.systemAdmin);
 });
@@ -118,9 +105,6 @@ async function setupApexStack(apexOptions: HostRoutingOptions): Promise<TestStac
     anonymousAccess: {},
     enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
   });
-  await unsafeCreateEntityTable(apexStack.db, userEntity);
-  await unsafeCreateEntityTable(apexStack.db, tenantEntity);
-  await unsafePushTables(apexStack.db, { configValuesTable, tenantMembershipsTable });
   await seedTenant(apexStack.db, TENANTS[0]);
   return apexStack;
 }

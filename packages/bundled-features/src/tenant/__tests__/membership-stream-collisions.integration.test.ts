@@ -24,19 +24,13 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenantMembership } from "../seeding.ts";
 import { backfillTenantStreamTenants } from "../stream-tenant-backfill.ts";
 
@@ -56,9 +50,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 beforeEach(async () => {

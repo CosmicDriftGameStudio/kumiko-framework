@@ -34,11 +34,7 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import {
@@ -51,7 +47,6 @@ import {
   createDataRetentionFeature,
   holdBlockDeleteRowsForDestruction,
   tenantHasBlockDeleteRows,
-  tenantRetentionOverrideEntity,
 } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
@@ -195,10 +190,6 @@ beforeAll(async () => {
     },
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, ledgerEntity, "ledger");
-  await unsafeCreateEntityTable(stack.db, scratchEntity, "scratch");
-  await unsafeCreateEntityTable(stack.db, matterEntity, "matter");
 });
 
 afterAll(async () => {

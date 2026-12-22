@@ -5,18 +5,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedTextBlock } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const MANAGED_SLUG = "code-managed-terms";
@@ -29,7 +21,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createTemplateResolverFeature({ codeManagedTextBlocks: [MANAGED_SLUG] })],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   for (const slug of [MANAGED_SLUG, FREE_SLUG]) {
     await seedTextBlock(stack.db, {
       tenantId: SYSTEM_TENANT_ID,

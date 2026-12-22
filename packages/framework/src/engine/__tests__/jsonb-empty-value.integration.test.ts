@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient } from "../../db/query.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -33,7 +29,6 @@ describe('createJsonbField({ emptyValue: "array" })', () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [decodeFeature] });
-    await unsafeCreateEntityTable(stack.db, decodeEntity);
   });
 
   afterAll(async () => {

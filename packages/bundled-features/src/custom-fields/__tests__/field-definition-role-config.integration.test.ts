@@ -12,12 +12,7 @@ import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumik
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { fieldDefinitionEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -61,8 +56,6 @@ describe("custom-fields fieldDefinitionWriteRoles", () => {
         customerHostFeature,
       ],
     });
-    await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-    await unsafeCreateEntityTable(stack.db, customerEntity);
   });
 
   afterAll(async () => {

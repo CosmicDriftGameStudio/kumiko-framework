@@ -10,15 +10,10 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -26,7 +21,7 @@ import { createDeliveryTestContext } from "../../delivery/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { signDeletionCancelToken } from "../deletion-token.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import type { SendDeletionRequestedEmailFn } from "../handlers/request-deletion.write.ts";
@@ -79,8 +74,6 @@ beforeAll(async () => {
     extraContext: (deps) => createDeliveryTestContext(deps),
     anonymousAccess: { defaultTenantId: tenantA },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await prepareDeletionMailStack(stack);
 });
 

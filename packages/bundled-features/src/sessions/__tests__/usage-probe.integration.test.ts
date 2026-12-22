@@ -22,7 +22,6 @@ import {
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { logAttempt } from "../../delivery/attempt-log.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
@@ -151,7 +150,7 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
       files: { storageProvider: createInMemoryFileProvider() },
       now: Temporal.Now.instant(),
     });
-    await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
+    await unsafePushTables(stack.db, { deliveryAttemptsTable });
   });
   afterAll(async () => {
     await stack.cleanup();

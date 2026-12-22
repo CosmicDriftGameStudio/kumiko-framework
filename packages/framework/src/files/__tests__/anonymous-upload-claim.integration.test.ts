@@ -7,11 +7,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -119,8 +115,6 @@ beforeAll(async () => {
     files: { storageProvider: createInMemoryFileProvider() },
     anonymousAccess: { defaultTenantId: testTenantId(1) },
   });
-  await unsafeCreateEntityTable(stack.db, photoEntity, "photo");
-  await unsafeCreateEntityTable(stack.db, badgeEntity, "badge");
 });
 
 afterAll(() => stack.cleanup());

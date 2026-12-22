@@ -16,11 +16,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { rollingCapAggregateId } from "../aggregate-id.ts";
 import { CapCounterHandlers, ROLLING_INCREMENTED_EVENT_QN } from "../constants.ts";
@@ -184,8 +180,6 @@ beforeAll(async () => {
     features: [createCapCounterFeature(), enforceProbeFeature],
   });
   db = stack.db;
-
-  await unsafeCreateEntityTable(db, capCounterEntity);
 });
 
 afterAll(async () => {

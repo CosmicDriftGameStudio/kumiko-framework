@@ -26,18 +26,10 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { paymentAggregateId, subscriptionAggregateId } from "../aggregate-id.ts";
 import { CHECKOUT_OPENED_EVENT_QN } from "../events.ts";
@@ -167,10 +159,6 @@ beforeAll(async () => {
     extraRoutes: [createSubscriptionWebhookRoute()],
   });
   db = stack.db;
-  // setupTestStack automatically pushes subscriptionsProjectionTable
-  // (`r.projection` with a `table` property triggers auto-push).
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
   // providerCustomerId/providerSubscriptionId are `personal: "tenant"`
   // PII-subject fields — no executor wires the KMS automatically here (raw r.projection,
   // see feature.ts), so process-event.write.ts calls configuredPiiSubjectKms()

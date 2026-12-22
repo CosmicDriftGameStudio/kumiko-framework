@@ -21,19 +21,13 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -91,8 +85,6 @@ beforeAll(async () => {
       createAuditFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
 });
 
 afterAll(async () => {

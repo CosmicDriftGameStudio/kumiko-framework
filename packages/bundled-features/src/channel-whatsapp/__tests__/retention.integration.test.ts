@@ -15,21 +15,14 @@ import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secret
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   ComplianceProfileHandlers,
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity } from "../../tenant/index.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
@@ -40,11 +33,7 @@ import { whatsappMessageAggregateId, whatsappStatusAggregateId } from "../aggreg
 import { WhatsappHandlers } from "../constants.ts";
 import { createChannelWhatsappFeature } from "../feature.ts";
 import { readWhatsappMessagePii, readWhatsappStatusPii } from "../pii.ts";
-import {
-  runWhatsappRetention,
-  whatsappRetentionCursorEntity,
-  whatsappRetentionCursorTable,
-} from "../retention.ts";
+import { runWhatsappRetention, whatsappRetentionCursorTable } from "../retention.ts";
 import { createInMemoryMeta } from "../testing.ts";
 
 const PHONE_NUMBER_ID = "109876543210";
@@ -91,10 +80,6 @@ beforeAll(async () => {
     ],
     masterKeyProvider,
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(stack.db, whatsappRetentionCursorEntity);
 });
 
 afterAll(async () => {

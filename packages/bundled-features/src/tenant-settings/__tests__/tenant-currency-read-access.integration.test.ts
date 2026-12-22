@@ -6,17 +6,12 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
 } from "@cosmicdrift/kumiko-bundled-features/config";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TenantSettingsConfig } from "../constants.ts";
 import { createTenantSettingsFeature } from "../feature.ts";
 
@@ -31,7 +26,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

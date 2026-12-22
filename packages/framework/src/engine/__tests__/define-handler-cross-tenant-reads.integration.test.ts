@@ -3,11 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { runAsAgentToolCallEntry } from "../../api/request-context.ts";
@@ -74,7 +70,6 @@ beforeAll(async () => {
       },
     },
   });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
 });
 
 afterAll(async () => {

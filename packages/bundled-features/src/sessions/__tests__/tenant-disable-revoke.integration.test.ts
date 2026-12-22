@@ -11,27 +11,21 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createSessionsFeature } from "../feature.ts";
-import { userSessionEntity, userSessionTable } from "../schema/user-session.ts";
+import { userSessionTable } from "../schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../session-callbacks.ts";
 import { SESSION_REVOKED_EVENT_QN, sessionRevokedSchema } from "../session-revoked-event.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../testing.ts";
@@ -84,11 +78,6 @@ beforeAll(async () => {
   if (!creator) throw new Error("sessionCreator missing from bound auth config");
   sessionCreator = creator;
   h = makeSessionHelpers(stack, TENANT_A, sessionCreator);
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
 });
 
 afterAll(async () => {

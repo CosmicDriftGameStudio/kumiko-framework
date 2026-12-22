@@ -9,11 +9,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { executeRawQuery } from "../../db/queries/raw-sql.ts";
@@ -208,10 +204,6 @@ beforeAll(async () => {
   // Off on purpose: the fixture simulates a handler bug that returns a foreign tenant's parent row; with
   // policies the database hides that row first, so the application-level ownership check would never run.
   stack = await setupTestStack({ features: [nestedOwnershipFeature], rowLevelSecurity: "off" });
-  await unsafeCreateEntityTable(stack.db, project2Entity, "project2");
-  await unsafeCreateEntityTable(stack.db, task2Entity, "task2");
-  await unsafeCreateEntityTable(stack.db, project3Entity, "project3");
-  await unsafeCreateEntityTable(stack.db, task3Entity, "task3");
 });
 
 afterAll(async () => {

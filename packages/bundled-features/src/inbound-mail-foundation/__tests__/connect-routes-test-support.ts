@@ -15,7 +15,6 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
@@ -23,11 +22,7 @@ import {
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
@@ -143,7 +138,6 @@ export async function setupConnectRoutesStack(): Promise<ConnectRoutesEnv> {
     extraRoutes: connectRoutes(),
   });
   await createMailAccountTables(stack.db);
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   const secrets = createSecretsContext({
     db: stack.db,

@@ -2,14 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createSeedMigrationContext } from "@cosmicdrift/kumiko-framework/es-ops";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate } from "../seeding.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -25,7 +20,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE })],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   for (const locale of ["en", "de"]) {
     await seedSystemTemplate(stack.db, {
       slug: "seed-context-welcome",

@@ -19,7 +19,7 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { userEntity } from "../../user/index.ts";
-import { createNoteEntryEntity, noteMentionEntity } from "../entity.ts";
+import { createNoteEntryEntity } from "../entity.ts";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -91,9 +91,7 @@ beforeAll(async () => {
     ],
   });
   await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity);
   await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
 
   const projectTable = buildEntityTable(projectEntity);
   await seedRowViaEventStore(stack.db, projectTable, {
@@ -217,10 +215,7 @@ describe("notes-history read-gate — parents allowlist narrows both paths", () 
       ],
     });
     await unsafeCreateEntityTable(allowStack.db, createNoteEntryEntity(undefined, ["project"]));
-    await unsafeCreateEntityTable(allowStack.db, noteMentionEntity);
     await unsafeCreateEntityTable(allowStack.db, userEntity);
-    await unsafeCreateEntityTable(allowStack.db, projectEntity);
-    await unsafeCreateEntityTable(allowStack.db, otherEntity);
     await seedRowViaEventStore(allowStack.db, buildEntityTable(projectEntity), {
       id: PROJECT_A,
       tenantId: userA.tenantId,

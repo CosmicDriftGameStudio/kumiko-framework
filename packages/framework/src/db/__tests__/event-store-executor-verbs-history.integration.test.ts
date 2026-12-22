@@ -2,12 +2,7 @@
 // driven through real handlers over HTTP.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { parseTenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
 import {
@@ -148,7 +143,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [verbFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, ticketEntity);
 });
 
 afterAll(async () => {

@@ -12,11 +12,7 @@ import {
   type MasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createSecretsFeature } from "../feature.ts";
 import { createSecretsContext } from "../secrets-context.ts";
 import { type StoredEnvelope, tenantSecretsTable } from "../table.ts";
@@ -61,12 +57,6 @@ beforeAll(async () => {
       return { secrets: secretsContext };
     },
   });
-  // Post-ES: the pre-ES audit table is gone — read-audit rides on the
-  // events-table as tenantSecretRead domain-events. Only the projection
-  // table (tenant_secrets) still needs an explicit push here, since it
-  // belongs to an ES entity (and entity-tables aren't auto-pushed by
-  // setupTestStack).
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
 });
 
 afterAll(async () => {

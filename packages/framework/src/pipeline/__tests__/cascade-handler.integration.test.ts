@@ -1,12 +1,7 @@
 // onDelete cascades run inside the delete lifecycle: every delete over HTTP applies the
 // relations' strategies, recurses through grandchildren and runs the children's entity hooks.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DeleteContext } from "@cosmicdrift/kumiko-types/hooks";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -233,9 +228,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [cascadeFeature] });
-  for (const [name, entity] of Object.entries(entities)) {
-    await unsafeCreateEntityTable(stack.db, entity, name);
-  }
 });
 
 afterAll(async () => {

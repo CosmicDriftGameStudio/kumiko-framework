@@ -43,7 +43,6 @@ import {
 import {
   ComplianceProfileHandlers,
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import {
@@ -54,14 +53,12 @@ import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
-  noteEntryEntity,
   noteEntryExecutor,
-  noteMentionEntity,
 } from "../../notes-history/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature, runForgetCleanup } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { noteMentionExportHook } from "../user-data-hooks.ts";
@@ -132,14 +129,6 @@ beforeAll(async () => {
     ],
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity, "note-entry");
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity, "note-mention");
-  await unsafeCreateEntityTable(stack.db, contactEntity);
-  await unsafeCreateEntityTable(stack.db, invoiceEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafePushTables(stack.db, { fileRefsTable });
   // No tenant feature is mounted here, so the membership table the forget
   // cleanup iterates is created from its entity.

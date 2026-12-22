@@ -31,24 +31,17 @@ import {
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/index.ts";
 import {
   clearInbox,
   createMailTransportInMemoryFeature,
   getInbox,
 } from "../../mail-transport-inmemory/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
@@ -95,11 +88,7 @@ beforeAll(async () => {
     ],
   });
 
-  await unsafePushTables(stack.db, { configValuesTable });
   await seedAuthMailTemplates(stack);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await unsafePushTables(stack.db, { fileRefsTable });
 });

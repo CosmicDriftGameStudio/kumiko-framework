@@ -21,11 +21,7 @@ import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createConfigAccessor,
@@ -358,7 +354,6 @@ beforeAll(async () => {
   });
   db = stack.db;
 
-  await unsafePushTables(db, { configValuesTable });
   // setupTestStack already calls createEventsTable + createArchivedStreamsTable
   // for us; nothing extra needed for the config-changed event-store writes.
 });

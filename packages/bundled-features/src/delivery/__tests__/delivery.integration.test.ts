@@ -33,7 +33,6 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as jose from "jose";
 import * as z from "zod";
@@ -44,14 +43,12 @@ import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createChannelPushFeature } from "../../channel-push/feature.ts";
 import { createInMemoryPushTransport } from "../../channel-push/types.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import {
   addressOptOutAggregateIdForTests,
@@ -462,23 +459,9 @@ beforeAll(async () => {
   });
   db = stack.db;
 
-  // deliveryAttemptsTable is auto-pushed by setupTestStack as MSP-projection-table;
-  // notificationPreferencesTable is an ES-entity, so it still needs explicit
-  // push here (entity-tables are not auto-provisioned — only projection ones).
-  await unsafePushTables(db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationAddressOptOutsTable,
-    inAppMessagesTable,
-    ticketTable,
-  });
-
   await seedNotificationTemplates(db, stack.registry);
 
   // Create tenant entity table + seed memberships for tenant broadcast tests
-  const { unsafeCreateEntityTable } = await import("@cosmicdrift/kumiko-testing/stack");
-  await unsafeCreateEntityTable(db, tenantEntity, "tenant");
 
   // Create tenant + members via real API
   await stack.http.writeOk(

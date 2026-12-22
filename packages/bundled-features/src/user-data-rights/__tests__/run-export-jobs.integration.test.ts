@@ -39,11 +39,10 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
@@ -52,8 +51,8 @@ import {
   EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
   runExportJobs,
 } from "../run-export-jobs.ts";
-import { exportDownloadTokenEntity, exportDownloadTokensTable } from "../schema/download-token.ts";
-import { EXPORT_JOB_STATUS, exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { exportDownloadTokensTable } from "../schema/download-token.ts";
+import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { hashDownloadToken } from "../token-helpers.ts";
 import { changeExportJob } from "./export-job-writes.ts";
 
@@ -74,11 +73,6 @@ beforeAll(async () => {
       createUserDataRightsFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
   // runUserExport iterates the user's memberships across tenants.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
@@ -1141,9 +1135,6 @@ describe("runExportJobs :: Atom 3c file-binaries", () => {
         testFileExporter,
       ],
     });
-    await unsafeCreateEntityTable(localStack.db, exportJobEntity);
-    await unsafeCreateEntityTable(localStack.db, exportDownloadTokenEntity);
-    await unsafeCreateEntityTable(localStack.db, tenantComplianceProfileEntity);
     await unsafeCreateEntityTable(localStack.db, tenantMembershipEntity);
   });
 

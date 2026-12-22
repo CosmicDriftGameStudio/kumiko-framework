@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   decryptPiiFieldValues,
@@ -98,7 +94,6 @@ describe("scrubEventPayloadFields", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [contactFeature] });
-    await unsafeCreateEntityTable(stack.db, contactEntity);
     await createSnapshotsTable(stack.db);
   });
 

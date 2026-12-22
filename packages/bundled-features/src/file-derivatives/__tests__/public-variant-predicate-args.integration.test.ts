@@ -24,11 +24,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import { createConfigFeature } from "../../config/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
@@ -100,7 +96,6 @@ beforeAll(async () => {
     ],
     files: { storageProvider: provider },
   });
-  await unsafeCreateEntityTable(stack.db, gadgetEntity, "gadget");
   const created = await stack.http.writeOk<{ id: string }>(
     "publicvariantpredicateargstest:write:gadget:create",
     {},

@@ -10,23 +10,16 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
@@ -95,10 +88,6 @@ beforeAll(async () => {
       },
     },
   });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {
@@ -298,10 +287,6 @@ describe("scenario 2.5: reserved separator + multi-feature isolation", () => {
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const hash = await hashPassword("pw-long-enough");
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
@@ -390,10 +375,6 @@ describe("scenario 2.6: multi-feature drift warnings fire independently", () => 
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const hash = await hashPassword("pw-long-enough");
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
@@ -476,10 +457,6 @@ describe("scenario 3: a broken claims hook does not break login", () => {
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const hash = await hashPassword("pw-long-enough");
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
@@ -559,10 +536,6 @@ describe("scenario 3b: a claims hook with failing SQL does not poison the login 
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
         {

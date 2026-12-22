@@ -27,12 +27,7 @@ import { appendRaw } from "@cosmicdrift/kumiko-framework/event-store/admin-api";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId as uuid } from "@cosmicdrift/kumiko-framework/utils";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { UNATTRIBUTED_ORIGIN, type WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
 import * as z from "zod";
 import { createLiveDispatcher } from "../index.ts";
@@ -185,7 +180,6 @@ beforeAll(async () => {
     anonymousAccess: { defaultTenantId: TENANT_ID },
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, orderEntity, "attr-order");
 });
 
 afterAll(async () => {

@@ -1,11 +1,7 @@
 // A hook's own escapeHatch, not the enclosing systemScope() handler's, gates ctx.systemDb.unsafeRaw.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { selectMany } from "../../db/query.ts";
@@ -165,7 +161,6 @@ beforeAll(async () => {
     features: [featureA, featureB],
     extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchAuditEvents) },
   });
-  await unsafeCreateEntityTable(stack.db, thingEntity, "thing");
 });
 
 afterAll(async () => {

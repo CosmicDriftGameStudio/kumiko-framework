@@ -15,11 +15,7 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { buildEnvConfigOverrides, type ConfigResolver, createConfigResolver } from "../resolver.ts";
 import { configValueEntity, configValuesTable } from "../table.ts";
@@ -136,9 +132,6 @@ beforeAll(async () => {
     }),
   });
   db = stack.db;
-
-  // Materialise the config-values projection table
-  await unsafePushTables(db, { configValuesTable });
 
   // Execute seeds defined in the cascade-test feature
   const seedDefs = stack.registry

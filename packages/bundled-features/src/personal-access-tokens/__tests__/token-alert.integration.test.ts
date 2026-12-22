@@ -8,12 +8,7 @@ import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framewor
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createTokenAudit, type TokenAudit } from "../../audit/index.ts";
@@ -21,27 +16,18 @@ import { AuditQueries } from "../../audit/web/constants.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createDeliveryTestContext } from "../../delivery/testing.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../../tenant/web/constants.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
-import { apiTokenEntity } from "../schema/api-token.ts";
 import { PatHandlers, PatQueries } from "../web/constants.ts";
 
 const tenantId = testTenantId(81);
@@ -93,15 +79,6 @@ beforeAll(async () => {
       };
     },
     jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
   });
   await stack.http.writeOk(
     TenantHandlers.create,

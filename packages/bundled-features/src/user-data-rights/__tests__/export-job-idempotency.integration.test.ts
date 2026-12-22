@@ -20,11 +20,7 @@ import {
   seedRowViaEventStore,
   updateRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -54,8 +50,6 @@ beforeAll(async () => {
       createUserDataRightsFeature(),
     ],
   });
-
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
 });
 
 afterAll(async () => {

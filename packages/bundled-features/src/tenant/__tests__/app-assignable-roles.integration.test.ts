@@ -8,20 +8,12 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { expectErrorIncludes, expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectAssignableAppRoles, createTenantFeature } from "../feature.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
@@ -63,9 +55,6 @@ beforeAll(async () => {
       appFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   tenantId = crypto.randomUUID() as TenantId;
   await seedTenant(stack.db, { id: tenantId, key: "assignable-roles", name: "Assignable Roles" });
 });

@@ -20,14 +20,9 @@ import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumik
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { ListAggregateResult } from "@cosmicdrift/kumiko-types/list-aggregate-types";
 import { v5 as uuidv5 } from "uuid";
-import { tagAssignmentEntity, tagEntity } from "../entity.ts";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers, TagsQueries } from "../web/constants.ts";
 
@@ -97,10 +92,6 @@ const otherTenant = createTestUser({
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [tagsFeature, hostFixturesFeature] });
-  await unsafeCreateEntityTable(stack.db, tagEntity);
-  await unsafeCreateEntityTable(stack.db, tagAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, creditEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntity);
   await seedHostRows(stack, CREDIT_TABLE, CREDIT_LABELS, admin.tenantId);
   await seedHostRows(stack, NOTE_TABLE, ["note-d1"], admin.tenantId);
 });
@@ -616,15 +607,9 @@ describe("tags integration — openToAll access model", () => {
         hostFixturesFeature,
       ],
     });
-    await unsafeCreateEntityTable(openStack.db, tagEntity);
-    await unsafeCreateEntityTable(openStack.db, tagAssignmentEntity);
-    await unsafeCreateEntityTable(openStack.db, creditEntity);
-    await unsafeCreateEntityTable(openStack.db, noteEntity);
     await seedHostRows(openStack, CREDIT_TABLE, ["c-1"], unprivileged.tenantId);
 
     defaultStack = await setupTestStack({ features: [tagsFeature] });
-    await unsafeCreateEntityTable(defaultStack.db, tagEntity);
-    await unsafeCreateEntityTable(defaultStack.db, tagAssignmentEntity);
   });
 
   afterAll(async () => {

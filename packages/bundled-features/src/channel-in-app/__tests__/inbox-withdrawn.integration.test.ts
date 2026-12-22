@@ -10,26 +10,18 @@ import {
   tenantChannel,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   IN_APP_NOTIFICATION_RESOLVED_EVENT,
   type InAppInboxResult,
 } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { DeliveryHandlers } from "../../delivery/constants.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { deliveryWithdrawalsTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createChannelInAppFeature } from "../feature.ts";
 import { inAppChannel } from "../in-app-channel.ts";
-import { inAppMessagesTable } from "../tables.ts";
 
 const reader = createTestUser({ id: 31, roles: ["User"] });
 const otherTenantReader = createTestUser({ id: 32, roles: ["User"], tenantId: testTenantId(931) });
@@ -106,12 +98,6 @@ beforeAll(async () => {
       probe,
       resolveApp,
     ],
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-    deliveryWithdrawalsTable,
   });
 });
 

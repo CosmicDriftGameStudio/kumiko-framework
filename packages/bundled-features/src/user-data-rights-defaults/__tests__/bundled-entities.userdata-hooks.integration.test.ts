@@ -23,14 +23,9 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createChannelInAppFeature, inAppMessagesTable } from "../../channel-in-app/index.ts";
+import { createChannelInAppFeature } from "../../channel-in-app/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { configValueEntity, createConfigFeature } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -42,16 +37,15 @@ import {
   notificationPolicyEntity,
   notificationPreferenceEntity,
 } from "../../delivery/index.ts";
-import { createJobsFeature, jobRunLogsTable, jobRunsTable } from "../../jobs/index.ts";
+import { createJobsFeature } from "../../jobs/index.ts";
 import {
-  apiTokenEntity,
   createPersonalAccessTokensFeature,
   PatQueries,
   type PatScopeConfig,
 } from "../../personal-access-tokens/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTenantFeature, tenantInvitationEntity } from "../../tenant/index.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import {
   createUserDataRightsFeature,
   exportDownloadTokenEntity,
@@ -107,15 +101,6 @@ beforeAll(async () => {
       createUserDataRightsDefaultsFeature(),
     ],
   });
-  await unsafeCreateEntityTable(full.db, userEntity);
-  await unsafeCreateEntityTable(full.db, userSessionEntity);
-  await unsafeCreateEntityTable(full.db, apiTokenEntity);
-  await unsafeCreateEntityTable(full.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(full.db, notificationPreferenceEntity);
-  await unsafeCreateEntityTable(full.db, notificationPolicyEntity);
-  await unsafeCreateEntityTable(full.db, configValueEntity);
-  await unsafeCreateEntityTable(full.db, exportDownloadTokenEntity);
-  await unsafePushTables(full.db, { inAppMessagesTable, jobRunsTable, jobRunLogsTable });
 
   minimal = await setupTestStack({
     features: [

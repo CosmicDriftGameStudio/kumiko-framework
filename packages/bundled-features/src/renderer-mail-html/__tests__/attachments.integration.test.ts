@@ -14,7 +14,6 @@ import {
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
@@ -32,14 +31,9 @@ import {
   TemplateResolverHandlers,
   TemplateResolverQueries,
   type TenantEditableTemplate,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  createTenantFeature,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { makeDispatchSystemQuery } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -60,12 +54,7 @@ import {
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createRendererMailHtmlFeature } from "../feature";
 
@@ -228,9 +217,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   await seedNotificationTemplates(stack.db, stack.registry);
 });
 

@@ -154,10 +154,7 @@ beforeAll(async () => {
     files: { storageProvider: provider },
     jobs: { consumerLane: "worker" },
   });
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   await unsafeCreateEntityTable(stack.db, fileRefEntity);
-  await unsafeCreateEntityTable(stack.db, ledgerEntity, "ledger");
-  await unsafeCreateEntityTable(stack.db, contractEntity, "contract");
 });
 
 afterAll(async () => {

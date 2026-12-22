@@ -12,30 +12,17 @@ import {
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { ConfigKeyHandle, ConfigKeyType, ConfigValue } from "@cosmicdrift/kumiko-types/config";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryHandlers, DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import {
-  deliveryAbsencesTable,
-  deliveryAttemptsTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAbsencesTable, deliveryAttemptsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
@@ -159,16 +146,6 @@ beforeAll(async () => {
       service = scopedForTest(ctx.deliveryService);
       return ctx;
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    deliveryAbsencesTable,
-    deliveryAttemptsTable,
   });
   await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Hausverwaltung Berger" });
 });

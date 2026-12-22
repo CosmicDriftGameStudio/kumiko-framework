@@ -8,11 +8,7 @@
 // Bun.SQL-only setup via setupTestStack.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createEntity,
   createTextField,
@@ -47,7 +43,6 @@ describe("relatedList parentFilter against the generic <entity>:list query", () 
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [ordersFeature] });
-    await unsafeCreateEntityTable(stack.db, itemEntity);
 
     await stack.http.writeOk(
       "akteorders:write:item:create",

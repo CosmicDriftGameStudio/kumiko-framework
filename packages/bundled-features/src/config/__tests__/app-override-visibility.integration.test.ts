@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   type ConfigCascade,
@@ -7,14 +6,9 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { buildEnvConfigOverrides, createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 // Proves the ENV→app-override bridge end-to-end over real HTTP:
@@ -27,7 +21,6 @@ import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 //   - a tenant's own row still beats the app-override.
 
 let stack: TestStack;
-let db: DbConnection;
 
 const systemAdmin = TestUsers.systemAdmin; // roles ["SystemAdmin"]
 const tenantAdmin = createTestUser({ id: 2 }); // roles ["Admin"]
@@ -82,8 +75,6 @@ beforeAll(async () => {
       };
     },
   });
-  db = stack.db;
-  await unsafePushTables(db, { configValuesTable });
 });
 
 afterAll(async () => {

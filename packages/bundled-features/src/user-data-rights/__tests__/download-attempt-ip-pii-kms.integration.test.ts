@@ -42,7 +42,6 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
@@ -50,23 +49,20 @@ import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/feature.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runExportJobs } from "../run-export-jobs.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { runUserExport } from "../run-user-export.ts";
-import { downloadAttemptEntity, downloadAttemptsTable } from "../schema/download-attempt.ts";
-import { exportDownloadTokenEntity, exportDownloadTokensTable } from "../schema/download-token.ts";
-import { exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { downloadAttemptsTable } from "../schema/download-attempt.ts";
+import { exportDownloadTokensTable } from "../schema/download-token.ts";
+import { exportJobsTable } from "../schema/export-job.ts";
 import { changeExportTokenOfJob } from "./export-job-writes.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -122,14 +118,8 @@ beforeAll(async () => {
     anonymousAccess: { defaultTenantId: tenantA },
     trustedProxyHops: 1,
   });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, downloadAttemptEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, { configValuesTable, fileRefsTable });
+  await unsafePushTables(stack.db, { fileRefsTable });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

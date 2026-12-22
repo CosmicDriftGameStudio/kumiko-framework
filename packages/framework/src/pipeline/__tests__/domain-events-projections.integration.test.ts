@@ -10,12 +10,7 @@
 // projections-runner fires on appendEvent, dispatcher routes appendEvent to
 // the aggregate stream), any of the assertions below go red.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { applyStreamVersionToEntityRow } from "../../db/apply-entity-event.ts";
 import {
@@ -199,7 +194,6 @@ beforeAll(async () => {
     features: [shippingFeature],
     systemHooks: [],
   });
-  await unsafeCreateEntityTable(stack.db, shipmentEntity, "domain-shipment");
 });
 
 afterAll(async () => {

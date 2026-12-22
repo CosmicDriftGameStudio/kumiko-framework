@@ -28,14 +28,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { fieldDefinitionAggregateId } from "../aggregate-id.ts";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { fieldDefinitionExecutor } from "../executor.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
@@ -112,8 +107,6 @@ beforeAll(async () => {
     features: [customFieldsFeature, propertyFeature],
   });
 
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
   await createProjectionStateTable(stack.db);
 });
 

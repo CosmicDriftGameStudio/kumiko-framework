@@ -16,13 +16,8 @@ import { createProjectionStateTable } from "@cosmicdrift/kumiko-framework/pipeli
 import { reindexEntity } from "@cosmicdrift/kumiko-framework/search";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -71,8 +66,6 @@ beforeAll(async () => {
     features: [createCustomFieldsFeature(), propertyFeature],
     searchConfig: { tenantId: admin.tenantId, searchableFields: [], rankingFields: [] },
   });
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
   await createProjectionStateTable(stack.db);
 });
 

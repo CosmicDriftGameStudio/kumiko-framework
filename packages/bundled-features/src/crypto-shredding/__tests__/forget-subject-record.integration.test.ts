@@ -39,8 +39,6 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import {
@@ -49,7 +47,6 @@ import {
   tenantRetentionOverrideTable,
 } from "../../data-retention/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import {
   RECORD_ENTITY_NOT_REGISTERED,
   SUBJECT_FORGET_DENIED_EVENT_NAME,
@@ -109,7 +106,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createCryptoShreddingFeature(), recordProbeFeature],
   });
-  await unsafeCreateEntityTable(stack.db, recordProbeEntity, RECORD_PROBE_ENTITY_NAME);
 });
 
 afterAll(async () => {
@@ -289,8 +285,6 @@ describe("crypto-shredding :: forget-subject (record subject) tenant gate", () =
         recordProbeFeature,
       ],
     });
-    await unsafeCreateEntityTable(gateStack.db, recordProbeEntity, RECORD_PROBE_ENTITY_NAME);
-    await unsafePushTables(gateStack.db, { tenantMembershipsTable });
   });
 
   afterAll(async () => {
@@ -509,11 +503,6 @@ describe("crypto-shredding :: forget-subject (record subject) retention gate", (
     retentionStack = await setupTestStack({
       features: [createCryptoShreddingFeature(), blockDeleteProbeFeature],
     });
-    await unsafeCreateEntityTable(
-      retentionStack.db,
-      blockDeleteProbeEntity,
-      BLOCK_DELETE_PROBE_ENTITY_NAME,
-    );
   });
 
   afterAll(async () => {
@@ -662,8 +651,6 @@ describe("crypto-shredding :: forget-subject (record subject) tenant retention p
         overrideProbeFeature,
       ],
     });
-    await unsafeCreateEntityTable(policyStack.db, overrideProbeEntity, OVERRIDE_PROBE_ENTITY_NAME);
-    await unsafeCreateEntityTable(policyStack.db, tenantRetentionOverrideEntity);
   });
 
   afterAll(async () => {

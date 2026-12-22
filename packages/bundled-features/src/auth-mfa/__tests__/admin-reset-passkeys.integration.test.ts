@@ -31,12 +31,7 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   authMailRendererFeatures,
@@ -46,33 +41,30 @@ import { createAuthEmailPasswordFeature } from "../../auth-email-password/featur
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { EXT_ADMIN_RESET_CLEANUP } from "../../auth-foundation/index.ts";
 import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
-import { userPasskeyEntity, userPasskeyTable } from "../../auth-passkey/schema/user-passkey.ts";
+import { userPasskeyTable } from "../../auth-passkey/schema/user-passkey.ts";
 import { AuthPasskeyHandlers } from "../../auth-passkey/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { mintPatToken } from "../../personal-access-tokens/hash.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature, mfaVerifierFromFeature } from "../feature-exports.ts";
-import { userMfaEntity } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
+import { userMfaEmailTable } from "../schema/user-mfa-email.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaErrorCodes, AuthMfaHandlers, AuthMfaQueries } from "../web/constants.ts";
 
@@ -170,18 +162,6 @@ beforeAll(async () => {
   });
   sessionCallbacks = createSessionCallbacks({ db: stack.db });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafeCreateEntityTable(stack.db, userPasskeyEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedAuthMailTemplates(stack);
 });
 

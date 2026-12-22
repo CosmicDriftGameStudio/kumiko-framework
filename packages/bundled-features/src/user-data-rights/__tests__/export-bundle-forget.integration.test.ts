@@ -22,11 +22,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -110,7 +106,7 @@ beforeAll(async () => {
     }),
     jobs: { consumerLane: "worker" },
   });
-  await unsafePushTables(stack.db, { configValuesTable, fileRefsTable });
+  await unsafePushTables(stack.db, { fileRefsTable });
 });
 
 afterAll(async () => {

@@ -11,12 +11,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { OwnershipRule } from "@cosmicdrift/kumiko-types/ownership";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature } from "../engine/index.ts";
@@ -79,7 +74,6 @@ let seeded: { id: string; version: number };
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [memosFeature] });
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
   memoWriteAccess["Member"] = ownerWhereRule;
 });
 

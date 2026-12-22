@@ -2,13 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const MANAGED_SLUG = "imprint";
@@ -31,7 +26,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createTemplateResolverFeature({ codeManagedTextBlocks: [MANAGED_SLUG] })],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

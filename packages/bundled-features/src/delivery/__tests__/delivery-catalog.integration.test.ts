@@ -32,29 +32,23 @@ import {
 import {
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { inAppChannel } from "../../channel-in-app/in-app-channel.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
+import { USER_STATUS, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import {
-  deliveryAttemptsTable,
-  notificationAddressOptOutsTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { upsertPreference } from "../upsert-preference.ts";
@@ -201,15 +195,7 @@ beforeAll(async () => {
       return ctx;
     },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationAddressOptOutsTable,
-    inAppMessagesTable,
-  });
+  await unsafePushTables(stack.db, { inAppMessagesTable });
 });
 
 afterAll(async () => {

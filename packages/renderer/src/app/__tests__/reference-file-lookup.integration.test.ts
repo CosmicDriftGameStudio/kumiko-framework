@@ -18,11 +18,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { REFERENCE_LIST_LOOKUP_LIMIT } from "../../hooks/reference-limits.ts";
 import {
   referenceFileIdsOf,
@@ -80,7 +76,6 @@ beforeAll(async () => {
     features: [createFilesFeature(), receiptFeature],
     files: { storageProvider: createInMemoryFileProvider() },
   });
-  await unsafeCreateEntityTable(stack.db, receiptEntity, "receipt");
   scanFileId = await uploadPdf(TestUsers.admin);
   const created = await stack.http.writeOk<{ id: string }>(
     "ref-file:write:receipt:create",

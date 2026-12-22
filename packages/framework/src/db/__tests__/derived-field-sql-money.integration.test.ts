@@ -3,11 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createDateField,
   createDerivedField,
@@ -93,8 +89,6 @@ describe("SQL derived money field", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [feature] });
-    await unsafeCreateEntityTable(stack.db, rentEntity, "dsqm-rent");
-    await unsafeCreateEntityTable(stack.db, propertyEntity, "dsqm-property");
 
     const tenantId = admin.tenantId;
     await seedRows(

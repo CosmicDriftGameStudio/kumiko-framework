@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -84,7 +80,6 @@ beforeAll(async () => {
     dbPoolMax: MAIN_POOL_MAX,
     outsideTransactionPoolMax: 1,
   });
-  await unsafeCreateEntityTable(stack.db, noteEntity);
 });
 
 afterAll(async () => {

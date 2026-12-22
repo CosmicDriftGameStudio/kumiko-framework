@@ -12,26 +12,17 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationPreferencesTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 
 const NOTIFICATION_TYPE = "app:notify:tenant-alert";
@@ -124,13 +115,6 @@ beforeAll(async () => {
       createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
   });
   db = stack.db;
-  await unsafePushTables(db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    inAppMessagesTable,
-  });
-  await unsafeCreateEntityTable(db, tenantEntity, "tenant");
   await addRoleMember(maintenanceLead, ["Maintenance"]);
   await addRoleMember(maintenanceAndAuditor, ["Auditor", "Maintenance"]);
   await addRoleMember(auditorOnly, ["Auditor"]);

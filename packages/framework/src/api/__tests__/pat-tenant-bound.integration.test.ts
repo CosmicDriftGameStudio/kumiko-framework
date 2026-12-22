@@ -5,11 +5,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -283,10 +279,6 @@ beforeAll(async () => {
     features: [probeFeature, systemFeature, catalogFeature, conventionFeature, hookFeature],
     authConfig: { membershipQuery: `${FEATURE}:query:nonexistent`, tokenVerifier: verifyToken },
   });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, catalogEntity, "catalog");
-  await unsafeCreateEntityTable(stack.db, gadgetEntity, "gadget");
-  await unsafeCreateEntityTable(stack.db, hookedEntity, "hooked");
 });
 
 afterAll(async () => {

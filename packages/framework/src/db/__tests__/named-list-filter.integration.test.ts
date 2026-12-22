@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { defineFeature } from "../../engine/define-feature.ts";
 import { createEntity, createTextField } from "../../engine/factories.ts";
 import { eventsTable } from "../../event-store/index.ts";
@@ -62,7 +58,6 @@ describe("named list filters", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [ticketFeature] });
-    await unsafeCreateEntityTable(stack.db, ticketEntity);
   });
 
   afterAll(async () => {

@@ -3,11 +3,7 @@
 // never createTestDispatcher.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 import { createEntity, createTextField } from "../factories.ts";
@@ -100,8 +96,6 @@ async function createLease(label: string, propertyId: string, extraIds: string[]
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, propertyEntity, "property");
-  await unsafeCreateEntityTable(stack.db, leaseEntity, "lease");
   propertyA = await createProperty("Alpha", "team-a");
   propertyB = await createProperty("Beta", "team-b");
   leaseToA = await createLease("to-a", propertyA, [propertyA, propertyB]);

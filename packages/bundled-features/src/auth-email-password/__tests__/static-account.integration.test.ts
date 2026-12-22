@@ -17,18 +17,11 @@ import {
   getSetCookieValue,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createSessionsFeature, userSessionTable } from "../../sessions/index.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
@@ -39,13 +32,13 @@ import {
 } from "../../shared/__tests__/fetch-test-utils.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
+import { tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { getLockoutState } from "../lockout-store.ts";
 import { signVerificationToken } from "../verification-token.ts";
@@ -147,15 +140,6 @@ beforeAll(async () => {
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   });
   sessionCallbacks.set(createSessionCallbacks({ db: stack.db }));
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    userSessionTable,
-    notificationPreferencesTable,
-  });
   await seedAuthMailTemplates(stack);
 });
 

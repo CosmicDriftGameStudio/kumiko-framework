@@ -28,7 +28,6 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { SUBJECT_FORGOTTEN_EVENT_NAME, SUBJECT_KEY_ERASER_CONSUMER_NAME } from "../constants.ts";
 import { createCryptoShreddingFeature } from "../feature.ts";
@@ -117,7 +116,6 @@ beforeAll(async () => {
       tokenVerifier: verifyToken,
     },
   });
-  await unsafeCreateEntityTable(stack.db, probeEntity, ENTITY);
 });
 
 afterAll(async () => {

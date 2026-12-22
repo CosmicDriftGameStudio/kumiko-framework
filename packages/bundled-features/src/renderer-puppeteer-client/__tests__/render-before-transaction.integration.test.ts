@@ -3,7 +3,6 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
@@ -12,13 +11,8 @@ import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-fea
 import {
   createTemplateResolverFeature,
   TemplateResolverHandlers,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import {
-  createTenantFeature,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -33,14 +27,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { renderedPdfEntity, renderedPdfsTable } from "../entity";
+import { renderedPdfsTable } from "../entity";
 import { createRendererPuppeteerClientFeature } from "../feature";
 import {
   type RenderedPdfUpload,
@@ -251,10 +240,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafeCreateEntityTable(stack.db, renderedPdfEntity, "rendered-pdf");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 
   await stack.http.writeOk(
     TemplateResolverHandlers.upsertSystem,

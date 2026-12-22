@@ -16,9 +16,7 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { formDraftEntity } from "../entity.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import { FormDraftHandlers } from "../web/constants.ts";
 
@@ -34,7 +32,6 @@ beforeAll(async () => {
       queueNamePrefix: testRunQueueNamePrefix("kumiko-form-draft-no-config"),
     },
   });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
 });
 
 afterAll(async () => {

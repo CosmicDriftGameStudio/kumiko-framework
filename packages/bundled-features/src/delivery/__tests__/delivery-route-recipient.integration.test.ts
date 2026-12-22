@@ -17,30 +17,15 @@ import {
   expectSuccess,
   resetBlindIndexKeyForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryHoldsTable,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import { createUnsubscribeRoutes } from "../unsubscribe.ts";
@@ -126,16 +111,6 @@ beforeAll(async () => {
       return ctx;
     },
     extraRoutes: [...createUnsubscribeRoutes({ secret: SECRET })],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    deliveryHoldsTable,
   });
 
   runJobs = async (tenantId) => {

@@ -7,11 +7,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import {
   createEmbeddedField,
@@ -181,11 +177,6 @@ beforeAll(async () => {
       },
     },
   });
-  await unsafeCreateEntityTable(stack.db, dossierEntity, "dossier");
-  await unsafeCreateEntityTable(stack.db, sealedEntity, "sealed");
-  await unsafeCreateEntityTable(stack.db, inspectionEntity, "inspection");
-  await unsafeCreateEntityTable(stack.db, surveyEntity, "survey");
-  await unsafeCreateEntityTable(stack.db, folderEntity, "folder");
 
   files.scan = await upload({ entityType: "dossier", fieldName: "scan" });
   files.docsA = await upload({ entityType: "dossier", fieldName: "docs" });

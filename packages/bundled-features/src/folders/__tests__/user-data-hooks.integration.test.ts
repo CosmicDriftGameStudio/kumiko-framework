@@ -15,12 +15,7 @@ import { buildEntityTable, createTenantDb } from "@cosmicdrift/kumiko-framework/
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { folderAssignmentEntity, folderEntity } from "../../folders/entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
 import { folderAssignmentExportHook } from "../user-data-hooks.ts";
 
@@ -51,9 +46,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createFoldersFeature({ parents: ["credit"] }), hostFixturesFeature],
   });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, creditEntity);
   await seedRowsViaEventStore(stack.db, buildEntityTable(creditEntity), [
     { id: CREDIT_KEPT, tenantId: admin.tenantId, name: "kept" },
     { id: CREDIT_CLEARED, tenantId: admin.tenantId, name: "cleared" },

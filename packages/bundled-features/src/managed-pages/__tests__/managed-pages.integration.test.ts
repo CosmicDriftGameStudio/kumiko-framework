@@ -4,12 +4,7 @@ import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   BRANDING_QN,
   BRANDING_TOKENS_QUERY_QN,
@@ -18,10 +13,9 @@ import {
 } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createManagedPagesFeature } from "../feature.ts";
 import { seedPage } from "../seeding.ts";
-import { type PageRow, pageEntity, pagesTable } from "../table.ts";
+import { type PageRow, pagesTable } from "../table.ts";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
@@ -73,8 +67,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
 
   await seedPage(stack.db, {
     tenantId: TENANT_A,
@@ -779,8 +771,6 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafeCreateEntityTable(cssStack.db, pageEntity);
-    await unsafePushTables(cssStack.db, { configValuesTable });
     await seedPage(cssStack.db, {
       tenantId: TENANT_A,
       slug: "about",
@@ -923,8 +913,6 @@ describe("managed-pages :: resolverTrust authoritative (host-based, as in public
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafeCreateEntityTable(authStack.db, pageEntity);
-    await unsafePushTables(authStack.db, { configValuesTable });
     await seedPage(authStack.db, {
       tenantId: TENANT_A,
       slug: "about",

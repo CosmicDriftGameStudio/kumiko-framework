@@ -49,11 +49,10 @@ import {
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { runForgetCleanup } from "../../user-data-rights/run-forget-cleanup.ts";
 import { runUserExport } from "../../user-data-rights/run-user-export.ts";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 import { wireCustomFieldsUserDataRightsFor } from "../wire-user-data-rights.ts";
@@ -160,10 +159,6 @@ beforeAll(async () => {
       propertyFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
 
   // runForgetCleanup + runUserExport iterate the user's memberships, and the
   // stack mounts no tenant feature that would create the table.

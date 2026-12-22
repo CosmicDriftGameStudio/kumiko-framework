@@ -12,7 +12,7 @@ import {
   createSecretsFeature,
 } from "@cosmicdrift/kumiko-bundled-features/secrets";
 import { createSubscriptionStripeFeature } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe";
-import { createTenantFeature, tenantEntity } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
 import {
   TierEngineQueries,
@@ -154,7 +154,6 @@ beforeAll(async () => {
     }),
     extraRoutes: [billing.route],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });

@@ -10,12 +10,7 @@ import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumik
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { noteEntryEntity } from "../../notes-history/entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createNotesHistoryFeature, NotesHistoryHandlers } from "../../notes-history/index.ts";
 import { noteEntryDeleteHook, noteEntryExportHook } from "../user-data-hooks.ts";
 
@@ -54,8 +49,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createNotesHistoryFeature({ parents: ["contact"] }), contactFixtureFeature],
   });
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, contactEntity);
   await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
     id: CONTACT_1,
     tenantId: author.tenantId,

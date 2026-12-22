@@ -11,16 +11,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../feature.ts";
-import {
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../schema/profile-selection.ts";
+import { tenantComplianceProfileTable } from "../schema/profile-selection.ts";
 import { seedComplianceProfile } from "../seeding.ts";
 
 const FOR_TENANT = "compliance-profiles:query:for-tenant";
@@ -31,7 +24,6 @@ const feature = createComplianceProfilesFeature();
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
 });
 
 afterAll(async () => {

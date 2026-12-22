@@ -3,13 +3,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature, type WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { capCounterEntity } from "../entity.ts";
 import { bookCapUsage, createCapCounterFeature, releaseCapUsage } from "../index.ts";
 import { fetchCounterRow } from "./read-counter.ts";
 
@@ -51,7 +46,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createCapCounterFeature(), probeFeature] });
-  await unsafeCreateEntityTable(stack.db, capCounterEntity);
 });
 
 afterAll(async () => {

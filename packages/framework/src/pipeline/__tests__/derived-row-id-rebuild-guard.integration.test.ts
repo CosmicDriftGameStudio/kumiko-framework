@@ -4,12 +4,7 @@
 // fold in the tenant, so two tenants can record the same run id.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { v5 as uuidv5 } from "uuid";
 import * as z from "zod";
 import type { DbTx } from "../../db/connection.ts";
@@ -89,7 +84,6 @@ const tenantB = TestUsers.otherTenant;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [runViewFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, runViewEntity, "wf-salted-run-view");
 });
 
 afterAll(async () => {

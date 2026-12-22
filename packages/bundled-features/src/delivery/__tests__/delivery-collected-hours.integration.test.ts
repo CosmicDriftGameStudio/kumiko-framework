@@ -18,12 +18,7 @@ import {
   resetBlindIndexKeyForTests,
   seedRow,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -31,16 +26,11 @@ import {
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectedMailJob, resolveCollectedMailHours } from "../collected-mail.ts";
 import { COLLECTED_MAIL_NOTIFICATION, DeliveryJobs } from "../constants.ts";
@@ -48,12 +38,7 @@ import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob, requireTenantScopedDeps } from "../jobs.ts";
 import { mailFooterNoteFor } from "../mail-footer-note.ts";
 import { catalogEntryOf } from "../notification-catalog.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryCollectedItemsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable, deliveryCollectedItemsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import {
@@ -128,15 +113,6 @@ async function startStack(
         configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
       };
     },
-  });
-  if (withUsers) await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    inAppMessagesTable,
   });
   await seedAuthMailTemplates(stack);
   await seedTenant(stack.db, { id: tenantId, key: "hours-acme", name: "Acme" });

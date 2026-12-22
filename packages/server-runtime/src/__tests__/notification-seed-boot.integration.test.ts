@@ -4,7 +4,6 @@ import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-featu
 import {
   createTemplateResolverFeature,
   type TemplateResourceRow,
-  templateResourceEntity,
   templateResourcesTable,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
@@ -13,11 +12,7 @@ import {
   defineFeature,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { applyBootSeeds } from "../boot/apply-boot-seeds.ts";
 
@@ -49,7 +44,6 @@ beforeAll(async () => {
       mailer,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

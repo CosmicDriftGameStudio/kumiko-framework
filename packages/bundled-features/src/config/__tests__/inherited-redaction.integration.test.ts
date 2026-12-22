@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   type ConfigCascade,
@@ -9,14 +8,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { type ConfigResolver, createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 // Proves the inheritedToTenant:false redaction end-to-end over real HTTP: a
@@ -25,7 +19,6 @@ import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 // the SystemAdmin who owns the platform default still sees it.
 
 let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 
 const systemAdmin = TestUsers.systemAdmin; // roles ["SystemAdmin"]
@@ -87,8 +80,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  db = stack.db;
-  await unsafePushTables(db, { configValuesTable });
 
   // Seed the platform (system-row) values via the real write path.
   await stack.http.writeOk(

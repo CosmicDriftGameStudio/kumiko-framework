@@ -4,11 +4,7 @@ import {
   sharedUserEntity,
   sharedUserTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
@@ -221,7 +217,6 @@ const otherTenantAdmin = createTestUser({
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [userFeature] });
-  await unsafeCreateEntityTable(stack.db, userEntity, "user");
 });
 
 afterAll(async () => {

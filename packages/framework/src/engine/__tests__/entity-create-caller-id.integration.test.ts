@@ -3,11 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { expectError, expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import {
   createEntity,
@@ -37,7 +33,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, thingEntity, "thing");
 });
 
 afterAll(async () => {

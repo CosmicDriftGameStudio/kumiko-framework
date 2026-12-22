@@ -20,12 +20,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { sql } from "@cosmicdrift/kumiko-framework/db";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbConnection, DbTx } from "../../db/connection.ts";
 import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
@@ -252,12 +247,7 @@ beforeAll(async () => {
     features: [feature],
     systemHooks: [],
   });
-  await unsafeCreateEntityTable(stack.db, invoiceEntity, "msp-reb-invoice");
-  await unsafeCreateEntityTable(stack.db, paymentEntity, "msp-reb-payment");
-  await unsafePushTables(stack.db, {
-    doubleWriter: doubleWriterTable,
-    doubleWriterSide: doubleWriterSideTable,
-  });
+  await unsafePushTables(stack.db, { doubleWriterSide: doubleWriterSideTable });
 });
 
 afterAll(async () => {

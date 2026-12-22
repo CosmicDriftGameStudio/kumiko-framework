@@ -9,16 +9,11 @@ import { selectMany, sql } from "@cosmicdrift/kumiko-framework/db";
 import type { AppContext, JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createSessionsFeature } from "../feature.ts";
 import { cleanupJob } from "../handlers/cleanup.job.ts";
-import { userSessionEntity, userSessionTable } from "../schema/user-session.ts";
+import { userSessionTable } from "../schema/user-session.ts";
 
 type Log = NonNullable<AppContext["log"]>;
 function silentLogger(): Log {
@@ -41,8 +36,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createAuthFoundationFeature(), createSessionsFeature(), createUserFeature()],
   });
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

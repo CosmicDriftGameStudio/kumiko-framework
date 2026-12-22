@@ -15,19 +15,12 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectSuccess, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -129,8 +122,6 @@ beforeAll(async () => {
     extraContext: (deps) =>
       createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
   });
-  await unsafePushTables(stack.db, { tenantMembershipsTable, inAppMessagesTable });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   await stack.http.writeOk(
     "tenant:write:create",
     { key: "test", name: "Test Tenant" },

@@ -18,19 +18,11 @@ import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
@@ -202,8 +194,6 @@ beforeAll(async () => {
       mockOtherProviderFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 
@@ -824,8 +814,6 @@ describe("roles — view-only access without purchase rights", () => {
         mockPlanProviderFeature,
       ],
     });
-    await unsafeCreateEntityTable(roleStack.db, tenantEntity);
-    await unsafeCreateEntityTable(roleStack.db, tenantComplianceProfileEntity);
   });
 
   afterAll(async () => {
@@ -892,8 +880,6 @@ describe("stale-incomplete subscription — injected clock", () => {
         mockPlanProviderFeature,
       ],
     });
-    await unsafeCreateEntityTable(clockStack.db, tenantEntity);
-    await unsafeCreateEntityTable(clockStack.db, tenantComplianceProfileEntity);
   });
 
   afterAll(async () => {
@@ -999,8 +985,6 @@ describe("create-portal-session — returnUrl computation", () => {
           mockPlanProviderFeature,
         ],
       });
-      await unsafeCreateEntityTable(returnPathStack.db, tenantEntity);
-      await unsafeCreateEntityTable(returnPathStack.db, tenantComplianceProfileEntity);
     });
 
     afterAll(async () => {
@@ -1043,8 +1027,6 @@ describe("create-portal-session — catalog.purchaseRoles", () => {
         mockPlanProviderFeature,
       ],
     });
-    await unsafeCreateEntityTable(purchaseRoleStack.db, tenantEntity);
-    await unsafeCreateEntityTable(purchaseRoleStack.db, tenantComplianceProfileEntity);
   });
 
   afterAll(async () => {
@@ -1102,8 +1084,6 @@ describe("no subscription-provider mounted at all", () => {
         // Deliberately no provider plugin mounted.
       ],
     });
-    await unsafeCreateEntityTable(noProviderStack.db, tenantEntity);
-    await unsafeCreateEntityTable(noProviderStack.db, tenantComplianceProfileEntity);
   });
 
   afterAll(async () => {
@@ -1149,8 +1129,6 @@ describe("catalog.providerName names a provider that is not registered", () => {
         }),
       ],
     });
-    await unsafeCreateEntityTable(typoStack.db, tenantEntity);
-    await unsafeCreateEntityTable(typoStack.db, tenantComplianceProfileEntity);
   });
 
   afterAll(async () => {
@@ -1235,8 +1213,6 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
         extrasProviderFeature(providerName, capabilities),
       ],
     });
-    await unsafeCreateEntityTable(built.db, tenantEntity);
-    await unsafeCreateEntityTable(built.db, tenantComplianceProfileEntity);
     return built;
   }
 
@@ -1349,8 +1325,6 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
       ],
     });
     try {
-      await unsafeCreateEntityTable(twoProviders.db, tenantEntity);
-      await unsafeCreateEntityTable(twoProviders.db, tenantComplianceProfileEntity);
       const res = await twoProviders.http.write(
         "billing-foundation:write:create-checkout-session",
         {

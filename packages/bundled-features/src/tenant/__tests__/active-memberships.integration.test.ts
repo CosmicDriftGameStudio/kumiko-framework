@@ -4,18 +4,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { activeMemberTenantIds } from "../active-memberships.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 
 const activeTenant = testTenantId(41);
@@ -29,8 +24,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
 });
 
 afterAll(async () => {

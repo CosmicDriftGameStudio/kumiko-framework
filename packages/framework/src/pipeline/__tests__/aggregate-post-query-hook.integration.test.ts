@@ -3,11 +3,7 @@
 // count as aggregates (a handler returning `{ groups }` still passes through the hooks).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { PostQueryHookFn } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
 import {
@@ -67,7 +63,6 @@ describe("list aggregate vs postQuery hooks", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [feature, lookalikeFeature] });
-    await unsafeCreateEntityTable(stack.db, secretNoteEntity);
   });
 
   afterAll(async () => {

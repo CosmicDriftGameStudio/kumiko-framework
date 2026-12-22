@@ -17,22 +17,13 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelTeamsFeature } from "../../channel-teams/feature.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
@@ -125,12 +116,6 @@ beforeAll(async () => {
       };
     },
   });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   for (const [connection, marker] of [
     ["accepted", "ACCEPTED202"],
     ["classic", "ONE200"],

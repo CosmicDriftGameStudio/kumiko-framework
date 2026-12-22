@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -37,7 +33,6 @@ describe("r.crud verbAccess — real dispatcher path", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [propertyFeature] });
-    await unsafeCreateEntityTable(stack.db, propertyEntity);
   });
 
   afterAll(async () => {

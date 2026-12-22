@@ -12,23 +12,15 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature, tenantEntity } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
 import { DELIVERY_ATTEMPT_EVENT } from "../constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { deliveryAttemptSchema } from "../events.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 
 type EventRow = {
@@ -61,17 +53,6 @@ beforeAll(async () => {
     extraContext: { configResolver: createConfigResolver() },
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  // Events-table is auto-pushed by setupTestStack; we only need to add
-  // the feature-specific projection + lookup tables here. notificationPre-
-  // ferencesTable is explicit because delivery-service queries it on
-  // every notify() — without it, notify() crashes before the event append.
-  await unsafePushTables(db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-    notificationPreferencesTable,
-  });
 
   deliveryService = createDeliveryService({
     db,

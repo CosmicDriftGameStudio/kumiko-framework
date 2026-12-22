@@ -7,16 +7,12 @@ import { encodeCursor } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 
 type LogRow = {
   readonly id: string;
@@ -48,7 +44,6 @@ beforeAll(async () => {
       }),
     ],
   });
-  await unsafePushTables(stack.db, { deliveryAttemptsTable, notificationPreferencesTable });
   await seedRows(stack.db, deliveryAttemptsTable, [
     {
       id: crypto.randomUUID(),

@@ -3,14 +3,9 @@ import { join } from "node:path";
 import {
   createTemplateResolverApi,
   createTemplateResolverFeature,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createLegalPagesFeature } from "../feature.ts";
 import { createLegalPagesLayout } from "../layout.ts";
 import { legalContentSeed } from "../seed.ts";
@@ -42,7 +37,6 @@ beforeAll(async () => {
       templateResolver: createTemplateResolverApi(db, registry),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   await legalContentSeed({ path: FIXTURE_PATH })({ db: stack.db });
 });
 

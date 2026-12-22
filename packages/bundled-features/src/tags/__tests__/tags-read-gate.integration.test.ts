@@ -15,12 +15,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { tagAssignmentEntity, tagEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tagAssignmentEntity } from "../entity.ts";
 import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers, TagsQueries } from "../web/constants.ts";
 
@@ -108,9 +104,6 @@ beforeAll(async () => {
       hostFixturesFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tagEntity);
-  await unsafeCreateEntityTable(stack.db, tagAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
 
   const projectTable = buildEntityTable(projectEntity);
   for (const [i, id] of [...TEAM_A_PROJECTS, ...TEAM_B_PROJECTS].entries()) {
@@ -334,9 +327,6 @@ describe("tags read-gate — ownership narrows further, it does not replace the 
         ownedFixtures,
       ],
     });
-    await unsafeCreateEntityTable(ownedStack.db, tagEntity);
-    await unsafeCreateEntityTable(ownedStack.db, tagAssignmentEntity);
-    await unsafeCreateEntityTable(ownedStack.db, ownedEntity);
     await seedRowViaEventStore(ownedStack.db, buildEntityTable(ownedEntity), {
       id: HOST,
       tenantId: tagger.tenantId,

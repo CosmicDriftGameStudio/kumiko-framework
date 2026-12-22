@@ -8,11 +8,7 @@ import {
   createManualClock,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -101,7 +97,6 @@ describe("createFilesFeature without pendingUploadGraceHours", () => {
       extraContext: { clock },
       jobs: { consumerLane: "worker", getActiveTenantIds: async () => [tenant] },
     });
-    await unsafeCreateEntityTable(stack.db, photoEntity, "photo");
     unbound = await upload(stack);
     bound = await upload(stack);
     signedIn = await upload(stack, admin);

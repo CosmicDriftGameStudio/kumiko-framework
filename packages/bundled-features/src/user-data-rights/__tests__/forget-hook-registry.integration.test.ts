@@ -32,13 +32,10 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant, TENANT_SYSTEM } from "./forget-test-helpers.ts";
@@ -88,9 +85,6 @@ beforeAll(async () => {
       probeFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, probeEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
@@ -191,9 +185,6 @@ describe("forget hook cascade", () => {
         cascadeFeature,
       ],
     });
-    await unsafeCreateEntityTable(cascadeStack.db, userEntity);
-    await unsafeCreateEntityTable(cascadeStack.db, tenantRetentionOverrideEntity);
-    await unsafeCreateEntityTable(cascadeStack.db, cascadeEntity, CASCADE);
     await unsafeCreateEntityTable(cascadeStack.db, tenantMembershipEntity);
   });
 

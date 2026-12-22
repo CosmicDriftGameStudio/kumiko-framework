@@ -6,24 +6,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { configureEntityFieldEncryption, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { base32Decode } from "../../auth-mfa/base32.ts";
 import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
-import { userMfaEntity } from "../../auth-mfa/schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../../auth-mfa/schema/user-mfa-email.ts";
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
 import { AuthMfaHandlers } from "../../auth-mfa/web/constants.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { userMfaDeleteHook, userMfaExportHook } from "../user-data-hooks.ts";
 
 let stack: TestStack;
@@ -47,10 +38,6 @@ beforeAll(async () => {
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

@@ -19,12 +19,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowsViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { folderAssignmentEntity, folderEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createFoldersFeature } from "../feature.ts";
 import { FoldersHandlers } from "../web/constants.ts";
 
@@ -102,9 +97,6 @@ beforeAll(async () => {
       hostFixturesFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
   await seedRowsViaEventStore(stack.db, buildEntityTable(projectEntity), [
     { id: PROJECT_A, tenantId: userA.tenantId, teamId: "team-a", name: "Project A" },
     { id: PROJECT_A2, tenantId: userA.tenantId, teamId: "team-a", name: "Project A2" },

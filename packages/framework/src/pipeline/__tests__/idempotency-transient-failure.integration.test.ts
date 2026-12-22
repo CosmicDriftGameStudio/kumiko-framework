@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
@@ -117,8 +113,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [transientFailureFeature] });
-  await unsafeCreateEntityTable(stack.db, probeEntity);
-  await unsafeCreateEntityTable(stack.db, batchItemEntity);
   await asRawClient(stack.db).unsafe(`
     CREATE FUNCTION idempotency_transient_reject_at_commit() RETURNS trigger AS $$
     BEGIN

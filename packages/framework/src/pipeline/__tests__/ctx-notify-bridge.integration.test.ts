@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { NotifyFactory } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -116,7 +112,6 @@ beforeAll(async () => {
     features: [notifyFeature],
     extraContext: { _notifyFactory: notifyFactory },
   });
-  await unsafeCreateEntityTable(stack.db, thingEntity);
 });
 
 afterAll(async () => {

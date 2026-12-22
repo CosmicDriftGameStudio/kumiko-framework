@@ -1,18 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createTemplateResolverApi,
   TemplateNotFoundError,
   type TemplateResolverApi,
 } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import {
   type ContentFormat,
   FALLBACK_LOCALE,
@@ -87,7 +83,6 @@ const feature = createTemplateResolverFeature({
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
   db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
   api = createTemplateResolverApi(db, stack.registry);
 });
 

@@ -6,12 +6,8 @@ import { tenantSecretsTable } from "@cosmicdrift/kumiko-bundled-features/secrets
 import { tenantMembershipsTable, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenant } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import {
-  createTierEngineFeature,
-  tierAssignmentEntity,
-} from "@cosmicdrift/kumiko-bundled-features/tier-engine";
+import { createTierEngineFeature } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
-import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   type EffectiveFeaturesResolver,
@@ -48,7 +44,6 @@ const featProFeature = defineFeature(PRO_FEATURE, (r) => {
   });
 });
 
-const tierAssignmentTable = buildEntityTable(tierAssignmentEntity);
 const preloadedTenant = "00000000-0000-4000-8000-0000000000d1" as TenantId;
 const reloadedTenant = "00000000-0000-4000-8000-0000000000d2" as TenantId;
 const trialTenant = "00000000-0000-4000-8000-0000000000d3" as TenantId;
@@ -100,7 +95,6 @@ describe("tier resolver under row-level security", () => {
       tenants: tenantTable,
       tenant_memberships: tenantMembershipsTable,
       tenant_secrets: tenantSecretsTable,
-      tier_assignments: tierAssignmentTable,
     });
     await setTier(preloadedTenant, "pro");
     trialResolver = await buildOnEnforcingPool(pluginOf(features));

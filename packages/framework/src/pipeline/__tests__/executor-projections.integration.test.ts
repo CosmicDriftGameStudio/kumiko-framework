@@ -8,12 +8,7 @@ import {
   resetPiiSubjectKmsForTests,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { TenantDb } from "@cosmicdrift/kumiko-types/tenant-db-types";
 import * as z from "zod";
 import { configurePiiSubjectKms, InMemoryKmsAdapter, isPiiCiphertext } from "../../crypto/index.ts";
@@ -294,11 +289,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [exprojFeature], jobs: { consumerLane: "worker" } });
-  await unsafeCreateEntityTable(stack.db, orderEntity, "order");
-  await unsafeCreateEntityTable(stack.db, auditEntity, "audit");
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-  await unsafeCreateEntityTable(stack.db, vaultEntity, "vault");
-  await unsafeCreateEntityTable(stack.db, contactEntity, "contact");
 });
 
 afterAll(async () => {

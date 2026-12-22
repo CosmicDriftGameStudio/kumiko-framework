@@ -12,12 +12,7 @@ import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAgentToolsFeature, maxRowsOfToolCall } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -25,19 +20,13 @@ import { createTokenAudit, notifyAdminsOfTokenAbuse, type TokenAudit } from "../
 import { AuditQueries, MCP_ROW_BUDGET_PER_DAY_KEY } from "../../audit/web/constants.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import {
   createTenantLifecycleFeature,
@@ -48,10 +37,9 @@ import {
   seedDestroyingTenant,
 } from "../../tenant-lifecycle/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
-import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
+import { apiTokenTable } from "../schema/api-token.ts";
 import { touchTokenLastUsed } from "../touch-last-used.ts";
 import { MCP_TOKEN_MAX_DAYS_KEY, PatHandlers, PatQueries } from "../web/constants.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
@@ -147,11 +135,6 @@ beforeAll(async () => {
         ),
     },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   for (const [i, id] of [T1, T2, T_REQUEST, T_DESTROY, T_TOGGLE, T_MANY].entries()) {
     await stack.http.writeOk(
       TenantHandlers.create,

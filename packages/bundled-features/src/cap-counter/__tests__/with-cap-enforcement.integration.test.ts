@@ -31,11 +31,7 @@ import {
   createBarrier,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { capCounterAggregateId } from "../aggregate-id.ts";
 import { bookCapUsage, markCapSoftWarned, readRollingCapUsage } from "../book-cap-usage.ts";
@@ -313,8 +309,6 @@ let db: DbConnection;
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createCapCounterFeature(), newsletterFeature] });
   db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity);
-  await unsafeCreateEntityTable(db, commitProbeEntity);
   await asRawClient(db).unsafe(`
     CREATE FUNCTION cap_commit_probe_reject_at_commit() RETURNS trigger AS $$
     BEGIN

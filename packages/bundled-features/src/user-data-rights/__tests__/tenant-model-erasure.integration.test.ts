@@ -46,16 +46,12 @@ import {
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { buildEnvConfigOverrides, createConfigResolver } from "../../config/resolver.ts";
-import { configValueEntity } from "../../config/table.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { resolveAppTenantModel } from "../lib/resolve-tenant-model.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
@@ -133,10 +129,6 @@ beforeAll(async () => {
       contributorFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, configValueEntity);
-  await unsafeCreateEntityTable(stack.db, scopedEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

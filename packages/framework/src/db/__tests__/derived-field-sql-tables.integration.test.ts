@@ -126,7 +126,6 @@ describe("derived fields over backing tables and self-relations", () => {
     stack = await setupTestStack({ features: [feature] });
     await unsafeCreateEntityTable(stack.db, personBacking, "person");
     await unsafeCreateEntityTable(stack.db, jobBacking, "job");
-    await unsafeCreateEntityTable(stack.db, crewEntity, "crew");
     const tenantId = admin.tenantId;
     await seedRows(
       stack.db,

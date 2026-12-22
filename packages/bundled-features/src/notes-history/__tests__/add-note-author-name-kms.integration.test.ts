@@ -30,15 +30,10 @@ import {
   resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createUserFeature } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { noteEntryEntity, noteMentionEntity } from "../entity.ts";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -76,10 +71,6 @@ beforeAll(async () => {
     features: [createUserFeature(), notesHistoryFeature, contactFixtureFeature],
     authConfig: { membershipQuery: "notes-history:query:nonexistent", tokenVerifier: verifyToken },
   });
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, contactEntity);
   await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
     id: CONTACT_KMS_AUTHOR,
     tenantId,

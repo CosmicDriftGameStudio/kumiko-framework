@@ -22,16 +22,11 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
@@ -69,10 +64,6 @@ beforeAll(async () => {
   stack = await setupTestStack({ features: buildFeatures() });
   registry = createRegistry(buildFeatures());
   await createProjectionStateTable(stack.db);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, { tenantMembershipsTable });
 });
 
 afterAll(async () => {

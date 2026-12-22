@@ -2,15 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LOCALE_HEADER_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { OverviewResponse } from "../index.ts";
 import { seedSystemTemplate } from "../seeding.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const TITLE_KEY = "money-horse:template.creditSchedule.title";
@@ -38,7 +33,6 @@ async function searchRows(search: string, locale: string): Promise<readonly stri
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createTemplateResolverFeature(), moneyHorse] });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   const common = {
     kind: "document-pdf",
     locale: "de",

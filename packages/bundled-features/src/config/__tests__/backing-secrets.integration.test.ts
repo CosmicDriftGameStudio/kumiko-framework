@@ -93,7 +93,7 @@ beforeAll(async () => {
       };
     },
   });
-  await unsafePushTables(stack.db, { configValuesTable, tenantSecretsTable });
+  await unsafePushTables(stack.db, { tenantSecretsTable });
 });
 
 afterAll(async () => {
@@ -212,7 +212,7 @@ describe("config backing=secrets — fail-loud when secrets unwired", () => {
         };
       },
     });
-    await unsafePushTables(unwired.db, { configValuesTable, tenantSecretsTable });
+    await unsafePushTables(unwired.db, { tenantSecretsTable });
 
     try {
       const err = await unwired.http.writeErr(

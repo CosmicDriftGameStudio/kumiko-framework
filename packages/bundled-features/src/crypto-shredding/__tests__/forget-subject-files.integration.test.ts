@@ -42,11 +42,7 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { PURGE_CANDIDATE_PAGE_SIZE } from "../../shared/purge-files-reaching-subject.ts";
 import { SUBJECT_FORGOTTEN_EVENT_NAME } from "../constants.ts";
@@ -192,10 +188,6 @@ beforeAll(async () => {
     features: [createCryptoShreddingFeature(), createFilesFeature(), probeFeature],
     files: { storageProvider: flakyProvider },
   });
-  await unsafeCreateEntityTable(stack.db, dossierEntity, "dossier");
-  await unsafeCreateEntityTable(stack.db, ownedDocEntity, "owned-doc");
-  await unsafeCreateEntityTable(stack.db, softOwnedDocEntity, "soft-owned-doc");
-  await unsafeCreateEntityTable(stack.db, keeperEntity, "keeper");
 });
 
 afterAll(async () => {

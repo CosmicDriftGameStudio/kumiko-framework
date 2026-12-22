@@ -2,11 +2,7 @@
 // with `null`; a required field must keep rejecting it.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { PreSaveHookFn } from "@cosmicdrift/kumiko-types/hooks";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -57,7 +53,6 @@ describe("update clears optional fields with null", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [noteFeature] });
-    await unsafeCreateEntityTable(stack.db, noteEntity);
   });
 
   afterAll(async () => {

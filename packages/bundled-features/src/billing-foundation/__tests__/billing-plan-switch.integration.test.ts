@@ -18,13 +18,9 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { capCounterEntity } from "../../cap-counter/entity.ts";
 import type { StockCapSpec } from "../../cap-counter/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
@@ -132,8 +128,6 @@ beforeAll(async () => {
       mockProviderFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafeCreateEntityTable(stack.db, capCounterEntity, "cap-counter");
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });

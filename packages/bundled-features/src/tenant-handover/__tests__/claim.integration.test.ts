@@ -295,18 +295,6 @@ beforeAll(async () => {
       handoverPrefixedGrandchildFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, runEntity, "run");
-  await unsafeCreateEntityTable(stack.db, photoEntity, "photo");
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, bundleEntity, "bundle");
-  await unsafeCreateEntityTable(stack.db, campaignEntity, "campaign");
-  await unsafeCreateEntityTable(stack.db, channelTextEntity, "channelText");
-  await unsafeCreateEntityTable(stack.db, linkAEntity, "linkA");
-  await unsafeCreateEntityTable(stack.db, linkBEntity, "linkB");
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-  await unsafeCreateEntityTable(stack.db, stayMemoEntity, "stayMemo");
-  await unsafeCreateEntityTable(stack.db, prefixedChildEntity, "prefixedChild");
-  await unsafeCreateEntityTable(stack.db, prefixedGrandchildEntity, "prefixedGrandchild");
   await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 

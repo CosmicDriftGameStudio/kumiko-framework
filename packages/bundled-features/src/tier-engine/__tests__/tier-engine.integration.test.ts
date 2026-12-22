@@ -1,20 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { tierAssignmentEntity } from "../entity.ts";
 import { createTierEngineFeature } from "../feature.ts";
 import { TierEngineHandlers, TierEngineQueries } from "../web/constants.ts";
 
@@ -27,7 +18,6 @@ import { TierEngineHandlers, TierEngineQueries } from "../web/constants.ts";
 // test activity runs in its tenant.
 
 let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 
 const configFeature = createConfigFeature();
@@ -42,11 +32,6 @@ beforeAll(async () => {
     features: [configFeature, tenantFeature, createTierEngineFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
   });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tierAssignmentEntity);
-  await unsafePushTables(db, { configValuesTable });
 });
 
 afterAll(async () => {

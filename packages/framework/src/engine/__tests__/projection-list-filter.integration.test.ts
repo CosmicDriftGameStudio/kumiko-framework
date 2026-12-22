@@ -15,11 +15,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -63,7 +59,6 @@ describe("projectionList filter real query narrows real rows", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [rosterFeature] });
-    await unsafeCreateEntityTable(stack.db, memberEntity);
   });
 
   afterAll(async () => {

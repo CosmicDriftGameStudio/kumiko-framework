@@ -7,11 +7,7 @@ import {
   from,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import {
   referenceLookupSource,
@@ -54,7 +50,6 @@ let foreignPropertyId: string;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [propertyFeature] });
-  await unsafeCreateEntityTable(stack.db, propertyEntity, "property");
   for (let index = 1; index <= MANAGED_PROPERTY_COUNT; index++) {
     await stack.http.writeOk(
       "ref-lookup:write:property:create",

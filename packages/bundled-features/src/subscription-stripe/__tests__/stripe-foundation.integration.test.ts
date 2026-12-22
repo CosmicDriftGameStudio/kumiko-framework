@@ -24,12 +24,7 @@ import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import Stripe from "stripe";
 import {
   checkoutIdFor,
@@ -39,15 +34,10 @@ import {
 import { CHECKOUT_OPENED_EVENT_QN } from "../../billing-foundation/events.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionStripeFeature } from "../feature.ts";
 
@@ -139,11 +129,6 @@ beforeAll(async () => {
     extraRoutes: [createSubscriptionWebhookRoute()],
   });
   db = stack.db;
-  // subscriptionsProjectionTable is pushed automatically by setupTestStack
-  // (r.projection with a `table` property triggers auto-push). config and
-  // secrets require their tables explicitly.
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, { configValuesTable, tenant_secrets: tenantSecretsTable });
 });
 
 afterAll(async () => {
@@ -679,11 +664,6 @@ describe("billing-live gate end-to-end", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
         secrets: createSecretsContext({ db: ctxDb, masterKeyProvider, registry: registry }),
       }),
-    });
-    await unsafeCreateEntityTable(gateStack.db, tenantEntity);
-    await unsafePushTables(gateStack.db, {
-      configValuesTable,
-      tenant_secrets: tenantSecretsTable,
     });
   });
 

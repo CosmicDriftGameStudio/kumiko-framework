@@ -36,9 +36,7 @@ import {
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
-  noteEntryEntity,
   noteEntryExecutor,
-  noteMentionEntity,
 } from "../../notes-history/index.ts";
 import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
@@ -84,8 +82,6 @@ beforeAll(async () => {
   for (const entity of [tenantRetentionOverrideEntity, scopedEntity, globalEntity]) {
     await unsafeCreateEntityTable(stack.db, entity);
   }
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity, "note-entry");
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity, "note-mention");
   now = getTemporal().Now.instant();
 });
 

@@ -2,11 +2,7 @@
 // so rows hanging on the entity follow the roles of that rule.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   defineEntityQueryHandler,
@@ -72,8 +68,6 @@ let vaultId: string;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, vaultEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntity);
   const vault = await stack.http.writeOk("doread:write:vault:create", { name: "main" }, user);
   vaultId = String(vault["id"]);
   await stack.http.writeOk(

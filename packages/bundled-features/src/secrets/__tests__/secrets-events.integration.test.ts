@@ -15,11 +15,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createSecretsFeature } from "../feature.ts";
 import {
   createSecretsContext,
@@ -60,7 +56,6 @@ beforeAll(async () => {
       secrets: createSecretsContext({ db, masterKeyProvider: provider, registry: registry }),
     }),
   });
-  await unsafePushTables(stack.db, { tenantSecretsTable });
 });
 
 afterAll(async () => {

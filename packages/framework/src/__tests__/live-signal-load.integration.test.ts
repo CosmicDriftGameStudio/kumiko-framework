@@ -4,11 +4,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -170,8 +166,6 @@ async function updateRow(id: string, version: number, title: string): Promise<vo
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [loadFeature] });
-  await unsafeCreateEntityTable(stack.db, rowEntity);
-  await unsafeCreateEntityTable(stack.db, sentinelEntity);
 });
 
 afterAll(() => stack.cleanup());

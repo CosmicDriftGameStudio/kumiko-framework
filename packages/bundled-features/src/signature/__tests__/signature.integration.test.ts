@@ -28,40 +28,28 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { PDFDocument } from "pdf-lib";
 import * as z from "zod";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
 } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
-import { renderedPdfEntity } from "../../renderer-puppeteer-client/entity.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { BOMB_DECODED_BYTES, objectStreamPdf } from "../../shared/__tests__/pdf-bomb-fixture.ts";
-import {
-  createTemplateResolverFeature,
-  templateResourceEntity,
-} from "../../template-resolver/index.ts";
-import { createTenantFeature, tenantEntity, tenantMembershipsTable } from "../../tenant/index.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import {
-  signatureRequestEntity,
   signatureRequestTable,
-  signatureSignerEntity,
   signatureSignerTable,
   signerExecutor,
   ungatedRequestExecutor,
@@ -73,7 +61,6 @@ import {
   SIGNATURE_INVALID_IMAGE_REASON,
   SIGNATURE_INVALID_LINK_REASON,
   SIGNATURE_MAX_LINK_OPENS,
-  SIGNATURE_REQUEST_ENTITY,
   SIGNATURE_SIGNER_ENTITY,
   SIGNATURE_SIGNER_STATUS,
   SignatureEvents,
@@ -223,14 +210,6 @@ beforeAll(async () => {
     trustedProxyHops: 1,
     observability: recorder,
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafeCreateEntityTable(stack.db, renderedPdfEntity, "rendered-pdf");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await unsafeCreateEntityTable(stack.db, deliveryOutboxEntity, "deliveryOutbox");
-  await unsafeCreateEntityTable(stack.db, signatureRequestEntity, SIGNATURE_REQUEST_ENTITY);
-  await unsafeCreateEntityTable(stack.db, signatureSignerEntity, SIGNATURE_SIGNER_ENTITY);
 });
 
 afterAll(async () => {

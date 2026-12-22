@@ -10,19 +10,11 @@ import {
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import { patchFileInstanceofForBunTest } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { parseLinkedResourceEntries } from "../linked-resources.ts";
 import { seedSystemTemplateBundle } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import type { TemplateBundle } from "../template-bundle.ts";
 
 const PNG_BASE64 =
@@ -47,7 +39,6 @@ beforeAll(async () => {
     features: [createFilesFeature(), createTemplateResolverFeature()],
     files: { storageProvider: createInMemoryFileProvider() },
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

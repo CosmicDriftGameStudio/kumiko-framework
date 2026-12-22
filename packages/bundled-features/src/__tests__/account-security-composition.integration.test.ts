@@ -6,12 +6,7 @@ import {
   createLateBoundHolder,
   createTestEnvelopeCipher,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   ACCOUNT_SECURITY_SCREEN_ID,
   accountSecurityMfaStatusVisibility,
@@ -22,22 +17,15 @@ import { AuthHandlers } from "../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
 import { base32Decode } from "../auth-mfa/base32.ts";
 import { AuthMfaHandlers, createAuthMfaFeature } from "../auth-mfa/index.ts";
-import { userMfaEntity } from "../auth-mfa/schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../auth-mfa/schema/user-mfa-email.ts";
 import { currentTotpCode } from "../auth-mfa/totp.ts";
 import { createConfigFeature } from "../config/index.ts";
 import { createConfigResolver } from "../config/resolver.ts";
-import { configValuesTable } from "../config/table.ts";
 import { makeSessionHelpers } from "../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
-import { userSessionEntity } from "../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../sessions/testing.ts";
 import { createTenantFeature } from "../tenant/index.ts";
-import { tenantMembershipsTable } from "../tenant/membership-table.ts";
-import { tenantEntity } from "../tenant/schema/tenant.ts";
 import { createUserFeature } from "../user/feature.ts";
-import { userEntity } from "../user/schema/user.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
 
 type PanelQueryRow = { readonly id: string; readonly current: boolean };
@@ -74,13 +62,6 @@ beforeAll(async () => {
   });
   callbacks.set(createSessionCallbacks({ db: stack.db }));
   h = makeSessionHelpers(stack, TENANT, bound.asAuthConfig().sessionCreator);
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {

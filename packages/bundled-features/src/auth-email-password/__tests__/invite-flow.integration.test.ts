@@ -28,18 +28,11 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { hashPassword } from "../../shared/index.ts";
 import {
   collectAssignableAppRoles,
@@ -47,16 +40,12 @@ import {
   TenantErrors,
   TenantHandlers,
 } from "../../tenant/index.ts";
-import {
-  INVITATION_STATUS,
-  tenantInvitationEntity,
-  tenantInvitationsTable,
-} from "../../tenant/invitation-table.ts";
+import { INVITATION_STATUS, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { storeInviteToken } from "../invite-token-store.ts";
@@ -147,14 +136,6 @@ beforeAll(async () => {
     },
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedAuthMailTemplates(stack);
 });
 
@@ -1423,14 +1404,6 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
       },
     });
 
-    await unsafeCreateEntityTable(gateStack.db, userEntity);
-    await unsafeCreateEntityTable(gateStack.db, tenantEntity);
-    await unsafeCreateEntityTable(gateStack.db, tenantInvitationEntity);
-    await unsafePushTables(gateStack.db, {
-      configValuesTable,
-      tenantMembershipsTable,
-      notificationPreferencesTable,
-    });
     await seedAuthMailTemplates(gateStack);
 
     gateTenantId = newTenantId("gate");

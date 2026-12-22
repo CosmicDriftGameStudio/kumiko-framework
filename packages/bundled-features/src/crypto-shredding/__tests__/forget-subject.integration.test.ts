@@ -319,7 +319,6 @@ describe("crypto-shredding :: forget-subject purges the derived search index", (
     searchStack = await setupTestStack({
       features: [createCryptoShreddingFeature(), probeFeature],
     });
-    await unsafeCreateEntityTable(searchStack.db, probeEntity, "probe");
   });
 
   afterAll(async () => {
@@ -477,7 +476,6 @@ describe("crypto-shredding :: forget-subject when the search purge fails", () =>
         searchAdapter: createMeilisearchAdapter({ url: "http://127.0.0.1:1", apiKey: "unused" }),
       },
     });
-    await unsafeCreateEntityTable(failingStack.db, probeEntity, "probe");
   });
 
   afterAll(async () => {
@@ -568,11 +566,6 @@ describe("crypto-shredding :: forget-subject with a failing search purge leaves 
         searchAdapter: createMeilisearchAdapter({ url: "http://127.0.0.1:1", apiKey: "unused" }),
       },
     });
-    await unsafeCreateEntityTable(doorStack.db, userEntity);
-    await unsafeCreateEntityTable(doorStack.db, apiTokenEntity);
-    await unsafeCreateEntityTable(doorStack.db, tenantInvitationEntity);
-    await unsafeCreateEntityTable(doorStack.db, probeEntity, "probe");
-    await unsafePushTables(doorStack.db, { tenantMembershipsTable });
   });
 
   afterAll(async () => {
@@ -1057,7 +1050,6 @@ describe("crypto-shredding :: forget-subject subjectRowExistsInTenant missing ta
         missingTableProbeFeature,
       ],
     });
-    await unsafePushTables(missingTableStack.db, { tenantMembershipsTable });
     // No unsafeCreateEntityTable for missingTableProbeEntity — that's the point.
   });
 
@@ -1113,7 +1105,6 @@ describe("crypto-shredding :: forget-subject missing table with user feature mou
         probeFeature,
       ],
     });
-    await unsafePushTables(userStack.db, { tenantMembershipsTable, userTable });
   });
 
   afterAll(async () => {
@@ -1154,7 +1145,6 @@ describe("crypto-shredding :: forget-subject purges user.email from the search i
     emailSearchStack = await setupTestStack({
       features: [createCryptoShreddingFeature(), createUserFeature()],
     });
-    await unsafeCreateEntityTable(emailSearchStack.db, userEntity);
   });
 
   afterAll(async () => {

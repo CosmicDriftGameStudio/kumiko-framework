@@ -10,15 +10,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { rolesOf, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createJobsFeature } from "../feature.ts";
-import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
+import { jobRunsTable } from "../job-run-table.ts";
 import {
   JOB_RUN_DETAIL_SCREEN_ID,
   JOB_RUNS_SCREEN_ID,
@@ -42,7 +38,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), noopJobFeature, createJobsFeature()],
   });
-  await unsafePushTables(stack.db, { jobRunsTable, jobRunLogsTable });
 });
 
 afterAll(async () => {

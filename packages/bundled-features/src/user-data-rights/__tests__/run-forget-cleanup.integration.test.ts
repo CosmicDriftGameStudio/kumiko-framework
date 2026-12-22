@@ -44,11 +44,8 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import {
   createUserFeature,
@@ -102,11 +99,6 @@ beforeAll(async () => {
     jobs: { consumerLane: "worker" },
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  // The sessions feature is mounted, so the defaults' user-session hook runs
-  // during Forget and requires this table.
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   // The tenant feature is not in this stack, so create the membership table
   // directly from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);

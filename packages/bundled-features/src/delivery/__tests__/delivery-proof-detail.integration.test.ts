@@ -11,26 +11,17 @@ import {
   seedRows,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
+import { USER_STATUS, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { openProofContent, storeProof } from "../proofs.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryProofsTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable, deliveryProofsTable } from "../tables.ts";
 import { PROOF_DETAIL_QUERY, type ProofNote } from "../web/proof-names.ts";
 
 type Detail = {
@@ -128,8 +119,6 @@ beforeAll(async () => {
       probe,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, { notificationPreferencesTable });
   const person = async (email: string, displayName: string) =>
     (await seedUser(stack.db, { email, displayName, passwordHash: "x", emailVerified: true })).id;
   annaId = await person("anna@example.com", "Anna Berger");

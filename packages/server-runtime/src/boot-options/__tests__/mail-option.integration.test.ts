@@ -3,11 +3,7 @@ import {
   tenantMembershipEntity,
   tenantMembershipsTable,
 } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import {
-  createUserFeature,
-  userEntity,
-  userTable,
-} from "@cosmicdrift/kumiko-bundled-features/user";
+import { createUserFeature, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import {
   defineFeature,
   defineWriteHandler,
@@ -65,7 +61,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createUserFeature(), mailProbeFeature],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

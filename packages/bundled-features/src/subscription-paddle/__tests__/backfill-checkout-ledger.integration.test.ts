@@ -11,12 +11,7 @@ import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secret
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { createManualClock, createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   paymentAggregateId,
   subscriptionAggregateId,
@@ -27,15 +22,10 @@ import { paymentsProjectionTable } from "../../billing-foundation/projection.ts"
 import { createSubscriptionWebhookRoute } from "../../billing-foundation/webhook-handler.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionPaddleFeature } from "../feature.ts";
 import {
@@ -121,8 +111,6 @@ beforeAll(async () => {
     jobs: { consumerLane: "worker" },
     extraRoutes: [createSubscriptionWebhookRoute()],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenant_secrets: tenantSecretsTable });
 });
 
 afterAll(async () => {

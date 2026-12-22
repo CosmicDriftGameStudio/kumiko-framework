@@ -9,17 +9,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { asRawClient, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import {
-  createFormDraftFeature,
-  FormDraftHandlers,
-  formDraftEntity,
-} from "../../form-draft/index.ts";
+import { createFormDraftFeature, FormDraftHandlers } from "../../form-draft/index.ts";
 import { formDraftDeleteHook } from "../user-data-hooks.ts";
 
 async function countDraftRows(stack: TestStack, ownerId: string): Promise<number> {
@@ -35,7 +27,6 @@ const alice = createTestUser({ id: 31, roles: ["TenantMember"] });
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createFormDraftFeature(), createConfigFeature()] });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
 });
 
 afterAll(async () => {

@@ -6,11 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createEventStoreExecutor, type DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
 import { tenantRetentionOverrideTable } from "../schema/tenant-retention-override.ts";
 
@@ -58,7 +54,6 @@ async function seedOverride(
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
 });
 
 afterAll(async () => {

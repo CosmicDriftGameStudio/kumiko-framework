@@ -2,15 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { readBrandingAccentColor, readTenantName } from "../../renderer-mail-html/document-kit.ts";
 import {
   BRANDING_QN,
@@ -94,7 +89,6 @@ describe("branding :: legacy managed-pages keys", () => {
         };
       },
     });
-    await unsafePushTables(stack.db, { configValuesTable });
   });
 
   afterAll(async () => {

@@ -60,7 +60,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [teamsFeature, ticketsFeature, createMetricsFeature({ metrics: [ticketsPerTeam] })],
   });
-  await unsafeCreateEntityTable(stack.db, teamEntity, "team");
   await unsafeCreateEntityTable(stack.db, backingEntity, "ticket");
   await seedRows(stack.db, teamTable, [{ id: TEAM_SUPPORT, tenantId: TENANT_A, name: "Support" }], {
     projectionOnly: "fixture plants a projection row without its event",

@@ -10,31 +10,21 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigQueries } from "../../config/web/constants.ts";
 import { createFeatureTogglesFeature } from "../../feature-toggles/feature.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
-import { jobRunLogsTable, jobRunsTable } from "../../jobs/job-run-table.ts";
 import { JobQueries } from "../../jobs/web/constants.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createAdminShellFeature } from "../feature.ts";
 import {
@@ -78,18 +68,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features,
     extraContext: () => ({ configResolver: createConfigResolver() }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  // globalFeatureStateTable is auto-provisioned by setupTestStack — no
-  // manual push needed (that used to mask a missing r.storeTable()
-  // registration entirely).
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    jobRunsTable,
-    jobRunLogsTable,
   });
 });
 

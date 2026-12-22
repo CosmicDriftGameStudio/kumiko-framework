@@ -9,16 +9,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { fetchOne, sql } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { seedRow, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { STALE_JOB_RUN_ERROR } from "../db/queries/stale-run-sweep.ts";
 import { createJobsFeature } from "../feature.ts";
 import { DEFAULT_JOB_RUN_STALE_TIMEOUT_HOURS } from "../handlers/stale-run-sweep.job.ts";
-import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
-import { tenantJobRunsTable } from "../tenant-job-run-table.ts";
+import { jobRunsTable } from "../job-run-table.ts";
 
 const SWEEP_JOB = "jobs:job:stale-run-sweep";
 
@@ -31,7 +26,6 @@ async function bootStack(staleRunTimeoutHours?: number): Promise<TestStack> {
     ],
     jobs: { consumerLane: "worker" },
   });
-  await unsafePushTables(s.db, { jobRunsTable, jobRunLogsTable, tenantJobRunsTable });
   return s;
 }
 

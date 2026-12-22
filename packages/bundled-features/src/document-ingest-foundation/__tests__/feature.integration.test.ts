@@ -64,13 +64,11 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { documentIngestAggregateId } from "../aggregate-id.ts";
 import { documentExtractEntity, documentExtractsTable } from "../entity.ts";
@@ -259,8 +257,6 @@ beforeAll(async () => {
       queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation"),
     },
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, attachmentNoteEntity);
 });
 
 afterAll(async () => {
@@ -1108,7 +1104,6 @@ describe("fileRef.created — no provider mounted", () => {
         queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation-no-provider"),
       },
     });
-    await unsafeCreateEntityTable(noProviderStack.db, tenantEntity);
   });
 
   afterAll(async () => {

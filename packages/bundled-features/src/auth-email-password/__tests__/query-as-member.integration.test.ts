@@ -38,17 +38,14 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
 import {
   createTenantFeature,
@@ -56,17 +53,11 @@ import {
   type TenantLifecycleStatus,
   tenantMembershipsTable,
 } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership, updateTenantViaEventStore } from "../../tenant/testing.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../../tenant-lifecycle/lifecycle-gate.ts";
-import {
-  createUserFeature,
-  USER_STATUS,
-  UserHandlers,
-  userEntity,
-  userTable,
-} from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, UserHandlers, userTable } from "../../user/index.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthHandlers } from "../web/constants.ts";
@@ -544,15 +535,8 @@ beforeAll(async () => {
     jobs: { consumerLane: "worker" },
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntity);
   await unsafeCreateEntityTable(stack.db, guardNoteEntity, "guardNote");
   noteTable = entityTableFromRegistry(stack.registry, "note", noteEntity);
-  await unsafeCreateEntityTable(stack.db, hookNoteAEntity);
-  await unsafeCreateEntityTable(stack.db, hookNoteBEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {

@@ -1,14 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { OverviewResponse } from "../index.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -57,7 +52,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), account],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   for (const slug of [SYSTEM_ONLY_SLUG, EDITABLE_SLUG]) {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,

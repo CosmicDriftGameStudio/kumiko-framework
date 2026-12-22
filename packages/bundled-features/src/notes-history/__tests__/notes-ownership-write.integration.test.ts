@@ -11,12 +11,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { noteEntryEntity, noteMentionEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers } from "../web/constants.ts";
 
@@ -66,9 +61,6 @@ beforeAll(async () => {
       contactFixtureFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(stack.db, contactEntity);
   await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
     id: owner.id,
     tenantId: owner.tenantId,

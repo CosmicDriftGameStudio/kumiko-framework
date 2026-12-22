@@ -6,18 +6,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature, type NotifyResult } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import { deliveryAttemptsTable } from "../tables.ts";
 import type { ChannelResult } from "../types.ts";
 import { type ChatHarness, setupChatHarness, tenantAdmin } from "./chat-channel-harness.ts";
 
@@ -189,7 +184,6 @@ describe("notify with an inline channel when the attempt log write fails after t
         inlineProbeFeature,
       ],
     });
-    await unsafePushTables(stack.db, { deliveryAttemptsTable });
   });
 
   afterAll(async () => {

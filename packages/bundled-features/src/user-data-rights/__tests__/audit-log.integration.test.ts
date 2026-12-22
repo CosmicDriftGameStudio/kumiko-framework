@@ -17,7 +17,6 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -25,7 +24,7 @@ import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/index.ts";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { listDownloadAttemptsQuery } from "../handlers/list-download-attempts.query.ts";
 import { myAuditLogQuery } from "../handlers/my-audit-log.query.ts";
@@ -52,9 +51,6 @@ beforeAll(async () => {
       createUserDataRightsFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, downloadAttemptEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

@@ -6,11 +6,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createEntity,
@@ -75,7 +71,6 @@ const userB = createTestUser({ id: 82, tenantId: tenantB, roles: ["User"] });
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [probeFeature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity);
 });
 
 afterAll(async () => {

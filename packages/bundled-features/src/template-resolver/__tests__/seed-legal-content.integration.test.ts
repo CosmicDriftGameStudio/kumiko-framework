@@ -3,11 +3,7 @@ import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-fra
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import {
   type LegalContentBlock,
@@ -15,11 +11,7 @@ import {
   seedLegalContentFromJson,
   seedSystemTemplate,
 } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TEXT_BLOCK_KIND } from "../web/constants.ts";
 
 // Pins seedLegalContentFromJson: seeds into SYSTEM_TENANT_ID by default and
@@ -32,7 +24,6 @@ let db: DbConnection;
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createTemplateResolverFeature()] });
   db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
 });
 
 afterAll(async () => {

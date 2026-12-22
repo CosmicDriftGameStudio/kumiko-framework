@@ -8,7 +8,6 @@ import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config
 import {
   createDeliveryFeature,
   DELIVERY_CHANNEL_EXTENSION,
-  deliveryAttemptsTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import {
@@ -17,11 +16,7 @@ import {
   type NotifyFn,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { buildBootExtraContext } from "../run-prod-app.ts";
 
@@ -86,7 +81,6 @@ beforeAll(async () => {
         redis: deps.redis,
       }),
   });
-  await unsafePushTables(stack.db, { deliveryAttemptsTable });
 });
 
 afterAll(async () => {

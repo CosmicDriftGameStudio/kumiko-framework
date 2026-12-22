@@ -10,11 +10,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createLiveDispatcher } from "../index.ts";
 
@@ -119,7 +115,6 @@ async function buildFetch(): Promise<{
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [itemFeature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity);
 });
 
 afterAll(async () => {

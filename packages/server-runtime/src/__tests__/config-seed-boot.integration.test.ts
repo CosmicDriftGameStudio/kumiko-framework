@@ -29,11 +29,7 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { applyBootSeeds } from "../boot/apply-boot-seeds.ts";
 
 const bootSeedsFeature = defineFeature("boot-seeds-test", (r) => {
@@ -72,7 +68,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  await unsafePushTables(stack.db, { configValuesTable });
 });
 
 afterAll(async () => {

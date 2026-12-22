@@ -34,25 +34,18 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { tierAssignmentEntity } from "../../tier-engine/entity.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -166,17 +159,6 @@ beforeAll(async () => {
     trustedProxyHops: 1,
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  // The tenant entity has a unique constraint on .key (see
-  // tenant.schema.indexes). unsafeCreateEntityTable builds it through
-  // buildEntityTable, pinning the TOCTOU protection for signup-confirm.
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    tierAssignmentTable,
-  });
   await seedAuthMailTemplates(stack);
 });
 
@@ -605,13 +587,6 @@ describe("POST /api/auth/signup-request — opts.locale stays a real fallback", 
         },
       },
     });
-    await unsafeCreateEntityTable(optsLocaleStack.db, userEntity);
-    await unsafeCreateEntityTable(optsLocaleStack.db, tenantEntity);
-    await unsafePushTables(optsLocaleStack.db, {
-      configValuesTable,
-      tenantMembershipsTable,
-      notificationPreferencesTable,
-    });
     await seedAuthMailTemplates(optsLocaleStack);
   });
 
@@ -670,13 +645,6 @@ describe("POST /api/auth/signup-request — appUrl as a function picks the activ
           confirmHandler: AuthHandlers.signupConfirm,
         },
       },
-    });
-    await unsafeCreateEntityTable(appUrlStack.db, userEntity);
-    await unsafeCreateEntityTable(appUrlStack.db, tenantEntity);
-    await unsafePushTables(appUrlStack.db, {
-      configValuesTable,
-      tenantMembershipsTable,
-      notificationPreferencesTable,
     });
     await seedAuthMailTemplates(appUrlStack);
   });

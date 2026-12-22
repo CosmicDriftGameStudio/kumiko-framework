@@ -6,7 +6,6 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue } from "bullmq";
 import * as z from "zod";
@@ -402,7 +401,6 @@ describe("job/event write-origin inheritance", () => {
       anonymousAccess: { defaultTenantId: TENANT_ID },
       jobs: { consumerLane: "worker", queueNamePrefix: QUEUE_NAME_PREFIX },
     });
-    await unsafeCreateEntityTable(stack.db, secretEntity, "secret");
   });
 
   afterAll(() => stack.cleanup());

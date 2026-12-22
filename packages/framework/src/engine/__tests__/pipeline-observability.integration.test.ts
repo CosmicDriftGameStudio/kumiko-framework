@@ -18,11 +18,7 @@ import {
   createRecordingProvider,
   type RecordingProvider,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -82,7 +78,6 @@ beforeAll(async () => {
     systemHooks: [],
     observability: provider,
   });
-  await unsafeCreateEntityTable(stack.db, obsEntity, "obs-thing");
 });
 
 afterAll(async () => {

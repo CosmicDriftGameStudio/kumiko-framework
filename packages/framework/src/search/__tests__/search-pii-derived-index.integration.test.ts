@@ -3,11 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -85,8 +81,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [contactFeature, slipFeature] });
-  await unsafeCreateEntityTable(stack.db, contactEntity, "contact");
-  await unsafeCreateEntityTable(stack.db, slipEntity, "slip");
 });
 
 afterAll(async () => {

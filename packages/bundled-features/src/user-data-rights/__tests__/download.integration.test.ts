@@ -28,11 +28,9 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
@@ -48,8 +46,8 @@ import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/mem
 import { createUserFeature } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { runExportJobs } from "../run-export-jobs.ts";
-import { exportDownloadTokenEntity, exportDownloadTokensTable } from "../schema/download-token.ts";
-import { exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { exportDownloadTokensTable } from "../schema/download-token.ts";
+import { exportJobsTable } from "../schema/export-job.ts";
 import { changeExportJob, changeExportTokenOfJob } from "./export-job-writes.ts";
 
 let stack: TestStack;
@@ -139,10 +137,6 @@ beforeAll(async () => {
     // so the resolver needs a trusted hop to read x-forwarded-for at all.
     trustedProxyHops: 1,
   });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

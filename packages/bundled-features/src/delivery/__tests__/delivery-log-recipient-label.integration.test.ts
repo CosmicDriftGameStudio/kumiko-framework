@@ -10,10 +10,8 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
@@ -21,7 +19,6 @@ import { seedUser } from "../../user/seeding.ts";
 import { logAttempt } from "../attempt-log.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable } from "../tables.ts";
 
 type LabelRow = {
   readonly type: string;
@@ -75,7 +72,6 @@ describe("delivery:query:log recipientLabel with the user feature", () => {
       ],
     });
     await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
     ({ id: userId } = await seedUser(stack.db, {
       email: "ada@example.com",
       displayName: "Ada Lovelace",
@@ -119,7 +115,6 @@ describe("delivery:query:log recipientLabel without the user feature", () => {
     stack = await setupTestStack({
       features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
     });
-    await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
     await attempt(stack, "label:with-address", crypto.randomUUID(), "someone@example.com");
     await attempt(stack, "label:id-only", UNKNOWN_USER_ID, null);
   });

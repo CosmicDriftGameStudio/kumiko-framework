@@ -3,11 +3,7 @@
 // child field readable by them.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   defineEntityQueryHandler,
   defineEntityWriteHandler,
@@ -172,11 +168,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [helpdeskFeature] });
-  await unsafeCreateEntityTable(stack.db, ticketEntity, "ticket");
-  await unsafeCreateEntityTable(stack.db, replyEntity, "reply");
-  await unsafeCreateEntityTable(stack.db, secretReplyEntity, "secretReply");
-  await unsafeCreateEntityTable(stack.db, internalNoteEntity, "internalNote");
-  await unsafeCreateEntityTable(stack.db, draftNoteEntity, "draftNote");
 });
 
 afterAll(async () => {

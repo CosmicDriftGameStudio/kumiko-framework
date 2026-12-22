@@ -7,14 +7,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createUserFeature } from "../feature.ts";
-import { userEntity, userTable } from "../schema/user.ts";
+import { userTable } from "../schema/user.ts";
 import { UserHandlers } from "../web/constants.ts";
 
 const globalUserAccessFeature = defineFeature("user-global-access-probe", (r) => {
@@ -50,7 +46,6 @@ const systemAdmin = TestUsers.systemAdmin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createUserFeature(), globalUserAccessFeature] });
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

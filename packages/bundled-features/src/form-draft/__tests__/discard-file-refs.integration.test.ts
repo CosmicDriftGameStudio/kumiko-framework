@@ -42,7 +42,6 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import { formDraftEntity } from "../entity.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import type { GetDraftResult } from "../handlers/get.query.ts";
 import { FormDraftHandlers, FormDraftQueries } from "../web/constants.ts";
@@ -61,7 +60,6 @@ beforeAll(async () => {
     features: [createFormDraftFeature(), createConfigFeature()],
     files: { storageProvider: provider },
   });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
   await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
 });
 

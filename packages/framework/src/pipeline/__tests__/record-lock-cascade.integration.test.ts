@@ -3,11 +3,7 @@
 // the delete lifecycle's cascade.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor, WritePurposes } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
@@ -198,12 +194,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [cascadeFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, projectEntity, "project");
-  await unsafeCreateEntityTable(stack.db, taskEntity, "task");
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, choreEntity, "chore");
-  await unsafeCreateEntityTable(stack.db, subtaskEntity, "subtask");
-  await unsafeCreateEntityTable(stack.db, pinEntity, "pin");
 });
 
 afterAll(async () => {

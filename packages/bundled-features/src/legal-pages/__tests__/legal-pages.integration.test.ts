@@ -8,17 +8,12 @@ import {
   createTemplateResolverFeature,
   TEXT_BLOCK_KIND,
   TemplateNotFoundError,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedTextBlock } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { createRegistry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createLegalPagesFeature, runLegalPagesBootCheck } from "../feature.ts";
 import { renderMarkdownToHtml, wrapInLayout } from "../markdown.ts";
 
@@ -41,7 +36,6 @@ beforeAll(async () => {
     }),
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
 
   // Seed legal blocks for SYSTEM_TENANT in DE
   await seedTextBlock(db, {
@@ -282,8 +276,6 @@ describe("legal-pages :: SYSTEM_TENANT-routing (production-bug-regression)", () 
       }),
     });
     try {
-      await unsafeCreateEntityTable(hostScopedStack.db, templateResourceEntity);
-
       // Seed the block only in SYSTEM_TENANT — not in otherTenantId
       await seedTextBlock(hostScopedStack.db, {
         tenantId: SYSTEM_TENANT_ID,
@@ -323,7 +315,6 @@ describe("legal-pages :: wrapLayout receives route.slug", () => {
       }),
     });
     try {
-      await unsafeCreateEntityTable(customStack.db, templateResourceEntity);
       await seedTextBlock(customStack.db, {
         tenantId: SYSTEM_TENANT_ID,
         slug: "imprint",
@@ -377,7 +368,6 @@ describe("legal-pages :: configurable routes/requiredBlocks (non-DACH apps)", ()
       }),
     });
     try {
-      await unsafeCreateEntityTable(esStack.db, templateResourceEntity);
       await seedTextBlock(esStack.db, {
         tenantId: SYSTEM_TENANT_ID,
         slug: "imprint",
@@ -425,7 +415,6 @@ describe("legal-pages :: configurable routes/requiredBlocks (non-DACH apps)", ()
       }),
     });
     try {
-      await unsafeCreateEntityTable(headingStack.db, templateResourceEntity);
       await seedTextBlock(headingStack.db, {
         tenantId: SYSTEM_TENANT_ID,
         slug: "terms",
@@ -711,7 +700,6 @@ describe("legal-pages :: trailing-slash redirect", () => {
       }),
     });
     try {
-      await unsafeCreateEntityTable(slashStack.db, templateResourceEntity);
       const res = await slashStack.app.request("/legal/terms?a=b");
       expect(res.status).toBe(301);
       expect(res.headers.get("location")).toBe("/legal/terms/?a=b");

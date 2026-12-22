@@ -4,11 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { expectErrorIncludes, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { buildParentRefClause } from "../db/parent-ref-clause.ts";
 import { withGlobalParentHosts } from "../db/parent-ref-global-hosts.ts";
@@ -134,10 +130,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, globalHostEntity, "globalHost");
-  await unsafeCreateEntityTable(stack.db, linkEntity, "link");
-  await unsafeCreateEntityTable(stack.db, gatedHostEntity, "gatedHost");
-  await unsafeCreateEntityTable(stack.db, membershipEntity, "membership");
   await seedRows(
     stack.db,
     globalHostTable,

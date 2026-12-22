@@ -3,21 +3,13 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  tenantEntity,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature, TenantHandlers } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import type { ConfigAccessor, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createLogger, setProcessLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { readDocumentFormat, readTenantName } from "../document-kit";
 
 let stack: TestStack;
@@ -26,7 +18,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
 });
 
 afterAll(async () => {

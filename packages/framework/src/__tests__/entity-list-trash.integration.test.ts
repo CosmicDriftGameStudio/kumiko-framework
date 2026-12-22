@@ -2,11 +2,7 @@
 // trash view makes (list with onlyDeleted, restore verb) bring a deleted row back.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature } from "../engine/index.ts";
 import type { SessionUser } from "../engine/types/index.ts";
@@ -45,7 +41,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [trashScreenFeature] });
-  await unsafeCreateEntityTable(stack.db, gadgetEntity, "gadget");
 });
 
 afterAll(async () => {

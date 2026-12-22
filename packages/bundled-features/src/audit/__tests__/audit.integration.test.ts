@@ -17,12 +17,7 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { buildDateRangePayload, resolveDateRangeFacets } from "@cosmicdrift/kumiko-renderer";
 import { withEnv, withoutAmbientTemporal } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/index.ts";
@@ -70,7 +65,6 @@ beforeAll(async () => {
       createAuditFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
 });
 
 afterAll(async () => {

@@ -3,16 +3,11 @@ import {
   createTemplateResolverFeature,
   TEXT_BLOCK_KIND,
   type TemplateResourceRow,
-  templateResourceEntity,
   templateResourcesTable,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { type LegalContentBlock, legalContentSeed } from "../seed.ts";
 
 const BLOCKS: readonly LegalContentBlock[] = [
@@ -24,7 +19,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [createTemplateResolverFeature()] });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
 });
 
 afterAll(async () => {

@@ -10,11 +10,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import type { RowAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { isBulkFormAction } from "../../data-table-bulk-types.ts";
 import type { ListRowViewModel, Translate } from "../../headless/index.ts";
 import { runBulkWrites } from "../../hooks/use-bulk-run.ts";
@@ -65,7 +61,6 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [bulkTasksFeature] });
-  await unsafeCreateEntityTable(stack.db, taskEntity, "task");
 });
 
 afterAll(async () => {

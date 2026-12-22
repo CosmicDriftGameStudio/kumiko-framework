@@ -8,11 +8,7 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -57,7 +53,6 @@ describe("list() rejects filters that probe stored ciphertext", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [vaultFeature] });
-    await unsafeCreateEntityTable(stack.db, vaultEntity);
   });
 
   afterAll(async () => {
