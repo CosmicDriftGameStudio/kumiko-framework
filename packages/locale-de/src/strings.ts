@@ -2078,6 +2078,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Aus deinen anderen Verwaltungen kommen sie dann nicht mehr.",
   "mail.unsubscribe.scopeWorksElsewhereDone":
     "Aus deinen anderen Verwaltungen kommen sie nicht mehr.",
+  "mail.unsubscribe.scopeMixedElsewhere":
+    "In einigen deiner anderen Verwaltungen kommen sie dann nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
+  "mail.unsubscribe.scopeMixedElsewhereDone":
+    "In einigen deiner anderen Verwaltungen kommen sie nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
   "mail.unsubscribe.scopeRestAppPhone": "In der App und auf dem Handy bleibt alles wie bisher.",
   "mail.unsubscribe.scopeRestApp": "In der App bleibt alles wie bisher.",
   "mail.unsubscribe.scopeRestPhone": "Auf dem Handy bleibt alles wie bisher.",

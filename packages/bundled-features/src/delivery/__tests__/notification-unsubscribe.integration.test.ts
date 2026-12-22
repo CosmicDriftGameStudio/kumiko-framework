@@ -220,6 +220,10 @@ const LOCKED_OTHER_SENTENCE =
   "In another workspace these emails keep coming. That was set there for everyone.";
 const WORKS_ELSEWHERE_SENTENCE = "From your other workspaces you will no longer get them.";
 const WORKS_ELSEWHERE_DONE_SENTENCE = "From your other workspaces they no longer come.";
+const MIXED_ELSEWHERE_SENTENCE =
+  "In some of your other workspaces you will no longer get them; in others they keep coming because that was set there for everyone.";
+const MIXED_ELSEWHERE_DONE_SENTENCE =
+  "In some of your other workspaces they no longer come; in others they keep coming because that was set there for everyone.";
 // The probe category may use app and phone, but this app mounts no push channel.
 const APP_ONLY_SENTENCE = "In the app everything stays as before.";
 const LOCKED_HERE_SENTENCE =
@@ -303,6 +307,33 @@ describe("the page names where the link works and where not", () => {
       expect(html.split(LOCKED_OTHER_SENTENCE)).toHaveLength(2);
       expect(html).not.toContain(LOCKED_HERE_SENTENCE);
       expect(html).not.toContain("From your other workspaces");
+    }
+  });
+
+  test("locked here and in a second other workspace but free in a third gets one sentence for the others", async () => {
+    const { anna } = await scenario();
+    const clara = await person("Clara Fremd", [tenantC], ["TenantAdmin"]);
+    await seedTenantMembership(stack.db, { userId: anna.id, tenantId: tenantC, roles: ["Member"] });
+    await lockMail(clara.id, tenantC, true);
+    try {
+      const token = await tokenFor(anna.id, tenantA);
+      const open = await (await openPage(token)).text();
+      const done = await (await confirmForm(token)).text();
+
+      for (const [html, sentence] of [
+        [open, MIXED_ELSEWHERE_SENTENCE],
+        [done, MIXED_ELSEWHERE_DONE_SENTENCE],
+      ] as const) {
+        expect(html.split(LOCKED_HERE_SENTENCE)).toHaveLength(2);
+        expect(html.split(sentence)).toHaveLength(2);
+        expect(html.indexOf(LOCKED_HERE_SENTENCE)).toBeLessThan(html.indexOf(sentence));
+        expect(html).not.toContain("From your other workspaces");
+        expect(html).not.toContain(LOCKED_OTHER_SENTENCE);
+      }
+      expect(await prefRows(anna.id, tenantB)).toHaveLength(1);
+      expect(await prefRows(anna.id, tenantC)).toHaveLength(0);
+    } finally {
+      await lockMail(clara.id, tenantC, false);
     }
   });
 

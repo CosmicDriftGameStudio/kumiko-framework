@@ -292,6 +292,10 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.unsubscribe.scopeWorksDone": "These emails no longer come.",
   "mail.unsubscribe.scopeWorksElsewhere": "From your other workspaces you will no longer get them.",
   "mail.unsubscribe.scopeWorksElsewhereDone": "From your other workspaces they no longer come.",
+  "mail.unsubscribe.scopeMixedElsewhere":
+    "In some of your other workspaces you will no longer get them; in others they keep coming because that was set there for everyone.",
+  "mail.unsubscribe.scopeMixedElsewhereDone":
+    "In some of your other workspaces they no longer come; in others they keep coming because that was set there for everyone.",
   "mail.unsubscribe.scopeRestAppPhone": "In the app and on your phone everything stays as before.",
   "mail.unsubscribe.scopeRestApp": "In the app everything stays as before.",
   "mail.unsubscribe.scopeRestPhone": "On your phone everything stays as before.",

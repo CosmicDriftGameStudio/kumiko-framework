@@ -2065,6 +2065,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.scopeWorksDone": "Queste e-mail non arrivano più.",
   "mail.unsubscribe.scopeWorksElsewhere": "Dalle tue altre amministrazioni non le riceverai più.",
   "mail.unsubscribe.scopeWorksElsewhereDone": "Dalle tue altre amministrazioni non arrivano più.",
+  "mail.unsubscribe.scopeMixedElsewhere":
+    "In alcune delle tue altre amministrazioni non le riceverai più; in altre continuano ad arrivare perché lì è stato stabilito così per tutti.",
+  "mail.unsubscribe.scopeMixedElsewhereDone":
+    "In alcune delle tue altre amministrazioni non arrivano più; in altre continuano ad arrivare perché lì è stato stabilito così per tutti.",
   "mail.unsubscribe.scopeRestAppPhone": "Nell’app e sul telefono resta tutto come prima.",
   "mail.unsubscribe.scopeRestApp": "Nell’app resta tutto come prima.",
   "mail.unsubscribe.scopeRestPhone": "Sul telefono resta tutto come prima.",

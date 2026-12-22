@@ -282,6 +282,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihr Konto ist wieder entsperrt. Sie können sich jetzt anmelden.",
   "auth.confirmEmailChange.errorBody":
     "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Tragen Sie die neue Adresse in Ihrem Profil noch einmal ein, dann bekommen Sie einen neuen Link.",
+  "auth.confirmEmailChange.retryBody":
+    "Die Verbindung ist abgebrochen oder der Server hat nicht geantwortet. Der Link kann noch gültig sein, versuchen Sie es einfach noch einmal.",
   "auth.confirmEmailChange.signInBody":
     "Melden Sie sich in dem Konto an, dessen E-Mail-Adresse Sie ändern wollen, noch mit der alten Adresse. Danach gilt die neue.",
   "auth.confirmEmailChange.successBody": "Ab jetzt melden Sie sich damit an.",
@@ -655,6 +657,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Aus Ihren anderen Verwaltungen kommen sie dann nicht mehr.",
   "mail.unsubscribe.scopeWorksElsewhereDone":
     "Aus Ihren anderen Verwaltungen kommen sie nicht mehr.",
+  "mail.unsubscribe.scopeMixedElsewhere":
+    "In einigen Ihrer anderen Verwaltungen kommen sie dann nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
+  "mail.unsubscribe.scopeMixedElsewhereDone":
+    "In einigen Ihrer anderen Verwaltungen kommen sie nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
   "mail.unsubscribe.scopeAddress":
     "Gilt für {address}. Sie können es jederzeit in Ihren Einstellungen wieder einschalten.",
   "mail.unsubscribe.keptMessage": "Sie haben nichts geändert. Die E-Mails kommen wie bisher.",

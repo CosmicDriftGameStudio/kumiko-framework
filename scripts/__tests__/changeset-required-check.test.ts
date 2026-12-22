@@ -87,6 +87,14 @@ describe("changeset-required-check.sh", () => {
     },
   );
 
+  test("a branch that only starts like a carry-back still needs a changeset", () => {
+    initRepo({ withChangesetConfig: true });
+    commitPackageChange("chore/carry-back-cleanup");
+    const result = runCheck({ HEAD_REF: "chore/carry-back-cleanup" });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("No changeset found for changed package(s): @fixture/foo");
+  });
+
   test("the checked-out branch decides when HEAD_REF is unset", () => {
     initRepo({ withChangesetConfig: true });
     commitPackageChange("renovate/some-dep");

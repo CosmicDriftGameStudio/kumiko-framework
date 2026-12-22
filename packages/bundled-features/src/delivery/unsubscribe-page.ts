@@ -180,21 +180,25 @@ function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   const works = plan.entries.some(isWorking);
   const locked = plan.entries.filter((entry) => !isWorking(entry));
   const lockedHere = locked.some((entry) => entry.tenantId === plan.linkTenantId);
+  const lockedElsewhere = locked.some((entry) => entry.tenantId !== plan.linkTenantId);
+  // Separate "elsewhere it stops" and "elsewhere it keeps coming" sentences would contradict each other.
+  const mixedElsewhere = lockedHere && works && lockedElsewhere;
   // The mail's own workspace comes first, so "these emails stop" never sits right above "they keep coming".
   if (lockedHere) lines.push(mailT(lang, "mail.unsubscribe.scopeLockedHere"));
   if (works) {
-    const worksKey = lockedHere
+    const worksElsewhereKey = mixedElsewhere
       ? done
-        ? "mail.unsubscribe.scopeWorksElsewhereDone"
-        : "mail.unsubscribe.scopeWorksElsewhere"
+        ? "mail.unsubscribe.scopeMixedElsewhereDone"
+        : "mail.unsubscribe.scopeMixedElsewhere"
       : done
-        ? "mail.unsubscribe.scopeWorksDone"
-        : "mail.unsubscribe.scopeWorks";
-    lines.push(mailT(lang, worksKey));
+        ? "mail.unsubscribe.scopeWorksElsewhereDone"
+        : "mail.unsubscribe.scopeWorksElsewhere";
+    const worksHereKey = done ? "mail.unsubscribe.scopeWorksDone" : "mail.unsubscribe.scopeWorks";
+    lines.push(mailT(lang, lockedHere ? worksElsewhereKey : worksHereKey));
     const restKey = otherWaysKey(plan);
     if (restKey !== null) lines.push(mailT(lang, restKey));
   }
-  if (locked.some((entry) => entry.tenantId !== plan.linkTenantId)) {
+  if (lockedElsewhere && !mixedElsewhere) {
     lines.push(mailT(lang, "mail.unsubscribe.scopeLocked"));
   }
   if (!done && plan.maskedAddress !== null && works) {
