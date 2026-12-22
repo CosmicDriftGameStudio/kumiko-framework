@@ -1,6 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { SessionUser } from "../../../engine/index.ts";
 import type { TenantId } from "../../../engine/types/identifiers.ts";
 import { eventsTable } from "../../../event-store/index.ts";
@@ -11,9 +10,7 @@ import { EXPORT_RATE_LIMIT } from "../export-route.ts";
 import {
   ADMIN_SCREEN,
   CREATE_ITEM,
-  customerEntity,
   exportFeature,
-  itemEntity,
   LIST_SCREEN,
   OPEN_SCREEN,
   PLAIN_SCREEN,
@@ -53,11 +50,6 @@ describe("POST /api/export/xlsx", () => {
     authConfig: { membershipQuery: "xl:query:nonexistent", tokenVerifier },
     rateLimitNowMs: () => rateLimitClockMs,
   }));
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(stack.db, customerEntity);
-    await unsafeCreateEntityTable(stack.db, itemEntity);
-  });
 
   beforeEach(async () => {
     rateLimitClockMs += EXPORT_RATE_LIMIT.windowSeconds * 1000;

@@ -26,7 +26,6 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
@@ -112,7 +111,6 @@ beforeAll(async () => {
     handlerName: "test-forget-failure",
   });
 
-  await unsafePushTables(db, { fileRefsTable });
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
 });
 

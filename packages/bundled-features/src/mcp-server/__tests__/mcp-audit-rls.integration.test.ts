@@ -20,7 +20,6 @@ import {
   createTestEnvelopeCipher,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -29,15 +28,11 @@ import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-fo
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT_A: TenantId = testTenantId(61);
@@ -160,9 +155,6 @@ const stack = setupTestStackForSuite(() => {
 });
 
 beforeAll(async () => {
-  for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity, noteEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
   await mint(TENANT_A, "a@audit.test");
   await mint(TENANT_B, "b@audit.test");
   const a = tokens.get(TENANT_A);

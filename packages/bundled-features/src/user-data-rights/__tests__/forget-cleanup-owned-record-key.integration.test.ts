@@ -11,7 +11,7 @@ import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -64,7 +64,6 @@ const stack = setupTestStackForSuite(() => ({
 
 beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await unsafePushTables(stack.db, { fileRefsTable });
 });
 
 beforeEach(async () => {

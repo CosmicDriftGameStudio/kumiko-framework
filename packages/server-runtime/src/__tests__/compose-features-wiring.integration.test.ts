@@ -32,34 +32,25 @@ import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
-import {
-  configValuesTable,
-  createConfigResolver,
-} from "@cosmicdrift/kumiko-bundled-features/config";
+import { createConfigResolver } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import { tenantEntity, tenantMembershipsTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { tenantMembershipsTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/testing";
-import { UserHandlers, userEntity, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
+import { UserHandlers, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { LOCALE_HEADER_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { SYSTEM_TENANT_ID, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { buildComposeAuthOptions, composeFeatures } from "../compose-features.ts";
 import type { RunProdAppAuthOptions } from "../run-prod-app.ts";
 import { resolveAuthMail } from "../run-prod-app-boot-context.ts";
@@ -145,13 +136,6 @@ async function bootStack(
     },
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedNotificationTemplates(stack.db, stack.registry);
 
   return { stack, emailTransport };
@@ -223,13 +207,6 @@ async function bootMailConventionStack(
     },
   });
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedNotificationTemplates(stack.db, stack.registry);
 
   return { stack, emailTransport };
@@ -430,12 +407,6 @@ describe("composeFeatures wiring — accountLockout", () => {
         },
       },
     };
-  });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafeCreateEntityTable(stack.db, tenantEntity);
-    await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   });
 
   afterEach(async () => {

@@ -18,8 +18,7 @@ import {
   setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 const docEntity = createEntity({
@@ -44,9 +43,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  for (const entity of [tenantRetentionOverrideEntity, docEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
   now = getTemporal().Now.instant();
 });
 beforeEach(async () => {

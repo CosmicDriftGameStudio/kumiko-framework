@@ -16,7 +16,6 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
 import { EncryptionUnavailableError } from "../../crypto/index.ts";
@@ -150,7 +149,6 @@ const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeAll(async () => {
   await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, { poisonCounter: counterTable });
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 

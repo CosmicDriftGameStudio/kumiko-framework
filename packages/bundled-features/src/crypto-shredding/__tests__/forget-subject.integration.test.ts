@@ -47,20 +47,18 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import {
   SUBJECT_FORGET_DENIED_EVENT_NAME,
@@ -656,13 +654,6 @@ describe("crypto-shredding :: forget-subject closes the login door (user feature
         shareLikeFeature,
       ],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-    // tenant feature's only lookupable entity — the blind-index sweep
-    // touches it; without the table the handler 500s on `read_tenant_invitations`.
-    await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-    await unsafeCreateEntityTable(stack.db, shareLikeEntity, "probe");
-    await unsafePushTables(stack.db, { tenantMembershipsTable });
   });
 
   afterAll(async () => {

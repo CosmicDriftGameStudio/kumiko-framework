@@ -2,7 +2,6 @@
 // projection mixing two of them, and a seed that covers every per-aggregate table.
 
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
@@ -90,9 +89,6 @@ export const fileTable = buildEntityTable(fileEntity);
 export const keptTable = buildEntityTable({ ...keptEntity, name: KEPT });
 
 export async function createFixtureTables(stack: TestStack): Promise<void> {
-  await unsafeCreateEntityTable(stack.db, releaseEntity, RELEASE);
-  await unsafeCreateEntityTable(stack.db, fileEntity, FILE);
-  await unsafeCreateEntityTable(stack.db, keptEntity, KEPT);
   await createRebuildDeadLetterTable(stack.db);
   await createUpcasterDeadLetterTable(stack.db);
 }

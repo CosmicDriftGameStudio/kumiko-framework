@@ -2,14 +2,13 @@
 // Art. 17 forget run must delete it and fail closed like the file binaries when storage is down.
 // No user-data-rights-defaults feature is mounted, proving the deletion does not depend on it.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   createFilesFeature,
   createInMemoryFileProvider,
-  fileRefsTable,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
@@ -19,7 +18,6 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
@@ -106,10 +104,6 @@ const stack = setupTestStackForSuite(async () => {
     }),
     jobs: { consumerLane: "worker" },
   };
-});
-
-beforeAll(async () => {
-  await unsafePushTables(stack.db, { fileRefsTable });
 });
 
 beforeEach(async () => {

@@ -5,7 +5,7 @@
 // pattern as jobs/__tests__/reindex-entity-job.integration.test.ts, since
 // setupTestStack's jobRunner has nothing extra to wire for a plain manual job.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   createEventStoreExecutor,
@@ -29,7 +29,6 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -132,10 +131,6 @@ const stack = setupTestStackForSuite(() => {
     extraContext: { configResolver: resolver, configEncryption: encryption },
     files: { storageProvider: provider },
   };
-});
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 
 beforeEach(async () => {

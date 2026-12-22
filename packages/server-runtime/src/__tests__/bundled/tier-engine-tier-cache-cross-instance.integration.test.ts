@@ -1,16 +1,9 @@
 // Two stacks on one Redis namespace and one DB stand in for two API pods: a
 // tier change through pod A must reach pod B's in-process tier cache.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
 import { tenantSecretsTable } from "@cosmicdrift/kumiko-bundled-features/secrets";
-import { tenantMembershipsTable, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import {
-  createTierEngineFeature,
-  tierAssignmentEntity,
-} from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
-import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
+import { createTierEngineFeature } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import {
   defineFeature,
   findTierResolverUsage,
@@ -45,7 +38,6 @@ const featProFeature = defineFeature("feat-pro", (r) => {
   });
 });
 
-const tierAssignmentTable = buildEntityTable(tierAssignmentEntity);
 const tenant = "00000000-0000-4000-8000-0000000000c1" as TenantId;
 const sysUser = createTestUser({
   id: "sys-x",
@@ -80,14 +72,7 @@ async function bootPod(dbName: string, sharedRedisWith?: TestStack): Promise<Pod
       return holder.resolve(tenantId);
     },
   });
-  await unsafePushTables(stack.db, {
-    config_values: configValuesTable,
-    users: userTable,
-    tenants: tenantTable,
-    tenant_memberships: tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-    tier_assignments: tierAssignmentTable,
-  });
+  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
   holder.resolve = await plugin.build({
     db: stack.unscopedDb,
     registry: stack.registry,

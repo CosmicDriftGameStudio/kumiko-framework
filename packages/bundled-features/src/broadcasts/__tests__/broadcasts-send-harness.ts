@@ -17,7 +17,7 @@ import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
-  unsafePushTables,
+  type unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
@@ -143,7 +143,6 @@ export async function setupSendStack(
       return ctx;
     },
   });
-  await unsafePushTables(stack.db, { ...extra.tables });
   await seedTenant(stack.db, {
     id: firstTenantId,
     key: `t-${firstTenantId}`,

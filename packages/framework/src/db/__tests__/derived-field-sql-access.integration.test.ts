@@ -3,7 +3,6 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
@@ -163,13 +162,6 @@ describe("SQL derived fields: what the viewer must not learn", () => {
   const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
   beforeAll(async () => {
-    for (const [entity, name] of [
-      [unitEntity, "dsqa-unit"],
-      [issueEntity, "dsqa-issue"],
-      [memoEntity, "dsqa-memo"],
-    ] as const) {
-      await unsafeCreateEntityTable(stack.db, entity, name);
-    }
     const tenantId = admin.tenantId;
     await seedRows(
       stack.db,

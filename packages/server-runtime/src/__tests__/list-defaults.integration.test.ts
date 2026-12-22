@@ -1,10 +1,5 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import {
-  configValuesTable,
-  createConfigResolver,
-} from "@cosmicdrift/kumiko-bundled-features/config";
-import { tenantEntity, tenantMembershipsTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { userEntity } from "@cosmicdrift/kumiko-bundled-features/user";
+import { describe, expect, test } from "bun:test";
+import { createConfigResolver } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createEntity,
   createTextField,
@@ -14,7 +9,6 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { composeFeatures } from "../compose-features.ts";
 
@@ -79,12 +73,6 @@ const stack = setupTestStackForSuite(() => {
     extraContext: () => ({ configResolver: createConfigResolver() }),
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   };
-});
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 describe("composeFeatures listDefaults in GET /api/schema", () => {

@@ -4,9 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { resetPiiSubjectKmsForTests, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessagesProjectionTable, mailAccountsProjectionTable } from "../index.ts";
 import {
@@ -22,7 +20,6 @@ let env: MailTestStack;
 
 beforeAll(async () => {
   env = await setupMailStack({ withFiles: true });
-  await unsafePushTables(env.stack.db, { tenantMembershipsTable });
 });
 
 afterAll(async () => {

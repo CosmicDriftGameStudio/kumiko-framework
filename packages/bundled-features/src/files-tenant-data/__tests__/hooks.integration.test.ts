@@ -42,7 +42,6 @@ import {
   setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -93,8 +92,6 @@ const stack = setupTestStackForSuite(() => {
 
 beforeAll(async () => {
   db = stack.db;
-
-  await unsafeCreateEntityTable(db, fileRefEntity);
 });
 
 beforeEach(async () => {

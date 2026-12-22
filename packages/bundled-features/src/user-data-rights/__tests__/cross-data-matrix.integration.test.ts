@@ -30,7 +30,7 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -113,10 +113,6 @@ const stack = setupTestStackForSuite(() => ({
 
 beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  // fileRef is driven by buildEntityTable (softDelete), so the real entity
-  // table must be pushed instead of created manually to provide
-  // is_deleted/deleted_at/deleted_by_id.
-  await unsafePushTables(stack.db, { fileRefsTable });
   await asRawClient(stack.db).unsafe(`
     CREATE TABLE IF NOT EXISTS test_notes (
       id UUID PRIMARY KEY,

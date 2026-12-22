@@ -10,9 +10,9 @@
 //      it hits the events-table. Mismatches throw ValidationError.
 //   3. r.defineEvent returns `{ name: qualifiedName, schema }` — callers
 //      pass `def.name` to ctx.events.append without building the qn manually.
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { setupTestStackForSuite, sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -144,10 +144,6 @@ const stack = setupTestStackForSuite(() => ({
   features: [emitterFeature, neighborFeature],
   systemHooks: [],
 }));
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-});
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_widgets"]);

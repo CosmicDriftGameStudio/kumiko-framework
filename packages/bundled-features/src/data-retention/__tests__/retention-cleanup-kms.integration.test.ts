@@ -41,11 +41,11 @@ import {
   setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 // Entity A: `personal: { of: "id" }` → recordOwned — the row IS its own
@@ -265,21 +265,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  for (const e of [
-    tenantRetentionOverrideEntity,
-    recordOwnedEntity,
-    userOwnedEntity,
-    selfFallbackEntity,
-    anonPiiEntity,
-    blockDeleteAnonEntity,
-    memoWithoutAnonymizeEntity,
-    anonWithOwnerEntity,
-    anonSelfEntity,
-    anonPlainEntity,
-    deletedRowEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, e);
-  }
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60 days old, past the cutoff
 });

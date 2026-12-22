@@ -1,10 +1,9 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   resetTestTables,
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import {
@@ -74,12 +73,6 @@ const stack = setupTestStackForSuite(() => ({
   features: [feature],
   authConfig: { membershipQuery: "qb:query:nonexistent", tokenVerifier },
 }));
-
-beforeAll(async () => {
-  for (const entity of [itemEntity, noteEntity, secretEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-});
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [itemTable, noteTable, secretTable, eventsTable]);

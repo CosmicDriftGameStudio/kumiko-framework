@@ -33,7 +33,7 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import {
   createDataRetentionFeature,
@@ -80,7 +80,6 @@ const stack = setupTestStackForSuite(() => ({
 beforeAll(async () => {
   db = stack.db;
 
-  await unsafePushTables(db, { fileRefsTable });
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
 
   overrideExecutor = createEventStoreExecutor(

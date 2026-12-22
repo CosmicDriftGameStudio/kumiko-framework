@@ -13,11 +13,8 @@ import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
   createInboundMailFoundationFeature,
@@ -25,17 +22,12 @@ import {
   InboundMailFoundationHandlers,
   InboundMailFoundationQueries,
   inboundCredentialSecretKey,
-  ingestFailureEntity,
-  quarantineEntity,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../../inbound-mail-foundation/index.ts";
 import { markEvents, setupReadinessStack } from "../../readiness/__tests__/readiness-test-stack.ts";
 import { ReadinessQueries, ReadinessWrites } from "../../readiness/constants.ts";
 import { type StoredMetadata, tenantSecretsTable } from "../../secrets/index.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { IMAP_CONNECT_ERRORS, ImapHandlers, SMTP_CONNECT_ERRORS } from "../constants.ts";
 import { createInboundProviderImapFeature, setImapMailHostLookup } from "../feature.ts";
@@ -81,12 +73,6 @@ beforeAll(async () => {
       createInboundProviderImapFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, syncCursorEntity);
-  await unsafeCreateEntityTable(stack.db, seenMessageEntity);
-  await unsafeCreateEntityTable(stack.db, quarantineEntity);
-  await unsafeCreateEntityTable(stack.db, ingestFailureEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   process.env[TLS_VERIFY_ENV_VAR] = "0";
 });

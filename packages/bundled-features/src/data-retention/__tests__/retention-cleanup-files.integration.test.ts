@@ -51,7 +51,7 @@ import {
   updateRowViaEventStore,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
@@ -159,9 +159,6 @@ const stack = setupTestStackForSuite(() => {
 });
 
 beforeAll(async () => {
-  for (const e of [docEntity, softDocEntity, anonDocEntity, otherDocEntity, strictDocEntity]) {
-    await unsafeCreateEntityTable(stack.db, e);
-  }
   fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, { entityName: "fileRef" });
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString();

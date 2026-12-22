@@ -6,7 +6,6 @@ import { defineFeature, FILE_PROVIDER_CONFIG_KEY } from "@cosmicdrift/kumiko-fra
 import {
   createFilesFeature,
   createInMemoryFileProvider,
-  fileRefsTable,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
@@ -22,15 +21,12 @@ import {
   setupTestStack,
   type TestDb,
   type TestStack,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeclaredKeysFeature } from "../../secrets/__tests__/declared-keys-feature.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
 import { createFileFoundationFeature } from "../feature.ts";
 
 const admin = createTestUser({ id: 31, roles: ["TenantAdmin", "SystemAdmin"] });
@@ -110,7 +106,6 @@ describe("file provider cache across instances", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(pod.db, { configValuesTable, fileRefsTable });
     return pod;
   }
 
@@ -172,14 +167,6 @@ describe("file provider cache on secret writes", () => {
         secrets: createSecretsContext({ db, masterKeyProvider, registry }),
       }),
     };
-  });
-
-  beforeAll(async () => {
-    await unsafePushTables(stack.db, {
-      configValuesTable,
-      fileRefsTable,
-      tenant_secrets: tenantSecretsTable,
-    });
   });
 
   test("secrets:write:set drops the cached provider so the next upload rebuilds it", async () => {

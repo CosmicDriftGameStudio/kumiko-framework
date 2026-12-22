@@ -17,7 +17,6 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -94,7 +93,6 @@ const stack = setupTestStackForSuite(() => ({
 
 beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-  await unsafePushTables(stack.db, { fileRefsTable });
 });
 
 beforeEach(async () => {

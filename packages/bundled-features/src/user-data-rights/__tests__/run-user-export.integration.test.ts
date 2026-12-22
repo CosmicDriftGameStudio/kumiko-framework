@@ -14,7 +14,7 @@
 //   - For an orphan user with no memberships, the user-profile hook still
 //     runs through a pseudo-tenant.
 
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import {
@@ -43,7 +43,6 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -86,13 +85,6 @@ const stack = setupTestStackForSuite(() => ({
     createUserDataRightsDefaultsFeature(),
   ],
 }));
-
-beforeAll(async () => {
-  // fileRef uses buildEntityTable for soft deletion; push the real entity table
-  // instead of creating it manually so is_deleted, deleted_at, and deleted_by_id
-  // are present.
-  await unsafePushTables(stack.db, { fileRefsTable });
-});
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

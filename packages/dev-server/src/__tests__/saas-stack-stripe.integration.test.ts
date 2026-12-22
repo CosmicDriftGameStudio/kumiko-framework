@@ -14,10 +14,7 @@ import {
 import { createSubscriptionStripeFeature } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
-import {
-  TierEngineQueries,
-  tierAssignmentEntity,
-} from "@cosmicdrift/kumiko-bundled-features/tier-engine";
+import { TierEngineQueries } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
@@ -28,11 +25,7 @@ import {
   expectSuccess,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { composeSaasStack } from "../compose-stacks.ts";
 
 const WEBHOOK_SECRET = `whsec_${randomBytes(16).toString("hex")}`;
@@ -154,7 +147,6 @@ beforeAll(async () => {
     }),
     extraRoutes: [billing.route],
   });
-  await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

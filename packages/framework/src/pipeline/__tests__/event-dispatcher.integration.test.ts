@@ -19,11 +19,7 @@ import {
   sharedWidgetEntity,
   sharedWidgetTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -100,7 +96,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   await unsafePushTables(stack.db, { subscriberLog: subscriberLogTable });
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });

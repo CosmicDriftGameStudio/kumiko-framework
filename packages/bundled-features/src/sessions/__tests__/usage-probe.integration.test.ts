@@ -14,17 +14,12 @@ import {
   patchFileInstanceofForBunTest,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { logAttempt } from "../../delivery/attempt-log.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createSessionsFeature } from "../feature.ts";
@@ -150,7 +145,6 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
       files: { storageProvider: createInMemoryFileProvider() },
       now: Temporal.Now.instant(),
     });
-    await unsafePushTables(stack.db, { deliveryAttemptsTable });
   });
   afterAll(async () => {
     await stack.cleanup();

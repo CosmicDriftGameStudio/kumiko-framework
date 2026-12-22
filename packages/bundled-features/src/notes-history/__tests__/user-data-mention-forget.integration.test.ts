@@ -25,7 +25,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -35,7 +35,7 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   ComplianceProfileHandlers,
   createComplianceProfilesFeature,
@@ -124,7 +124,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  await unsafePushTables(stack.db, { fileRefsTable });
   // No tenant feature is mounted here, so the membership table the forget
   // cleanup iterates is created from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);

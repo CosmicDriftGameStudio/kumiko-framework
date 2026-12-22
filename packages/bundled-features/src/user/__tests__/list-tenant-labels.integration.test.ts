@@ -7,15 +7,9 @@ import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-
 import { executeRawQuery } from "@cosmicdrift/kumiko-framework/db";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature, tenantEntity, tenantMembershipsTable } from "../../tenant/index.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../feature.ts";
@@ -116,8 +110,6 @@ describe("user:list tenants column under an active PII KMS", () => {
     stack = await setupTestStack({
       features: [createUserFeature(), createConfigFeature(), createTenantFeature()],
     });
-    await unsafeCreateEntityTable(stack.db, tenantEntity);
-    await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
     configurePiiSubjectKms(new InMemoryKmsAdapter());
   });
 

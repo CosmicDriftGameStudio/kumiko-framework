@@ -3,7 +3,6 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
@@ -98,13 +97,6 @@ describe("SQL derived fields and liveEntities", () => {
   const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
   beforeAll(async () => {
-    for (const [entity, name] of [
-      [boxEntity, "dsql-box"],
-      [liveOnlyEntity, "dsql-live-only"],
-      [ownQueryEntity, "dsql-own-query"],
-    ] as const) {
-      await unsafeCreateEntityTable(stack.db, entity, name);
-    }
     const tenantId = admin.tenantId;
     await seedRows(stack.db, buildEntityTable(boxEntity), [{ id: BOX, tenantId, name: "Box" }], {
       projectionOnly: "fixture plants a projection row without its event",

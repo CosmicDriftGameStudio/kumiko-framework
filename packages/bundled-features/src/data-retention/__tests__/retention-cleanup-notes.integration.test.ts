@@ -29,13 +29,12 @@ import {
   setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
   noteEntryExecutor,
 } from "../../notes-history/index.ts";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 const scopedEntity = createEntity({
@@ -76,9 +75,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  for (const entity of [tenantRetentionOverrideEntity, scopedEntity, globalEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
   now = getTemporal().Now.instant();
 });
 

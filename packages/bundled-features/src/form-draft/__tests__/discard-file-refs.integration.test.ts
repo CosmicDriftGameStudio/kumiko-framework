@@ -26,17 +26,15 @@
 // draft's initial values, which must NOT be releasable (see
 // db/queries/owned-file-refs.ts and handlers/cleanup.job.ts).
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   createInMemoryFileProvider,
-  fileRefEntity,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { createFormDraftFeature } from "../feature.ts";
 import type { GetDraftResult } from "../handlers/get.query.ts";
@@ -56,10 +54,6 @@ const stack = setupTestStackForSuite(() => {
     features: [createFormDraftFeature(), createConfigFeature()],
     files: { storageProvider: provider },
   };
-});
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, fileRefEntity, "fileRef");
 });
 
 beforeEach(async () => {

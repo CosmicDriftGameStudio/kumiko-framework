@@ -10,7 +10,6 @@ import {
 import { systemTenantReadDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { readFileRefContent } from "../file-foundation/read-file-ref-content.ts";
 
 const tenantA = testTenantId(1);
@@ -60,7 +59,6 @@ function filesForTenant(tenantId: string) {
 const stack = setupTestStackForSuite(() => ({ features: [createFilesFeature()] }));
 
 beforeAll(async () => {
-  await unsafePushTables(stack.db, { fileRefsTable });
   await seedFileRef(SYSTEM_FILE_ID, SYSTEM_TENANT_ID);
   await seedFileRef(TENANT_A_FILE_ID, tenantA);
   await seedFileRef(TENANT_B_FILE_ID, tenantB);

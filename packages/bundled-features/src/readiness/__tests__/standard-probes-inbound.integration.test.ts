@@ -5,17 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { InboundMailFoundationHandlers } from "../../inbound-mail-foundation/constants.ts";
-import { seenMessageEntity, syncCursorEntity } from "../../inbound-mail-foundation/entities.ts";
 import { createInboundMailFoundationFeature } from "../../inbound-mail-foundation/feature.ts";
-import { ingestFailureEntity } from "../../inbound-mail-foundation/ingest-failures.ts";
 import { InboundAuthError } from "../../inbound-mail-foundation/provider-errors.ts";
-import { quarantineEntity } from "../../inbound-mail-foundation/quarantine-entities.ts";
 import {
   createInboundProviderInMemoryFeature,
   failNextVerifyWith,
@@ -51,11 +45,6 @@ beforeAll(async () => {
       createInboundProviderInMemoryFeature(),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, syncCursorEntity);
-  await unsafeCreateEntityTable(stack.db, seenMessageEntity);
-  await unsafeCreateEntityTable(stack.db, quarantineEntity);
-  await unsafeCreateEntityTable(stack.db, ingestFailureEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

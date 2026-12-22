@@ -21,7 +21,6 @@ import {
   pushEntityProjectionTables,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { defineCreateWithTenantDefaults } from "../tenant-defaults.ts";
 
@@ -81,7 +80,6 @@ describe("without tenant-settings mount", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafeCreateEntityTable(stack.db, invoiceEntity);
     await pushEntityProjectionTables(stack, stack.registry);
   });
 
@@ -124,7 +122,6 @@ describe("caller-supplied id", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafeCreateEntityTable(stack.db, noteEntity);
     await pushEntityProjectionTables(stack, stack.registry);
   });
 

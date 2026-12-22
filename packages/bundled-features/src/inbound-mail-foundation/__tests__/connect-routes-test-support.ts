@@ -3,7 +3,6 @@
 
 import { randomBytes } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createEnvMasterKeyProvider,
@@ -11,31 +10,19 @@ import {
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   createInboundMailConnectRoutes,
   createInboundMailFoundationFeature,
   INBOUND_MAIL_PROVIDER_EXTENSION,
   type InboundMailProviderPlugin,
-  ingestFailureEntity,
   type OAuthCodeExchange,
-  quarantineEntity,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../index.ts";
 import { OAUTH_BROWSER_BINDING_COOKIE } from "../oauth-state.ts";
 
@@ -101,15 +88,6 @@ export const connectRouteFeatures = [
 export const connectRoutes = () =>
   createInboundMailConnectRoutes({ stateSecret: STATE_SECRET, callbackUrl: CALLBACK_URL });
 
-export async function createMailAccountTables(db: DbConnection): Promise<void> {
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, syncCursorEntity);
-  await unsafeCreateEntityTable(db, seenMessageEntity);
-  await unsafeCreateEntityTable(db, quarantineEntity);
-  await unsafeCreateEntityTable(db, ingestFailureEntity);
-}
-
 export type ConnectRoutesEnv = {
   readonly stack: TestStack;
   readonly secrets: ReturnType<typeof createSecretsContext>;
@@ -137,7 +115,6 @@ export async function setupConnectRoutesStack(): Promise<ConnectRoutesEnv> {
     }),
     extraRoutes: connectRoutes(),
   });
-  await createMailAccountTables(stack.db);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   const secrets = createSecretsContext({
     db: stack.db,

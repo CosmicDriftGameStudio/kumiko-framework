@@ -1,9 +1,8 @@
 // aggregate on the entity list query: groups and measures are computed in SQL over the same WHERE
 // as the rows, so what a table shows per group always adds up to what the list itself returns.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 
 import { eventsTable } from "../../event-store/index.ts";
@@ -13,9 +12,7 @@ import {
   aggFeature,
   CREATE_CUSTOMER,
   CREATE_ORDER,
-  customerEntity,
   LIST_ORDERS,
-  orderEntity,
 } from "./list-aggregate-fixture.ts";
 
 function eur(value: number): { currency: string; value: number } {
@@ -28,11 +25,6 @@ describe("list aggregate", () => {
   const admin = TestUsers.admin;
 
   const stack = setupTestStackForSuite(() => ({ features: [aggFeature] }));
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(stack.db, customerEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
-  });
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "agg_orders", "agg_customers"]);

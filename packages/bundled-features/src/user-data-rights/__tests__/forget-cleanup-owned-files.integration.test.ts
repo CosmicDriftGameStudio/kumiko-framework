@@ -24,7 +24,7 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -94,7 +94,6 @@ beforeAll(async () => {
   db = stack.db;
   seed = createForgetSeeders(db, provider);
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafePushTables(db, { fileRefsTable });
 });
 
 beforeEach(async () => {

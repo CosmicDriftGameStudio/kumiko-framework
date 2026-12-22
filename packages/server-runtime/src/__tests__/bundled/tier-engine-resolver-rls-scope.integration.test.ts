@@ -1,13 +1,10 @@
 // The resolver is built outside any request, on the enforcing pool (stack.unscopedDb),
 // exactly like the prod boot; stack.db would hide the bug because it is system-scoped.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
 import { tenantSecretsTable } from "@cosmicdrift/kumiko-bundled-features/secrets";
-import { tenantMembershipsTable, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenant } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { createTierEngineFeature } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import {
   defineFeature,
   type EffectiveFeaturesResolver,
@@ -89,13 +86,7 @@ describe("tier resolver under row-level security", () => {
       { includeBundled: true },
     );
     stack = await setupTestStack({ features, cacheSync: true });
-    await unsafePushTables(stack.db, {
-      config_values: configValuesTable,
-      users: userTable,
-      tenants: tenantTable,
-      tenant_memberships: tenantMembershipsTable,
-      tenant_secrets: tenantSecretsTable,
-    });
+    await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
     await setTier(preloadedTenant, "pro");
     trialResolver = await buildOnEnforcingPool(pluginOf(features));
   });

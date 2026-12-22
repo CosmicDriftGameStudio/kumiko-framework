@@ -4,7 +4,6 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createDateField,
   createDerivedField,
@@ -207,17 +206,6 @@ describe("SQL derived fields (related)", () => {
   }));
 
   beforeAll(async () => {
-    for (const [entity, name] of [
-      [contactEntity, "dsql-contact"],
-      [issueEntity, "dsql-issue"],
-      [leaseEntity, "dsql-lease"],
-      [noteEntity, "dsql-note"],
-      [adminOnlyRemarkEntity, "dsql-remark"],
-      [unitEntity, "dsql-unit"],
-    ] as const) {
-      await unsafeCreateEntityTable(stack.db, entity, name);
-    }
-
     const tenantId = admin.tenantId;
     await seedRows(
       stack.db,

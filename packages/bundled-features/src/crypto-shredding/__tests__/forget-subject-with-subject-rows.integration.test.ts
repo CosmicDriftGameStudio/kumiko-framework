@@ -30,7 +30,6 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createDataRetentionFeature,
@@ -244,7 +243,6 @@ describe("crypto-shredding :: forget-subject keeps a row under tenant blockDelet
     stack = await setupTestStack({
       features: [createCryptoShreddingFeature(), createDataRetentionFeature(), probeFeature],
     });
-    await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   });
 
   afterAll(async () => {

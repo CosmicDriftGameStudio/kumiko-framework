@@ -20,7 +20,7 @@ import {
   sharedWidgetEntity,
   sharedWidgetTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { Gauge, Meter } from "@cosmicdrift/kumiko-types/observability";
 import type { DbTx } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -48,7 +48,6 @@ let tdb: TenantDb;
 const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
 
 beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 

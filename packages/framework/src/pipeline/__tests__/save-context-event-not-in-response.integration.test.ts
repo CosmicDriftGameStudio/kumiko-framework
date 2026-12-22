@@ -1,10 +1,9 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   setupTestStackForSuite,
   sharedItemEntity,
   sharedItemTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -102,10 +101,6 @@ const feature = defineFeature("echo-event", (r) => {
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, sharedItemEntity, "item");
-});
 
 describe("SaveContext.event stays out of JSON responses", () => {
   test("create and update responses carry no event, hooks still see it", async () => {

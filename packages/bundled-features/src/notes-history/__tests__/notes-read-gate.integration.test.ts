@@ -85,7 +85,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
   await unsafeCreateEntityTable(stack.db, userEntity);
 
   const projectTable = buildEntityTable(projectEntity);
@@ -204,7 +203,6 @@ describe("notes-history read-gate — parents allowlist narrows both paths", () 
   }));
 
   beforeAll(async () => {
-    await unsafeCreateEntityTable(allowStack.db, createNoteEntryEntity(undefined, ["project"]));
     await unsafeCreateEntityTable(allowStack.db, userEntity);
     await seedRowViaEventStore(allowStack.db, buildEntityTable(projectEntity), {
       id: PROJECT_A,

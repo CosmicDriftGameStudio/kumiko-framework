@@ -11,16 +11,13 @@
 // the dispatcher tests only show the signature works with a mock resolver.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
 import { tenantSecretsTable } from "@cosmicdrift/kumiko-bundled-features/secrets";
-import { tenantMembershipsTable, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenant } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import {
   createTierEngineFeature,
   TierAssignmentSources,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { asRawClient, selectMany, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -93,13 +90,7 @@ const stack = setupTestStackForSuite(() => {
 });
 
 beforeAll(async () => {
-  await unsafePushTables(stack.db, {
-    config_values: configValuesTable,
-    users: userTable,
-    tenants: tenantTable,
-    tenant_memberships: tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-  });
+  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
 });
 
 beforeEach(async () => {

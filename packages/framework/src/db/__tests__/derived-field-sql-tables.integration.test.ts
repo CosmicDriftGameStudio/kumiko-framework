@@ -3,7 +3,6 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
   createDerivedField,
@@ -120,8 +119,6 @@ describe("derived fields over backing tables and self-relations", () => {
   const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
   beforeAll(async () => {
-    await unsafeCreateEntityTable(stack.db, personBacking, "person");
-    await unsafeCreateEntityTable(stack.db, jobBacking, "job");
     const tenantId = admin.tenantId;
     await seedRows(
       stack.db,

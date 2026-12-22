@@ -17,7 +17,6 @@ import {
 } from "@cosmicdrift/kumiko-framework/search";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   runSearchReindexOnBoot,
   SKIP_SEARCH_REINDEX_ENV,
@@ -58,7 +57,6 @@ function featureWith(noteSearchable: boolean) {
 const stack = setupTestStackForSuite(() => ({ features: [featureWith(false)] }));
 
 beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, noteEntityWith(false), "note");
   for (const title of ["alpha", "beta", "gamma"]) {
     await stack.http.writeOk(
       "bootreindex:write:note:create",

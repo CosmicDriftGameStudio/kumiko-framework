@@ -19,7 +19,6 @@ import {
   createFilesFeature,
   createInMemoryFileProvider,
   type FileStorageProvider,
-  fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import {
   createProjectionStateTable,
@@ -35,7 +34,7 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
@@ -118,7 +117,6 @@ const stack = setupTestStackForSuite(() => {
 
 beforeAll(async () => {
   await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, { fileRefsTable });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 

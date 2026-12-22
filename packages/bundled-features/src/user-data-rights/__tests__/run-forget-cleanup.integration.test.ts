@@ -38,7 +38,7 @@ import {
   setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
@@ -96,9 +96,6 @@ beforeAll(async () => {
   // The tenant feature is not in this stack, so create the membership table
   // directly from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  // fileRef is driven by buildEntityTable (softDelete), so push the real entity
-  // table instead of using hand-written SQL to include is_deleted/deleted_at/deleted_by_id.
-  await unsafePushTables(stack.db, { fileRefsTable });
 });
 
 beforeEach(async () => {

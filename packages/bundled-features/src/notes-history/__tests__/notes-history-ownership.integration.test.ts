@@ -34,12 +34,7 @@ import {
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createNoteEntryEntity } from "../entity.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -132,7 +127,6 @@ beforeAll(async () => {
       projectFixtureFeature,
     ],
   });
-  await unsafeCreateEntityTable(scopedStack.db, createNoteEntryEntity(teamOwnership, ["project"]));
   await asRawClient(scopedStack.db).unsafe(
     `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
   );
@@ -289,10 +283,6 @@ describe("unqualified where-rule fails closed, not open", () => {
   });
 
   beforeAll(async () => {
-    await unsafeCreateEntityTable(
-      unqualifiedStack.db,
-      createNoteEntryEntity(unqualifiedOwnership, ["project"]),
-    );
     await asRawClient(unqualifiedStack.db).unsafe(
       `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
     );

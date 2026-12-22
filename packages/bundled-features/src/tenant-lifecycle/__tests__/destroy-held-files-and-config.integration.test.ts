@@ -1,7 +1,7 @@
 // A destroyHeld tenant keeps the files its held rows point at (fileRef row + bytes) and its retention
 // configuration until the retention cleanup has removed the last held row and released the tenant.
 
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
@@ -35,7 +35,6 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import {
@@ -151,10 +150,6 @@ const stack = setupTestStackForSuite(() => {
     files: { storageProvider: provider },
     jobs: { consumerLane: "worker" },
   };
-});
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 
 beforeEach(async () => {

@@ -458,8 +458,6 @@ beforeAll(async () => {
 
   await seedNotificationTemplates(db, stack.registry);
 
-  // Create tenant entity table + seed memberships for tenant broadcast tests
-
   // Create tenant + members via real API
   await stack.http.writeOk(
     "tenant:write:create",

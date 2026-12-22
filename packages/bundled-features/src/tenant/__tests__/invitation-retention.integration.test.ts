@@ -14,7 +14,6 @@ import {
   resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -26,18 +25,14 @@ import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/feature.ts";
+import { createDataRetentionFeature } from "../../data-retention/feature.ts";
 import { runRetentionCleanup } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantInvitationsTable } from "../invitation-table.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant } from "../seeding.ts";
 
 const emailTransport = createInMemoryTransport();
@@ -78,15 +73,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  for (const entity of [
-    userEntity,
-    tenantEntity,
-    tenantInvitationEntity,
-    userSessionEntity,
-    tenantRetentionOverrideEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
   await seedAuthMailTemplates(stack);
 });
 

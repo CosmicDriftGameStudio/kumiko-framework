@@ -14,7 +14,7 @@
 //      moment delivery latency regresses from TCP-round-trip to
 //      pollIntervalMs.
 
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   setupTestStackForSuite,
   sharedWidgetEntity,
@@ -70,10 +70,6 @@ const stack = setupTestStackForSuite(() => ({
   features: [auditFeature],
   systemHooks: [],
 }));
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-});
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_widgets"]);

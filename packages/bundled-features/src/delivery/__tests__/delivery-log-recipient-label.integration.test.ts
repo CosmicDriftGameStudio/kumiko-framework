@@ -6,15 +6,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { logAttempt } from "../attempt-log.ts";
 import { DeliveryQueries } from "../constants.ts";
@@ -71,7 +66,6 @@ describe("delivery:query:log recipientLabel with the user feature", () => {
         createDeliveryFeature(),
       ],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
     ({ id: userId } = await seedUser(stack.db, {
       email: "ada@example.com",
       displayName: "Ada Lovelace",

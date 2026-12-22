@@ -1,16 +1,8 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { eventsTable } from "../../../event-store/index.ts";
 import { TestUsers } from "../../../seeding/seed-users.ts";
-import {
-  CREATE_CUSTOMER,
-  CREATE_ITEM,
-  customerEntity,
-  exportFeature,
-  itemEntity,
-  LIST_SCREEN,
-} from "./export-xlsx-fixture.ts";
+import { CREATE_CUSTOMER, CREATE_ITEM, exportFeature, LIST_SCREEN } from "./export-xlsx-fixture.ts";
 import { readXlsx } from "./read-xlsx.ts";
 
 const MISSING_CUSTOMER = "00000000-0000-4000-8000-0000000000aa";
@@ -22,11 +14,6 @@ describe("POST /api/export/xlsx: reference labels and time zones", () => {
     features: [exportFeature],
     authConfig: { membershipQuery: "xl:query:nonexistent" },
   }));
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(stack.db, customerEntity);
-    await unsafeCreateEntityTable(stack.db, itemEntity);
-  });
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "xl_items", "xl_customers"]);

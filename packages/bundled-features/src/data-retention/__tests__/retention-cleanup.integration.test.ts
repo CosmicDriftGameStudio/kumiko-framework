@@ -31,8 +31,8 @@ import {
   waitFor,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 // hardDelete, default-reference (createdAt → alias insertedAt → Spalte inserted_at).
@@ -199,18 +199,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  for (const e of [
-    tenantRetentionOverrideEntity,
-    widgetEntity,
-    gadgetEntity,
-    plainEntity,
-    staleEntity,
-    retainedEntity,
-    anonEntity,
-    bareEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, e);
-  }
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60d old → past cutoff
   withinIso = now.subtract({ hours: 10 * 24 }).toString(); // 10d alt → innerhalb

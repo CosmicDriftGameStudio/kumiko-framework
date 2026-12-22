@@ -24,7 +24,6 @@ import {
   getConnect as connectOn,
   connectRouteFeatures,
   connectRoutes,
-  createMailAccountTables,
   OAUTH_PROVIDER_KEY,
   setupConnectRoutesStack,
 } from "./connect-routes-test-support.ts";
@@ -266,10 +265,6 @@ describe("connect-routes — oauth callback without a secrets context", () => {
     features: connectRouteFeatures,
     extraRoutes: connectRoutes(),
   }));
-
-  beforeAll(async () => {
-    await createMailAccountTables(bareStack.db);
-  });
 
   test("500 secrets_context_missing and no orphan mail account is created", async () => {
     const user = adminFor(4308);

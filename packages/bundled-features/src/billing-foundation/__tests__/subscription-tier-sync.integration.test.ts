@@ -23,13 +23,9 @@ import {
   testRunQueueNamePrefix,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import type { TierMap } from "../../tier-engine/compose-app.ts";
 import { tierAssignmentEntity } from "../../tier-engine/entity.ts";
@@ -100,8 +96,6 @@ async function bootStack(
   options: Omit<Parameters<typeof setupTestStack>[0], "features" | "extraRoutes"> = {},
 ): Promise<TestStack> {
   const stack = await setupTestStack({ features, extraRoutes, ...options });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   return stack;

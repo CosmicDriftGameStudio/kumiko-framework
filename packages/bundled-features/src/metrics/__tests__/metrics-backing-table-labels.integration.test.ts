@@ -3,7 +3,6 @@ import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createMetricsFeature } from "../feature.ts";
 import { defineMetric, type MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -55,7 +54,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, backingEntity, "ticket");
   await seedRows(stack.db, teamTable, [{ id: TEAM_SUPPORT, tenantId: TENANT_A, name: "Support" }], {
     projectionOnly: "fixture plants a projection row without its event",
   });
