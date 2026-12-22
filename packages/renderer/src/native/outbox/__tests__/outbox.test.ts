@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { createLiveDispatcher } from "../../../live/index.ts";
 import { createMockDispatcher } from "../../../testing.ts";
 import { createNativeFileServer } from "../../file-server.ts";
+import { withQueryTimeout } from "../../query-timeout.ts";
 import { NetworkUnreachableError } from "../../server-access.ts";
 import {
   createOutboxRunner,
@@ -330,9 +332,63 @@ describe("outbox runner", () => {
         id: hanging.id,
         state: "failed",
         attempts: 5,
-        errorKey: "kumiko.native.outbox.error.serverUnavailable",
+        errorKey: "kumiko.native.outbox.error.gaveUp",
       },
     ]);
+  });
+
+  test("a write the dispatcher reports as aborted is a cut-off", async () => {
+    const controller = new AbortController();
+    const dispatcher = createLiveDispatcher({
+      baseUrl: "https://example.test",
+      fetch: (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The operation was aborted.", "AbortError")),
+          );
+        }),
+    });
+    const pending = dispatcher.write("demo:write:create", {}, { signal: controller.signal });
+    controller.abort();
+    const result = await pending;
+    expect(result.isSuccess ? undefined : outboxOutcomeOfError(result.error)).toEqual({
+      retry: true,
+      cutOff: true,
+    });
+  });
+
+  test("a query the query timeout ended is a cut-off", async () => {
+    let expire = (): void => {};
+    const dispatcher = createLiveDispatcher({
+      baseUrl: "https://example.test",
+      fetch: withQueryTimeout(() => new Promise<Response>(() => {}), {
+        wait: (run) => {
+          expire = run;
+          return () => {};
+        },
+      }),
+    });
+    const pending = dispatcher.query("demo:query:list", {});
+    expire();
+    const result = await pending;
+    expect(result.isSuccess ? undefined : outboxOutcomeOfError(result.error)).toEqual({
+      retry: true,
+      cutOff: true,
+    });
+  });
+
+  test("a fetch that fails on the network is still noNetwork", async () => {
+    const dispatcher = createLiveDispatcher({
+      baseUrl: "https://example.test",
+      fetch: async () => {
+        throw new TypeError("Network request failed");
+      },
+    });
+    const result = await dispatcher.write("demo:write:create", {});
+    expect(result.isSuccess ? undefined : outboxOutcomeOfError(result.error)).toEqual({
+      retry: true,
+      noNetwork: true,
+    });
   });
 
   test("earlier network failures do not use up the cut-off limit", async () => {

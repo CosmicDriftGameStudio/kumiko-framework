@@ -50,6 +50,8 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
     "El correo no salió. Este es el texto del intento. En la app nadie puede cambiar este registro. El registro y el texto se conservan hasta el {date}; si la persona elimina su cuenta, el texto desaparece antes.",
   "delivery.proof.next.bounced":
     "Mira la dirección. El siguiente paso es otra dirección o el correo postal. Esta página no vuelve a enviar nada.",
+  "delivery.proof.next.spam":
+    "La persona marcó este correo como spam. Pídele que lo saque de la carpeta de spam o contacta con ella por otra vía.",
   "delivery.proof.next.blocked":
     "Siguiente paso: otra dirección o el correo postal. El bloqueo se puede consultar en «Direcciones bloqueadas». Esta página no vuelve a enviar nada.",
   "delivery.proof.viewAddress": "Ver la dirección",

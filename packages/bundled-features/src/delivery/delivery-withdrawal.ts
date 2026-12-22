@@ -119,15 +119,15 @@ export async function recordWithdrawal(
   return afterRace ? moveForward(db, tenantId, afterRace, subjectKey, withdrawnAt) : created;
 }
 
-// A withdrawal drops what was queued before it; a message queued afterwards for the same occasion goes out.
+// A withdrawal drops what was notified before it; a later notify() for the same occasion goes out.
 // A broadcast is also covered by the withdrawal its stop wrote on the system tenant.
 export async function wasWithdrawn(
-  db: DbRunner,
+  db: DbRunner | TenantDb,
   tenantId: TenantId,
   subjectKey: string,
-  queuedAtEpochMs: number,
+  sinceEpochMs: number,
 ): Promise<boolean> {
-  const since = { gte: Temporal.Instant.fromEpochMilliseconds(queuedAtEpochMs) };
+  const since = { gte: Temporal.Instant.fromEpochMilliseconds(sinceEpochMs) };
   const row = await fetchOne<WithdrawalRow>(db, deliveryWithdrawalsTable, {
     tenantId,
     subjectKey,

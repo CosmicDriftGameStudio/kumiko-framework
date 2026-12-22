@@ -44,6 +44,11 @@ export const outageCipher = createTestEnvelopeCipher();
 export const mailsSent: string[] = [];
 export const sentCallIds: (string | undefined)[] = [];
 export const queuedJobs: DispatchedJob[] = [];
+// Lets a test act while a call is still fanning out.
+export const mailHooks: {
+  afterSend: (() => Promise<void>) | undefined;
+  addressless: string | undefined;
+} = { afterSend: undefined, addressless: undefined };
 
 const mailProbe = defineFeature("withdraw-mail-probe", (r) => {
   r.requires({ features: ["delivery"] });
@@ -51,11 +56,13 @@ const mailProbe = defineFeature("withdraw-mail-probe", (r) => {
     name: DELIVERY_CHANNEL_EXTENSION,
     entity: "email",
     mode: "queued",
-    resolve: async (userId: string) => `${userId}@mail.test`,
+    resolve: async (userId: string) =>
+      userId === mailHooks.addressless ? null : `${userId}@mail.test`,
     render: async () => ({ html: "<p>x</p>", subject: "x" }),
     send: async (address, _message, ctx): Promise<ChannelResult> => {
       mailsSent.push(address);
       sentCallIds.push(ctx.notifyCallId);
+      await mailHooks.afterSend?.();
       return { status: "sent" };
     },
   });

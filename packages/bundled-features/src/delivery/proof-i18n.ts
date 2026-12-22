@@ -59,6 +59,9 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.next.bounced": {
     en: "Look at the address. Another address or the post is the next step. This page sends nothing again.",
   },
+  "delivery.proof.next.spam": {
+    en: "The recipient marked this mail as spam. Ask them to take it out of the spam folder, or reach them another way.",
+  },
   "delivery.proof.next.blocked": {
     en: "Next step: another address or the post. The block can be looked at under “Blocked addresses”. This page sends nothing again.",
   },

@@ -15,6 +15,8 @@ import type { ChannelContext, ChannelMessage, DeliveryChannel, DeliveryLogEntry 
 // State of one notify() call: collects the per-channel outcome returned to
 // the caller. Passed explicitly — the service itself is shared across calls.
 export type NotifyRun = {
+  // One value for all recipients: a withdrawal during the fan-out must reach those not served yet.
+  readonly notifiedAtEpochMs: number;
   // All DB work of the call runs here: inside a write transaction the caller passes the
   // outside-tx pool, because the app pool's slots may all be held by waiting write txs.
   readonly db: DbConnection;

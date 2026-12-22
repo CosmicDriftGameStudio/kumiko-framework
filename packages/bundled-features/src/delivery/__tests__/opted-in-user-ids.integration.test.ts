@@ -70,6 +70,18 @@ const appFeature = defineFeature("app", (r) => {
       recipientRoles: ["TenantAdmin"],
     },
   });
+  for (const audience of ["operator", "address"] as const) {
+    r.notification({
+      name: `${audience}-note`,
+      catalog: {
+        kind: "notice",
+        category: `${audience}-notes`,
+        channels: { email: "on" },
+        timeToLiveMinutes: 60,
+        audience,
+      },
+    });
+  }
 });
 
 let stack: TestStack;
@@ -233,6 +245,25 @@ describe("delivery:query:opted-in-user-ids", () => {
 
     expect(result.userIds).toEqual(["boss"]);
   });
+
+  test.each(["operator", "address"])(
+    "a notification with audience %s lists no members",
+    async (audience) => {
+      await seedTenantMembership(stack.db, {
+        userId: `member-${audience}`,
+        tenantId: tenantE,
+        roles: ["TenantAdmin"],
+      });
+
+      const result = await optedIn(
+        `app:notify:${audience}-note`,
+        "email",
+        createSystemUser(tenantE),
+      );
+
+      expect(result.userIds).toEqual([]);
+    },
+  );
 
   test("a wildcard row never counts as opt-in and the wildcard is refused as a type", async () => {
     await setPreference(tenantA, "wild-user", "*", "wildchan", true);

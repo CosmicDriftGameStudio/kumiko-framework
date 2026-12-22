@@ -74,6 +74,21 @@ function isTransientFailure(sent: WhatsappSendFailure): boolean {
   return sent.code === "rejected" && sent.httpStatus >= 500;
 }
 
+// The retried attempt records no provider detail, so this line is the only trace of it.
+// Number and response text stay out of the log.
+function logRetriedSend(sent: WhatsappSendFailure, ctx: ChannelContext): void {
+  // skip: a final failure is recorded on the attempt itself
+  if (!isThrottled(sent) && !isTransientFailure(sent)) return;
+  ctx.log?.warn("whatsapp send will be retried", {
+    code: sent.code,
+    ...(sent.code === "rejected" && {
+      httpStatus: sent.httpStatus,
+      ...(sent.metaCode !== null && { metaCode: sent.metaCode }),
+    }),
+    deliveryAttemptId: ctx.deliveryAttemptId,
+  });
+}
+
 async function phoneNumberIdOf(
   source: string | PhoneNumberIdOf,
   ctx: ChannelContext,
@@ -117,6 +132,7 @@ export function createWhatsappDeliveryChannel(args: {
           ...(ctx.deliveryAttemptId !== undefined && { callbackData: ctx.deliveryAttemptId }),
         },
       );
+      if (!sent.ok) logRetriedSend(sent, ctx);
       // A throttled account needs minutes, more than the job's retries cover.
       if (!sent.ok && isThrottled(sent)) {
         throw new ChannelDeferredError(THROTTLE_DELAY_MS);

@@ -34,7 +34,7 @@ export type CardColumnRoles<C extends CardRoleColumn> = {
   readonly time?: C;
   /** Pointer to the column the iPhone row draws as a monogram avatar; it also keeps its place among title and meta. */
   readonly avatar?: C;
-  /** Pointer to the column whose value picks the row's symbol; unlike the avatar column it leaves the meta lines. */
+  /** Pointer to the column whose value picks the row's symbol; it stays in `meta`, a row drops its text only when it draws the symbol. */
   readonly symbol?: C;
 };
 
@@ -113,12 +113,7 @@ export function cardColumnRoles<C extends CardRoleColumn>(
   );
   const symbol = columns.find((col) => col.cardSymbol !== undefined);
   const meta = textColumns.filter(
-    (col) =>
-      col !== title &&
-      col !== status &&
-      col !== lead &&
-      col !== symbol &&
-      col.hideOnNarrow !== true,
+    (col) => col !== title && col !== status && col !== lead && col.hideOnNarrow !== true,
   );
   const time = meta.find((col) => col.cardTime === true) ?? meta.find((col) => isTimeColumn(col));
   const avatar = columns.find((col) => col.cardAvatar === true);

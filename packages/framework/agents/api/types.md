@@ -1711,7 +1711,7 @@ type CardColumnRoles<C extends CardRoleColumn> = {
   meta: C[];
   time?: C; // Pointer to the time column; it also stays in `meta`, so the web card is unchanged.
   avatar?: C; // Pointer to the column the iPhone row draws as a monogram avatar; it also keeps its place among title and meta.
-  symbol?: C; // Pointer to the column whose value picks the row's symbol; unlike the avatar column it leaves the meta lines.
+  symbol?: C; // Pointer to the column whose value picks the row's symbol; it stays in `meta`, a row drops its text only when it draws the symbol.
 };
 type CardRoleColumn = {
   field: string;

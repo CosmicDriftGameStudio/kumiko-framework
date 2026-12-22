@@ -43,6 +43,7 @@ export function useScreenBar({ title, titleMode, buttons, menu, search }: Screen
   const setTitle = header?.setTitle;
   const enableLargeTitle = header?.enableLargeTitle;
   const setSpec = header?.setSpec;
+  const knownTitle = header?.title;
   const onChangeTextRef = useRef(search?.onChangeText);
   onChangeTextRef.current = search?.onChangeText;
   const searchPlaceholder = search === undefined ? undefined : searchHintOf(search.placeholder);
@@ -51,8 +52,10 @@ export function useScreenBar({ title, titleMode, buttons, menu, search }: Screen
   // Before the first paint: a list laid out under the small bar would stay scrolled when the title grows afterwards.
   useLayoutEffect(() => {
     if (titleMode === "large") enableLargeTitle?.();
-    if (title !== undefined) setTitle?.(title, titleMode === "inline" ? "small" : undefined);
-  }, [title, titleMode, setTitle, enableLargeTitle]);
+    // Only "inline" needs the known title again: the look travels with a title.
+    const shown = title ?? (titleMode === "inline" ? knownTitle : undefined);
+    if (shown !== undefined) setTitle?.(shown, titleMode === "inline" ? "small" : undefined);
+  }, [title, titleMode, knownTitle, setTitle, enableLargeTitle]);
   useEffect(() => {
     if (setExtraButtons === undefined) return;
     const menuButton: HeaderButtonSpec[] =

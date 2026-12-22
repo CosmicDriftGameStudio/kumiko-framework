@@ -16,7 +16,25 @@ echo "$*" >> "$STUB_CALL_LOG"
 case "$1" in
   view)
     spec="$2"
+    if [ "$3" = "versions" ]; then
+      tarball="$(echo "\${spec#@}" | tr / -)-"
+      if grep -q "^publish .*$tarball" "$STUB_CALL_LOG"; then
+        echo "\${STUB_VERSIONS_AFTER_PUBLISH:-\${STUB_VERSIONS:-[]}}"
+        exit 0
+      fi
+      if [ -n "\${STUB_VERSIONS_SNAPSHOT_FAILS:-}" ]; then
+        echo "npm error code E503" >&2
+        exit 1
+      fi
+      echo "\${STUB_VERSIONS:-[]}"
+      exit 0
+    fi
+    if [ "$3" = "deprecated" ]; then exit 0; fi
     if [ "$3" = "dist-tags.latest" ]; then
+      if [ -n "\${STUB_LATEST_AFTER_PUBLISH:-}" ] && grep -q '^publish ' "$STUB_CALL_LOG"; then
+        echo "$STUB_LATEST_AFTER_PUBLISH"
+        exit 0
+      fi
       if [ -n "\${STUB_LATEST_LOOKUP_FAILS:-}" ]; then
         echo "npm error code E503" >&2
         exit 1
@@ -49,6 +67,13 @@ case "$1" in
     fi
     if [ -n "\${STUB_LATEST:-}" ]; then echo "$STUB_LATEST"; exit 0; fi
     exit 1
+    ;;
+  publish)
+    if [ -n "\${STUB_PUBLISH_TLOG_FAILS:-}" ]; then
+      echo "npm error code TLOG_CREATE_ENTRY_ERROR" >&2
+      exit 1
+    fi
+    exit 0
     ;;
   *) exit 0 ;;
 esac
@@ -369,5 +394,77 @@ describe("publish-with-oidc.sh on a hotfix branch", () => {
     expect(exitCode).toBe(0);
     expect(npmCalls).toContain("dist-tag add @cosmicdrift/kumiko-framework@0.430.1 latest");
     expect(npmCalls.filter((call) => call.endsWith(" next"))).toEqual([]);
+  });
+});
+
+describe("publish-with-oidc.sh racing a concurrent release", () => {
+  const FRAMEWORK = "@cosmicdrift/kumiko-framework";
+
+  test("a higher version released during the publish gets latest back", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.425.0", [], {
+      ...ON_REGISTRY,
+      STUB_VERSIONS: '["0.424.1"]',
+      STUB_VERSIONS_AFTER_PUBLISH: '["0.424.1","0.425.0","0.425.1"]',
+    });
+
+    expect(exitCode).toBe(0);
+    const restored = npmCalls.indexOf(`dist-tag add ${FRAMEWORK}@0.425.1 latest`);
+    expect(restored).toBeGreaterThan(npmCalls.findIndex((call) => call.startsWith("publish ")));
+    expect(npmCalls).not.toContain(`dist-tag add ${FRAMEWORK}@0.425.0 latest`);
+    expect(stderr).toContain(`::warning::${FRAMEWORK}: 0.425.1 was published next to 0.425.0`);
+  });
+
+  test("a higher version that existed before the publish stays off latest", () => {
+    const { exitCode, npmCalls } = runPublish("0.430.1", [], {
+      STUB_LATEST: "0.430.0",
+      STUB_VERSIONS: '["0.430.0","0.431.0"]',
+      STUB_VERSIONS_AFTER_PUBLISH: '["0.430.0","0.430.1","0.431.0"]',
+    });
+
+    expect(exitCode).toBe(0);
+    expect(publishCalls(npmCalls)).toHaveLength(2);
+    expect(npmCalls.filter((call) => call.startsWith("dist-tag add") && call.endsWith(" latest"))).toEqual(
+      [],
+    );
+  });
+
+  test("an unreadable version list before the publish only warns about a higher version", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.425.0", [], {
+      ...ON_REGISTRY,
+      STUB_VERSIONS_SNAPSHOT_FAILS: "1",
+      STUB_VERSIONS_AFTER_PUBLISH: '["0.424.1","0.425.0","0.425.1"]',
+    });
+
+    expect(exitCode).toBe(0);
+    expect(npmCalls.filter((call) => call.startsWith("dist-tag add") && call.endsWith(" latest"))).toEqual(
+      [],
+    );
+    expect(stderr).toContain("the versions before this publish are unknown");
+  });
+
+  test("latest moving up before a transparency log retry stops the publish", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.425.0", [], {
+      ...ON_REGISTRY,
+      STUB_PUBLISH_TLOG_FAILS: "1",
+      STUB_LATEST_AFTER_PUBLISH: "0.425.1",
+      TLOG_RETRY_INTERVAL_SECONDS: "0",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(publishCalls(npmCalls)).toHaveLength(1);
+    expect(stderr).toContain("npm latest is ahead right before publish");
+  });
+
+  test("the stranded 1.0.0 and prereleases never take latest", () => {
+    const { exitCode, npmCalls } = runPublish("0.425.0", [], {
+      ...ON_REGISTRY,
+      STUB_VERSIONS: '["0.424.1","0.425.0","0.426.0-next-20261120120000-def5678","1.0.0"]',
+    });
+
+    expect(exitCode).toBe(0);
+    expect(publishCalls(npmCalls)).toHaveLength(2);
+    expect(npmCalls.filter((call) => call.startsWith("dist-tag add") && call.endsWith(" latest"))).toEqual(
+      [],
+    );
   });
 });

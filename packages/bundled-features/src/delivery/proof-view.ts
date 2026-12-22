@@ -2,7 +2,7 @@ import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import { HTTP_ERROR_CODE_PATTERN } from "@cosmicdrift/kumiko-types/handlers";
 import { convert as htmlToText } from "html-to-text";
 import type { ProofContent } from "./proofs.ts";
-import { isProviderFeedbackFailure } from "./web/feedback-failure.ts";
+import { FEEDBACK_FAILURE, isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 import type { ProofNote } from "./web/proof-names.ts";
 
 export type ProofStageInput = {
@@ -54,18 +54,22 @@ function isBlockedAddressSkip(row: ProofStageInput): boolean {
   );
 }
 
-function nextStepOf(row: ProofStageInput, cameBack: boolean): ProofNote | null {
+function nextStepOf(row: ProofStageInput, cameBack: boolean, spam: boolean): ProofNote | null {
+  if (spam) return { key: "delivery.proof.next.spam" };
   if (cameBack) return { key: "delivery.proof.next.bounced" };
   return isBlockedAddressSkip(row) ? { key: "delivery.proof.next.blocked" } : null;
 }
 
-// Three stages, each with only what the log really knows: a bounced mail was sent, a confirmed one was
-// accepted, and nothing says "read". The log keeps one time per attempt, so no stage carries its own.
+// Three stages, each with only what the log really knows: a bounced mail was sent, a confirmed,
+// bounced or spam-reported one was accepted, and nothing says "read". The log keeps one time per
+// attempt, so no stage carries its own.
 export function proofStages(row: ProofStageInput): ProofStages {
-  const cameBack = row.status === "failed" && isProviderFeedbackFailure(row.error);
-  const wasSent = row.status === "sent" || cameBack;
+  // A spam report is provider feedback on a mail that did arrive, so it is not a bounce.
+  const spam = row.status === "failed" && row.error === FEEDBACK_FAILURE.spam;
+  const cameBack = !spam && row.status === "failed" && isProviderFeedbackFailure(row.error);
+  const wasSent = row.status === "sent" || cameBack || spam;
   const accepted: ProofNote =
-    row.confirmed === true
+    row.confirmed === true || cameBack || spam
       ? { key: "delivery.proof.accepted.yes" }
       : { key: "delivery.proof.unknown" };
   const bounced: ProofNote = cameBack
@@ -78,7 +82,7 @@ export function proofStages(row: ProofStageInput): ProofStages {
     cameBack,
     wasSent,
     neverLeft: !wasSent && row.status !== "queued",
-    nextStep: nextStepOf(row, cameBack),
+    nextStep: nextStepOf(row, cameBack, spam),
   };
 }
 

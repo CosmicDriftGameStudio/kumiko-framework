@@ -50,7 +50,9 @@ export async function settleBroadcastResults(ctx: JobContext): Promise<void> {
       if (result === "on-the-way" || result === "waiting" || result === person.settledResult) {
         continue;
       }
-      changed.set(result, [...(changed.get(result) ?? []), person.userId]);
+      const userIds = changed.get(result);
+      if (userIds === undefined) changed.set(result, [person.userId]);
+      else userIds.push(person.userId);
     }
     for (const [settledResult, userIds] of changed) {
       for (let start = 0; start < userIds.length; start += UPDATE_CHUNK_SIZE) {

@@ -12,6 +12,7 @@ import { createInMemorySearchAdapter } from "@cosmicdrift/kumiko-framework/searc
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
+  deleteRows,
   resetTestTables,
   seedRowViaEventStore,
   withEnv,
@@ -130,6 +131,46 @@ test("a search index that fails for one row leaves that row for the next run and
   expect(result.skipped).toEqual([{ entityName: docEntity.name, reason: "hard_delete_failed" }]);
   const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
   expect(remaining.map((row) => row.id)).toEqual([stuck]);
+});
+
+test("a row whose forget is refused is reported as not deleted", async () => {
+  const first = await seedIndexedDoc("first doc", 24 * 60, "00000000-0000-4000-8000-000000000001");
+  const vanishing = await seedIndexedDoc(
+    "vanishing doc",
+    24 * 60,
+    "00000000-0000-4000-8000-000000000002",
+  );
+  // The second row is already on the sweep's page when it disappears, so forget answers "not found".
+  const racingSearch = {
+    ...search,
+    remove: async (
+      tenantId: Parameters<typeof search.remove>[0],
+      entityType: string,
+      id: string,
+    ) => {
+      if (id === first) {
+        await deleteRows(
+          stack.db,
+          buildEntityTable(docEntity),
+          { id: vanishing },
+          { projectionOnly: "test removes a row the sweep has already selected" },
+        );
+      }
+      await search.remove(tenantId, entityType, id);
+    },
+  };
+
+  const result = await runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: writer.tenantId,
+    preloadedTenantPreset: null,
+    now,
+    searchAdapter: racingSearch,
+  });
+
+  expect(result.hardDeleted).toBe(1);
+  expect(result.skipped).toEqual([{ entityName: docEntity.name, reason: "hard_delete_failed" }]);
 });
 
 test("with batchLimit 1 a stuck row with the smaller id does not starve the expired row behind it", async () => {

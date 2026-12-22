@@ -10,6 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CompatibleFingerprints } from "@cosmicdrift/kumiko-types/handlers";
+import type { EventSchemaFingerprints } from "../db/event-schema-fingerprint.ts";
 import type { SchemaCliOut } from "../schema-cli/shared.ts";
 import { runSchemaCli } from "../schema-cli.ts";
 
@@ -25,7 +27,12 @@ function captureOut(): { out: SchemaCliOut; log: string[]; err: string[] } {
 const createdDirs: string[] = [];
 
 // The runtime caches an imported kumiko/schema.ts per path, so each payload shape needs its own dir.
-function appWithPayload(payloadSource: string, carryMigrationsFrom?: string): string {
+function appWithPayload(
+  payloadSource: string,
+  carryMigrationsFrom?: string,
+  compatibleFingerprints?: CompatibleFingerprints,
+): string {
+  const eventOptions = JSON.stringify({ piiFields: "none", compatibleFingerprints });
   const dir = mkdtempSync(join(tmpdir(), "kumiko-schema-cli-event-schemas-"));
   createdDirs.push(dir);
   mkdirSync(join(dir, "kumiko"), { recursive: true });
@@ -44,7 +51,7 @@ export const ENTITY_METAS = [
 ];
 export const FEATURES = [
   defineFeature("fp", (r) => {
-    r.defineEvent("thing-happened", ${payloadSource}, { piiFields: "none" });
+    r.defineEvent("thing-happened", ${payloadSource}, ${eventOptions});
   }),
 ];
 `,
@@ -58,6 +65,27 @@ afterEach(() => {
 
 const ORIGINAL = "z.object({ id: z.string() })";
 const CHANGED = "z.object({ id: z.string(), note: z.string().optional() })";
+const EVENT = "fp:event:thing-happened";
+
+function recordedFingerprint(dir: string): string {
+  const snapshot: { eventSchemas: EventSchemaFingerprints } = JSON.parse(
+    readFileSync(join(dir, "kumiko/migrations/.snapshot.json"), "utf8"),
+  );
+  const recorded = snapshot.eventSchemas[EVENT];
+  if (recorded === undefined) throw new Error(`no fingerprint recorded for ${EVENT}`);
+  return recorded.fingerprint;
+}
+
+async function appsAroundPayloadChange() {
+  const original = appWithPayload(ORIGINAL);
+  await run(["generate", "init"], original);
+  const target = appWithPayload(CHANGED);
+  await run(["generate", "init"], target);
+  return {
+    original,
+    declared: { from: [recordedFingerprint(original)], to: recordedFingerprint(target) },
+  };
+}
 
 async function run(args: readonly string[], dir: string) {
   const cap = captureOut();
@@ -106,5 +134,29 @@ describe("event schema fingerprints in schema generate and validate", () => {
     const validated = await run(["validate"], changed);
     expect(validated.err).not.toContain("event schema drift");
     expect(validated.code).toBe(0);
+  });
+
+  test("generate accepts a change the event declares compatible without the flag", async () => {
+    const { original, declared } = await appsAroundPayloadChange();
+    const changed = appWithPayload(CHANGED, original, declared);
+
+    const result = await run(["generate", "next"], changed);
+
+    expect(result.code).toBe(0);
+    expect(result.log).toContain(
+      `accepted event schema declared compatible by its definition: ${EVENT} (version 1)`,
+    );
+    expect(recordedFingerprint(changed)).toBe(declared.to);
+  });
+
+  test("validate passes a change the event declares compatible", async () => {
+    const { original, declared } = await appsAroundPayloadChange();
+
+    const undeclared = await run(["validate"], appWithPayload(CHANGED, original));
+    const result = await run(["validate"], appWithPayload(CHANGED, original, declared));
+
+    expect(undeclared.code).toBe(1);
+    expect(result.err).not.toContain("event schema drift");
+    expect(result.code).toBe(0);
   });
 });

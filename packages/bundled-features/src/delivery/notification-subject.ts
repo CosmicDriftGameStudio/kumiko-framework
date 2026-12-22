@@ -1,11 +1,14 @@
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import type { NotificationTargetRef } from "./notification-link.ts";
 
 export type NotificationSubjectFor = (
   target: NotificationTargetRef,
   args: { readonly tenantId: TenantId; readonly db: TenantDb },
 ) => string | undefined | Promise<string | undefined>;
+
+const SUBJECT_LOOKUP_CONCURRENCY = 8;
 
 export type SubjectRow = {
   readonly tenantId: string;
@@ -38,17 +41,18 @@ export async function loadSubjects(
   for (const row of rows) {
     if (targetRefOfRow(row) !== undefined) distinct.set(subjectKeyOf(row), row);
   }
-  for (const [key, row] of distinct) {
+  await mapWithConcurrency([...distinct], SUBJECT_LOOKUP_CONCURRENCY, async ([key, row]) => {
     const target = targetRefOfRow(row);
     const db = dbForTenant(row.tenantId);
     const tenantId = parseTenantId(row.tenantId);
-    if (target === undefined || db === undefined || tenantId === null) continue;
+    // skip: nothing to look up for this row
+    if (target === undefined || db === undefined || tenantId === null) return;
     try {
       const subject = await subjectFor(target, { tenantId, db });
       if (subject !== undefined && subject !== "") subjects.set(key, subject);
     } catch (error) {
       onError(error);
     }
-  }
+  });
   return subjects;
 }

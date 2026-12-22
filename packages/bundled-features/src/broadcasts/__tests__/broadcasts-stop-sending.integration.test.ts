@@ -1,7 +1,9 @@
 // Stop against real sending: whatever is queued, handed over or collected stays unsent, in every tenant.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { deleteRows, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { wasWithdrawn } from "../../delivery/delivery-withdrawal.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { BroadcastState, broadcastSubjectKey } from "../constants.ts";
 import {
   firstTenantId,
@@ -20,6 +22,7 @@ import {
   resetSendState,
   runSendJob,
   type SendStack,
+  seedExtraTenant,
   setupSendStack,
   stopBroadcast,
 } from "./broadcasts-send-harness.ts";
@@ -84,6 +87,32 @@ describe("stop catches what is queued", () => {
 
     expect(mailsTo(ida)).toBe(0);
     expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.stopped);
+  });
+
+  test("closing and then deleting a tenant leaves the sums of a stopped message as they were", async () => {
+    const tenant = await seedExtraTenant(send);
+    await newMember(send, tenant);
+    const id = await approvedBroadcast(send, author, reviewer);
+    await stopBroadcast(send, id, reviewer);
+    const stopped = (await detailOf(send, id, reviewer)).sums;
+    expect(stopped?.["stopped"]).toBeGreaterThanOrEqual(1);
+
+    await updateRows(
+      send.stack.db,
+      tenantTable,
+      { isEnabled: false },
+      { id: tenant },
+      { projectionOnly: "test closes the tenant after the stop" },
+    );
+    expect((await detailOf(send, id, reviewer)).sums).toEqual(stopped);
+
+    await deleteRows(
+      send.stack.db,
+      tenantTable,
+      { id: tenant },
+      { projectionOnly: "test removes the closed tenant" },
+    );
+    expect((await detailOf(send, id, reviewer)).sums).toEqual(stopped);
   });
 
   // A broadcast message carries a proof entry, so the delivery never collects it; the collection job

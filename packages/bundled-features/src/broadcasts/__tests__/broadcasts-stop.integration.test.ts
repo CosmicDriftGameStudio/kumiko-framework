@@ -2,7 +2,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { createSystemUser, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { deliveryWithdrawalsTable } from "../../delivery/tables.ts";
 import {
@@ -65,11 +65,21 @@ describe("stopping", () => {
     expect(withdrawals[0]?.["tenantId"]).toBe(SYSTEM_TENANT_ID);
   });
 
-  test("another caller cannot withdraw or hold a subject key with the prefix broadcast:", async () => {
-    await stack.http.writeErr(
-      "delivery:write:withdraw",
-      { subjectKey: "broadcast:someone-elses" },
-      reviewer,
-    );
+  test("another caller cannot withdraw a subject key with the prefix broadcast:", async () => {
+    const withdraw = (subjectKey: string) =>
+      stack.dispatcher.write(
+        "delivery:write:withdraw",
+        { subjectKey },
+        createSystemUser(firstTenantId),
+      );
+
+    const refused = await withdraw("broadcast:someone-elses");
+    expect(refused.isSuccess).toBe(false);
+    if (!refused.isSuccess) {
+      expect(refused.error.code).toBe("validation_error");
+      expect(refused.error.details).toMatchObject({ fields: [{ path: "subjectKey" }] });
+    }
+
+    expect((await withdraw("someone-elses")).isSuccess).toBe(true);
   });
 });

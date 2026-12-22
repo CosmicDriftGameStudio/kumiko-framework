@@ -8,7 +8,8 @@ export const removeBroadcastWrite = defineWriteHandler({
   schema: idSchema,
   access: operator,
   agent: hidden,
-  description: "Deletes a draft. Anything that was submitted or sent is kept for the record.",
+  description:
+    "Deletes a draft, also one that came back after a rejection or a recall, together with the rejection reason. What is in review, approved or sent is kept.",
   systemScope: true,
   handler: async (event, ctx) => {
     const db = broadcastDb(ctx);

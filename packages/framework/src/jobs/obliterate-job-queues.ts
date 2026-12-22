@@ -11,30 +11,34 @@ export type ObliterateJobQueuesOptions = {
   readonly bullmqPrefix?: string | undefined;
 };
 
-export async function forEachLaneQueue(
+export type LaneQueue = { readonly queue: Queue; readonly lane: JobRunIn };
+
+// Holds every lane queue open for as long as `action` runs.
+export async function withLaneQueues(
   options: ObliterateJobQueuesOptions,
-  action: (queue: Queue, lane: JobRunIn) => Promise<void>,
+  action: (lanes: readonly LaneQueue[]) => Promise<void>,
 ): Promise<void> {
   const connection = parseRedisOpts(options.redisUrl);
-  await Promise.all(
-    JOB_RUNNER_LANES.map(async (lane) => {
-      // skipMetasUpdate: a fresh Queue otherwise writes its meta key again after obliterate removed it.
-      const queue = new Queue(queueNameFor(options.queueNamePrefix, lane), {
-        connection,
-        prefix: options.bullmqPrefix ?? "bull",
-        skipMetasUpdate: true,
-      });
-      try {
-        await action(queue, lane);
-      } finally {
-        await queue.close();
-      }
+  const lanes = JOB_RUNNER_LANES.map((lane) => ({
+    lane,
+    // skipMetasUpdate: a fresh Queue otherwise writes its meta key again after obliterate removed it.
+    queue: new Queue(queueNameFor(options.queueNamePrefix, lane), {
+      connection,
+      prefix: options.bullmqPrefix ?? "bull",
+      skipMetasUpdate: true,
     }),
-  );
+  }));
+  try {
+    await action(lanes);
+  } finally {
+    await Promise.all(lanes.map(({ queue }) => queue.close()));
+  }
 }
 
 // Deletes the lane queues of a disposable runner by name, so the cost is the queues' own size
 // instead of a SCAN over the whole Redis. The runner must be stopped first.
 export async function obliterateJobQueues(options: ObliterateJobQueuesOptions): Promise<void> {
-  await forEachLaneQueue(options, (queue) => queue.obliterate({ force: true }));
+  await withLaneQueues(options, async (lanes) => {
+    await Promise.all(lanes.map(({ queue }) => queue.obliterate({ force: true })));
+  });
 }

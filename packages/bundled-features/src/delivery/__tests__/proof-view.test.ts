@@ -37,14 +37,32 @@ describe("proofStages", () => {
     expect(stages.cameBack).toBe(false);
   });
 
-  test("a bounce counts as sent and came back; only a confirmation counts as accepted", () => {
+  test("a bounce counts as sent and accepted, and came back; a confirmation counts as accepted too", () => {
     const stages = proofStages({ status: "failed", error: "mailbox_full", confirmed: null });
     expect(stages.sent).toEqual({ key: "delivery.proof.sent.yes" });
     expect(stages.cameBack).toBe(true);
-    expect(stages.accepted).toEqual({ key: "delivery.proof.unknown" });
+    expect(stages.accepted).toEqual({ key: "delivery.proof.accepted.yes" });
     expect(proofStages({ status: "sent", error: null, confirmed: true }).accepted).toEqual({
       key: "delivery.proof.accepted.yes",
     });
+  });
+
+  test("a mail reported as spam arrived: not a bounce, with its own next step", () => {
+    const stages = proofStages({ status: "failed", error: "marked_as_spam", confirmed: null });
+    expect(stages.sent).toEqual({ key: "delivery.proof.sent.yes" });
+    expect(stages.wasSent).toBe(true);
+    expect(stages.neverLeft).toBe(false);
+    expect(stages.cameBack).toBe(false);
+    expect(stages.accepted).toEqual({ key: "delivery.proof.accepted.yes" });
+    expect(stages.bounced).toEqual({ key: "delivery.proof.bounced.no" });
+    expect(stages.nextStep).toEqual({ key: "delivery.proof.next.spam" });
+  });
+
+  test("an undeliverable mail came back without a confirmation", () => {
+    const stages = proofStages({ status: "failed", error: "undeliverable", confirmed: null });
+    expect(stages.cameBack).toBe(true);
+    expect(stages.accepted).toEqual({ key: "delivery.proof.accepted.yes" });
+    expect(stages.nextStep).toEqual({ key: "delivery.proof.next.bounced" });
   });
 });
 

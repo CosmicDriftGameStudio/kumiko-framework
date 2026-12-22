@@ -336,16 +336,24 @@ function metaPartOf(
 function splitMetaColumns<C extends ListColumnViewModel>({
   roles,
   editedFields,
+  drawnSymbol,
   paragraphsAllowed,
   hasText,
 }: {
   readonly roles: ReturnType<typeof cardColumnRoles<C>>;
   readonly editedFields: ReadonlySet<string>;
+  /** The row draws the symbol column as its icon, so its text would say it twice. */
+  readonly drawnSymbol: boolean;
   readonly paragraphsAllowed: boolean;
   readonly hasText: (col: C) => boolean;
 }): { metaColumns: C[]; paragraphs: C[] } {
   const lineColumns = cardMetaLines(
-    roles.meta.filter((col) => col !== trailingTimeOf(roles) && !editedFields.has(col.field)),
+    roles.meta.filter(
+      (col) =>
+        col !== trailingTimeOf(roles) &&
+        !editedFields.has(col.field) &&
+        !(drawnSymbol && col === roles.symbol),
+    ),
   ).flat();
   const isParagraph = (col: C): boolean => paragraphsAllowed && col.multiline === true;
   return {
@@ -405,8 +413,10 @@ function RowText({
   look,
   editedFields,
   dotTone,
+  drawnSymbol,
 }: {
   readonly dotTone: NativeToneName | undefined;
+  readonly drawnSymbol: boolean;
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
@@ -431,6 +441,7 @@ function RowText({
   const { metaColumns, paragraphs } = splitMetaColumns({
     roles,
     editedFields,
+    drawnSymbol,
     paragraphsAllowed: embeddedRows || !opens,
     hasText: (col) => text(col) !== "",
   });
@@ -641,6 +652,7 @@ function RowContent({
         look={look}
         editedFields={editedFields}
         dotTone={dotTone}
+        drawnSymbol={tile.symbol !== undefined}
       />
       {hasChevron ? (
         <View style={styles.trailing}>

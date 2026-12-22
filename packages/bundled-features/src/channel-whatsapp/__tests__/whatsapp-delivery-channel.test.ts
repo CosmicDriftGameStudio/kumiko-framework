@@ -81,6 +81,28 @@ describe("whatsapp delivery channel on transient failures", () => {
     await expect(failure).rejects.toMatchObject({ delayMs: 5 * 60_000 });
   });
 
+  test("a retried send logs the Meta code, never the number", async () => {
+    const { channel } = channelAnswering({
+      ok: false,
+      code: "rejected",
+      httpStatus: 400,
+      metaCode: 130429,
+    });
+    const lines: unknown[] = [];
+    const logging: ChannelContext = {
+      ...context,
+      log: { warn: (line, meta) => lines.push([line, meta]) },
+    };
+    await expect(channel.send("+4915100000043", message, logging)).rejects.toThrow();
+    expect(lines).toEqual([
+      [
+        "whatsapp send will be retried",
+        { code: "rejected", httpStatus: 400, metaCode: 130429, deliveryAttemptId: ATTEMPT_ID },
+      ],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("4915100000043");
+  });
+
   test("a Meta throttle code on HTTP 400 asks the job to wait minutes", async () => {
     const { channel } = channelAnswering({
       ok: false,

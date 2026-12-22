@@ -15,6 +15,7 @@ type DeviceRow = {
   readonly tenantId: TenantId;
   readonly version: number;
   readonly lastTestAt: unknown;
+  readonly lastTestOutcome: string | null;
 };
 
 export const answerTestWrite = defineWriteHandler({
@@ -47,11 +48,10 @@ export const answerTestWrite = defineWriteHandler({
         userId,
         sessionId: { in: [...(await sessionIdsOfSamePhone(db, userId, sessionId))] },
         lastTestAt: { ne: null },
-        lastTestOutcome: "accepted",
       },
       { orderBy: { col: "lastTestAt", direction: "desc" }, limit: 1 },
     );
-    if (device === undefined) {
+    if (device === undefined || device.lastTestOutcome !== "accepted") {
       return failUnprocessable("push_test_not_sent", {
         hint: "No test alarm reached this device, so there is nothing to answer.",
       });

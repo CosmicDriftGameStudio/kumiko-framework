@@ -327,3 +327,36 @@ describe("answer-test", () => {
     expect(rows[0]?.lastTestAnswer ?? null).toBeNull();
   });
 });
+
+describe("answer-test across the sessions of one phone", () => {
+  test("is refused when the newest test of that phone was never sent, although an older one was", async () => {
+    const { userId, user: first } = await signIn("same-phone@example.com");
+    const second = await extraDevice(userId, "same-phone@example.com");
+    await register(first, { platform: "ios", token: "token-first" });
+    await register(second, { platform: "ios", token: "token-second" });
+    const [own] = await selectMany<{ tokenHash: string }>(ctx.stack.db, pushDeviceTable, {
+      sessionId: first.sid,
+    });
+    const now = Temporal.Now.instant();
+    const projectionOnly = "test gives both sessions one device token and a test history";
+    await updateRows(
+      ctx.stack.db,
+      pushDeviceTable,
+      { lastTestAt: now.subtract({ minutes: 5 }), lastTestOutcome: "accepted" },
+      { sessionId: first.sid },
+      { projectionOnly },
+    );
+    await updateRows(
+      ctx.stack.db,
+      pushDeviceTable,
+      { tokenHash: own?.tokenHash, lastTestAt: now, lastTestOutcome: "too_late" },
+      { sessionId: second.sid },
+      { projectionOnly },
+    );
+
+    const answer = await writeRaw(first, PushDeviceHandlers.answerTest, { result: "rang" });
+
+    expect(answer.status).not.toBe(200);
+    expect(await answer.text()).toContain("push_test_not_sent");
+  });
+});

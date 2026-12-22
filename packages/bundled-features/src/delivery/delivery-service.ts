@@ -62,7 +62,7 @@ import {
   withIdempotencyKey,
 } from "./delivery-run.ts";
 import type { DeliveryServiceOptions } from "./delivery-service-options.ts";
-import { assertSubjectKey } from "./delivery-withdrawal.ts";
+import { assertSubjectKey, wasWithdrawn } from "./delivery-withdrawal.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import { killSwitchVerdictOf } from "./kill-switch.ts";
 import { createMailLinks } from "./mail-links.ts";
@@ -139,6 +139,24 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       });
       return true;
     }
+  }
+
+  // Consumes a rate-limit token, so it runs last: only a message that can go out counts.
+  async function skipReasonBeforeSend(
+    run: NotifyRun,
+    tenantId: TenantId,
+    channelName: string,
+    notificationType: string,
+    priority: NotifyPriority,
+  ): Promise<"withdrawn" | "rate_limited" | undefined> {
+    if (
+      run.subjectKey !== undefined &&
+      (await wasWithdrawn(run.db, tenantId, run.subjectKey, run.notifiedAtEpochMs))
+    ) {
+      return "withdrawn";
+    }
+    const allowed = await withinRateLimit(tenantId, channelName, notificationType, priority);
+    return allowed ? undefined : "rate_limited";
   }
 
   const tenantRecipientDeps = { registry, tenantUserIdsQuery, escapeHatchAuditSink, log: logError };
@@ -255,6 +273,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ...(run.subjectKey !== undefined && { subjectKey: run.subjectKey }),
           // Every type: a hold released with "discard" drops by queue time, catalog entry or not.
           queuedAt: Date.now(),
+          notifiedAt: run.notifiedAtEpochMs,
           // The collected mail has no catalog entry, yet its send job re-checks the person too.
           ...(recipientIsUser === true &&
             (catalogEntryOf(registry, notificationType) !== undefined ||
@@ -469,8 +488,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     return killSwitchVerdictOf(isChannelKilled, run.killSwitchVerdicts, tenantId, channelName);
   }
 
-  // Catalog channel list, kill switch, then the user's preference, then the rate limit — the order
-  // deliverToUser reports skips in. The rate limit consumes a token, so each recipient/channel pair is evaluated once.
+  // Catalog channel list, kill switch, then the user's preference — the order deliverToUser reports
+  // skips in.
   async function evaluateChannelGate(
     run: NotifyRun,
     preferences: PreferencesByUser,
@@ -510,18 +529,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
               channelName,
               priority,
             );
-    if (verdict !== "open") return verdict;
-    // Per recipient and channel on purpose: every call consumes a rate-limit token.
-    if (!(await withinRateLimit(tenantId, channelName, notificationType, priority))) {
-      return "rate_limited";
-    }
-    return "open";
+    return verdict;
   }
 
   // Resolves every user's channel addresses up front so the opt-out lookup can
   // cover them all at once. A resolve that throws stays out of the address map:
   // the delivery loop resolves it again and reports channel_error as before.
-  // Channels that are gated (kill switch, preferences, rate limit) are never resolved
+  // Channels that are gated (kill switch, preferences) are never resolved
   // here: resolve may have side effects and deliverToUser skips those channels. The
   // gate verdict is kept so deliverToUser does not query it a second time.
   async function prefetchRecipients(
@@ -559,6 +573,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         log: logError,
         notifyCallId: run.callId,
         subjectKey: run.subjectKey,
+        notifiedAtEpochMs: run.notifiedAtEpochMs,
         platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
       },
     );
@@ -668,6 +683,110 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     });
   }
 
+  async function deliverToUserOnChannel(args: {
+    readonly userId: string;
+    readonly notificationType: string;
+    readonly data: Readonly<Record<string, unknown>> | undefined;
+    readonly tenantId: TenantId;
+    readonly priority: NotifyPriority;
+    readonly run: NotifyRun;
+    readonly prefetched: PrefetchedRecipients;
+    readonly suppressed: ReadonlySet<AddressOptOutKey>;
+    readonly blocked: ReadonlySet<string>;
+    readonly channel: DeliveryChannel;
+    readonly channelCtx: ReturnType<typeof withSystemDbFor>;
+  }): Promise<void> {
+    const { userId, notificationType, data, tenantId, priority, run } = args;
+    const { prefetched, suppressed, blocked, channel, channelCtx } = args;
+    const skip = {
+      tenantId,
+      notificationType,
+      channel: channel.name,
+      recipientId: userId,
+      priority,
+    };
+    const prefetchKey = recipientChannelKey(userId, channel.name);
+    const gate =
+      prefetched.gates.get(prefetchKey) ??
+      (await evaluateChannelGate(
+        run,
+        prefetched.preferences,
+        prefetched.policies,
+        userId,
+        tenantId,
+        notificationType,
+        channel.name,
+        priority,
+      ));
+    if (gate !== "open") {
+      await logSkip(run, skip, gate);
+      return;
+    }
+
+    const wasPrefetched = prefetched.addresses.has(prefetchKey);
+    const address = wasPrefetched
+      ? prefetched.addresses.get(prefetchKey)
+      : await channel.resolve?.(userId, channelCtx);
+    if (!address) {
+      await logSkip(run, skip, "no_address");
+      return;
+    }
+
+    // A fallback resolve yields an address the batched opt-out lookup never covered.
+    const suppressedForAddress = wasPrefetched
+      ? suppressed
+      : await loadSuppressedAddresses(registry, run.db, tenantId, notificationType, priority, [
+          address,
+        ]);
+    if (
+      !isSecurityMail(registry, notificationType, priority) &&
+      isAddressSuppressed(suppressedForAddress, address, channel.name)
+    ) {
+      await logSkip(run, skip, "unsubscribed");
+      return;
+    }
+
+    const blockedForAddress = wasPrefetched
+      ? blocked
+      : await loadBlockedAddresses(run.db, tenantId, [address]);
+    const blockedEntry = await blockedAddressEntry(run.db, registry, blockedForAddress, {
+      tenantId,
+      notificationType,
+      channel: channel.name,
+      recipientId: userId,
+      address,
+      priority,
+    });
+    if (blockedEntry !== undefined) {
+      await logDelivery(run, blockedEntry);
+      return;
+    }
+
+    const skipReason = await skipReasonBeforeSend(
+      run,
+      tenantId,
+      channel.name,
+      notificationType,
+      priority,
+    );
+    if (skipReason !== undefined) {
+      await logSkip(run, skip, skipReason);
+      return;
+    }
+
+    await deliverRenderedToUser({
+      run,
+      channel,
+      channelCtx,
+      address,
+      tenantId,
+      userId,
+      notificationType,
+      data,
+      priority,
+    });
+  }
+
   async function deliverToUser(
     userId: string,
     notificationType: string,
@@ -692,6 +811,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         log: logError,
         notifyCallId: run.callId,
         subjectKey: run.subjectKey,
+        notifiedAtEpochMs: run.notifiedAtEpochMs,
         platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
       },
     );
@@ -701,81 +821,19 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
       const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
 
-      const skip = {
-        tenantId,
-        notificationType,
-        channel: channel.name,
-        recipientId: userId,
-        priority,
-      };
-      const prefetchKey = recipientChannelKey(userId, channel.name);
       try {
-        const gate =
-          prefetched.gates.get(prefetchKey) ??
-          (await evaluateChannelGate(
-            run,
-            prefetched.preferences,
-            prefetched.policies,
-            userId,
-            tenantId,
-            notificationType,
-            channel.name,
-            priority,
-          ));
-        if (gate !== "open") {
-          await logSkip(run, skip, gate);
-          continue;
-        }
-
-        const wasPrefetched = prefetched.addresses.has(prefetchKey);
-        const address = wasPrefetched
-          ? prefetched.addresses.get(prefetchKey)
-          : await channel.resolve(userId, channelCtx);
-        if (!address) {
-          await logSkip(run, skip, "no_address");
-          continue;
-        }
-
-        // A fallback resolve yields an address the batched opt-out lookup never covered.
-        const suppressedForAddress = wasPrefetched
-          ? suppressed
-          : await loadSuppressedAddresses(registry, run.db, tenantId, notificationType, priority, [
-              address,
-            ]);
-        if (
-          !isSecurityMail(registry, notificationType, priority) &&
-          isAddressSuppressed(suppressedForAddress, address, channel.name)
-        ) {
-          await logSkip(run, skip, "unsubscribed");
-          continue;
-        }
-
-        const blockedForAddress = wasPrefetched
-          ? blocked
-          : await loadBlockedAddresses(run.db, tenantId, [address]);
-        const blockedEntry = await blockedAddressEntry(run.db, registry, blockedForAddress, {
-          tenantId,
-          notificationType,
-          channel: channel.name,
-          recipientId: userId,
-          address,
-          priority,
-        });
-        if (blockedEntry !== undefined) {
-          await logDelivery(run, blockedEntry);
-          continue;
-        }
-
-        await deliverRenderedToUser({
-          run,
-          channel,
-          channelCtx,
-          address,
-          tenantId,
+        await deliverToUserOnChannel({
           userId,
           notificationType,
           data,
+          tenantId,
           priority,
+          run,
+          prefetched,
+          suppressed,
+          blocked,
+          channel,
+          channelCtx,
         });
       } catch (err) {
         logError.error(`${channel.name} channel_error: ${errorKindOf(err)}`, {
@@ -818,6 +876,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         log: logError,
         notifyCallId: run.callId,
         subjectKey: run.subjectKey,
+        notifiedAtEpochMs: run.notifiedAtEpochMs,
         platformConfig: tenantConfigFor?.(SYSTEM_TENANT_ID),
       },
     );
@@ -876,12 +935,19 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         continue;
       }
 
-      if (!(await withinRateLimit(tenantId, channel.name, notificationType, priority))) {
-        await logSkip(run, { ...skip, recipientAddress: address }, "rate_limited");
-        continue;
-      }
-
       try {
+        const skipReason = await skipReasonBeforeSend(
+          run,
+          tenantId,
+          channel.name,
+          notificationType,
+          priority,
+        );
+        if (skipReason !== undefined) {
+          const recipientAddress = skipReason === "rate_limited" ? address : undefined;
+          await logSkip(run, { ...skip, recipientAddress }, skipReason);
+          continue;
+        }
         const message = buildChannelMessage(
           registry,
           templateContexts,
@@ -1078,6 +1144,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         jobIdempotencyKey: jobIdempotencyKeyFor(channels, idempotencyKey, route),
         idempotencyKey,
         callId: crypto.randomUUID(),
+        notifiedAtEpochMs: Date.now(),
         subjectKey,
         ...targetOf(options.data),
         filesForTenant:

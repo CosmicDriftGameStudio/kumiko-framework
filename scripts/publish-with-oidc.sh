@@ -117,7 +117,19 @@ publish_and_tag() {
   # Sigstore's transparency log answers 500 for a share of entries on a bad day. npm aborts
   # before the upload, so nothing is published and the same tarball can go again.
   local published=0 tlog_attempt tlog_max="${TLOG_RETRY_ATTEMPTS:-4}"
+  local latest_state versions_before="unknown"
+  if [[ "$dist_tag" = "latest" ]]; then
+    versions_before="$(published_versions_snapshot "$name")"
+  fi
   for ((tlog_attempt = 1; tlog_attempt <= tlog_max; tlog_attempt++)); do
+    # A concurrent release run can move `latest` between attempts, and `--tag latest` moves it unconditionally.
+    if [[ "$dist_tag" = "latest" ]]; then
+      latest_state="$(latest_dist_tag_state "$name" "$version")"
+      if [[ "$latest_state" != "ok" ]]; then
+        echo "[fail] $name@$version: npm latest is $latest_state right before publish; not publishing" >&2
+        return 1
+      fi
+    fi
     if log="$(npm publish "$tarball" --provenance --access public --tag "$dist_tag" 2>&1 \
       | while IFS= read -r line || [[ -n "$line" ]]; do
         printf '%s\n' "$line"
@@ -132,6 +144,7 @@ publish_and_tag() {
     sleep "${TLOG_RETRY_INTERVAL_SECONDS:-20}"
   done
   if [[ "$published" = 1 ]]; then
+    restore_higher_latest "$name" "$version" "$versions_before"
     return 0
   else
     # Registry replication lag (#2586): the exact-version check above (`npm
@@ -165,6 +178,7 @@ publish_and_tag() {
   fi
 
   if npm dist-tag add "$name@$version" "$dist_tag" >&2; then
+    restore_higher_latest "$name" "$version" "$versions_before"
     return 0
   fi
   [[ "$staged" = 1 ]] || return 1
@@ -173,6 +187,7 @@ publish_and_tag() {
     echo "[wait] $name@$version staged, not yet resolvable; retrying $dist_tag move ($attempt/$max_attempts)" >&2
     sleep "$interval"
     if npm dist-tag add "$name@$version" "$dist_tag" >&2; then
+      restore_higher_latest "$name" "$version" "$versions_before"
       return 0
     fi
   done
@@ -233,6 +248,60 @@ latest_dist_tag_state() {
   else
     echo "ok"
   fi
+}
+
+# Snapshot of what npm lists before a publish: the JSON from npm, "[]" for a package it has never seen,
+# or "unknown" when the lookup failed.
+published_versions_snapshot() {
+  local name="$1" versions err_file
+  err_file="$(mktemp)"
+  if versions="$(npm view "$name" versions --json 2>"$err_file")" && [[ -n "$versions" ]]; then
+    echo "$versions"
+  elif grep -q 'E404' "$err_file"; then
+    echo "[]"
+  else
+    echo "unknown"
+  fi
+  rm -f "$err_file"
+}
+
+# The check before a publish and the publish itself are not atomic: a concurrent run can release a higher
+# version in between, which this run's `latest` write then displaces. Only versions missing from the
+# pre-publish snapshot qualify, because an older higher one may have been taken off `latest` on purpose.
+# Also only stable 0.x (the stranded 1.0.0 must never become `latest`) and not deprecated, i.e. withdrawn.
+# Never fails the release.
+restore_higher_latest() {
+  local name="$1" version="$2" before="$3" known="" versions candidates candidate deprecated
+  # skip: canaries never write `latest`
+  if [[ "$dist_tag" != "latest" ]]; then return 0; fi
+  if ! versions="$(npm view "$name" versions --json 2>/dev/null)" \
+    || ! candidates="$(jq -r 'if type == "array" then .[] else . end | select(test("^0\\.[0-9]+\\.[0-9]+$"))' <<<"$versions" | sort -rV)"; then
+    echo "::warning::$name@$version: reading the published versions failed; cannot tell whether latest displaced a newer one" >&2
+    return 0
+  fi
+  if [[ "$before" != "unknown" ]] && ! known="$(jq -r 'if type == "array" then .[] else . end' <<<"$before")"; then
+    before="unknown"
+  fi
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" && "$candidate" != "$version" ]] || break
+    [[ "$(printf '%s\n%s\n' "$candidate" "$version" | sort -V | tail -n 1)" = "$candidate" ]] || break
+    if grep -qxF -- "$candidate" <<<"$known"; then continue; fi
+    if ! deprecated="$(npm view "$name@$candidate" deprecated 2>/dev/null </dev/null)"; then
+      echo "::warning::$name@$candidate: reading its deprecation failed; check the latest dist-tag manually" >&2
+      return 0
+    fi
+    [[ -z "$deprecated" ]] || continue
+    if [[ "$before" = "unknown" ]]; then
+      echo "::warning::$name: $candidate is higher than $version, but the versions before this publish are unknown; latest not moved, check it manually" >&2
+      return 0
+    fi
+    if npm dist-tag add "$name@$candidate" latest >&2 </dev/null; then
+      echo "::warning::$name: $candidate was published next to $version; latest points at $candidate again" >&2
+    else
+      echo "::warning::$name: moving latest back to $candidate failed; run npm dist-tag add $name@$candidate latest" >&2
+    fi
+    return 0
+  done <<<"$candidates"
 }
 
 for pkg_json in packages/*/package.json; do

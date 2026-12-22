@@ -14,7 +14,7 @@ import { notificationTypeNames } from "./notification-type-aliases.ts";
 import type { ChannelMessage } from "./types.ts";
 
 export type ChannelGate =
-  "open" | "channel_not_allowed" | "channel_disabled" | "preference_disabled" | "rate_limited";
+  "open" | "channel_not_allowed" | "channel_disabled" | "preference_disabled";
 
 export function uncatalogedPreferenceVerdict(
   registry: Registry,

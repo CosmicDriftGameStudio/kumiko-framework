@@ -11,6 +11,8 @@ const absenceExecutor = createEventStoreExecutor(deliveryAbsencesTable, delivery
   entityName: "delivery-absence",
 });
 
+const ABSENCE_LOCK_NAMESPACE = 0x61627365; // 'abse'
+
 export const createAbsenceWrite = defineWriteHandler({
   name: "createAbsence",
   schema: z.object({
@@ -55,6 +57,8 @@ export const createAbsenceWrite = defineWriteHandler({
       return unprocessable(DeliveryErrors.absenceNotMember, "delivery.errors.absenceNotMember");
     }
 
+    // Two parallel submits for one person would otherwise both pass the overlap check.
+    await db.advisoryXactLock(ABSENCE_LOCK_NAMESPACE, userId);
     const ofPerson = await selectMany<{
       startsOn: string;
       endsOn: string;

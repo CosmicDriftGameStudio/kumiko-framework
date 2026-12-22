@@ -37,12 +37,7 @@ import {
 } from "../../user-data-rights-defaults/hooks/delivery-collected-item.userdata-hook.ts";
 import { hashUnsubscribeAddress } from "../address-opt-out.ts";
 import { queueCollectedItem } from "../collected-items.ts";
-import {
-  collectedMailJob,
-  collectedMailTemplate,
-  lastCollectionTime,
-  nextCollectionTime,
-} from "../collected-mail.ts";
+import { collectedMailJob } from "../collected-mail.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DEFAULT_COLLECTED_MAIL_HOURS,
@@ -254,40 +249,6 @@ const attemptsOf = (userId: string, notificationType: string) =>
     { recipientId: userId, notificationType, channel: "email" },
     { orderBy: { col: "createdAt", direction: "asc" } },
   );
-
-describe("the collection time", () => {
-  test("is the last of the hours that has passed, in the tenant's zone", () => {
-    const berlin = (iso: string) => Temporal.Instant.from(iso).toZonedDateTimeISO("Europe/Berlin");
-    expect(lastCollectionTime(berlin("2026-06-10T07:30:00Z"), [9, 15]).toString()).toBe(
-      "2026-06-10T07:00:00Z",
-    );
-    expect(lastCollectionTime(berlin("2026-06-10T14:00:00Z"), [9, 15]).toString()).toBe(
-      "2026-06-10T13:00:00Z",
-    );
-    // before the first hour of the day the one of yesterday counts
-    expect(lastCollectionTime(berlin("2026-06-10T04:00:00Z"), [9, 15]).toString()).toBe(
-      "2026-06-09T13:00:00Z",
-    );
-  });
-
-  test("the next one is the first of the hours after now, in the tenant's zone", () => {
-    const berlin = (iso: string) => Temporal.Instant.from(iso).toZonedDateTimeISO("Europe/Berlin");
-    expect(nextCollectionTime(berlin("2026-06-10T07:30:00Z"), [9, 15]).toString()).toBe(
-      "2026-06-10T13:00:00Z",
-    );
-    expect(nextCollectionTime(berlin("2026-06-10T14:00:00Z"), [9, 15]).toString()).toBe(
-      "2026-06-11T07:00:00Z",
-    );
-  });
-
-  test("the mail template is not collectable and carries no technical word in any text", () => {
-    const template = collectedMailTemplate();
-    const texts = JSON.stringify(template);
-    for (const word of ["Digest", "Batch", "Bündelung", "Intervall"]) {
-      expect(texts).not.toContain(word);
-    }
-  });
-});
 
 describe("collecting instead of sending", () => {
   test("an item waits, the person gets nothing yet, and the log says why", async () => {
@@ -501,6 +462,27 @@ describe("the re-check before the mail", () => {
         createTestUser({ id: userId, tenantId }),
       );
     }, "preference_disabled");
+  });
+
+  test("two types of one person are each judged by their own setting", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Kept line" });
+    await queueItem(userId, { title: "Dropped line", type: REPORT });
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType: REPORT, channel: "email", mode: "never" },
+      createTestUser({ id: userId, tenantId }),
+    );
+    transport.sent.length = 0;
+
+    await runCollection();
+
+    const mails = JSON.stringify(mailsTo(userId));
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(mails).toContain("Kept line");
+    expect(mails).not.toContain("Dropped line");
+    const [dropped] = await attemptsOf(userId, REPORT);
+    expect(`${dropped?.status}:${dropped?.error}`).toBe("skipped:preference_disabled");
   });
 
   test("expired while waiting: not in the mail", async () => {

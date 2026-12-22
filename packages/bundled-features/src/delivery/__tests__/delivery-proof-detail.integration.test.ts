@@ -101,6 +101,9 @@ const ids = {
   waiting: crypto.randomUUID(),
   retried: crypto.randomUUID(),
   inApp: crypto.randomUUID(),
+  failedChat: crypto.randomUUID(),
+  optedOut: crypto.randomUUID(),
+  spamReported: crypto.randomUUID(),
 };
 let annaId = "";
 let thomasId = "";
@@ -174,6 +177,18 @@ beforeAll(async () => {
     attempt(ids.waiting, { status: "queued", recipientId: thomasId }),
     attempt(ids.retried, { recipientId: thomasId }),
     attempt(ids.inApp, { channel: "inApp", recipientId: null }),
+    attempt(ids.failedChat, {
+      channel: "chat",
+      status: "failed",
+      error: "http_404",
+      recipientId: null,
+    }),
+    attempt(ids.optedOut, { status: "skipped", error: "preference_disabled", recipientId: null }),
+    attempt(ids.spamReported, {
+      status: "failed",
+      error: "marked_as_spam",
+      recipientId: thomasId,
+    }),
   ]);
   const keepUntil = NOW.add({ hours: 24 * 365 * 3 });
   for (const [id, owner, tenant, subject] of [
@@ -246,7 +261,7 @@ describe("proof page", () => {
     const detail = await detailOf(ids.bounced);
     expect(detail.cameBack).toBe(true);
     expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.yes" });
-    expect(detail.stepAccepted).toEqual({ key: "delivery.proof.unknown" });
+    expect(detail.stepAccepted).toEqual({ key: "delivery.proof.accepted.yes" });
     expect(detail.stepBounced).toEqual({
       key: "delivery.proof.bounced.yes",
       keyParams: { reason: "delivery.error.undeliverable" },
@@ -387,11 +402,13 @@ describe("log filters and search", () => {
       )
     ).rows.map((row) => row.id);
 
-  test("the filter for messages that did not arrive shows what came back or was blocked, not what arrived or is merely collected", async () => {
+  test("the filter for messages that did not arrive shows what failed, came back or was blocked, not what arrived or is merely collected", async () => {
     const found = await idsOf({
       filters: [{ field: "status", op: "in", value: ["notArrived"] }],
     });
-    expect(new Set(found)).toEqual(new Set([ids.bounced, ids.blocked, ids.failedWithText]));
+    expect(new Set(found)).toEqual(
+      new Set([ids.bounced, ids.blocked, ids.failedWithText, ids.failedChat]),
+    );
   });
 
   test("the result filter by plain status and the person filter narrow the list", async () => {

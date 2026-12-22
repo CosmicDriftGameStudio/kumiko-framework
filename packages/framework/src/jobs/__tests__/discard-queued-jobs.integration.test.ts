@@ -88,4 +88,72 @@ describe("discardQueuedJobs", () => {
       await obliterateJobQueues({ redisUrl: testRedis.redisUrl, queueNamePrefix });
     }
   });
+
+  test("waits for a job that a worker lane job hands to the api lane after the first pass", async () => {
+    const queueNamePrefix = testRunQueueNamePrefix("discard-handoff");
+    const connection = parseRedisOpts(testRedis.redisUrl);
+    const apiQueue = new Queue(`${queueNamePrefix}-api`, { connection });
+    const workerQueue = new Queue(`${queueNamePrefix}-worker`, { connection });
+    const workerStarted = Promise.withResolvers<void>();
+    const releaseWorker = Promise.withResolvers<void>();
+    const apiStarted = Promise.withResolvers<void>();
+    const releaseApi = Promise.withResolvers<void>();
+    const apiParked = Promise.withResolvers<void>();
+    // A drain may remove the job before the api worker picks it up; add it again until one is taken.
+    const handOffToApiLane = async (): Promise<void> => {
+      for (;;) {
+        const job = await apiQueue.add("handoff", {});
+        await waitFor(async () => expect(await job.getState()).not.toBe("waiting"));
+        if ((await job.getState()) !== "unknown") return;
+      }
+    };
+    const worker = new Worker(
+      `${queueNamePrefix}-worker`,
+      async () => {
+        workerStarted.resolve();
+        await releaseWorker.promise;
+        await handOffToApiLane();
+        await apiStarted.promise;
+      },
+      { connection },
+    );
+    const apiWorker = new Worker(
+      `${queueNamePrefix}-api`,
+      async () => {
+        apiStarted.resolve();
+        await releaseApi.promise;
+        await workerQueue.add("parked-late", {}, { delay: 60_000 });
+        apiParked.resolve();
+      },
+      { connection },
+    );
+    apiQueue.on("error", () => {});
+    workerQueue.on("error", () => {});
+    worker.on("error", () => {});
+    apiWorker.on("error", () => {});
+    try {
+      await workerQueue.add("parked-early", {}, { delay: 60_000 });
+      await workerQueue.add("running", {});
+      await workerStarted.promise;
+
+      const discarded = discardQueuedJobs({ redisUrl: testRedis.redisUrl, queueNamePrefix });
+      await waitFor(async () => expect(await workerQueue.getDelayedCount()).toBe(0));
+      releaseWorker.resolve();
+      await apiStarted.promise;
+      await waitFor(async () => expect(await workerQueue.getActiveCount()).toBe(0));
+      releaseApi.resolve();
+      await discarded;
+      await apiParked.promise;
+
+      expect(await workerQueue.getDelayedCount()).toBe(0);
+      expect(await apiQueue.getDelayedCount()).toBe(0);
+    } finally {
+      releaseWorker.resolve();
+      releaseApi.resolve();
+      apiStarted.resolve();
+      await Promise.all([worker.close(), apiWorker.close()]);
+      await Promise.all([apiQueue.close(), workerQueue.close()]);
+      await obliterateJobQueues({ redisUrl: testRedis.redisUrl, queueNamePrefix });
+    }
+  });
 });

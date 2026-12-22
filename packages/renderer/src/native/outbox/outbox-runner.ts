@@ -43,6 +43,7 @@ export const OUTBOX_CUT_OFF_ATTEMPTS = 5;
 export const OUTBOX_UNEXPECTED_ERROR_KEY = "kumiko.native.outbox.error.unexpected";
 export const OUTBOX_NO_CONNECTION_KEY = "kumiko.native.outbox.error.noConnection";
 export const OUTBOX_SERVER_UNAVAILABLE_KEY = "kumiko.native.outbox.error.serverUnavailable";
+export const OUTBOX_GAVE_UP_KEY = "kumiko.native.outbox.error.gaveUp";
 
 /** Starts `run` after `ms`; the returned function cancels it. */
 export type OutboxSchedule = (run: () => void, ms: number) => () => void;
@@ -71,8 +72,17 @@ function isAlreadyCreated(error: DispatcherError, createdId: string): boolean {
   );
 }
 
+// The live dispatcher reports an abort or a timeout with status 0, like a missing network.
+function isCutOffDispatch(error: DispatcherError): boolean {
+  return (
+    isNoNetworkStatus(error.httpStatus) &&
+    (error.code === "aborted" || error.details?.["timedOut"] === true)
+  );
+}
+
 /**
  * The outcome a sender returns for a failed dispatcher call: network, 5xx and 429 are tried again, everything else fails.
+ * An aborted or timed-out call is `cutOff`, so it does not stop the younger entries.
  * `createdId` is the id the call creates a record with: if that record exists already, the entry counts as sent.
  */
 export function outboxOutcomeOfError(
@@ -80,6 +90,7 @@ export function outboxOutcomeOfError(
   createdId?: string,
 ): OutboxSendOutcome {
   if (createdId !== undefined && isAlreadyCreated(error, createdId)) return "sent";
+  if (isCutOffDispatch(error)) return { retry: true, cutOff: true };
   if (isNoNetworkStatus(error.httpStatus)) return { retry: true, noNetwork: true };
   if (!isRetryableStatus(error.httpStatus)) return { failed: error.i18nKey };
   return isServerDownStatus(error.httpStatus) ? { retry: true, serverDown: true } : { retry: true };
@@ -130,7 +141,7 @@ function retriedItem(
     attempts: current.attempts + 1,
     ...(outcome.cutOff === true && { cutOffs: cutOffsInARow(current) }),
     ...(errorKey !== undefined && { errorKey }),
-    ...(exhausted && { errorKey: OUTBOX_SERVER_UNAVAILABLE_KEY }),
+    ...(exhausted && { errorKey: OUTBOX_GAVE_UP_KEY }),
   };
 }
 

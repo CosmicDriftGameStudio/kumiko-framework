@@ -17,6 +17,7 @@ import {
   catalogPreferenceVerdict,
   isChannelAllowedByCatalog,
   isEntryReachableWithRoles,
+  isMemberEntry,
   preferenceTypeNamesFor,
 } from "../notification-catalog.ts";
 import { currentNotificationType, notificationTypeNames } from "../notification-type-aliases.ts";
@@ -109,7 +110,7 @@ export const optedInUserIdsQuery = defineQueryHandler({
   access: { roles: [SYSTEM_ROLE] },
   agent: { expose: false },
   description:
-    "Job-only: returns the ids of the calling tenant's members who get this notification on exactly this channel. A notification with a catalog entry follows the settings page: the person's own choice for it or its category, else the team default, so members who never chose anything can be listed. Pass explicitOptInOnly to get only members with an explicitly enabled row for exactly this type, as a job sending an ordered digest or advertising needs. Without a catalog entry only such rows ever count.",
+    "Job-only: returns the ids of the calling tenant's members who get this notification on exactly this channel. A notification with a catalog entry follows the settings page: the person's own choice for it or its category, else the team default, so members who never chose anything can be listed. Pass explicitOptInOnly to get only members with an explicitly enabled row for exactly this type, as a job sending an ordered digest or advertising needs. Without a catalog entry only such rows ever count. A notification addressed to operators or to a mail address has no member recipients, so the list is empty.",
   systemScope: true,
   handler: async (query, ctx) => {
     const db = ctx.systemDb.scopedTo(query.user.tenantId);
@@ -123,6 +124,7 @@ export const optedInUserIdsQuery = defineQueryHandler({
         userIds: await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel),
       };
     }
+    if (!isMemberEntry(entry)) return { userIds: [] };
     if (!isChannelAllowedByCatalog(entry, channel)) return { userIds: [] };
     const receiving = await membersReceiving(
       ctx.registry,

@@ -1372,6 +1372,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Keine Verbindung zum Server. Es wird gesendet, sobald das Netz wieder da ist.",
   "kumiko.native.outbox.error.serverUnavailable":
     "Der Server antwortet nicht. Neuer Versuch gleich.",
+  "kumiko.native.outbox.error.gaveUp":
+    "Der Server hat mehrmals nicht geantwortet. Bitte erneut senden.",
   "kumiko.native.outbox.sendAgain": "Erneut senden",
   "kumiko.list.selection.start": "Auswählen",
   "kumiko.native.signIn.rateLimitedRetry":
@@ -2076,6 +2078,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Aus deinen anderen Verwaltungen kommen sie dann nicht mehr.",
   "mail.unsubscribe.scopeWorksElsewhereDone":
     "Aus deinen anderen Verwaltungen kommen sie nicht mehr.",
+  "mail.unsubscribe.scopeMixedElsewhere":
+    "In einigen deiner anderen Verwaltungen kommen sie dann nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
+  "mail.unsubscribe.scopeMixedElsewhereDone":
+    "In einigen deiner anderen Verwaltungen kommen sie nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
   "mail.unsubscribe.scopeRestAppPhone": "In der App und auf dem Handy bleibt alles wie bisher.",
   "mail.unsubscribe.scopeRestApp": "In der App bleibt alles wie bisher.",
   "mail.unsubscribe.scopeRestPhone": "Auf dem Handy bleibt alles wie bisher.",

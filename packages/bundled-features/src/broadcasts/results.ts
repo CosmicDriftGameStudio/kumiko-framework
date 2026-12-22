@@ -46,10 +46,11 @@ function bestMailPerUser(attempts: readonly AttemptRow[]): Map<string, AttemptRo
 
 type ResultFlags = { closed: boolean; ended: boolean; finished: boolean };
 
-// A finished broadcast does not hand over any more, so whoever still waits was not reached.
+// A finished broadcast does not hand over any more, so whoever still waits was not reached. Stop wins
+// over a closed tenant so the sums of an ended broadcast stay as they were.
 function waitingResult(flags: ResultFlags): PersonResult {
-  if (flags.closed || flags.finished) return "not-reached";
-  return flags.ended ? "stopped" : "waiting";
+  if (flags.ended) return "stopped";
+  return flags.closed || flags.finished ? "not-reached" : "waiting";
 }
 
 export function mailResultOf(

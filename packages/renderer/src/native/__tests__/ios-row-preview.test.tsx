@@ -112,16 +112,18 @@ describe("symbol row on iOS", () => {
     expect(screen.getAllByTestId("row-avatar")).toHaveLength(symbolRows.length - 1);
   });
 
-  test("the symbol column is not repeated in the row's lines", () => {
+  test("a drawn symbol replaces the column's text, an unknown value stays as text", () => {
     Platform.OS = "ios";
     render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);
     expect(screen.queryByText("house")).toBeNull();
+    expect(screen.getAllByText("unknown")).toHaveLength(symbolRows.length - 1);
   });
 
   test("Android and a brand look draw no symbol", () => {
     Platform.OS = "android";
     const { unmount } = render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);
     expect(screen.queryByTestId("row-symbol")).toBeNull();
+    screen.getByText("house");
     unmount();
     Platform.OS = "ios";
     render(
@@ -130,6 +132,7 @@ describe("symbol row on iOS", () => {
       </NativeThemeProvider>,
     );
     expect(screen.queryByTestId("row-symbol")).toBeNull();
+    screen.getByText("house");
   });
 });
 

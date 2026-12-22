@@ -174,27 +174,40 @@ function otherWaysKey(plan: UnsubscribePlan): string | null {
   return plan.hasPushChannel ? "mail.unsubscribe.scopeRestPhone" : null;
 }
 
+function worksSentenceKey(scope: {
+  readonly lockedHere: boolean;
+  readonly mixedElsewhere: boolean;
+  readonly done: boolean;
+}): string {
+  const { lockedHere, mixedElsewhere, done } = scope;
+  if (!lockedHere) {
+    return done ? "mail.unsubscribe.scopeWorksDone" : "mail.unsubscribe.scopeWorks";
+  }
+  if (mixedElsewhere) {
+    return done
+      ? "mail.unsubscribe.scopeMixedElsewhereDone"
+      : "mail.unsubscribe.scopeMixedElsewhere";
+  }
+  return done ? "mail.unsubscribe.scopeWorksElsewhereDone" : "mail.unsubscribe.scopeWorksElsewhere";
+}
+
 // Where the link takes effect and where it does not; names of workspaces and people stay in the app's settings.
 function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   const lines: string[] = [];
   const works = plan.entries.some(isWorking);
   const locked = plan.entries.filter((entry) => !isWorking(entry));
   const lockedHere = locked.some((entry) => entry.tenantId === plan.linkTenantId);
+  const lockedElsewhere = locked.some((entry) => entry.tenantId !== plan.linkTenantId);
+  // Separate "elsewhere it stops" and "elsewhere it keeps coming" sentences would contradict each other.
+  const mixedElsewhere = lockedHere && works && lockedElsewhere;
   // The mail's own workspace comes first, so "these emails stop" never sits right above "they keep coming".
   if (lockedHere) lines.push(mailT(lang, "mail.unsubscribe.scopeLockedHere"));
   if (works) {
-    const worksKey = lockedHere
-      ? done
-        ? "mail.unsubscribe.scopeWorksElsewhereDone"
-        : "mail.unsubscribe.scopeWorksElsewhere"
-      : done
-        ? "mail.unsubscribe.scopeWorksDone"
-        : "mail.unsubscribe.scopeWorks";
-    lines.push(mailT(lang, worksKey));
+    lines.push(mailT(lang, worksSentenceKey({ lockedHere, mixedElsewhere, done })));
     const restKey = otherWaysKey(plan);
     if (restKey !== null) lines.push(mailT(lang, restKey));
   }
-  if (locked.some((entry) => entry.tenantId !== plan.linkTenantId)) {
+  if (lockedElsewhere && !mixedElsewhere) {
     lines.push(mailT(lang, "mail.unsubscribe.scopeLocked"));
   }
   if (!done && plan.maskedAddress !== null && works) {

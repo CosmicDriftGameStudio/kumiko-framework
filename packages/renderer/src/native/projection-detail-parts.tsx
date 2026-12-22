@@ -182,6 +182,17 @@ export function headerFieldKeysOf(
   return keys;
 }
 
+/** A row the header only repeats in text: the row can call, mail or open its record, the header part cannot unless it is a link. */
+export function rowActsBeyondHeader(
+  field: EditFieldViewModel,
+  subtitle: readonly SubtitlePartView[],
+): boolean {
+  // A subtitle link only opens a screen, so it never replaces calling or mailing.
+  if (fieldContactHref(field) !== undefined) return true;
+  if (field.type !== "reference" || field.refEntity === undefined) return false;
+  return !subtitle.some((part) => part.field === field.field && part.onPress !== undefined);
+}
+
 export function recordTitleOf(
   screen: ProjectionDetailScreenWithTarget,
   record: Record_,
@@ -192,7 +203,7 @@ export function recordTitleOf(
     : resolveRecordTitle(record[screen.recordTitleField]);
 }
 
-function subtitleOf(
+export function subtitleOf(
   input: {
     readonly screen: ProjectionDetailScreenWithTarget;
     readonly record: Record_;

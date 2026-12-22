@@ -60,7 +60,7 @@ describe("cardColumnRoles time", () => {
 });
 
 describe("cardColumnRoles symbol", () => {
-  test("the cardSymbol column is the symbol role and stays out of the meta lines", () => {
+  test("the cardSymbol column is the symbol role and stays in the meta lines", () => {
     const columns = [
       { field: "name" },
       { field: "os", cardSymbol: { iOS: "iphone" } },
@@ -68,7 +68,7 @@ describe("cardColumnRoles symbol", () => {
     ];
     const roles = cardColumnRoles(columns);
     expect(roles.symbol?.field).toBe("os");
-    expect(roles.meta.map((col) => col.field)).toEqual(["seen"]);
+    expect(roles.meta.map((col) => col.field)).toEqual(["os", "seen"]);
   });
 
   test("without a cardSymbol column there is no symbol role", () => {

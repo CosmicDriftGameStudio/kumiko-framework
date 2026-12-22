@@ -161,7 +161,11 @@ function iosSystemTheme(scheme: "light" | "dark"): NativeTheme {
 }
 
 /** The bright system tones of the light scheme: fills and dots, where the text variants would look dull. */
-export const IOS_LIGHT_TONE_FILLS = { ok: "#34c759", warn: "#ff9500", bad: "#ff3b30" } as const;
+export const IOS_LIGHT_TONE_FILLS = {
+  ok: IOS_TONES.light.green,
+  warn: IOS_TONES.light.orange,
+  bad: IOS_TONES.light.red,
+} as const;
 
 /** What `nativeLook: "system"` means on iOS: system colours and the system font; only the tint comes from the app. */
 export const IOS_SYSTEM_LIGHT: NativeTheme = iosSystemTheme("light");

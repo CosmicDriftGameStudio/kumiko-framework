@@ -1361,6 +1361,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Sin conexión con el servidor. Se enviará en cuanto vuelva la red.",
   "kumiko.native.outbox.error.serverUnavailable":
     "El servidor no responde. Se reintentará en breve.",
+  "kumiko.native.outbox.error.gaveUp": "El servidor no respondió varias veces. Envíalo de nuevo.",
   "kumiko.native.outbox.sendAgain": "Enviar de nuevo",
   "kumiko.list.selection.start": "Seleccionar",
   "kumiko.native.signIn.rateLimitedRetry":
@@ -2064,6 +2065,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.scopeWorksDone": "Estos correos ya no llegan.",
   "mail.unsubscribe.scopeWorksElsewhere": "Desde tus otras administraciones ya no los recibirás.",
   "mail.unsubscribe.scopeWorksElsewhereDone": "Desde tus otras administraciones ya no llegan.",
+  "mail.unsubscribe.scopeMixedElsewhere":
+    "En algunas de tus otras administraciones ya no los recibirás; en otras siguen llegando porque allí se fijó así para todos.",
+  "mail.unsubscribe.scopeMixedElsewhereDone":
+    "En algunas de tus otras administraciones ya no llegan; en otras siguen llegando porque allí se fijó así para todos.",
   "mail.unsubscribe.scopeRestAppPhone": "En la app y en el móvil todo sigue como antes.",
   "mail.unsubscribe.scopeRestApp": "En la app todo sigue como antes.",
   "mail.unsubscribe.scopeRestPhone": "En el móvil todo sigue como antes.",

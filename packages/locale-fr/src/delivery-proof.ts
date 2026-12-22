@@ -52,6 +52,8 @@ export const deliveryProofFr: Readonly<Record<string, string>> = {
     "L'e-mail n'est pas parti. Voici le texte de la tentative. Dans l'app, personne ne peut modifier cette entrée. L'entrée et le texte sont conservés jusqu'au {date} ; si la personne supprime son compte, le texte disparaît plus tôt.",
   "delivery.proof.next.bounced":
     "Regardez l'adresse. Une autre adresse ou le courrier postal est l'étape suivante. Cette page n'envoie plus rien.",
+  "delivery.proof.next.spam":
+    "La personne a signalé ce message comme indésirable. Demandez-lui de le retirer du dossier des indésirables, ou joignez-la autrement.",
   "delivery.proof.next.blocked":
     "Étape suivante : une autre adresse ou le courrier postal. Le blocage peut être consulté sous « Adresses bloquées ». Cette page n'envoie rien de nouveau.",
   "delivery.proof.viewAddress": "Voir l'adresse",

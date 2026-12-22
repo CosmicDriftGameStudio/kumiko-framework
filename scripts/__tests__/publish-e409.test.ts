@@ -62,6 +62,7 @@ function extractTopLevelFn(fnName: string): string {
   return match[0];
 }
 
+const LATEST_GUARD_FNS = `${extractTopLevelFn("latest_dist_tag_state")}\n${extractTopLevelFn("published_versions_snapshot")}\n${extractTopLevelFn("restore_higher_latest")}`;
 const EMIT_TAG_FN = extractTopLevelFn("emit_tag_unless_on_origin");
 const REMOVE_TMP_TAG_FN = extractTopLevelFn("remove_tmp_tag");
 const LIFT_NEXT_FN = extractTopLevelFn("lift_next_to_release");
@@ -179,7 +180,7 @@ function runWithNpmStub(spec: NpmStubSpec): {
   const callLog = join(stubDir, "npm-calls.log");
   rmSync(callLog, { force: true });
   const script =
-    `set -euo pipefail\ndist_tag=latest\n\n${PUBLISH_AND_TAG_FN}\n\n` +
+    `set -euo pipefail\ndist_tag=latest\n\n${LATEST_GUARD_FNS}\n${PUBLISH_AND_TAG_FN}\n\n` +
     `publish_and_tag /tmp/fake.tgz @cosmicdrift/kumiko-types 0.233.0\n` +
     `echo "already_published_via_e403=$already_published_via_e403"\n` +
     `echo "staged_unconfirmed=$staged_unconfirmed"\n`;
@@ -197,7 +198,8 @@ function runWithNpmStub(spec: NpmStubSpec): {
       STUB_PUBLISH_OK_FROM_CALL: String(spec.publishOkFromCall),
     }),
   });
-  return { ...result, npmCalls: readNpmCalls(callLog) };
+  // The `latest` lookups around a publish are reads; these cases assert what gets written.
+  return { ...result, npmCalls: readNpmCalls(callLog).filter((call) => !call.startsWith("view ")) };
 }
 
 const TLOG_REFUSAL =

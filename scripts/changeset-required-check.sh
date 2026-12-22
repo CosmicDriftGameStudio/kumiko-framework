@@ -20,12 +20,15 @@ if ! [[ "$HEAD_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   echo "::error::HEAD_REF has an unexpected shape: $HEAD_REF"
   exit 1
 fi
+skip_for_branch() {
+  echo "changeset-required-check: skipped for branch $HEAD_REF"
+  exit 0
+}
 case "$HEAD_REF" in
-  changeset-release/* | chore/carry-back-* | renovate/*)
-    echo "changeset-required-check: skipped for branch $HEAD_REF"
-    exit 0
-    ;;
+  changeset-release/* | renovate/*) skip_for_branch ;;
 esac
+# Same shape as CARRY_BACK_BRANCH_RE in guard-changes-json.ts, which validates these branches.
+if [[ "$HEAD_REF" =~ ^chore/carry-back-0\.[0-9]+\.[0-9]+$ ]]; then skip_for_branch; fi
 
 # Consumer repos have no changesets setup; nothing to require.
 if [[ ! -f .changeset/config.json ]]; then

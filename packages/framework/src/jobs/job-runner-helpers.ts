@@ -537,12 +537,13 @@ export async function upsertJobSchedulerRetryOnCollision(
   schedulerId: string,
   repeat: Parameters<Queue["upsertJobScheduler"]>[1],
   template: Parameters<Queue["upsertJobScheduler"]>[2],
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<void> {
   try {
     await queue.upsertJobScheduler(schedulerId, repeat, template);
   } catch (err) {
     if (!isSchedulerJobIdCollision(err)) throw err;
-    await new Promise((resolve) => setTimeout(resolve, SCHEDULER_COLLISION_RETRY_MS));
+    await wait(SCHEDULER_COLLISION_RETRY_MS);
     try {
       await queue.upsertJobScheduler(schedulerId, repeat, template);
     } catch (retryErr) {

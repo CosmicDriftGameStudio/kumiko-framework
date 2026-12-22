@@ -6,6 +6,7 @@ import type {
   SettingsChannelState,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
+import { isTeamLeader } from "../absence-members.ts";
 import { mailAddressHash } from "../address-block.ts";
 import { collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
@@ -129,6 +130,14 @@ export const notificationSettingsQuery = defineQueryHandler({
           const policies = policiesByTenant.get(tenantId) ?? [];
           const channels = info.channels.map((channel): SettingsChannelState => {
             const policy = categoryTeamDefault(info, channel, policies);
+            const isOwnDefault = policy?.setByUserId === userId;
+            // Someone who set a default and no longer administers the tenant cannot change it any
+            // more, so it is shown like the default of a removed person. Operators carry their role
+            // globally, not in the membership.
+            const isFormerOwnDefault =
+              isOwnDefault &&
+              !isOperator &&
+              !isTeamLeader({ roles: rolesByTenant.get(tenantId) ?? [] });
             return {
               channel,
               own: ownCategoryMode(rows, info.category, channel),
@@ -142,8 +151,11 @@ export const notificationSettingsQuery = defineQueryHandler({
               }),
               teamDefault: policy?.mode ?? null,
               locked: policy?.locked === true,
-              lockedBy: policy === undefined ? null : setterOf(names, policy.setByUserId),
-              lockedByYou: policy !== undefined && policy.setByUserId === userId,
+              lockedBy:
+                policy === undefined
+                  ? null
+                  : setterOf(names, isFormerOwnDefault ? null : policy.setByUserId),
+              lockedByYou: isOwnDefault && !isFormerOwnDefault,
             };
           });
           return { tenantId, channels, emailBlocked: blockedTenants.has(tenantId) };
