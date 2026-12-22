@@ -45,19 +45,28 @@ function isSortField(value: string): value is SortField {
   return isOneOf(SORT_FIELDS, value);
 }
 
-// Nulls (no session yet, invitation rows) sort last regardless of
+function compareNullsLast<T>(
+  a: T | null,
+  b: T | null,
+  compare: (x: T, y: T) => number,
+  sign: number,
+): number {
+  if (a === null) return b === null ? 0 : 1;
+  if (b === null) return -1;
+  return compare(a, b) * sign;
+}
+
+// Nulls (no session yet, no name, invitation rows) sort last regardless of
 // direction — "unknown" reads as "least recent", not as a magic minimum
 // that flips to the top on `desc`.
 function compareTeamRows(a: TeamRow, b: TeamRow, field: SortField, dir: "asc" | "desc"): number {
   const sign = dir === "asc" ? 1 : -1;
   if (field === "createdAt") return Temporal.Instant.compare(a.createdAt, b.createdAt) * sign;
+  if (field === "status") return a.status.localeCompare(b.status) * sign;
   if (field === "lastSeenAt") {
-    if (a.lastSeenAt === null && b.lastSeenAt === null) return 0;
-    if (a.lastSeenAt === null) return 1;
-    if (b.lastSeenAt === null) return -1;
-    return Temporal.Instant.compare(a.lastSeenAt, b.lastSeenAt) * sign;
+    return compareNullsLast(a.lastSeenAt, b.lastSeenAt, Temporal.Instant.compare, sign);
   }
-  return (a[field] ?? "").localeCompare(b[field] ?? "") * sign;
+  return compareNullsLast(a[field], b[field], (x, y) => x.localeCompare(y), sign);
 }
 
 // `undefined` means no userId filter; an empty list means it matches nobody.
@@ -264,16 +273,17 @@ export const teamListQuery = definePagedQueryHandler({
     const sortField: SortField =
       requestedSort !== undefined && isSortField(requestedSort) ? requestedSort : "createdAt";
     const needsAllNames = search !== "" || sortField === "email" || sortField === "displayName";
-    const allRows = [...memberRows, ...invitationRows];
+    const allRows = [...memberRows, ...invitationRows].filter((row) =>
+      matchesStatusFilter(row, query.payload.filters ?? []),
+    );
     const candidates = needsAllNames ? await withDecryptedPii(allRows) : allRows;
-    const merged = candidates.filter((row) => {
+    const filtered = candidates.filter((row) => {
       if (search === "") return true;
       return (
         (row.email?.toLowerCase().includes(search) ?? false) ||
         (row.displayName?.toLowerCase().includes(search) ?? false)
       );
     });
-    const filtered = merged.filter((row) => matchesStatusFilter(row, query.payload.filters ?? []));
 
     const sortDirection = query.payload.sortDirection ?? "desc";
     const sorted = [...filtered].sort((a, b) => compareTeamRows(a, b, sortField, sortDirection));

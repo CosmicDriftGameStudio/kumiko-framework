@@ -1,11 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import {
+  configureBlindIndexKey,
+  configurePiiSubjectKms,
+  InMemoryKmsAdapter,
+  type SubjectId,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { access } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
+  resetBlindIndexKeyForTests,
+  resetPiiSubjectKmsForTests,
   rolesOf,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
@@ -513,11 +521,24 @@ describe("scenario 9: membership role escalation guard", () => {
   });
 });
 
+class SubjectRecordingKms extends InMemoryKmsAdapter {
+  requested: SubjectId[] = [];
+
+  override async getKey(...args: Parameters<InMemoryKmsAdapter["getKey"]>) {
+    this.requested.push(args[0]);
+    return super.getKey(...args);
+  }
+}
+
 describe("scenario 10: team:list userId filter and displayName sort", () => {
   const teamAdmin = createTestUser({ id: 10, tenantId: testTenantId(10), roles: ["TenantAdmin"] });
+  const kms = new SubjectRecordingKms();
   let zoeId: string;
 
   beforeAll(async () => {
+    // Configured before seeding so the rows are stored encrypted, as in production.
+    configurePiiSubjectKms(kms);
+    configureBlindIndexKey(randomBytes(32).toString("base64"));
     await unsafeCreateEntityTable(db, userEntity);
     await unsafeCreateEntityTable(db, tenantInvitationEntity);
 
@@ -541,6 +562,11 @@ describe("scenario 10: team:list userId filter and displayName sort", () => {
       invitedBy: teamAdmin.id,
       expiresAt: Temporal.Now.instant().add({ hours: 1 }),
     });
+  });
+
+  afterAll(() => {
+    resetPiiSubjectKmsForTests();
+    resetBlindIndexKeyForTests();
   });
 
   const queryTeam = (payload: Record<string, unknown>) =>
@@ -574,11 +600,30 @@ describe("scenario 10: team:list userId filter and displayName sort", () => {
     expect(last.rows).toMatchObject([{ email: "invitee@example.com", displayName: null }]);
   });
 
+  test("decrypts only the people whose names the result needs", async () => {
+    kms.requested = [];
+    await queryTeam({ sort: "createdAt", sortDirection: "asc", limit: 1 });
+    expect(kms.requested).toEqual([{ kind: "user", userId: zoeId }]);
+
+    kms.requested = [];
+    await queryTeam({ filters: [{ field: "userId", op: "eq", value: zoeId }] });
+    expect(kms.requested).toEqual([{ kind: "user", userId: zoeId }]);
+
+    kms.requested = [];
+    const pending = await queryTeam({
+      sort: "email",
+      filters: [{ field: "status", op: "eq", value: "pending" }],
+    });
+    expect(pending.rows.map((row) => row.email)).toEqual(["invitee@example.com"]);
+    expect(kms.requested).toHaveLength(1);
+    expect(kms.requested).not.toContainEqual({ kind: "user", userId: zoeId });
+  });
+
   test("sorts by displayName in both directions", async () => {
     const asc = await queryTeam({ sort: "displayName", sortDirection: "asc" });
     const desc = await queryTeam({ sort: "displayName", sortDirection: "desc" });
 
-    expect(asc.rows.map((row) => row.displayName)).toEqual([null, "Anna", "Zoe"]);
+    expect(asc.rows.map((row) => row.displayName)).toEqual(["Anna", "Zoe", null]);
     expect(desc.rows.map((row) => row.displayName)).toEqual(["Zoe", "Anna", null]);
   });
 });
