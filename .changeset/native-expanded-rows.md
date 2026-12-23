@@ -8,12 +8,12 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Native apps: the list inside an expanded row draws as one card without the empty space of a page header, the row's button stands below it, and the detail page of an inner row names the row it belongs to. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone. The mark that opens a row is a full-size chevron, and a form section's heading keeps clear of an outlined field on Android.
+Native apps: where rows have a detail page, a list with `expandableRow` no longer expands; the sub-list is one card on the row's page, with the row's button as its last row. A new optional `phoneRow` on `entityList` and `relatedList` sets the phone row's subtitle, hides columns on the detail page and puts a link card on top of it. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone. The mark that opens a row is a full-size chevron, and a form section's heading keeps clear of an outlined field on Android.
 
 <!-- kumiko-changes
 feature: renderer
 type: fix
-title: Expanded rows and status details in native lists
-detail: An expandable native row no longer draws its `display: "button"` action at the row's end but below the opened content; it stays in the menu and the swipe. Rows opened from the inner list start their detail page with "Belongs to" (new i18n key `kumiko.list.row.parent`). A list embedded in a page or an expanded row draws its server groups and its `bodyOverride`. `useRowDecoration` asks again for every shown row when the live signal names a record that is no row of the list, and it no longer takes a kept answer for the fresh one. `badgeDetailField` is drawn behind the status, on its own where the system look hides a settled status.
+title: Sub-lists on the detail page and phone row options in native lists
+detail: With a navigation, a native `expandableRow` list draws no toggle; a tap opens the row's detail page, which shows the sub-list under the section's title and the `display: "button"` action as the card's last row. Without a navigation, or where rows open their own page, the list expands as before. Rows opened from the sub-list start their detail page with "Belongs to" (new i18n key `kumiko.list.row.parent`). `phoneRow` takes `summaryField`, `hidesOnPage` and `link`; the web renderer ignores it. A list embedded in a page draws its server groups and its `bodyOverride`. `useRowDecoration` asks again for every shown row when the live signal names a record that is no row of the list, and it no longer takes a kept answer for the fresh one. `badgeDetailField` is drawn behind the status, on its own where the system look hides a settled status.
 migration: None. An app with its own locale adds `kumiko.list.row.parent`.
 -->

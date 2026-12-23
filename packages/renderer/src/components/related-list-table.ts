@@ -133,8 +133,9 @@ export function useRelatedListTable(section: EditRelatedListSectionViewModel, fe
       type: "entityList",
       entity: listEntityName ?? RELATED_LIST_PSEUDO_ENTITY,
       columns: section.columns,
+      ...(section.phoneRow !== undefined && { phoneRow: section.phoneRow }),
     }),
-    [section.columns, listEntityName],
+    [section.columns, section.phoneRow, listEntityName],
   );
   return {
     sourceEntity,

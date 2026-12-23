@@ -508,6 +508,8 @@ export function NativeNavigation({
               </Stack.Screen>
               <Stack.Screen
                 name="rowDetail"
+                // A row of a detail page's related card pushes its own page instead of replacing this one.
+                getId={({ params }) => params.detailKey}
                 options={({ route }) => ({
                   title: rowDetails.get(route.params.detailKey)?.title ?? "",
                   headerBackButtonDisplayMode: "minimal",

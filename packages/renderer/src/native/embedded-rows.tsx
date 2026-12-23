@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
+import { RelatedCardContext } from "./embedded-rows-context.ts";
 import { asText, isRenderedNode } from "./layout-helpers.tsx";
 import { ListRow } from "./list-row.tsx";
 import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
@@ -38,6 +39,9 @@ export function EmbeddedRows({
   const styles = useThemedStyles(embeddedStyles);
   const t = useTranslation();
   const { hiding, visibleRows: rows } = useRowHiding(props.rows);
+  const inCard = useContext(RelatedCardContext);
+  const cardStyle = inCard ? undefined : styles.card;
+  const rootStyle = inCard ? undefined : styles.root;
   const empty = (
     <View style={styles.emptyBox}>
       {asText(
@@ -59,8 +63,8 @@ export function EmbeddedRows({
     ));
   if (bodyOverride !== undefined) {
     return (
-      <View testID={props.testId} style={styles.root}>
-        {isRenderedNode(toolbar) && <View style={styles.card}>{toolbar}</View>}
+      <View testID={props.testId} style={rootStyle}>
+        {isRenderedNode(toolbar) && <View style={cardStyle}>{toolbar}</View>}
         {bodyOverride}
       </View>
     );
@@ -69,12 +73,12 @@ export function EmbeddedRows({
     const column = props.columns.find((candidate) => candidate.field === serverGroups.field);
     return (
       <RowHidingContext value={hiding}>
-        <View testID={props.testId} style={styles.root}>
-          {isRenderedNode(toolbar) && <View style={styles.card}>{toolbar}</View>}
+        <View testID={props.testId} style={rootStyle}>
+          {isRenderedNode(toolbar) && <View style={cardStyle}>{toolbar}</View>}
           {sectionsOf(props.rows, serverGroups, rows).map(({ group, data }) => (
             <View key={group.key}>
               <ListSectionHeader group={group} owner={serverGroups} column={column} />
-              {data.length > 0 && <View style={styles.card}>{drawRows(data)}</View>}
+              {data.length > 0 && <View style={cardStyle}>{drawRows(data)}</View>}
               <ListSectionMore group={group} owner={serverGroups} />
             </View>
           ))}
@@ -85,8 +89,8 @@ export function EmbeddedRows({
   }
   return (
     <RowHidingContext value={hiding}>
-      <View testID={props.testId} style={styles.root}>
-        <View style={styles.card}>
+      <View testID={props.testId} style={rootStyle}>
+        <View style={cardStyle}>
           {toolbar}
           {rows.length === 0 ? empty : drawRows(rows)}
         </View>

@@ -412,6 +412,7 @@ export type {
   ListColumnHint,
   ListColumnSpec,
   ListNotice,
+  ListPhoneRow,
   ListPaginationMode,
   ListRowAction,
   ListRowDecoration,

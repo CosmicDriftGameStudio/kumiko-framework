@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps, ReactNode } from "react";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 import type { DataTableProps } from "../../primitives.tsx";
+import { createStubNav } from "../../testing.ts";
 import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
-const { RowDetailContext } = await import("../row-detail-store.ts");
-const { RowSelectionContext } = await import("../row-selection.ts");
+const { RowDetailContext, RowsOpenOwnPageContext } = await import("../row-detail-store.ts");
+const { RowDetailView } = await import("../row-detail.tsx");
+const { NavProvider } = await import("../../app/nav.tsx");
 
 afterEach(cleanup);
 
@@ -43,6 +46,19 @@ function expandable(expanded: boolean, inner: Partial<DataTableProps> = {}): Dat
       <NativeDataTable testId="parts" columns={columns} rows={[part]} {...inner} />
     ),
   };
+}
+
+type OpenDetail = NonNullable<ComponentProps<typeof RowDetailContext>["value"]>;
+type Detail = Parameters<OpenDetail>[0];
+
+async function openPage(list: ReactNode, rowId: string): Promise<Detail> {
+  const openDetail = mock((_detail: Detail) => {});
+  render(<RowDetailContext value={openDetail}>{list}</RowDetailContext>);
+  await userEvent.setup().click(screen.getByTestId(`row-${rowId}-open`));
+  const detail = openDetail.mock.calls[0]?.[0];
+  if (detail === undefined) throw new Error("the row opened no page");
+  cleanup();
+  return detail;
 }
 
 describe("a native row with a status detail", () => {
@@ -94,43 +110,6 @@ describe("an expandable native row", () => {
   test("a row that does not expand keeps its button at its end", () => {
     render(<NativeDataTable columns={columns} rows={[product]} rowActions={[addPart()]} />);
     within(screen.getByTestId("row-p1")).getByTestId("row-p1-button-add-part");
-  });
-
-  test("the detail page of an inner row names the row it belongs to", async () => {
-    const openDetail = mock((_detail: { readonly entries: readonly object[] }) => {});
-    const edit = { id: "edit", label: "Edit", onTrigger: () => {} };
-    render(
-      <RowDetailContext value={openDetail}>
-        <NativeDataTable {...expandable(true, { rowActions: [edit] })} rowActions={[edit]} />
-      </RowDetailContext>,
-    );
-    const user = userEvent.setup();
-    await user.click(screen.getByTestId("row-c1-open"));
-    await user.click(screen.getByTestId("row-p1-open"));
-    const [inner, outer] = openDetail.mock.calls.map(([detail]) => detail.entries);
-    expect(inner?.[0]).toMatchObject({ label: "Belongs to", value: "Portal" });
-    expect(outer).toEqual([
-      expect.objectContaining({
-        field: "status",
-        value: "Operational · 1 of 4 parts affected",
-      }),
-    ]);
-  });
-
-  test("a tap on an inner row opens it while the outer list selects", async () => {
-    const openDetail = mock((_detail: { readonly title: string }) => {});
-    const toggle = mock((_id: string) => {});
-    const edit = { id: "edit", label: "Edit", onTrigger: () => {} };
-    render(
-      <RowDetailContext value={openDetail}>
-        <RowSelectionContext value={{ selecting: true, selectedIds: new Set(), toggle }}>
-          <NativeDataTable {...expandable(true, { rowActions: [edit] })} rowActions={[edit]} />
-        </RowSelectionContext>
-      </RowDetailContext>,
-    );
-    await userEvent.setup().click(screen.getByTestId("row-c1-open"));
-    expect(toggle).not.toHaveBeenCalled();
-    expect(openDetail.mock.calls.map(([detail]) => detail.title)).toEqual(["API"]);
   });
 
   test("the inner list keeps its groups: heading, rows, folding and loading more", async () => {
@@ -197,5 +176,105 @@ describe("an expandable native row", () => {
     render(<NativeDataTable {...expandable(true, { bodyOverride: <span>Photos</span> })} />);
     screen.getByText("Photos");
     expect(screen.queryByTestId("row-c1")).toBeNull();
+  });
+});
+
+describe("an expandable native row where rows have a detail page", () => {
+  test("shows no toggle and no opened content in the list", () => {
+    render(
+      <RowDetailContext value={() => {}}>
+        <NativeDataTable {...expandable(true)} rowActions={[addPart()]} />
+      </RowDetailContext>,
+    );
+    expect(screen.queryByTestId("row-p1-toggle")).toBeNull();
+    expect(screen.queryByTestId("row-p1-expansion")).toBeNull();
+    expect(screen.queryByTestId("row-p1-button-add-part")).toBeNull();
+  });
+
+  test("keeps the toggle where rows open a page of their own", () => {
+    render(
+      <RowDetailContext value={() => {}}>
+        <RowsOpenOwnPageContext value>
+          <NativeDataTable {...expandable(true)} />
+        </RowsOpenOwnPageContext>
+      </RowDetailContext>,
+    );
+    screen.getByTestId("row-p1-toggle");
+    screen.getByTestId("row-p1-expansion");
+  });
+
+  test("draws the sub-list and the add row in one card on the row's page", async () => {
+    const onTrigger = mock((_row: ListRowViewModel) => {});
+    const detail = await openPage(
+      <NativeDataTable
+        {...expandable(false)}
+        expandedRowsTitle="Parts"
+        rowActions={[addPart(onTrigger)]}
+      />,
+      "p1",
+    );
+    const openInner = mock((_detail: Detail) => {});
+    render(
+      <RowDetailView
+        detail={{
+          ...detail,
+          related: detail.related && { ...detail.related, openDetail: openInner },
+        }}
+        onActionDone={() => {}}
+      />,
+    );
+    screen.getByText("Parts");
+    const card = within(screen.getByTestId("row-detail-related"));
+    expect(card.getByTestId("row-c1").textContent).toBe("APIDown›");
+    expect(screen.getAllByTestId("row-detail-action-add-part")).toHaveLength(1);
+    const user = userEvent.setup();
+    await user.click(card.getByTestId("row-detail-action-add-part"));
+    expect(onTrigger.mock.calls.map(([row]) => row.id)).toEqual(["p1"]);
+    await user.click(card.getByTestId("row-c1-open"));
+    expect(openInner.mock.calls[0]?.[0].entries[0]).toMatchObject({
+      label: "Belongs to",
+      value: "Portal",
+    });
+  });
+});
+
+describe("a phone row description", () => {
+  const phoneRow = {
+    summaryField: "summary",
+    hidesOnPage: ["status"],
+    link: { titleField: "incident", screen: "incident-detail", entityIdField: "incidentId" },
+  };
+  const hit: ListRowViewModel = {
+    id: "p1",
+    values: { ...product.values, summary: "API is down", incident: "Outage", incidentId: "i1" },
+  };
+  const calm: ListRowViewModel = { id: "p2", values: { ...plain.values, summary: "" } };
+
+  test("replaces the subtitle with the summary where the row has one", () => {
+    render(<NativeDataTable columns={columns} rows={[hit, calm]} phoneRow={phoneRow} />);
+    expect(screen.getByTestId("row-p1").textContent).toBe("PortalAPI is down");
+    expect(screen.getByTestId("row-p2").textContent).toBe("ArchiveOperational");
+  });
+
+  test("puts the link card on the page only where the row names a target", async () => {
+    const navigate = mock((_target: object) => {});
+    const edit = { id: "edit", label: "Edit", onTrigger: () => {} };
+    const list = (
+      <NavProvider value={createStubNav({ navigate })}>
+        <NativeDataTable
+          columns={columns}
+          rows={[hit, calm]}
+          phoneRow={phoneRow}
+          rowActions={[edit]}
+        />
+      </NavProvider>
+    );
+    const linked = await openPage(list, "p1");
+    expect(linked.entries.map((entry) => entry.field)).not.toContain("status");
+    render(<RowDetailView detail={linked} onActionDone={() => {}} />);
+    await userEvent.setup().click(screen.getByTestId("row-detail-link"));
+    expect(navigate).toHaveBeenCalledWith({ screenId: "incident-detail", entityId: "i1" });
+    cleanup();
+    expect((await openPage(list, "p2")).link).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
+import type { NavApi } from "../app/nav.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import type { NativeToneName } from "./tone-colors.ts";
@@ -18,6 +19,21 @@ export type RowDetail = {
   readonly row: ListRowViewModel;
   readonly entries: readonly RowDetailEntry[];
   readonly actions: readonly DataTableRowAction[];
+  readonly link?: {
+    readonly title: string;
+    readonly detail: string;
+    readonly tone: NativeToneName | undefined;
+    readonly icon: string | undefined;
+    readonly open: () => void;
+  };
+  readonly related?: {
+    readonly title: string | undefined;
+    readonly content: () => ReactNode;
+    readonly add: DataTableRowAction | undefined;
+    /** The list's own navigation and opener: the page is drawn outside both. */
+    readonly nav: NavApi | undefined;
+    readonly openDetail: (detail: RowDetail) => void;
+  };
 };
 
 export type RowDetailStore = {

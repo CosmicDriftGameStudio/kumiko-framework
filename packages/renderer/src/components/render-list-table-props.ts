@@ -124,6 +124,7 @@ export function tableLayoutProps(
     | "bodyOverride"
     | "screenPadding"
     | "expandedRowIds"
+    | "expandedRowsTitle"
     | "onToggleRowExpanded"
     | "renderExpandedRow"
   > & { readonly isStandIn: boolean },
@@ -137,6 +138,7 @@ export function tableLayoutProps(
     bodyOverride,
     screenPadding,
     expandedRowIds,
+    expandedRowsTitle,
     onToggleRowExpanded,
     renderExpandedRow,
   } = p;
@@ -151,6 +153,7 @@ export function tableLayoutProps(
     ...(bodyOverride !== undefined && { bodyOverride }),
     ...(screenPadding !== undefined && { screenPadding }),
     ...(expandedRowIds !== undefined && { expandedRowIds }),
+    ...(expandedRowsTitle !== undefined && { expandedRowsTitle }),
     ...(onToggleRowExpanded !== undefined && { onToggleRowExpanded }),
     ...(renderExpandedRow !== undefined && { renderExpandedRow }),
   };

@@ -1,17 +1,31 @@
 import { type ReactNode, useContext, useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { NavOverrideProvider } from "../app/nav.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { openContactLink } from "./contact-link.ts";
+import { EmbeddedRowsContext, RelatedCardContext } from "./embedded-rows-context.ts";
 import { FileRow } from "./file-rows.tsx";
-import { RuledRows } from "./layout-helpers.tsx";
+import { HairlineRule, RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
-import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
+import {
+  ExpandedParentContext,
+  type RowDetail,
+  RowDetailContext,
+  type RowDetailEntry,
+} from "./row-detail-store.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import {
+  androidSectionHeading,
+  brandSectionHeading,
+  iosSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill } from "./tone-fill.ts";
 
@@ -63,6 +77,29 @@ export const detailStyles = createThemedStyles((colors) => {
     action: { fontSize: 17, color: colors.primary, ...font },
     actionDanger: { color: colors.destructive },
     dim: { opacity: 0.4 },
+    heading: {
+      marginHorizontal: 32,
+      marginTop: 20,
+      marginBottom: -12,
+      ...iosSectionHeading(colors),
+      ...font,
+    },
+    headingAndroid: androidSectionHeading(colors),
+    headingBrand: brandSectionHeading(colors, {
+      marginHorizontal: 20,
+      marginTop: 24,
+      marginBottom: -8,
+    }),
+    linkRow: { justifyContent: "flex-start", gap: 12, paddingVertical: 12 },
+    linkTile: {
+      width: 44,
+      height: 44,
+      borderRadius: radiusScale(colors.radius).xl + 4,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    linkBody: { flex: 1, gap: 2 },
+    linkDetail: { fontSize: 15, color: colors.mutedForeground, ...font },
   });
 });
 
@@ -114,6 +151,95 @@ function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
   );
 }
 
+function LinkCard({ link }: { readonly link: NonNullable<RowDetail["link"]> }): ReactNode {
+  const styles = useThemedStyles(detailStyles);
+  const theme = useNativeTheme();
+  return (
+    <View style={styles.group}>
+      <Pressable
+        role="link"
+        accessibilityLabel={[link.title, link.detail].filter((part) => part !== "").join(", ")}
+        testID="row-detail-link"
+        style={[styles.row, styles.linkRow]}
+        onPress={link.open}
+      >
+        {link.icon === undefined ? null : (
+          <View
+            style={[styles.linkTile, { backgroundColor: toneFill(theme, link.tone ?? "muted") }]}
+          >
+            <ControlSymbol name={link.icon} size={22} color="#ffffff" />
+          </View>
+        )}
+        <View style={styles.linkBody}>
+          <Text style={styles.label}>{link.title}</Text>
+          {link.detail === "" ? null : <Text style={styles.linkDetail}>{link.detail}</Text>}
+        </View>
+        <DisclosureChevron />
+      </Pressable>
+    </View>
+  );
+}
+
+function RelatedCard({
+  related,
+  detail,
+}: {
+  readonly related: NonNullable<RowDetail["related"]>;
+  readonly detail: RowDetail;
+}): ReactNode {
+  const styles = useThemedStyles(detailStyles);
+  const theme = useNativeTheme();
+  const t = useTranslation();
+  const reportFailure = useReportRowFailure();
+  const { add, nav } = related;
+  const disabled = add?.isDisabled?.(detail.row) === true;
+  const content = (
+    <RowDetailContext value={related.openDetail}>
+      <ExpandedParentContext value={detail.title}>
+        <EmbeddedRowsContext value>
+          <RelatedCardContext value>{related.content()}</RelatedCardContext>
+        </EmbeddedRowsContext>
+      </ExpandedParentContext>
+    </RowDetailContext>
+  );
+  return (
+    <>
+      {related.title === undefined ? null : (
+        <Text
+          style={[sectionHeadingStyle(styles.heading, styles.headingAndroid), styles.headingBrand]}
+        >
+          {related.title}
+        </Text>
+      )}
+      <View testID="row-detail-related" style={styles.group}>
+        {nav === undefined ? (
+          content
+        ) : (
+          <NavOverrideProvider value={nav}>{content}</NavOverrideProvider>
+        )}
+        {add === undefined ? null : (
+          <>
+            <HairlineRule />
+            <Pressable
+              role="button"
+              accessibilityLabel={add.label}
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              testID={`row-detail-action-${add.id}`}
+              style={[styles.row, styles.actionRow, disabled && styles.dim]}
+              // Stays on this page: the new entry belongs into the card the tap came from.
+              onPress={() => triggerWithConfirm(add, detail.row, t, reportFailure, () => {})}
+            >
+              <ControlSymbol name={add.icon ?? "plus"} size={20} color={theme.primary} />
+              <Text style={styles.action}>{add.label}</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    </>
+  );
+}
+
 export function ActionGroup({
   actions,
   detail,
@@ -160,7 +286,7 @@ export function ActionGroup({
   );
 }
 
-/** The page behind a tapped row: one line per column, then its actions, destructive ones set apart. */
+/** The page behind a tapped row: link card, sub-list card, one line per column, then its actions. */
 export function RowDetailView({
   detail,
   onActionDone,
@@ -208,13 +334,19 @@ export function RowDetailView({
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <View style={styles.group}>
-        <RuledRows>
-          {detail.entries.map((entry) => (
-            <EntryRow key={entry.field} entry={entry} />
-          ))}
-        </RuledRows>
-      </View>
+      {detail.link === undefined ? null : <LinkCard link={detail.link} />}
+      {detail.related === undefined ? null : (
+        <RelatedCard related={detail.related} detail={detail} />
+      )}
+      {detail.entries.length === 0 ? null : (
+        <View style={styles.group}>
+          <RuledRows>
+            {detail.entries.map((entry) => (
+              <EntryRow key={entry.field} entry={entry} />
+            ))}
+          </RuledRows>
+        </View>
+      )}
       <ActionGroup
         actions={rowActions.filter((action) => action.style !== "danger")}
         detail={detail}

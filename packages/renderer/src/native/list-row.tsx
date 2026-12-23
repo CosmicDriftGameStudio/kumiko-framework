@@ -2,6 +2,7 @@ import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui
 import { type ReactNode, useContext, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
+import { type NavApi, useOptionalNav } from "../app/nav.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
 import {
   EMPTY_VALUE_PLACEHOLDER,
@@ -24,13 +25,18 @@ import {
   timeText,
 } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
-import { EmbeddedRowsContext, useEmbeddedRows } from "./embedded-rows-context.ts";
+import {
+  EmbeddedRowsContext,
+  RelatedCardContext,
+  useEmbeddedRows,
+} from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
 import { RowButton, rowButtonOf, useSingleFlightRowActions } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
   ExpandedParentContext,
+  type RowDetail,
   RowDetailContext,
   type RowDetailEntry,
   RowsOpenOwnPageContext,
@@ -45,7 +51,13 @@ import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts"
 import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { isExceptionTone, isSettledTone, toneColors, toneNameOf } from "./tone-colors.ts";
+import {
+  isExceptionTone,
+  isSettledTone,
+  type NativeToneName,
+  toneColors,
+  toneNameOf,
+} from "./tone-colors.ts";
 import { toneFill } from "./tone-fill.ts";
 
 const TILE_SIZE = 44;
@@ -127,6 +139,16 @@ const rowStyles = createThemedStyles((colors) => {
     ruleAtBottom: { bottom: 0 },
     ruleAtTop: { top: 0 },
     // Takes back the button's own gap to the row text, so it lines up with the card above.
+    compact: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: ROW_INSET,
+    },
+    compactTitle: { flex: 1 },
+    compactStatus: { fontSize: 15, color: colors.mutedForeground, ...font },
+    summary: { fontSize: 15, color: colors.mutedForeground, ...font },
     expansionAction: { alignItems: "flex-start", marginLeft: -8 },
     expansion: {
       backgroundColor: colors.secondary,
@@ -480,6 +502,51 @@ function subtitleOf({
   };
 }
 
+/** A row inside a detail page's card: dot, name, status word, chevron. */
+function CompactRowContent({
+  props,
+  row,
+  locale,
+  tone,
+  opens,
+}: {
+  readonly props: DataTableProps;
+  readonly row: ListRowViewModel;
+  readonly locale: string | undefined;
+  readonly tone: NativeToneName | undefined;
+  readonly opens: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  const t = useTranslation();
+  const { title, status } = cardColumnRoles(props.columns);
+  const statusWord = status === undefined ? "" : cellText(row, status, locale, t);
+  return (
+    <View style={styles.compact}>
+      {tone === undefined ? null : (
+        <View
+          testID="row-status-dot"
+          style={[styles.statusDot, { backgroundColor: toneFill(theme, tone) }]}
+        />
+      )}
+      <Text numberOfLines={1} style={[styles.title, styles.titleRegular, styles.compactTitle]}>
+        {title === undefined ? "" : cellText(row, title, locale, t)}
+      </Text>
+      {statusWord === "" ? null : (
+        <Text
+          style={[
+            styles.compactStatus,
+            tone !== undefined && isExceptionTone(tone) && { color: toneColors(theme, tone).text },
+          ]}
+        >
+          {statusWord}
+        </Text>
+      )}
+      {opens && Platform.OS !== "android" ? <DisclosureChevron /> : null}
+    </View>
+  );
+}
+
 function RowContent({
   props,
   row,
@@ -532,6 +599,8 @@ function RowContent({
     keepsParagraphs: embeddedRows || !opens,
     text,
   });
+  const summaryField = props.phoneRow?.summaryField;
+  const summary = stringValueOf(row, summaryField).trim();
   const dimmed = look.muted ? styles.textMuted : undefined;
   const struck = look.struck ? styles.textStruck : undefined;
   // Settings and Contacts set the title regular; bold marks an exception or a column the author emphasised.
@@ -571,20 +640,37 @@ function RowContent({
           </Text>
           {time === "" ? null : <Text style={styles.time}>{time}</Text>}
         </View>
-        <RowLead
-          lead={roles.lead}
-          row={row}
-          titleText={text(roles.title)}
-          editedFields={editedFields}
-          text={text}
-          look={look}
-        />
-        <MetaLine parts={parts} struck={look.struck} muted={look.muted} />
-        {paragraphs.map((paragraph) => (
-          <Text key={paragraph.key} style={[styles.paragraph, dimmed, struck]}>
-            {paragraph.text}
+        {summary === "" ? (
+          <>
+            <RowLead
+              lead={roles.lead}
+              row={row}
+              titleText={text(roles.title)}
+              editedFields={editedFields}
+              text={text}
+              look={look}
+            />
+            <MetaLine parts={parts} struck={look.struck} muted={look.muted} />
+            {paragraphs.map((paragraph) => (
+              <Text key={paragraph.key} style={[styles.paragraph, dimmed, struck]}>
+                {paragraph.text}
+              </Text>
+            ))}
+          </>
+        ) : (
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.summary,
+              tile.tone !== undefined &&
+                isExceptionTone(tile.tone) && { color: toneColors(theme, tile.tone).text },
+              dimmed,
+              struck,
+            ]}
+          >
+            {summary}
           </Text>
-        ))}
+        )}
       </View>
       {hasChevron ? (
         <View style={styles.trailing}>
@@ -610,6 +696,25 @@ function openerActionOf(
   return [{ id: "open", label, onTrigger: opener }];
 }
 
+function detailLinkOf(
+  props: DataTableProps,
+  row: ListRowViewModel,
+  nav: NavApi | undefined,
+): RowDetail["link"] {
+  const link = props.phoneRow?.link;
+  if (link === undefined || nav === undefined) return undefined;
+  const entityId = stringValueOf(row, link.entityIdField);
+  if (entityId === "") return undefined;
+  const status = cardColumnRoles(props.columns).status;
+  return {
+    title: stringValueOf(row, link.titleField),
+    detail: stringValueOf(row, link.detailField),
+    tone: rowStatusTone(props.columns, row, status, props.rowTone),
+    icon: link.icon,
+    open: () => nav.navigate({ screenId: link.screen, entityId }),
+  };
+}
+
 function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const t = useTranslation();
   const locale = useOptionalLocale();
@@ -618,6 +723,12 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetail = useContext(RowDetailContext);
+  const nav = useOptionalNav();
+  const inCard = useContext(RelatedCardContext);
+  const opensOwnPage = useContext(RowsOpenOwnPageContext);
+  const expansion = resolveRowExpansion(props);
+  // The sub-list moves from under the row to the row's detail page, where there is one.
+  const expandsOnPage = expansion !== undefined && openDetail !== undefined && !opensOwnPage;
   const expandedParent = useContext(ExpandedParentContext);
   // Undefined outside a navigation: the row keeps its menu there.
   const openDetailPage =
@@ -628,9 +739,22 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
         opener === undefined
           ? []
           : openerActionOf(props, entryActions, opener, t("kumiko.dashboard.list.open-row"));
+      const add = expandsOnPage ? rowButtonOf(offeredActions(entryActions, row), false) : undefined;
+      const link = detailLinkOf(props, row, nav);
+      const hidden = props.phoneRow?.hidesOnPage ?? [];
       openDetail({
         title,
         row,
+        ...(link !== undefined && { link }),
+        ...(expandsOnPage && {
+          related: {
+            title: props.expandedRowsTitle,
+            content: () => expansion.renderExpandedRow(row),
+            add,
+            nav,
+            openDetail,
+          },
+        }),
         entries: [
           ...(expandedParent === undefined || expandedParent.trim() === ""
             ? []
@@ -642,15 +766,17 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
                   tone: undefined,
                 },
               ]),
-          ...detailEntriesOf(props, row, locale, t, Date.now()),
+          ...detailEntriesOf(props, row, locale, t, Date.now()).filter(
+            (entry) => !hidden.includes(entry.field),
+          ),
         ],
-        actions: [...openerActions, ...entryActions],
+        actions: [...openerActions, ...entryActions].filter((action) => action.id !== add?.id),
       });
     });
-  const opensOwnPage = useContext(RowsOpenOwnPageContext);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const ownPage = opensOwnPage ? opener : undefined;
-  const detailOpener = actions.length > 0 ? (ownPage ?? openDetailPage) : undefined;
+  const hasPage = actions.length > 0 || expandsOnPage || (inCard && opener === undefined);
+  const detailOpener = hasPage ? (ownPage ?? openDetailPage) : undefined;
   const hasHoldMenu = useSystemControls().Menu !== undefined && Platform.OS === "ios";
   const { columns } = props;
   const wantsPreview = hasHoldMenu && detailOpener !== undefined;
@@ -663,7 +789,17 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
         : undefined,
     [wantsPreview, title, columns, row, locale, t],
   );
-  return { locale, actions, preview, title, detailOpener, open: detailOpener ?? opener };
+  return {
+    locale,
+    actions,
+    preview,
+    title,
+    detailOpener,
+    open: detailOpener ?? opener,
+    expansion: expandsOnPage ? undefined : expansion,
+    expandsOnPage,
+    inCard,
+  };
 }
 
 const noop = (): void => {};
@@ -741,7 +877,9 @@ function RowBody({
 function RowRule({
   tileDrawn,
   hasCircle,
+  inCard,
 }: {
+  readonly inCard: boolean;
   readonly tileDrawn: boolean;
   readonly hasCircle: boolean;
 }): ReactNode {
@@ -759,6 +897,7 @@ function RowRule({
         // The system separator runs to the cell's edge, under the chevron.
         system && { right: 0 },
         { left: ROW_INSET + tileSpace + circleSpace },
+        inCard && { right: ROW_INSET },
       ]}
     />
   );
@@ -779,8 +918,8 @@ export function ListRow({
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
-  const { locale, actions, title, detailOpener, open, preview } = useListRowParts(props, row);
-  const expansion = resolveRowExpansion(props);
+  const { locale, actions, title, detailOpener, open, preview, expansion, expandsOnPage, inCard } =
+    useListRowParts(props, row);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   const tile = useRowTile(props, row, checked, title, locale);
@@ -795,7 +934,7 @@ export function ListRow({
   const editors = cellEditorsOf(props, row);
   const offeredButton = rowButtonOf(actions, selecting);
   // An expandable row already gives up width for its toggle, so its button waits below the opened content.
-  const button = expansion === undefined ? offeredButton : undefined;
+  const button = expansion === undefined && !expandsOnPage ? offeredButton : undefined;
   const android = Platform.OS === "android";
   // Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
   const showsRowMenu = android ? !selecting : detailOpener === undefined;
@@ -835,17 +974,27 @@ export function ListRow({
             actions={detailOpener === undefined ? [] : actions}
             preview={preview}
           >
-            <RowContent
-              props={props}
-              row={row}
-              locale={locale}
-              opens={open !== undefined}
-              selecting={selecting}
-              tile={tile}
-              look={look}
-              editedFields={new Set(editors.map((entry) => entry.field))}
-              hasButton={button !== undefined}
-            />
+            {inCard ? (
+              <CompactRowContent
+                props={props}
+                row={row}
+                locale={locale}
+                tone={tile.tone}
+                opens={open !== undefined && !selecting}
+              />
+            ) : (
+              <RowContent
+                props={props}
+                row={row}
+                locale={locale}
+                opens={open !== undefined}
+                selecting={selecting}
+                tile={tile}
+                look={look}
+                editedFields={new Set(editors.map((entry) => entry.field))}
+                hasButton={button !== undefined}
+              />
+            )}
           </RowBody>
           <RowCellEditors editors={editors} locked={selecting} rowTestId={rowTestId} />
           {button !== undefined && (
@@ -859,7 +1008,9 @@ export function ListRow({
           {actions.length > 0 && showsRowMenu && (
             <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
           )}
-          {ruled && <RowRule tileDrawn={tile.drawn} hasCircle={hasCircle} />}
+          {ruled && (
+            <RowRule tileDrawn={tile.drawn && !inCard} hasCircle={hasCircle} inCard={inCard} />
+          )}
         </View>
       </RowSwipe>
       {expansion !== undefined && expanded && (

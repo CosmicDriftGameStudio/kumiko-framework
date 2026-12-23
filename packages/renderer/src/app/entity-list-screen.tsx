@@ -224,13 +224,18 @@ function expandableRowPropsFor({
   renderExpandedRow,
 }: {
   readonly trashActive: boolean;
-  readonly expandableSection: unknown;
+  readonly expandableSection: { readonly title: string } | undefined;
   readonly expandedRowIds: RenderListProps["expandedRowIds"];
   readonly onToggleRowExpanded: RenderListProps["onToggleRowExpanded"];
   readonly renderExpandedRow: RenderListProps["renderExpandedRow"];
 }): RenderListProps {
   if (trashActive || expandableSection === undefined) return {};
-  return { expandedRowIds, onToggleRowExpanded, renderExpandedRow };
+  return {
+    expandedRowIds,
+    expandedRowsTitle: expandableSection.title,
+    onToggleRowExpanded,
+    renderExpandedRow,
+  };
 }
 
 function buildNavigateRowAction(

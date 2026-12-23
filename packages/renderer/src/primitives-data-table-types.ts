@@ -1,4 +1,4 @@
-import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ListPhoneRow, SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import type { DataTableBulk } from "./data-table-bulk-types.ts";
 import type {
@@ -167,6 +167,9 @@ export type DataTableProps = {
   /** Ids of the rows whose expansion area is currently open (controlled by
    *  the host; several rows can be open at once). Only meaningful together
    *  with `renderExpandedRow` + `onToggleRowExpanded`. */
+  /** Heading above the sub-list where it stands on the row's detail page. */
+  readonly expandedRowsTitle?: string;
+  readonly phoneRow?: ListPhoneRow;
   readonly expandedRowIds?: ReadonlySet<string>;
   /** User toggled a row's expand control. With `renderExpandedRow` this makes
    *  every row expandable: the renderer adds a toggle (button with

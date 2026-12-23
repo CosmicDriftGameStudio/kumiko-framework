@@ -182,6 +182,7 @@ export type {
   ListEmptyStateSpec,
   ListFacetSpec,
   ListNotice,
+  ListPhoneRow,
   ListRowAction,
   ListRowDecoration,
   ListSortOption,

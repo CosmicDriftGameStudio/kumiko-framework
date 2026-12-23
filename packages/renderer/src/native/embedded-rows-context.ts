@@ -6,3 +6,6 @@ export const EmbeddedRowsContext = createContext(false);
 export function useEmbeddedRows(): boolean {
   return useContext(EmbeddedRowsContext);
 }
+
+/** Set around a list that sits inside the card of a detail page: no own card, no list title, compact rows. */
+export const RelatedCardContext = createContext(false);

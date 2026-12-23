@@ -7,6 +7,7 @@ import type { ActionFormRedirect, ActionFormSuccessFact } from "./screen-action-
 import type { DashboardChartSpec, ScreenVisibility } from "./screen-dashboard.ts";
 import type {
   ListColumnSpec,
+  ListPhoneRow,
   ListRowAction,
   ListSortSpec,
   RelatedListToolbarAction,
@@ -594,6 +595,7 @@ export type EditRelatedListSection = EditSectionPresentation & {
    *  writeHandler action re-runs this section's own query, same as a
    *  projectionList row action re-running its list query. */
   readonly rowActions?: readonly ListRowAction[];
+  readonly phoneRow?: ListPhoneRow;
   /** Layout of the row-action column — see `RowActionMode`. */
   readonly rowActionMode?: RowActionMode;
   /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */

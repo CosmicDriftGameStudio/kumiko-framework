@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import type { CardProps } from "../primitives.tsx";
+import { RelatedCardContext } from "./embedded-rows-context.ts";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -173,9 +174,12 @@ function hasDefaultHeaderContent(slots: CardSlots, showTitle: boolean): boolean 
 export function NativeCard({ slots, options, children, testId }: CardProps): ReactNode {
   const styles = useThemedStyles(cardStyles);
   const wide = useIsWideLayout();
+  // The detail page draws the heading of its related card itself.
+  const inRelatedCard = useContext(RelatedCardContext);
   const framed = options?.screenBody === true ? false : (options?.framed ?? true);
   const slotted = slots ?? {};
-  const showTitle = slotted.title !== undefined && (options?.titleOnNarrow !== false || wide);
+  const showTitle =
+    !inRelatedCard && slotted.title !== undefined && (options?.titleOnNarrow !== false || wide);
   const header =
     slotted.header ??
     (hasDefaultHeaderContent(slotted, showTitle) ? (
