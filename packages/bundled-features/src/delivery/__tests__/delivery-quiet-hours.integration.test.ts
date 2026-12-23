@@ -2,19 +2,19 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
 import { userTable } from "../../user/schema/user.ts";
 import { DeliveryHandlers, DeliveryQueries } from "../constants.ts";
 import {
   type FeedbackHarness,
   NOTICE,
-  notifyMember,
   SECURITY,
   sentMails,
   setupFeedbackHarness,
 } from "./address-feedback-harness.ts";
+import { outcomeOfAttempt } from "./delivery-stage.ts";
 
 const ALARM = "fb:notify:outage";
 // 06:30 and 22:30 in Tokyo, far enough ahead that no token of this run is expired.
@@ -22,150 +22,132 @@ const HALF_AN_HOUR_BEFORE_END = new Date("2027-01-09T21:30:00Z");
 const END = new Date("2027-01-09T22:00:00Z");
 const EARLY_IN_THE_NIGHT = new Date("2027-01-09T13:30:00Z");
 const RECHECK_MS = 10 * 60 * 1000;
+const afterEarly = (milliseconds: number) => new Date(EARLY_IN_THE_NIGHT.getTime() + milliseconds);
 
 let harness: FeedbackHarness;
-let counter = 0;
-
 beforeAll(async () => {
   harness = await setupFeedbackHarness();
 });
-afterAll(async () => {
-  await harness.stack.cleanup();
-});
+afterAll(() => harness.stack.cleanup());
 afterEach(() => setSystemTime());
 
-async function scenario() {
-  counter += 1;
-  const tenant = testTenantId(870 + counter);
-  const userId = await harness.newMember(tenant, `quiet-${counter}@example.com`);
-  const user = createTestUser({ id: userId, tenantId: tenant, roles: ["Member"] });
-  const [row] = await selectMany<{ version: number }>(harness.stack.db, userTable, { id: userId });
-  await harness.stack.http.writeOk(
-    "user:write:user:update",
-    { id: userId, version: row?.version, changes: { timezone: "Asia/Tokyo" } },
-    user,
-  );
-  sentMails.length = 0;
-  harness.delays.length = 0;
-  return { tenant, userId, user };
-}
-
-const setQuietHours = (user: ReturnType<typeof createTestUser>, body: Record<string, unknown>) =>
-  harness.stack.http.writeOk(DeliveryHandlers.setQuietHours, body, user);
-
 const night = { enabled: true, from: "22:00", to: "07:00" };
-
-const settingsOf = (user: ReturnType<typeof createTestUser>) =>
+const setQuietHours = (user: SessionUser, body: Record<string, unknown> = night) =>
+  harness.stack.http.writeOk(DeliveryHandlers.setQuietHours, body, user);
+const settingsOf = (user: SessionUser) =>
   harness.stack.http.queryOk<NotificationSettingsResult>(
     DeliveryQueries.notificationSettings,
     {},
     user,
   );
 
-const attempt = async (tenant: ReturnType<typeof testTenantId>, type: string) =>
-  (await harness.attemptsOf(type, tenant))[0];
+/** A member who lives in Tokyo. */
+async function memberInTokyo(): Promise<SessionUser> {
+  const member = userOfNewTenant(["Member"]);
+  const id = await harness.newMember(member.tenantId, `quiet-${member.id}@example.com`);
+  const user = { ...member, id };
+  const [row] = await selectMany<{ version: number }>(harness.stack.db, userTable, { id });
+  await harness.stack.http.writeOk(
+    "user:write:user:update",
+    { id, version: row?.version, changes: { timezone: "Asia/Tokyo" } },
+    user,
+  );
+  harness.delays.length = 0;
+  sentMails.length = 0;
+  return user;
+}
+
+const notify = (
+  { id: to, tenantId }: SessionUser,
+  type: string,
+  priority?: "critical",
+): Promise<unknown> =>
+  harness.service.notify(
+    type,
+    { to, data: { title: "T", body: "B" }, ...(priority && { priority }) },
+    createSystemUser(tenantId),
+    tenantId,
+  );
+
+/** Runs the waiting mail jobs at `at`; answers with what became of the person's mails so far. */
+async function sendAt({ id, tenantId }: SessionUser, at: Date, type = NOTICE) {
+  setSystemTime(at);
+  await harness.runSendJobs(tenantId);
+  return {
+    // Another address would show by itself: the mail went to the wrong person.
+    mails: sentMails.map(({ address }) => (address === `${id}@probe.test` ? "theirs" : address)),
+    waits: [...harness.delays],
+    log: (await harness.attemptsOf(type, tenantId)).map(outcomeOfAttempt),
+  };
+}
+const HELD_BACK = { mails: [] as string[], waits: [RECHECK_MS], log: ["queued:quiet_hours"] };
+const AT_ONCE = { mails: ["theirs"], waits: [], log: ["sent"] };
+const SENT_LATER = { ...AT_ONCE, waits: [RECHECK_MS] };
 
 describe("quiet hours", () => {
   test("a notice waits, shows why, and goes out when the window ends", async () => {
-    const { tenant, userId, user } = await scenario();
-    await setQuietHours(user, night);
-
+    const user = await memberInTokyo();
+    await setQuietHours(user);
     setSystemTime(HALF_AN_HOUR_BEFORE_END);
-    await notifyMember(harness, tenant, NOTICE, userId);
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(0);
-    expect(harness.delays).toEqual([RECHECK_MS]);
-    expect(await attempt(tenant, NOTICE)).toMatchObject({ status: "queued", error: "quiet_hours" });
-
-    setSystemTime(END);
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(1);
-    expect(await attempt(tenant, NOTICE)).toMatchObject({ status: "sent", error: null });
+    await notify(user, NOTICE);
+    expect(await sendAt(user, HALF_AN_HOUR_BEFORE_END)).toEqual(HELD_BACK);
+    expect(await sendAt(user, END)).toEqual(SENT_LATER);
   });
 
-  test("an alarm and a security mail go out at once", async () => {
-    const { tenant, userId, user } = await scenario();
-    await setQuietHours(user, night);
-
+  test.each([
+    ["an alarm", ALARM, undefined],
+    ["a security mail", SECURITY, undefined],
+    ["a notice sent with critical priority", NOTICE, "critical" as const],
+  ])("%s goes out at once", async (_name, type, priority) => {
+    const user = await memberInTokyo();
+    await setQuietHours(user);
     setSystemTime(EARLY_IN_THE_NIGHT);
-    await notifyMember(harness, tenant, ALARM, userId);
-    await notifyMember(harness, tenant, SECURITY, userId);
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(2);
-    expect(harness.delays).toEqual([]);
+    await notify(user, type, priority);
+    expect(await sendAt(user, EARLY_IN_THE_NIGHT, type)).toEqual(AT_ONCE);
   });
 
   test("a waiting notice goes out at the next check after the window is switched off", async () => {
-    const { tenant, userId, user } = await scenario();
-    await setQuietHours(user, night);
-
+    const user = await memberInTokyo();
+    await setQuietHours(user);
     setSystemTime(EARLY_IN_THE_NIGHT);
-    await notifyMember(harness, tenant, NOTICE, userId);
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(0);
-
+    await notify(user, NOTICE);
+    expect(await sendAt(user, EARLY_IN_THE_NIGHT)).toEqual(HELD_BACK);
     await setQuietHours(user, { enabled: false });
-    setSystemTime(new Date(EARLY_IN_THE_NIGHT.getTime() + RECHECK_MS));
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(1);
-  });
-
-  test("a notice sent with critical priority does not wait", async () => {
-    const { tenant, userId, user } = await scenario();
-    await setQuietHours(user, night);
-
-    setSystemTime(EARLY_IN_THE_NIGHT);
-    await harness.service.notify(
-      NOTICE,
-      { to: userId, data: { title: "T", body: "B" }, priority: "critical" },
-      createSystemUser(tenant),
-      tenant,
-    );
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(1);
-    expect(harness.delays).toEqual([]);
+    expect(await sendAt(user, afterEarly(RECHECK_MS))).toEqual(SENT_LATER);
   });
 
   test("a notice whose lifetime ends inside the window is dropped", async () => {
-    const { tenant, userId, user } = await scenario();
-    await setQuietHours(user, night);
-
+    const user = await memberInTokyo();
+    await setQuietHours(user);
     setSystemTime(EARLY_IN_THE_NIGHT);
-    await notifyMember(harness, tenant, NOTICE, userId);
-    await harness.runSendJobs(tenant);
-    expect(harness.delays).toEqual([RECHECK_MS]);
-
-    setSystemTime(new Date(EARLY_IN_THE_NIGHT.getTime() + 61 * 60 * 1000));
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(0);
-    expect(await attempt(tenant, NOTICE)).toMatchObject({ status: "skipped", error: "expired" });
+    await notify(user, NOTICE);
+    expect(await sendAt(user, EARLY_IN_THE_NIGHT)).toEqual(HELD_BACK);
+    const expired = { ...HELD_BACK, log: ["skipped:expired"] };
+    expect(await sendAt(user, afterEarly(61 * 60 * 1000))).toEqual(expired);
   });
 
   test("without quiet hours, also after switching them off again, nothing waits", async () => {
-    const { tenant, userId, user } = await scenario();
+    const user = await memberInTokyo();
     expect(await settingsOf(user)).toMatchObject({
       quietHours: null,
       quietHoursTimeZone: "Asia/Tokyo",
     });
-    await setQuietHours(user, night);
+    await setQuietHours(user);
     await setQuietHours(user, { ...night, from: "23:00" });
     expect((await settingsOf(user)).quietHours).toEqual({ from: "23:00", to: "07:00" });
     await setQuietHours(user, { enabled: false });
     expect((await settingsOf(user)).quietHours).toBeNull();
-
     setSystemTime(EARLY_IN_THE_NIGHT);
-    await notifyMember(harness, tenant, NOTICE, userId);
-    await harness.runSendJobs(tenant);
-    expect(sentMails).toHaveLength(1);
-    expect(harness.delays).toEqual([]);
+    await notify(user, NOTICE);
+    expect(await sendAt(user, EARLY_IN_THE_NIGHT)).toEqual(AT_ONCE);
   });
 
   test("each person sets and reads only their own window", async () => {
-    const first = await scenario();
-    const second = await scenario();
-    await setQuietHours(first.user, { ...night, userId: second.userId });
-    expect((await settingsOf(first.user)).quietHours).toEqual({ from: "22:00", to: "07:00" });
-    expect((await settingsOf(second.user)).quietHours).toBeNull();
+    const first = await memberInTokyo();
+    const second = await memberInTokyo();
+    await setQuietHours(first, { ...night, userId: second.id });
+    expect((await settingsOf(first)).quietHours).toEqual({ from: "22:00", to: "07:00" });
+    expect((await settingsOf(second)).quietHours).toBeNull();
   });
 
   test.each([
@@ -173,8 +155,8 @@ describe("quiet hours", () => {
     { enabled: true, from: "24:00", to: "07:00" },
     { enabled: true, from: "22:00" },
   ])("refuses %p", async (body) => {
-    const { user } = await scenario();
-    const res = await harness.stack.http.write(DeliveryHandlers.setQuietHours, body, user);
-    expect(res.status).toBe(400);
+    const user = userOfNewTenant(["Member"]);
+    const response = await harness.stack.http.write(DeliveryHandlers.setQuietHours, body, user);
+    expect(response.status).toBe(400);
   });
 });
