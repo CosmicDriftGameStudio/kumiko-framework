@@ -1,5 +1,5 @@
 import { defineWriteHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { templateBundleSchema } from "../template-bundle.ts";
 import { refuseReservedLayoutSlug } from "../template-edit-policy.ts";
@@ -19,16 +19,10 @@ export const importBundleSystemWrite = defineWriteHandler({
     if (reserved !== null) return reserved;
     // Must run before any upload.
     if (Object.keys(bundle.resources).length > 0 && event.user.tenantId !== SYSTEM_TENANT_ID) {
-      return writeFailure(
-        new ValidationError({
-          fields: [
-            {
-              path: "bundle.resources",
-              code: "system_resources_need_system_tenant",
-              i18nKey: "templateResolver.errors.template.systemResourcesNeedSystemTenant",
-            },
-          ],
-        }),
+      return failField(
+        "bundle.resources",
+        "system_resources_need_system_tenant",
+        "templateResolver.errors.template.systemResourcesNeedSystemTenant",
       );
     }
     return prepareTemplateBundleBeforeTransaction({

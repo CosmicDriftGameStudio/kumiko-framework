@@ -12,7 +12,7 @@ import {
   type TenantId,
   withResponseData,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { REVOKE_ALL_SESSIONS_QN } from "../../shared/index.ts";
@@ -81,17 +81,7 @@ export const updateMemberRolesWrite = defineWriteHandler({
       event.user.tenantId,
     );
     if (!targetTenantId) {
-      return writeFailure(
-        new ValidationError({
-          fields: [
-            {
-              path: "tenantId",
-              code: "required",
-              i18nKey: "errors.validation.required",
-            },
-          ],
-        }),
-      );
+      return failField("tenantId", "required", "errors.validation.required");
     }
     const db = isSystem
       ? systemDb.acknowledgeCrossTenant("SystemAdmin manages memberships across tenants")

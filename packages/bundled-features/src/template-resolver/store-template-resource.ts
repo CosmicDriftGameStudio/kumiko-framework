@@ -145,11 +145,10 @@ async function normalizeUpload(
 > {
   if (bytes.length > maxBytes) {
     return {
-      failure: writeFailure(
-        new UnprocessableError(TemplateResolverErrors.resourceTooLarge, {
-          i18nKey: "templateResolver.errors.resource.tooLarge",
-          details: { maxBytes, size: bytes.length },
-        }),
+      failure: unprocessable(
+        TemplateResolverErrors.resourceTooLarge,
+        "templateResolver.errors.resource.tooLarge",
+        { maxBytes, size: bytes.length },
       ),
     };
   }

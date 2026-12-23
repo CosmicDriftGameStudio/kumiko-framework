@@ -9,8 +9,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   ConflictError,
+  failField,
   NotFoundError,
-  ValidationError,
   VERSION_CONFLICT_CODE,
   type WriteFailure,
   writeFailure,
@@ -100,33 +100,15 @@ export function createImportDocumentHandler(args: ImportArgs) {
     handler: async (event, ctx) => {
       const payload = event.payload;
       if (!categories.includes(payload.category)) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "category",
-                code: "unknown_category",
-                i18nKey: "documents.errors.unknown-category",
-                params: { category: payload.category },
-              },
-            ],
-          }),
-        );
+        return failField("category", "unknown_category", "documents.errors.unknown-category", {
+          category: payload.category,
+        });
       }
       const badTarget = payload.links.find((link) => !linkTargets.includes(link.entityType));
       if (badTarget !== undefined) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "links",
-                code: "unknown_link_target",
-                i18nKey: "documents.errors.unknown-link-target",
-                params: { entityType: badTarget.entityType },
-              },
-            ],
-          }),
-        );
+        return failField("links", "unknown_link_target", "documents.errors.unknown-link-target", {
+          entityType: badTarget.entityType,
+        });
       }
       if (!(await fileRefExists(ctx.registry, payload.fileRefId, event.user, ctx.db))) {
         return writeFailure(new NotFoundError(FILE_REF_ENTITY_NAME, payload.fileRefId));

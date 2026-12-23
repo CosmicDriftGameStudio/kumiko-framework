@@ -1,7 +1,6 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { hashPassword } from "../../shared/index.ts";
+import { hashPassword, unprocessable } from "../../shared/index.ts";
 import { invalidResetToken } from "../errors.ts";
 import { passwordSchema } from "../password-policy.ts";
 import { verifyResetToken } from "../reset-token.ts";
@@ -36,11 +35,7 @@ export function createResetPasswordHandler(opts: ResetPasswordOptions) {
     agent: { expose: false },
     handler: async (event, ctx) => {
       if (!opts.hmacSecret) {
-        return writeFailure(
-          new UnprocessableError(AuthErrors.resetNotConfigured, {
-            i18nKey: "auth.errors.resetNotConfigured",
-          }),
-        );
+        return unprocessable(AuthErrors.resetNotConfigured, "auth.errors.resetNotConfigured");
       }
 
       // All verify failures (malformed / bad_signature / expired) fold into

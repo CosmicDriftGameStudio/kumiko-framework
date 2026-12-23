@@ -22,9 +22,9 @@ import {
   defineWriteHandler,
   type HandlerContext,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
+import { unprocessable } from "../shared/index.ts";
 import { enforceConnectTargetLimit } from "./connect-target-rate-limit.ts";
 import { IMAP_CONNECT_ERRORS, IMAP_PROVIDER_KEY, SMTP_CONNECT_ERRORS } from "./constants.ts";
 import {
@@ -129,15 +129,13 @@ export async function checkMailboxLogin(
   } catch (err) {
     const { reason, i18nKey } = IMAP_CONNECT_ERRORS[imapConnectFailureOf(err)];
     log.warn("imap connect check failed", { reason });
-    return writeFailure(new UnprocessableError(reason, { i18nKey }));
+    return unprocessable(reason, i18nKey);
   }
   const smtpFailure = await checkSmtpLogin(doc);
   if (smtpFailure) {
     const { reason, i18nKey } = SMTP_CONNECT_ERRORS[smtpFailure];
     log.warn("smtp connect check failed", { reason });
-    return writeFailure(
-      new UnprocessableError(reason, { i18nKey, i18nParams: { port: doc.smtpPort } }),
-    );
+    return unprocessable(reason, i18nKey, undefined, { port: doc.smtpPort });
   }
   return { isSuccess: true, data: null };
 }

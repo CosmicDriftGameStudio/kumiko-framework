@@ -8,7 +8,7 @@
 // then scrubbed from the URL. Apps that need different behavior can pass a
 // server-injected token through the `token` prop; the URL is then left intact.
 
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useSubmit, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { resetPassword } from "./auth-client.ts";
 import { passwordPairIssue } from "./auth-form-logic.ts";
@@ -35,9 +35,8 @@ export function ResetPasswordScreen({
   const token = useUrlToken(tokenProp);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, error, setError, submit } = useSubmit(t("auth.errors.unknownError"));
   const [afterResetHref, setAfterResetHref] = useState(loginHref);
 
   const doSubmit = async (): Promise<void> => {
@@ -51,26 +50,20 @@ export function ResetPasswordScreen({
       setError(t("auth.resetPassword.mismatch"));
       return;
     }
-    setSubmitting(true);
-    const res = await resetPassword(token, newPassword);
-    setSubmitting(false);
-    if (res.ok) {
+    await submit(async () => {
+      const res = await resetPassword(token, newPassword);
+      if (!res.ok) {
+        if (res.error.reason === "invalid_reset_token") return t("auth.errors.invalidResetToken");
+        if (res.error.reason === "rate_limited") return t("auth.errors.rateLimited");
+        return t("auth.errors.unknownError");
+      }
       const returnTo = readReturnToFromWindow();
       if (returnTo !== null) {
         setAfterResetHref(buildLoginRedirectUrl(loginHref, returnTo, window.location.origin));
       }
       setDone(true);
-      return;
-    }
-    if (res.error.reason === "invalid_reset_token") {
-      setError(t("auth.errors.invalidResetToken"));
-      return;
-    }
-    if (res.error.reason === "rate_limited") {
-      setError(t("auth.errors.rateLimited"));
-      return;
-    }
-    setError(t("auth.errors.unknownError"));
+      return null;
+    });
   };
 
   const onSubmit = (e?: FormEvent): void => {

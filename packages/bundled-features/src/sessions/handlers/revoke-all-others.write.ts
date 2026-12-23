@@ -1,9 +1,9 @@
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { SessionErrors, USER_SESSION_SOURCE } from "../constants.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import {
@@ -31,12 +31,9 @@ export const revokeAllOthersWrite = defineWriteHandler({
   handler: async (event, ctx) => {
     const keepSid = event.user.sid;
     if (!keepSid) {
-      return writeFailure(
-        new UnprocessableError(SessionErrors.sessionRequired, {
-          i18nKey: "sessions.errors.sessionRequired",
-          details: { userId: event.user.id },
-        }),
-      );
+      return unprocessable(SessionErrors.sessionRequired, "sessions.errors.sessionRequired", {
+        userId: event.user.id,
+      });
     }
 
     const updated = await updateMany<{ id: string }>(

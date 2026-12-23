@@ -21,12 +21,9 @@ import {
   encryptPiiFieldValues,
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { defineWriteHandler, type WriteResult } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  failUnprocessable,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import {
   InboundMailAccountStatuses,
   InboundMailAuthMethods,
@@ -135,7 +132,7 @@ export function createConnectAccountHandler({ adminRoles }: InboundMailRoles) {
             conflict === "address_disconnected"
               ? InboundMailConnectErrors.addressDisconnected
               : InboundMailConnectErrors.addressAlreadyConnected;
-          return writeFailure(new UnprocessableError(reason, { i18nKey }));
+          return unprocessable(reason, i18nKey);
         }
       }
 

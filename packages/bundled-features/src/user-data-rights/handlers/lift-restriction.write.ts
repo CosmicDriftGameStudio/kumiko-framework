@@ -1,6 +1,7 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
 import { denyIfTargetBeyondAdminReach } from "../lib/deny-if-target-beyond-admin-reach.ts";
 import { updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
@@ -62,12 +63,9 @@ export const liftRestrictionWrite = defineWriteHandler({
 
     const currentStatus = userRow["status"];
     if (currentStatus !== USER_STATUS.Restricted) {
-      return writeFailure(
-        new UnprocessableError("not_restricted", {
-          i18nKey: "userDataRights.members.errors.notRestricted",
-          details: { currentStatus },
-        }),
-      );
+      return unprocessable("not_restricted", "userDataRights.members.errors.notRestricted", {
+        currentStatus,
+      });
     }
 
     await updateUserLifecycle(ctx.db.unsafeRawAllTenants(), targetUserId, {

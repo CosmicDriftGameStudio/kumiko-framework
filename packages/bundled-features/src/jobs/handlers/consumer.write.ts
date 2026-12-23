@@ -1,5 +1,4 @@
 import { defineWriteHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
   type ConsumerRecoveryState,
   ConsumerStatuses,
@@ -10,6 +9,7 @@ import {
   skipPoisonEvent,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import type { CONSUMER_STATE_ACTIONS } from "../events.ts";
 import {
   CONSUMER_STATE_CHANGED_EVENT_NAME,
@@ -20,10 +20,6 @@ import {
 const consumerTargetSchema = z.object({ name: z.string().min(1), instanceId: z.string().min(1) });
 
 const CONSUMER_STATE_REASON = "event consumer state is global dispatcher state, not tenant data";
-
-function rejected(code: string, i18nKey: string) {
-  return writeFailure(new UnprocessableError(code, { i18nKey }));
-}
 
 type ConsumerTransition = (
   db: Parameters<typeof restartConsumer>[0],
@@ -54,8 +50,8 @@ function defineConsumerWrite(
       } catch (e) {
         if (e instanceof ConsumerTransitionError) {
           return e.rejection === "unknown-consumer"
-            ? rejected(JobErrors.consumerUnknown, "jobs.errors.consumerUnknown")
-            : rejected(JobErrors.consumerWrongStatus, "jobs.errors.consumerWrongStatus");
+            ? unprocessable(JobErrors.consumerUnknown, "jobs.errors.consumerUnknown")
+            : unprocessable(JobErrors.consumerWrongStatus, "jobs.errors.consumerWrongStatus");
         }
         ctx.obs.log?.error(
           `jobs:write:${name} failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -64,10 +60,13 @@ function defineConsumerWrite(
             instanceId: event.payload.instanceId,
           },
         );
-        return rejected(JobErrors.consumerTransitionFailed, "jobs.errors.consumerTransitionFailed");
+        return unprocessable(
+          JobErrors.consumerTransitionFailed,
+          "jobs.errors.consumerTransitionFailed",
+        );
       }
       if (next.skippedEventId === null) {
-        return rejected(JobErrors.consumerNothingToSkip, "jobs.errors.consumerNothingToSkip");
+        return unprocessable(JobErrors.consumerNothingToSkip, "jobs.errors.consumerNothingToSkip");
       }
       const skippedEventId = next.skippedEventId?.toString() ?? null;
       // unsafeAppend: bundled-features cannot see an app's event map; the schema is checked via

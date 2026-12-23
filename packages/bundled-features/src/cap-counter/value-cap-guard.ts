@@ -3,11 +3,8 @@
 
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { unprocessable } from "../shared/index.ts";
 import { readPayloadField } from "./payload-field.ts";
 import type { CapGuardContext, CapLimitContext } from "./stock-cap-guard.ts";
 
@@ -48,12 +45,7 @@ export function createValueCapGuard<TCaps>(
     const min = spec.min?.(caps);
     const max = spec.max?.(caps);
     if (!isOutOfBounds(value, min, max)) return null;
-    return writeFailure(
-      new UnprocessableError(spec.code, {
-        i18nKey: spec.i18nKey,
-        details: { field: spec.field, value, min, max },
-      }),
-    );
+    return unprocessable(spec.code, spec.i18nKey, { field: spec.field, value, min, max });
   }
 
   function withValueCap(handler: WriteHandlerDef, spec: ValueCapSpec<TCaps>): WriteHandlerDef {

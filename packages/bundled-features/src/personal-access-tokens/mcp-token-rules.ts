@@ -1,10 +1,6 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { isMcpEnabledFor } from "../audit/index.ts";
 import { unprocessable } from "../shared/index.ts";
 import { isExpiredAt } from "./expiry.ts";
@@ -59,22 +55,20 @@ export async function mcpTokenCapFailure(
   await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, owner.id);
   const { isFull, maxTokens } = await mcpTokenSlots(ctx, owner);
   if (!isFull) return null;
-  return writeFailure(
-    new UnprocessableError(PatErrors.mcpTokenLimitReached, {
-      i18nKey: "pat.errors.mcpTokenLimitReached",
-      i18nParams: { maxTokens },
-      details: { maxTokens },
-    }),
+  return unprocessable(
+    PatErrors.mcpTokenLimitReached,
+    "pat.errors.mcpTokenLimitReached",
+    { maxTokens },
+    { maxTokens },
   );
 }
 
 function mcpLifetimeTooLong(maxDays: number): WriteFailure {
-  return writeFailure(
-    new UnprocessableError(PatErrors.mcpLifetimeTooLong, {
-      i18nKey: "pat.errors.mcpLifetimeTooLong",
-      i18nParams: { maxDays },
-      details: { maxDays },
-    }),
+  return unprocessable(
+    PatErrors.mcpLifetimeTooLong,
+    "pat.errors.mcpLifetimeTooLong",
+    { maxDays },
+    { maxDays },
   );
 }
 

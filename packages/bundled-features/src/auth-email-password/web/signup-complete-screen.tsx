@@ -16,7 +16,7 @@
 // per-app fallback. Default pattern is "/" — apps with multi-tenant routing
 // pass `(data) => "/" + data.tenantKey + "/"`.
 
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useSubmit, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { confirmSignup, type SignupConfirmSuccess } from "./auth-client.ts";
 import { passwordPairIssue, resolvePostAuthHref } from "./auth-form-logic.ts";
@@ -66,8 +66,7 @@ function SignupCompleteBody({
   const token = useUrlToken(tokenProp);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, error, setError, submit } = useSubmit(t("auth.errors.unknownError"));
   const [continueHref, setContinueHref] = useState<string | null>(null);
   const [mfaPending, setMfaPending] = useState(false);
 
@@ -94,10 +93,13 @@ function SignupCompleteBody({
         return;
       }
     }
-    setSubmitting(true);
-    const res = await confirmSignup(token, passwordless ? undefined : password);
-    setSubmitting(false);
-    if (res.ok) {
+    await submit(async () => {
+      const res = await confirmSignup(token, passwordless ? undefined : password);
+      if (!res.ok) {
+        if (res.error.reason === "invalid_signup_token") return t("auth.errors.invalidSignupToken");
+        if (res.error.reason === "rate_limited") return t("auth.errors.rateLimited");
+        return t("auth.errors.unknownError");
+      }
       // The page the signup started from beats the server's landing path.
       const returnTo = readReturnToFromWindow();
       if (res.data.kind === "mfa-pending") {
@@ -108,12 +110,12 @@ function SignupCompleteBody({
             ? loginHref
             : buildLoginRedirectUrl(loginHref, next, window.location.origin),
         );
-        return;
+        return null;
       }
       // A claimed handover keeps its app-defined target.
       if (returnTo !== null && res.data.handover === undefined) {
         finish(returnTo);
-        return;
+        return null;
       }
       // Cookies are already set (auto-login). Show a confirmation with an
       // explicit continue button instead of navigating away silently —
@@ -125,17 +127,8 @@ function SignupCompleteBody({
           ...(res.data.handover !== undefined && { handover: res.data.handover }),
         }),
       );
-      return;
-    }
-    if (res.error.reason === "invalid_signup_token") {
-      setError(t("auth.errors.invalidSignupToken"));
-      return;
-    }
-    if (res.error.reason === "rate_limited") {
-      setError(t("auth.errors.rateLimited"));
-      return;
-    }
-    setError(t("auth.errors.unknownError"));
+      return null;
+    });
   };
 
   const onSubmit = (e?: FormEvent): void => {

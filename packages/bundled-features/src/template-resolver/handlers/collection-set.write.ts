@@ -4,7 +4,7 @@ import {
   defineWriteHandler,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { requireForTenant } from "../../shared/index.ts";
 import { systemTemplateExists } from "../api.ts";
@@ -16,33 +16,15 @@ import { folderSchema, localeSchema, slugSchema } from "./shared.ts";
 import { refuseCodeManagedTextBlock } from "./template-gates.ts";
 
 function kindNotAllowedFailure(kind: string) {
-  return writeFailure(
-    new ValidationError({
-      fields: [
-        {
-          path: "",
-          code: "kind_not_allowed",
-          i18nKey: "templateResolver.errors.collection.kindNotAllowed",
-          params: { detail: kind },
-        },
-      ],
-    }),
-  );
+  return failField("", "kind_not_allowed", "templateResolver.errors.collection.kindNotAllowed", {
+    detail: kind,
+  });
 }
 
 function slugExistsFailure(slug: string) {
-  return writeFailure(
-    new ValidationError({
-      fields: [
-        {
-          path: "slug",
-          code: "slug_exists",
-          i18nKey: "templateResolver.errors.collection.slugExists",
-          params: { detail: slug },
-        },
-      ],
-    }),
-  );
+  return failField("slug", "slug_exists", "templateResolver.errors.collection.slugExists", {
+    detail: slug,
+  });
 }
 
 // The collection's access must not open a system template that the app did not unlock.

@@ -5,6 +5,7 @@ import * as z from "zod";
 import {
   redeemRowBoundGrant,
   SIGNUP_HANDOVER_BENIGN_CLAIM_REJECTION_CODE,
+  unprocessable,
 } from "../../shared/index.ts";
 import {
   TENANT_HANDOVER_CLAIM_AGGREGATE_TYPE,
@@ -23,12 +24,9 @@ export type ClaimTenantHandoverOptions = {
 // (the app's own domain vocabulary), so failing fast on an unknown or
 // undeclared root type is a plain config error, not a leak.
 function notTransferable(entityType: string): ReturnType<typeof writeFailure> {
-  return writeFailure(
-    new UnprocessableError("entity_not_transferable", {
-      i18nKey: "errors.tenantHandover.entityNotTransferable",
-      details: { entityType },
-    }),
-  );
+  return unprocessable("entity_not_transferable", "errors.tenantHandover.entityNotTransferable", {
+    entityType,
+  });
 }
 
 // The try-before-signup ownership handover: claims an

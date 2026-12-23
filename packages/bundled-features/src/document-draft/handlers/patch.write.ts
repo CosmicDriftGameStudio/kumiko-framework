@@ -1,5 +1,5 @@
 import { type AccessRule, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
   applyDocumentOps,
   type DocumentOp,
@@ -52,17 +52,11 @@ export function createPatchHandler(
 
       const refusedIndex = ops.findIndex((op) => REFUSED_DRAFT_OPS.has(op.op));
       if (refusedIndex !== -1) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: `ops.${refusedIndex}`,
-                code: DOCUMENT_DRAFT_ERROR.OpNotAllowed,
-                i18nKey: "documentDraft.errors.opNotAllowed",
-                params: { op: ops[refusedIndex]?.op },
-              },
-            ],
-          }),
+        return failField(
+          `ops.${refusedIndex}`,
+          DOCUMENT_DRAFT_ERROR.OpNotAllowed,
+          "documentDraft.errors.opNotAllowed",
+          { op: ops[refusedIndex]?.op },
         );
       }
 

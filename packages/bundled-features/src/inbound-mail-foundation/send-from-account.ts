@@ -6,13 +6,9 @@
 // failure, so a reply never leaves under an address the recipient did not write to.
 
 import type { HandlerContext, WriteResult } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  failNotFound,
-  InternalError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { failNotFound, InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { unprocessable } from "../shared/index.ts";
 import { type MailAccountRow, toMailAccountRecord } from "./account-record.ts";
 import { InboundMailAccountStatuses } from "./constants.ts";
 import { isVisibleToCaller } from "./handlers/scope-visibility.ts";
@@ -89,7 +85,7 @@ const HANDLER_NAME = "inbound-mail-foundation:send-from-account";
 
 function sendFailure(failure: MailSendFailure): WriteResult<never> {
   const { reason, i18nKey } = MAIL_SEND_ERRORS[failure];
-  return writeFailure(new UnprocessableError(reason, { i18nKey }));
+  return unprocessable(reason, i18nKey);
 }
 
 function sendFailureOf(err: unknown): MailSendFailure | undefined {

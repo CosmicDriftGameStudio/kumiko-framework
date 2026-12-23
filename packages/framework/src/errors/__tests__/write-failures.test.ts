@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { InternalError, NotFoundError, VersionConflictError } from "../classes.ts";
+import { InternalError, NotFoundError, ValidationError, VersionConflictError } from "../classes.ts";
 import {
+  failField,
   failNotFound,
   failTransition,
   failUnprocessable,
@@ -41,6 +42,18 @@ describe("failUnprocessable", () => {
       extra: 42,
       causeNote: "use opts.cause",
     });
+  });
+});
+
+describe("failField", () => {
+  test("builds the same failure as a one-field ValidationError", () => {
+    const issue = { path: "email", code: "taken", i18nKey: "users.errors.emailTaken" };
+    expect(failField(issue.path, issue.code, issue.i18nKey, { max: 3 })).toStrictEqual(
+      writeFailure(new ValidationError({ fields: [{ ...issue, params: { max: 3 } }] })),
+    );
+    expect(failField(issue.path, issue.code, issue.i18nKey)).toStrictEqual(
+      writeFailure(new ValidationError({ fields: [issue] })),
+    );
   });
 });
 

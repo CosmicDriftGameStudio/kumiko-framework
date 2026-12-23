@@ -7,12 +7,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   NotFoundError,
-  UnprocessableError,
   VersionConflictError,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { joinRowParentIsVisible } from "../shared/index.ts";
+import { joinRowParentIsVisible, unprocessable } from "../shared/index.ts";
 import {
   type PdfTemplateMeta,
   parseTemplateMeta,
@@ -80,22 +79,14 @@ export async function loadScopedDraft(
 
 export function notInStatus(expected: DocumentDraftStatus) {
   const open = expected === DOCUMENT_DRAFT_STATUS.Open;
-  return writeFailure(
-    new UnprocessableError(
-      open ? DOCUMENT_DRAFT_ERROR.NotOpen : DOCUMENT_DRAFT_ERROR.NotFinalized,
-      {
-        i18nKey: open ? "documentDraft.errors.notOpen" : "documentDraft.errors.notFinalized",
-      },
-    ),
+  return unprocessable(
+    open ? DOCUMENT_DRAFT_ERROR.NotOpen : DOCUMENT_DRAFT_ERROR.NotFinalized,
+    open ? "documentDraft.errors.notOpen" : "documentDraft.errors.notFinalized",
   );
 }
 
 export function notFinalizable() {
-  return writeFailure(
-    new UnprocessableError(DOCUMENT_DRAFT_ERROR.NotFinalizable, {
-      i18nKey: "documentDraft.errors.notFinalizable",
-    }),
-  );
+  return unprocessable(DOCUMENT_DRAFT_ERROR.NotFinalizable, "documentDraft.errors.notFinalizable");
 }
 
 // Null when the draft is open at the version the caller read; otherwise the failure to return.

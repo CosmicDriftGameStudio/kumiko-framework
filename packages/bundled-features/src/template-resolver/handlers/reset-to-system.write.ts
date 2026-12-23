@@ -1,6 +1,6 @@
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { NotFoundError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField, NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import type { TemplateResourceRow } from "../table.ts";
 import { templateResourcesTable } from "../table.ts";
@@ -39,17 +39,7 @@ export function makeResetToSystemWrite(policy: TemplateEditPolicy) {
         status: "active",
       });
       if (!systemRow) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "id",
-                code: "no_system_template",
-                i18nKey: "templateResolver.errors.noSystemTemplate",
-              },
-            ],
-          }),
-        );
+        return failField("id", "no_system_template", "templateResolver.errors.noSystemTemplate");
       }
       const response = {
         isSuccess: true as const,

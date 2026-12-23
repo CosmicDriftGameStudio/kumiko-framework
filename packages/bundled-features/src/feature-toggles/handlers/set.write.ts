@@ -1,12 +1,9 @@
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  VersionConflictError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { VersionConflictError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { globalFeatureStateTable } from "../global-feature-state-table.ts";
 import type { GlobalFeatureToggleRuntime } from "../toggle-runtime.ts";
 import {
@@ -65,11 +62,10 @@ export function createSetWriteHandler(getRuntime: (() => GlobalFeatureToggleRunt
       // (if someone ever added a feature with that name later).
       const feature = ctx.registry.getFeature(featureName);
       if (!feature) {
-        return writeFailure(
-          new UnprocessableError(FeatureToggleErrors.unknownFeature, {
-            i18nKey: "feature-toggles.errors.unknownFeature",
-            details: { featureName },
-          }),
+        return unprocessable(
+          FeatureToggleErrors.unknownFeature,
+          "feature-toggles.errors.unknownFeature",
+          { featureName },
         );
       }
 
@@ -78,11 +74,10 @@ export function createSetWriteHandler(getRuntime: (() => GlobalFeatureToggleRunt
       // would ignore any row, but writing one sends the wrong signal to
       // anyone reading the table.
       if (feature.toggleableDefault === undefined) {
-        return writeFailure(
-          new UnprocessableError(FeatureToggleErrors.notToggleable, {
-            i18nKey: "feature-toggles.errors.notToggleable",
-            details: { featureName },
-          }),
+        return unprocessable(
+          FeatureToggleErrors.notToggleable,
+          "feature-toggles.errors.notToggleable",
+          { featureName },
         );
       }
 

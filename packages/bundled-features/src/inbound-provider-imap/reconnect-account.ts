@@ -7,12 +7,8 @@ import {
   mailAccountsProjectionTable,
 } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import {
-  failNotFound,
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { failNotFound, type WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { unprocessable } from "../shared/index.ts";
 import { IMAP_PROVIDER_KEY, IMAP_RECONNECT_ERRORS } from "./constants.ts";
 
 type ReconnectAccountRow = {
@@ -38,7 +34,7 @@ export async function findReconnectableAccount(
   if (!row) return failNotFound("mail-account", accountId);
   if (row.provider !== IMAP_PROVIDER_KEY || row.authMethod !== InboundMailAuthMethods.password) {
     const { reason, i18nKey } = IMAP_RECONNECT_ERRORS.notPasswordImap;
-    return writeFailure(new UnprocessableError(reason, { i18nKey, details: { accountId } }));
+    return unprocessable(reason, i18nKey, { accountId });
   }
   return { isSuccess: true, row };
 }

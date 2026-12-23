@@ -6,8 +6,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   AccessDeniedError,
+  failField,
   NotFoundError,
-  ValidationError,
   type WriteFailure,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
@@ -54,11 +54,7 @@ export function resolveTargetTenant(
 ): string | WriteFailure {
   const targetTenantId = isSystemAdmin ? payload.tenantId : user.tenantId;
   if (targetTenantId === undefined) {
-    return writeFailure(
-      new ValidationError({
-        fields: [{ path: "tenantId", code: "required", i18nKey: "errors.validation.required" }],
-      }),
-    );
+    return failField("tenantId", "required", "errors.validation.required");
   }
   if (!isSystemAdmin) {
     const scopeFailure = adminScopeFailure(user, payload, selfFailure);

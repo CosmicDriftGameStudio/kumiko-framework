@@ -6,7 +6,12 @@
 // The app mounts this screen at an Apex route (e.g. /delete-account) via
 // createPublicSurface; the page shell provides the surrounding chrome.
 
-import { useDispatcher, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  useDispatcher,
+  usePrimitives,
+  useSubmit,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 
 const REQUEST_BY_EMAIL = "user-data-rights:write:request-deletion-by-email";
@@ -22,26 +27,17 @@ export function RequestAccountDeletionScreen({
   const dispatcher = useDispatcher();
   const { Form, Field, Input, Button, Banner, Card } = usePrimitives();
   const [email, setEmail] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const failed = t("userDataRights.deletion.request.error");
+  const { submitting, error, submit } = useSubmit(failed);
 
-  const doSubmit = async (): Promise<void> => {
-    setSubmitting(true);
-    setError(null);
-    try {
+  const doSubmit = (): Promise<void> =>
+    submit(async () => {
       const res = await dispatcher.write(REQUEST_BY_EMAIL, { email });
-      if (res.isSuccess) {
-        setDone(true);
-      } else {
-        setError(t("userDataRights.deletion.request.error"));
-      }
-    } catch {
-      setError(t("userDataRights.deletion.request.error"));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      if (!res.isSuccess) return failed;
+      setDone(true);
+      return null;
+    });
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
