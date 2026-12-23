@@ -15,6 +15,7 @@ const ACTIONS: readonly RowAction[] = [
   { kind: "drawer", id: "drawer", label: "l", screen: "form", display: "link" },
   { id: "write", label: "l", handler: "x:write:y:z", display: "link" },
   { kind: "clientAction", id: "client", label: "l", action: "noop", display: "link" },
+  { kind: "download", id: "download", label: "l", query: "x:query:file", display: "link" },
 ];
 
 describe("buildRecordActions display", () => {
@@ -26,6 +27,7 @@ describe("buildRecordActions display", () => {
       nav,
       host: undefined,
       dispatcher: idleDispatcher,
+      downloadUrl: () => {},
       openDrawer: () => {},
       onWriteSuccess: async () => {},
     });

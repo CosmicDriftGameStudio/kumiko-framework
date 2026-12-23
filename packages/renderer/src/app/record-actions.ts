@@ -188,11 +188,8 @@ function buildDownloadRecordAction(
     options.defaultWritePayloadId ?? record["id"],
   );
   return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, record),
-    ...(action.style !== undefined && { style: action.style }),
+    ...recordActionBase(action, options, actionIcon ?? "download"),
     confirmRequired: false,
-    icon: actionIcon ?? "download",
     onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
   };
 }
