@@ -53,6 +53,7 @@ import {
 import { runInSystemRowLevelSecurityScope } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import type { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   resolveRetentionPolicyForTenant,
   resolveTenantRetentionPreset,
@@ -68,12 +69,9 @@ import { USER_STATUS, userTable } from "../user/index.ts";
 import { buildHookDb } from "./build-hook-db.ts";
 import { selectExportJobsOfUser } from "./db/queries/export-jobs.ts";
 import { selectUsersDueForForgetCleanup } from "./db/queries/forget-cleanup.ts";
+import { deleteExportBundle, failExportJob } from "./export-job-updates.ts";
 import { updateUserLifecycle } from "./lib/update-user-lifecycle.ts";
-import {
-  deleteExportBundle,
-  EXPORT_JOB_ERROR_USER_ERASED,
-  failExportJob,
-} from "./run-export-jobs.ts";
+import { EXPORT_JOB_ERROR_USER_ERASED } from "./run-export-jobs.ts";
 import { EXPORT_JOB_STATUS, exportJobEntity } from "./schema/export-job.ts";
 
 type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
@@ -228,150 +226,152 @@ export function runForgetCleanup(args: RunForgetCleanupArgs): Promise<RunForgetC
 }
 
 async function forgetDueUsers(args: RunForgetCleanupArgs): Promise<RunForgetCleanupResult> {
-  const { db, registry, now, sendDeletionExecutedEmail, buildStorageProvider } = args;
   const kms = args.kms ?? configuredPiiSubjectKms();
-  const appTenantModel: TenantUserModel = args.tenantModel ?? "multi-user";
-
   const dueUsers = await selectUsersDueForForgetCleanup(
-    db,
+    args.db,
     USER_STATUS.DeletionRequested,
-    now.toString(),
+    args.now.toString(),
   );
 
   if (dueUsers.length === 0) {
     return { processedUserIds: [], hookCallsAttempted: 0, errors: [], incomplete: [] };
   }
 
-  const usages = registry.getExtensionUsages(EXT_USER_DATA);
-  const hookEntries: HookEntry[] = usages
-    .map((u): HookEntry | null => {
-      const opts = (u.options ?? {}) as { delete?: UserDataDeleteHook; order?: number }; // @cast-boundary engine-payload
-      if (!opts.delete) return null;
-      const order = typeof opts.order === "number" ? opts.order : HOOK_ORDER_DEFAULT;
-      return {
-        entityName: u.entityName,
-        deleteHook: opts.delete,
-        order,
-        escapeHatchReason: extensionUsageEscapeHatchReason(u),
-      };
-    })
-    .filter((x): x is HookEntry => x !== null)
-    // Order ascending. Array.sort is ES2019-stable, so equal orders keep
-    // registration order; correctness here needs only distinct orders, not
-    // stability. Guarantees owner-preserving redaction (negative order) runs
-    // before owner-nulling hooks on the same entity, independent of feature
-    // registration order.
-    .sort((a, b) => a.order - b.order);
-
+  const run: ForgetRun = {
+    ...args,
+    hookEntries: collectDeleteHooks(args.registry),
+    appTenantModel: args.tenantModel ?? "multi-user",
+    kms,
+  };
   const errors: ForgetCleanupError[] = [];
   const incomplete: ForgetCleanupIncomplete[] = [];
   const processedUserIds: string[] = [];
   let hookCallsAttempted = 0;
 
   for (const user of dueUsers) {
-    const userResult = await processUser({
-      db,
-      registry,
-      userId: user.id,
-      now,
-      hookEntries,
-      buildStorageProvider,
-      appTenantModel,
-      kms,
-      searchAdapter: args.searchAdapter,
-      escapeHatchAuditSink: args.escapeHatchAuditSink,
-      escapeHatchAuditLog: args.escapeHatchAuditLog,
-      actor: args.actor,
-      eraseOwnedRecordKeys: args.eraseOwnedRecordKeys,
-    });
+    const userResult = await processUser(run, user.id);
     hookCallsAttempted += userResult.hookCallsAttempted;
     errors.push(...userResult.errors);
     incomplete.push(...userResult.incomplete);
     if (userResult.success) {
       processedUserIds.push(user.id);
-
-      // Best-effort: a send failure must not abort the batch after the user's sub-tx committed,
-      // or the job would fail and a retry would find no eligible users. console.warn because
-      // the args carry no AppContext.log.
-      if (sendDeletionExecutedEmail && userResult.userEmailBeforeDelete) {
-        try {
-          await sendDeletionExecutedEmail({
-            userId: user.id,
-            userEmail: userResult.userEmailBeforeDelete,
-            userLocale: userResult.userLocaleBeforeDelete,
-            tenantIds: userResult.tenantIdsBeforeDelete,
-            executedAt: now.toString(),
-          });
-        } catch (err) {
-          // biome-ignore lint/suspicious/noConsole: operator-visibility for email-send-failure
-          console.warn(
-            `[user-data-rights:run-forget-cleanup] sendDeletionExecutedEmail failed userId=${user.id} err=${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
+      await notifyDeletionExecuted(args, user.id, userResult);
     }
   }
 
   return { processedUserIds, hookCallsAttempted, errors, incomplete };
 }
 
-interface ProcessUserResult {
+function collectDeleteHooks(registry: Registry): readonly HookEntry[] {
+  return (
+    registry
+      .getExtensionUsages(EXT_USER_DATA)
+      .flatMap((u): HookEntry[] => {
+        const opts = (u.options ?? {}) as { delete?: UserDataDeleteHook; order?: number }; // @cast-boundary engine-payload
+        if (!opts.delete) return [];
+        const order = typeof opts.order === "number" ? opts.order : HOOK_ORDER_DEFAULT;
+        return [
+          {
+            entityName: u.entityName,
+            deleteHook: opts.delete,
+            order,
+            escapeHatchReason: extensionUsageEscapeHatchReason(u),
+          },
+        ];
+      })
+      // Order ascending. Array.sort is ES2019-stable, so equal orders keep
+      // registration order; correctness here needs only distinct orders, not
+      // stability. Guarantees owner-preserving redaction (negative order) runs
+      // before owner-nulling hooks on the same entity, independent of feature
+      // registration order.
+      .sort((a, b) => a.order - b.order)
+  );
+}
+
+// Best-effort: a send failure must not abort the batch after the user's sub-tx committed,
+// or the job would fail and a retry would find no eligible users. console.warn because
+// the args carry no AppContext.log.
+async function notifyDeletionExecuted(
+  args: RunForgetCleanupArgs,
+  userId: string,
+  result: ProcessUserResult,
+): Promise<void> {
+  const { sendDeletionExecutedEmail, now } = args;
+  // skip: no callback configured, or the user had no email address
+  if (!sendDeletionExecutedEmail || !result.userEmailBeforeDelete) return;
+  try {
+    await sendDeletionExecutedEmail({
+      userId,
+      userEmail: result.userEmailBeforeDelete,
+      userLocale: result.userLocaleBeforeDelete,
+      tenantIds: result.tenantIdsBeforeDelete,
+      executedAt: now.toString(),
+    });
+  } catch (err) {
+    // biome-ignore lint/suspicious/noConsole: operator-visibility for email-send-failure
+    console.warn(
+      `[user-data-rights:run-forget-cleanup] sendDeletionExecutedEmail failed userId=${userId} err=${errorMessageOf(err)}`,
+    );
+  }
+}
+
+type ForgetRun = RunForgetCleanupArgs & {
+  readonly hookEntries: readonly HookEntry[];
+  readonly appTenantModel: TenantUserModel;
+};
+
+interface ProcessUserResult extends UserBeforeDelete {
   readonly success: boolean;
   readonly hookCallsAttempted: number;
   readonly errors: readonly ForgetCleanupError[];
   readonly incomplete: readonly ForgetCleanupIncomplete[];
-  /** The email address cached before the transaction because the user hook
-   * anonymizes it in the transaction. Null means the row was absent or the
-   * email was empty during the pre-transaction lookup. */
+}
+
+// Read before the sub-tx: the user hook anonymizes email/displayName/passwordHash inside it and
+// the memberships are deleted there.
+interface UserBeforeDelete {
+  /** Null means the row was absent or the email was empty. */
   readonly userEmailBeforeDelete: string | null;
-  /** user.locale cached before the tx so the default mailer renders in the recipient's language. */
+  /** So the default mailer renders in the recipient's language. */
   readonly userLocaleBeforeDelete: string | null;
-  /** Tenant memberships captured before the transaction deletes them, for use by
-   * the email template. */
+  /** For the email template; empty for an orphan user. */
   readonly tenantIdsBeforeDelete: readonly TenantId[];
 }
 
-async function processUser(args: {
-  db: DbRunner;
-  registry: Registry;
-  userId: string;
-  now: Instant;
-  hookEntries: readonly HookEntry[];
-  buildStorageProvider?: (tenantId: TenantId) => Promise<UserDataStorageProvider | undefined>;
-  appTenantModel: TenantUserModel;
-  kms?: KmsAdapter;
-  searchAdapter?: SearchAdapter;
-  escapeHatchAuditSink?: EscapeHatchAuditSink;
-  escapeHatchAuditLog?: Logger;
-  actor?: string;
-  eraseOwnedRecordKeys?: boolean;
-}): Promise<ProcessUserResult> {
-  const { db, registry, userId, now, hookEntries, buildStorageProvider, appTenantModel, kms } =
-    args;
-  const errors: ForgetCleanupError[] = [];
-  const incomplete: Omit<ForgetCleanupIncomplete, "rolledBack">[] = [];
-  let hookCallsAttempted = 0;
-
-  // Cached before the tx: the user hook anonymizes email/displayName/passwordHash inside it.
-  const userPreTx = await fetchOne<{ email: string | null; locale: string | null }>(db, userTable, {
+async function readUserBeforeDelete(db: DbRunner, userId: string): Promise<UserBeforeDelete> {
+  const user = await fetchOne<{ email: string | null; locale: string | null }>(db, userTable, {
     id: userId,
   });
   const userEmailBeforeDelete =
-    userPreTx?.email && userPreTx.email.length > 0
-      ? await decryptStoredPii(userPreTx.email, "email", "user-data-rights:forget-cleanup")
+    user?.email && user.email.length > 0
+      ? await decryptStoredPii(user.email, "email", "user-data-rights:forget-cleanup")
       : null;
-  const userLocaleBeforeDelete = userPreTx?.locale ?? null;
-
   const memberships = await selectMany<{ tenantId: TenantId }>(db, tenantMembershipsTable, {
     userId,
   });
-  // Captured before the tx deletes them; an orphan user yields an empty list.
-  const tenantIdsBeforeDelete: readonly TenantId[] = memberships.map((m) => m.tenantId);
+  return {
+    userEmailBeforeDelete,
+    userLocaleBeforeDelete: user?.locale ?? null,
+    tenantIdsBeforeDelete: memberships.map((m) => m.tenantId),
+  };
+}
+
+// Filled while the sub-tx runs, so a throw can be attributed and the counts survive a rollback.
+interface UserForgetProgress {
+  hookCallsAttempted: number;
+  readonly incomplete: Omit<ForgetCleanupIncomplete, "rolledBack">[];
+  currentTenantId: TenantId | null;
+  currentEntityName: string | null;
+}
+
+async function processUser(run: ForgetRun, userId: string): Promise<ProcessUserResult> {
+  const { db } = run;
+  const before = await readUserBeforeDelete(db, userId);
 
   // Departed tenants: removeMember deletes only the projection row, so data
   // the user left behind there (e.g. note mentions) must still be reached.
   const historicalTenantIds = await readHistoricalMembershipTenantIds(db, userId);
-  const hookTenantIds = [...new Set([...tenantIdsBeforeDelete, ...historicalTenantIds])];
+  const hookTenantIds = [...new Set([...before.tenantIdsBeforeDelete, ...historicalTenantIds])];
 
   // Edge case "0 tenants" (neither membership nor history): the hook loop still
   // runs with a pseudo tenant. The user hook is tenant-agnostic and MUST run so
@@ -381,155 +381,40 @@ async function processUser(args: {
   const tenantList: TenantId[] =
     hookTenantIds.length > 0 ? hookTenantIds : [SYSTEM_TENANT_ID_FOR_ORPHANS];
 
-  // Hooks and the status flip run atomically per user (BEGIN, or SAVEPOINT inside an outer tx).
-  // guard:dup-ok a one-message log callback; only the shape matches other log callbacks
-  const warnMissingStorage = (tenantId: TenantId): void =>
-    // biome-ignore lint/suspicious/noConsole: misconfiguration visibility, same as the fileRef delete hook
-    console.warn(
-      `[user-data-rights:run-forget-cleanup] no file provider resolvable for tenantId=${tenantId} - file binaries and export bundles of userId=${userId} are NOT deleted (rows and keys kept). Mount file-foundation + a file-provider-* feature so erasure can reach the binaries.`,
-    );
+  const progress: UserForgetProgress = {
+    hookCallsAttempted: 0,
+    incomplete: [],
+    currentTenantId: null,
+    currentEntityName: null,
+  };
+  const errors: ForgetCleanupError[] = [];
   let txSucceeded = false;
-  let currentTenantId: TenantId | null = null;
-  let currentEntityName: string | null = null;
   try {
+    // Hooks and the status flip run atomically per user (BEGIN, or SAVEPOINT inside an outer tx).
     await runInSubTransaction(db, async (tx) => {
-      const subject = { kind: "user" as const, userId };
-      const ownedRecordSubjects = await eraseSubjectData({
-        registry,
-        db: tx,
-        subject,
-        searchAdapter: args.searchAdapter,
-        resolveDeleteBytes: resolveForgetFileBytesDeleter(buildStorageProvider),
-        missingStorage: { mode: "skip", warn: warnMissingStorage },
-        eraseOwnedRecordKeys: args.eraseOwnedRecordKeys === true,
-        eraseRows: async () => {
-          for (const tenantId of tenantList) {
-            currentTenantId = tenantId;
-            // Refine the app-level model to THIS tenant: "single-user" only if the
-            // tenant truly has one member, so a stray invite can't let a per-user
-            // forget erase a co-member's tenant-scoped data (money-path safety).
-            const tenantModel = await resolveEffectiveTenantModel(tx, tenantId, appTenantModel);
-            // Resolved ONCE per tenant (not per hookEntry below) — the compliance-
-            // profile lookup it does internally is a single indexed read; N entities
-            // re-deriving it per tenant would be N reads for the same answer.
-            const tenantPreset = await resolveTenantRetentionPreset({ db: tx, registry, tenantId });
-            for (const entry of hookEntries) {
-              currentEntityName = entry.entityName;
-              const policy = await resolveRetentionPolicyForTenant({
-                db: tx,
-                registry,
-                tenantId,
-                entityName: entry.entityName,
-                preloadedTenantPreset: tenantPreset,
-              });
-              const strategy = policyToStrategy(policy.policy?.strategy ?? null);
-
-              hookCallsAttempted++;
-              const hookResult = await entry.deleteHook(
-                {
-                  db: buildHookDb(tx, tenantId, entry, {
-                    escapeHatchAuditSink: args.escapeHatchAuditSink,
-                    escapeHatchAuditLog: args.escapeHatchAuditLog,
-                    actor: args.actor,
-                    registry,
-                  }),
-                  registry,
-                  tenantId,
-                  userId,
-                  buildStorageProvider,
-                  tenantModel,
-                  userEmailBeforeDelete,
-                },
-                strategy,
-              );
-              // "incomplete" is not a hard failure (see Header): no throw,
-              // no rollback, eraseKey + status flip proceed unchanged.
-              // Only collected + logged for operator visibility.
-              if (hookResult?.status === "incomplete") {
-                incomplete.push({
-                  userId,
-                  tenantId,
-                  entityName: entry.entityName,
-                  reason: hookResult.reason,
-                });
-                // biome-ignore lint/suspicious/noConsole: operator-visibility for partial hook completion
-                console.warn(
-                  `[user-data-rights:run-forget-cleanup] hook incomplete userId=${userId} tenantId=${tenantId} entityName=${entry.entityName} reason=${sanitizeReasonForLog(hookResult.reason)}`,
-                );
-              }
-            }
-          }
-        },
-      });
-
-      // Before the key erase: a failed ZIP delete or an open job that moved on rolls back while
-      // the subject key still exists.
-      currentEntityName = exportJobEntity.name;
-      currentTenantId = null;
-      await eraseExportJobsOfUser({
+      await forgetUserInTransaction(
+        run,
         tx,
         userId,
-        now,
-        buildStorageProvider,
-        warnMissingStorage,
-        onBundleTenant: (tenantId) => {
-          currentTenantId = tenantId;
-        },
-      });
-      // A later KMS or flip failure must not be reported as an export-job failure.
-      currentEntityName = null;
-      currentTenantId = null;
-
-      // Crypto-shredding: erase the user's subject key AFTER the shared erasure (eraseSubjectData) and
-      // BEFORE the status flip. The KMS is not a tx participant, so ordering
-      // is what makes this crash-safe: eraseKey-throw → tx rollback → user
-      // stays DeletionRequested → next run retries; flip-throw after a
-      // successful erase → retry re-runs the idempotent hooks and eraseKey
-      // (idempotent: a repeat erase keeps the original tombstone, an unknown
-      // subject gets one). Erasing after
-      // the flip instead would risk a permanent silent miss: user already
-      // Deleted, no run ever picks him up again, key stays live.
-      if (kms) {
-        await kms.eraseKey(
-          { kind: "user", userId },
-          {
-            requestId: "user-data-rights:run-forget-cleanup",
-            userId,
-            eraseReason: "user-data-rights:forget",
-          },
-        );
-        // The user's own erasure reaches every tenant, like the hooks above; pii/record-key-one-owner keeps these keys to the user's data.
-        for (const { subject: recordSubject } of ownedRecordSubjects) {
-          await kms.eraseKey(recordSubject, {
-            requestId: "user-data-rights:run-forget-cleanup",
-            userId,
-            eraseReason: "user-data-rights:forget",
-          });
-        }
-      }
-
-      // Same sub-tx as the hooks: a hook throw never reaches the flip, so the user stays DeletionRequested for the next run.
-      await updateUserLifecycle(
-        tx,
-        userId,
-        { status: USER_STATUS.Deleted },
-        // includeDeleted: the due-user query also returns soft-deleted accounts.
-        { writePurpose: WritePurposes.erasure, includeDeleted: true },
+        tenantList,
+        before.userEmailBeforeDelete,
+        progress,
       );
       txSucceeded = true;
     });
   } catch (e) {
     errors.push({
       userId,
-      tenantId: currentTenantId ?? ("" as TenantId),
-      entityName: currentEntityName ?? "<unknown>",
-      message: e instanceof Error ? e.message : String(e),
+      tenantId: progress.currentTenantId ?? ("" as TenantId),
+      entityName: progress.currentEntityName ?? "<unknown>",
+      message: errorMessageOf(e),
     });
   }
 
   return {
+    ...before,
     success: txSucceeded,
-    hookCallsAttempted,
+    hookCallsAttempted: progress.hookCallsAttempted,
     errors,
     // Reported either way — a rolled-back sub-tx doesn't undo an
     // "incomplete" hook's own non-transactional side effect (S3 delete,
@@ -538,11 +423,153 @@ async function processUser(args: {
     // not-yet-deleted user as partially cleaned up" — true of the DB rows,
     // not of that external effect). `rolledBack` lets the operator tell
     // the two situations apart instead of losing the signal outright.
-    incomplete: incomplete.map((i) => ({ ...i, rolledBack: !txSucceeded })),
-    userEmailBeforeDelete,
-    userLocaleBeforeDelete,
-    tenantIdsBeforeDelete,
+    incomplete: progress.incomplete.map((i) => ({ ...i, rolledBack: !txSucceeded })),
   };
+}
+
+async function forgetUserInTransaction(
+  run: ForgetRun,
+  tx: DbRunner,
+  userId: string,
+  tenantList: readonly TenantId[],
+  userEmailBeforeDelete: string | null,
+  progress: UserForgetProgress,
+): Promise<void> {
+  const { registry, now, buildStorageProvider, kms } = run;
+  // guard:dup-ok a one-message log callback; only the shape matches other log callbacks
+  const warnMissingStorage = (tenantId: TenantId): void =>
+    // biome-ignore lint/suspicious/noConsole: misconfiguration visibility, same as the fileRef delete hook
+    console.warn(
+      `[user-data-rights:run-forget-cleanup] no file provider resolvable for tenantId=${tenantId} - file binaries and export bundles of userId=${userId} are NOT deleted (rows and keys kept). Mount file-foundation + a file-provider-* feature so erasure can reach the binaries.`,
+    );
+
+  const ownedRecordSubjects = await eraseSubjectData({
+    registry,
+    db: tx,
+    subject: { kind: "user", userId },
+    searchAdapter: run.searchAdapter,
+    resolveDeleteBytes: resolveForgetFileBytesDeleter(buildStorageProvider),
+    missingStorage: { mode: "skip", warn: warnMissingStorage },
+    eraseOwnedRecordKeys: run.eraseOwnedRecordKeys === true,
+    eraseRows: async () => {
+      for (const tenantId of tenantList) {
+        await runDeleteHooksForTenant(run, tx, tenantId, userId, userEmailBeforeDelete, progress);
+      }
+    },
+  });
+
+  // Before the key erase: a failed ZIP delete or an open job that moved on rolls back while
+  // the subject key still exists.
+  progress.currentEntityName = exportJobEntity.name;
+  progress.currentTenantId = null;
+  await eraseExportJobsOfUser({
+    tx,
+    userId,
+    now,
+    buildStorageProvider,
+    warnMissingStorage,
+    onBundleTenant: (tenantId) => {
+      progress.currentTenantId = tenantId;
+    },
+  });
+  // A later KMS or flip failure must not be reported as an export-job failure.
+  progress.currentEntityName = null;
+  progress.currentTenantId = null;
+
+  // Crypto-shredding: erase the user's subject key AFTER the shared erasure (eraseSubjectData) and
+  // BEFORE the status flip. The KMS is not a tx participant, so ordering
+  // is what makes this crash-safe: eraseKey-throw → tx rollback → user
+  // stays DeletionRequested → next run retries; flip-throw after a
+  // successful erase → retry re-runs the idempotent hooks and eraseKey
+  // (idempotent: a repeat erase keeps the original tombstone, an unknown
+  // subject gets one). Erasing after
+  // the flip instead would risk a permanent silent miss: user already
+  // Deleted, no run ever picks him up again, key stays live.
+  if (kms) {
+    const erasure = {
+      requestId: "user-data-rights:run-forget-cleanup",
+      userId,
+      eraseReason: "user-data-rights:forget",
+    };
+    await kms.eraseKey({ kind: "user", userId }, erasure);
+    // The user's own erasure reaches every tenant, like the hooks above; pii/record-key-one-owner keeps these keys to the user's data.
+    for (const { subject: recordSubject } of ownedRecordSubjects) {
+      await kms.eraseKey(recordSubject, erasure);
+    }
+  }
+
+  // Same sub-tx as the hooks: a hook throw never reaches the flip, so the user stays DeletionRequested for the next run.
+  await updateUserLifecycle(
+    tx,
+    userId,
+    { status: USER_STATUS.Deleted },
+    // includeDeleted: the due-user query also returns soft-deleted accounts.
+    { writePurpose: WritePurposes.erasure, includeDeleted: true },
+  );
+}
+
+async function runDeleteHooksForTenant(
+  run: ForgetRun,
+  tx: DbRunner,
+  tenantId: TenantId,
+  userId: string,
+  userEmailBeforeDelete: string | null,
+  progress: UserForgetProgress,
+): Promise<void> {
+  const { registry, buildStorageProvider } = run;
+  progress.currentTenantId = tenantId;
+  // Refine the app-level model to THIS tenant: "single-user" only if the
+  // tenant truly has one member, so a stray invite can't let a per-user
+  // forget erase a co-member's tenant-scoped data (money-path safety).
+  const tenantModel = await resolveEffectiveTenantModel(tx, tenantId, run.appTenantModel);
+  // Resolved ONCE per tenant (not per hookEntry below) — the compliance-
+  // profile lookup it does internally is a single indexed read; N entities
+  // re-deriving it per tenant would be N reads for the same answer.
+  const tenantPreset = await resolveTenantRetentionPreset({ db: tx, registry, tenantId });
+  for (const entry of run.hookEntries) {
+    progress.currentEntityName = entry.entityName;
+    const policy = await resolveRetentionPolicyForTenant({
+      db: tx,
+      registry,
+      tenantId,
+      entityName: entry.entityName,
+      preloadedTenantPreset: tenantPreset,
+    });
+    const strategy = policyToStrategy(policy.policy?.strategy ?? null);
+
+    progress.hookCallsAttempted++;
+    const hookResult = await entry.deleteHook(
+      {
+        db: buildHookDb(tx, tenantId, entry, {
+          escapeHatchAuditSink: run.escapeHatchAuditSink,
+          escapeHatchAuditLog: run.escapeHatchAuditLog,
+          actor: run.actor,
+          registry,
+        }),
+        registry,
+        tenantId,
+        userId,
+        buildStorageProvider,
+        tenantModel,
+        userEmailBeforeDelete,
+      },
+      strategy,
+    );
+    // "incomplete" is not a hard failure (see Header): no throw,
+    // no rollback, eraseKey + status flip proceed unchanged.
+    // Only collected + logged for operator visibility.
+    if (hookResult?.status !== "incomplete") continue;
+    progress.incomplete.push({
+      userId,
+      tenantId,
+      entityName: entry.entityName,
+      reason: hookResult.reason,
+    });
+    // biome-ignore lint/suspicious/noConsole: operator-visibility for partial hook completion
+    console.warn(
+      `[user-data-rights:run-forget-cleanup] hook incomplete userId=${userId} tenantId=${tenantId} entityName=${entry.entityName} reason=${sanitizeReasonForLog(hookResult.reason)}`,
+    );
+  }
 }
 
 // A resolution failure collapses to "no storage" like in the fileRef delete hook.

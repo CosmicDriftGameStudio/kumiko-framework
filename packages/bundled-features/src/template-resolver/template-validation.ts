@@ -5,6 +5,7 @@ import type {
   TemplateVariables,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { ownPropertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Element as ScanElement } from "happy-dom";
 import * as z from "zod";
 import { conditionScopeElement, withParsedDocument } from "./document-sanitizer.ts";
@@ -111,8 +112,6 @@ export function variablesFromSchema(
   return variables;
 }
 
-type Resolution = { readonly known: boolean; readonly used: string };
-
 function rootName(name: string): string {
   return name.split(".")[0] ?? name;
 }
@@ -130,107 +129,76 @@ function listItemFields(
   variables: TemplateVariables,
   listName: string | null,
 ): Readonly<Record<string, TemplateScalarVariableDef>> {
-  const def =
-    listName !== null && Object.hasOwn(variables, listName) ? variables[listName] : undefined;
+  const def = listName === null ? undefined : ownPropertyOf(variables, listName);
   return def?.type === "list" ? def.item : {};
 }
 
 // An images variable holds file ids: as text it would leak them, so only an images block
 // (and a condition on its presence) may name it.
-function isKnownName(
-  name: string,
-  scope: PlaceholderScope,
-  itemFields: Readonly<Record<string, unknown>>,
-  allowImages = false,
-): Resolution {
-  const { variables } = scope;
-  const root = rootName(name);
-  // Declared variables and item fields are scalars: a dotted path under one never renders a value.
-  if (Object.hasOwn(itemFields, name)) return { known: true, used: "" };
-  if (scope.systemPlaceholders.has(root)) return { known: true, used: "" };
-  if (Object.hasOwn(variables, name)) {
-    return variables[name]?.type === "images" && !allowImages
-      ? { known: false, used: "" }
-      : { known: true, used: name };
-  }
-  return { known: false, used: "" };
-}
-
 function recordName(
   name: string,
   itemFields: Readonly<Record<string, unknown>>,
   scope: PlaceholderScope,
   allowImages = false,
-) {
-  const resolution = isKnownName(name, scope, itemFields, allowImages);
-  if (!resolution.known) scope.unknown.add(name);
-  else if (resolution.used !== "") scope.used.add(resolution.used);
+): void {
+  // Declared variables and item fields are scalars: a dotted path under one never renders a value.
+  const isBuiltIn = Object.hasOwn(itemFields, name) || scope.systemPlaceholders.has(rootName(name));
+  // skip: built-in names count neither as used nor as unknown
+  if (isBuiltIn) return;
+  const def = ownPropertyOf(scope.variables, name);
+  if (def === undefined || (def.type === "images" && !allowImages)) scope.unknown.add(name);
+  else if (name !== "") scope.used.add(name);
+}
+
+// For constructs that only work with one variable type: repeat rows and image blocks.
+function recordTypedName(name: string, type: "list" | "images", scope: PlaceholderScope): void {
+  if (ownPropertyOf(scope.variables, name)?.type === type) scope.used.add(name);
+  else scope.unknown.add(name);
 }
 
 function enclosingEachName(element: ScanElement): string | null {
   return element.closest("tr[data-each]")?.getAttribute("data-each") ?? null;
 }
 
-function nameAttributeOf(element: ScanElement): string | undefined {
+function recordCondition(element: ScanElement, scope: PlaceholderScope): void {
+  const itemFields = listItemFields(
+    scope.variables,
+    enclosingEachName(conditionScopeElement(element)),
+  );
+  recordName(element.getAttribute(DOCUMENT_CONDITION_ATTRIBUTE) ?? "", itemFields, scope, true);
+}
+
+function recordReference(element: ScanElement, scope: PlaceholderScope): void {
+  const attribute = (name: string): string => element.getAttribute(name) ?? "";
   const tag = element.tagName.toLowerCase();
-  if (tag === "span") return "data-variable";
-  if (tag !== "div") return undefined;
-  return element.hasAttribute("data-images") ? "data-images" : "data-steps";
-}
-
-function recordImagesName(name: string, scope: PlaceholderScope): void {
-  const def = Object.hasOwn(scope.variables, name) ? scope.variables[name] : undefined;
-  if (def?.type === "images") scope.used.add(name);
-  else scope.unknown.add(name);
-}
-
-function scanRepeatRows(root: ScanElement, scope: PlaceholderScope): void {
-  for (const element of Array.from(root.querySelectorAll("tr[data-each]"))) {
-    const listName = element.getAttribute("data-each") ?? "";
-    const def = Object.hasOwn(scope.variables, listName) ? scope.variables[listName] : undefined;
-    if (def?.type === "list") scope.used.add(listName);
-    else scope.unknown.add(listName);
+  const itemFields = listItemFields(scope.variables, enclosingEachName(element));
+  if (tag === "span") {
+    recordName(attribute("data-variable"), itemFields, scope);
+  } else if (tag === "div" && element.hasAttribute("data-images")) {
+    recordTypedName(attribute("data-images"), "images", scope);
+  } else if (tag === "div") {
+    recordName(attribute("data-steps"), itemFields, scope);
+  } else if (tag === "a") {
+    const href = attribute("href");
+    if (isDocumentPlaceholderHref(href)) recordName(href.slice(2, -2), itemFields, scope);
+  } else if (!scope.resourceKeys.has(attribute("data-resource"))) {
+    scope.unknownResources.add(attribute("data-resource"));
   }
 }
 
-function scanConditions(root: ScanElement, scope: PlaceholderScope): void {
-  for (const element of Array.from(root.querySelectorAll(`[${DOCUMENT_CONDITION_ATTRIBUTE}]`))) {
-    const itemFields = listItemFields(
-      scope.variables,
-      enclosingEachName(conditionScopeElement(element)),
-    );
-    recordName(element.getAttribute(DOCUMENT_CONDITION_ATTRIBUTE) ?? "", itemFields, scope, true);
-  }
-}
-
-function scanReferences(root: ScanElement, scope: PlaceholderScope): void {
-  for (const element of Array.from(
-    root.querySelectorAll(
-      "span[data-variable], div[data-steps], div[data-images], a[href], img[data-resource]",
-    ),
-  )) {
-    const itemFields = listItemFields(scope.variables, enclosingEachName(element));
-    const tag = element.tagName.toLowerCase();
-    const nameAttribute = nameAttributeOf(element);
-    if (nameAttribute === "data-images") {
-      recordImagesName(element.getAttribute(nameAttribute) ?? "", scope);
-    } else if (nameAttribute !== undefined) {
-      recordName(element.getAttribute(nameAttribute) ?? "", itemFields, scope);
-    } else if (tag === "a") {
-      const href = element.getAttribute("href") ?? "";
-      if (isDocumentPlaceholderHref(href)) recordName(href.slice(2, -2), itemFields, scope);
-    } else {
-      const key = element.getAttribute("data-resource") ?? "";
-      if (!scope.resourceKeys.has(key)) scope.unknownResources.add(key);
-    }
-  }
-}
+const REFERENCE_SELECTOR =
+  "span[data-variable], div[data-steps], div[data-images], a[href], img[data-resource]";
 
 function scanBodyPlaceholders(body: string, scope: PlaceholderScope): void {
   withParsedDocument(body, (root) => {
-    scanRepeatRows(root, scope);
-    scanConditions(root, scope);
-    scanReferences(root, scope);
+    for (const row of Array.from(root.querySelectorAll("tr[data-each]"))) {
+      recordTypedName(row.getAttribute("data-each") ?? "", "list", scope);
+    }
+    const conditions = root.querySelectorAll(`[${DOCUMENT_CONDITION_ATTRIBUTE}]`);
+    for (const element of Array.from(conditions)) recordCondition(element, scope);
+    for (const element of Array.from(root.querySelectorAll(REFERENCE_SELECTOR))) {
+      recordReference(element, scope);
+    }
   });
 }
 
@@ -249,9 +217,8 @@ interface OpenMetaIf {
 
 function scanMetaPlaceholders(text: string, scope: PlaceholderScope): void {
   const openIfs: OpenMetaIf[] = [];
-  const leftover = text.replace(HANDLEBARS_EXPRESSION, (_match, inner: string) => {
+  const leftover = text.replace(HANDLEBARS_EXPRESSION, (expression, inner: string) => {
     const name = inner.trim();
-    const expression = `{{${inner}}}`;
     const ifName = META_IF_OPEN.exec(name)?.[1];
     if (ifName !== undefined && isDocumentReferenceName(ifName)) {
       openIfs.push({ expression, elseSeen: false });

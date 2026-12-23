@@ -27,35 +27,31 @@ import {
   tokenShapeKey,
 } from "./types.ts";
 
+function usagesOf(features: readonly FeatureDefinition[], extensionName: string) {
+  return features.flatMap((feature) =>
+    feature.extensionUsages
+      .filter((usage) => usage.extensionName === extensionName)
+      .map((usage) => ({ usage, featureName: feature.name })),
+  );
+}
+
 export function validateTokenVerifierMultiplicity(features: readonly FeatureDefinition[]): void {
-  const namesByShape = new Map<string, string[]>();
-
-  for (const feature of features) {
-    for (const usage of feature.extensionUsages) {
-      if (usage.extensionName !== EXT_TOKEN_VERIFIER) continue;
-      if (!isAuthProviderPlugin(usage.options)) {
-        throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.tokenVerifierInvalidPlugin, {
-          message:
-            `[auth-foundation] tokenVerifier provider "${usage.entityName}" (feature "${feature.name}") ` +
-            `registered without a valid AuthProviderPlugin — options must have a { shape, build } shape.`,
-        });
-      }
-      const key = tokenShapeKey(usage.options.shape);
-      const names = namesByShape.get(key) ?? [];
-      names.push(usage.entityName);
-      namesByShape.set(key, names);
+  const verifiers = usagesOf(features, EXT_TOKEN_VERIFIER).map(({ usage, featureName }) => {
+    if (!isAuthProviderPlugin(usage.options)) {
+      throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.tokenVerifierInvalidPlugin, {
+        message:
+          `[auth-foundation] tokenVerifier provider "${usage.entityName}" (feature "${featureName}") ` +
+          `registered without a valid AuthProviderPlugin — options must have a { shape, build } shape.`,
+      });
     }
-  }
+    return { name: usage.entityName, shapeKey: tokenShapeKey(usage.options.shape) };
+  });
 
-  if (namesByShape.size === 0) {
+  if (verifiers.length === 0) {
     // Session-only apps (email-password + sessions) never hit tokenVerifier —
     // cookie JWT auth uses sessionStore alone.
-    for (const feature of features) {
-      for (const usage of feature.extensionUsages) {
-        // skip: sessionStore present — tokenVerifier optional for cookie-session apps.
-        if (usage.extensionName === EXT_SESSION_STORE) return;
-      }
-    }
+    // skip: sessionStore present — tokenVerifier optional for cookie-session apps.
+    if (usagesOf(features, EXT_SESSION_STORE).length > 0) return;
     throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.noTokenVerifierOrSessionStore, {
       message:
         "[auth-foundation] no tokenVerifier providers and no sessionStore registered — mount " +
@@ -64,8 +60,9 @@ export function validateTokenVerifierMultiplicity(features: readonly FeatureDefi
     });
   }
 
-  for (const [key, names] of namesByShape) {
-    if (names.length >= 2) {
+  for (const [key, sameShape] of Map.groupBy(verifiers, (verifier) => verifier.shapeKey)) {
+    if (sameShape.length >= 2) {
+      const names = sameShape.map((verifier) => verifier.name);
       throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.tokenVerifierShapeCollision, {
         message:
           `[auth-foundation] ${names.length} tokenVerifier providers claim the same shape "${key}" ` +
@@ -96,21 +93,16 @@ function validateSingleProvider(
   },
 ): void {
   const { ext, label, guard, shapeHint } = opts;
-  const names: string[] = [];
-
-  for (const feature of features) {
-    for (const usage of feature.extensionUsages) {
-      if (usage.extensionName !== ext) continue;
-      if (!guard(usage.options)) {
-        throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.singleProviderInvalidShape, {
-          message:
-            `[auth-foundation] ${label} provider "${usage.entityName}" (feature "${feature.name}") ` +
-            `registered without a valid ${shapeHint}.`,
-        });
-      }
-      names.push(usage.entityName);
+  const names = usagesOf(features, ext).map(({ usage, featureName }) => {
+    if (!guard(usage.options)) {
+      throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.singleProviderInvalidShape, {
+        message:
+          `[auth-foundation] ${label} provider "${usage.entityName}" (feature "${featureName}") ` +
+          `registered without a valid ${shapeHint}.`,
+      });
     }
-  }
+    return usage.entityName;
+  });
 
   if (names.length >= 2) {
     throw bootRuleError(AUTH_FOUNDATION_BOOT_RULES.singleProviderMultiple, {

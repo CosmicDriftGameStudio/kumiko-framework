@@ -224,42 +224,36 @@ export async function moveTransferGraph(args: {
   readonly destinationTenantId: string;
   readonly transferredBy: string;
 }): Promise<Readonly<Record<string, number>>> {
-  const {
-    db,
-    registry,
-    rootEntityName,
-    rootRowId,
-    sourceTenantId,
-    destinationTenantId,
-    transferredBy,
-  } = args;
+  const { db, registry, rootEntityName, rootRowId, transferredBy } = args;
+  const tenants = {
+    sourceTenantId: args.sourceTenantId,
+    destinationTenantId: args.destinationTenantId,
+  };
   const movedCounts: Record<string, number> = { [rootEntityName]: 1 };
-  const trackFileMove = (count: number) => {
+  // The event history and attached files of rows whose ownership already changed.
+  const moveHistoryAndFiles = async (entityType: string, entityIds: readonly string[]) => {
+    await transferAggregateStreams(db, {
+      aggregateType: entityType,
+      aggregateIds: entityIds,
+      ...tenants,
+      transferredBy,
+    });
+    const movedFiles = await moveFileRefs({
+      db,
+      registry,
+      entityType,
+      entityIds,
+      ...tenants,
+      transferredBy,
+    });
     // skip: nothing moved (this entity had no attached files) — the audit
     // payload should list `fileRef` only when a file actually moved, not a
     // stray zero entry for every root/child that happens to have none.
-    if (count === 0) return;
-    movedCounts["fileRef"] = (movedCounts["fileRef"] ?? 0) + count;
+    if (movedFiles === 0) return;
+    movedCounts["fileRef"] = (movedCounts["fileRef"] ?? 0) + movedFiles;
   };
 
-  await transferAggregateStreams(db, {
-    aggregateType: rootEntityName,
-    aggregateIds: [rootRowId],
-    sourceTenantId,
-    destinationTenantId,
-    transferredBy,
-  });
-  trackFileMove(
-    await moveFileRefs({
-      db,
-      registry,
-      entityType: rootEntityName,
-      entityIds: [rootRowId],
-      sourceTenantId,
-      destinationTenantId,
-      transferredBy,
-    }),
-  );
+  await moveHistoryAndFiles(rootEntityName, [rootRowId]);
 
   const adjacency = resolveTransferAdjacency(registry, rootEntityName);
 
@@ -290,8 +284,7 @@ export async function moveTransferGraph(args: {
           registry,
           edge,
           parentRowIds: rowIds,
-          sourceTenantId,
-          destinationTenantId,
+          ...tenants,
         });
         // skip: this edge found nothing hanging off these particular rows —
         // either the app declares the link but no row uses it, or the rows were
@@ -312,31 +305,11 @@ export async function moveTransferGraph(args: {
         // (`note.vehicleId` and `note.campaignId`), and assigning would drop the
         // earlier count.
         movedCounts[edge.entityName] = (movedCounts[edge.entityName] ?? 0) + childIds.length;
-        const discoveredIds = discovered.get(edge.entityName);
-        if (discoveredIds === undefined) {
-          discovered.set(edge.entityName, [...childIds]);
-        } else {
-          discoveredIds.push(...childIds);
-        }
+        // Not push(...childIds): a very large batch would overflow the argument limit.
+        const known = discovered.get(edge.entityName) ?? [];
+        discovered.set(edge.entityName, [...known, ...childIds]);
 
-        await transferAggregateStreams(db, {
-          aggregateType: edge.entityName,
-          aggregateIds: childIds,
-          sourceTenantId,
-          destinationTenantId,
-          transferredBy,
-        });
-        trackFileMove(
-          await moveFileRefs({
-            db,
-            registry,
-            entityType: edge.entityName,
-            entityIds: childIds,
-            sourceTenantId,
-            destinationTenantId,
-            transferredBy,
-          }),
-        );
+        await moveHistoryAndFiles(edge.entityName, childIds);
       }
     }
 

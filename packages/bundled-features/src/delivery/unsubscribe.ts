@@ -42,30 +42,25 @@ import type { UnsubscribePlan } from "./web/settings-types.ts";
 
 type UserVerified = Extract<VerifiedUnsubscribe, { kind: "user" }>;
 
+// An address token names the address hash, a user token the user.
+function optOutPayload(verified: VerifiedUnsubscribe) {
+  const { notificationType, channel } = verified;
+  return verified.kind === "address"
+    ? { addressHash: verified.addressHash, notificationType, channel }
+    : { userId: verified.userId, notificationType, channel };
+}
+
 async function dispatchUnsubscribeWrite(
   verified: VerifiedUnsubscribe,
   deps: SignatureExtraRouteDeps,
 ): Promise<boolean> {
-  const payload =
-    verified.kind === "address"
-      ? {
-          addressHash: verified.addressHash,
-          notificationType: verified.notificationType,
-          channel: verified.channel,
-        }
-      : {
-          userId: verified.userId,
-          notificationType: verified.notificationType,
-          channel: verified.channel,
-        };
-
   const dispatched = await deps.dispatchSystemWrite({
     handlerQn:
       verified.kind === "address"
         ? DeliveryHandlers.unsubscribeAddress
         : DeliveryHandlers.unsubscribeUser,
     tenantId: verified.tenantId,
-    payload,
+    payload: optOutPayload(verified),
   });
   return dispatched.isSuccess;
 }
@@ -119,26 +114,13 @@ async function dispatchResubscribeWrite(
   if (verified.kind === "user" && verified.restore !== undefined) {
     return dispatchRestore({ ...verified, restore: verified.restore }, deps);
   }
-  const payload =
-    verified.kind === "address"
-      ? {
-          addressHash: verified.addressHash,
-          notificationType: verified.notificationType,
-          channel: verified.channel,
-        }
-      : {
-          userId: verified.userId,
-          notificationType: verified.notificationType,
-          channel: verified.channel,
-        };
-
   const dispatched = await deps.dispatchSystemWrite({
     handlerQn:
       verified.kind === "address"
         ? DeliveryHandlers.resubscribeAddress
         : DeliveryHandlers.resubscribeUser,
     tenantId: verified.tenantId,
-    payload,
+    payload: optOutPayload(verified),
   });
   if (dispatched.isSuccess) return "success";
   return isResubscribeLimitReached(dispatched.error) ? "limit_reached" : "failed";
@@ -278,21 +260,14 @@ async function verifyForPage(
   try {
     return await verifyUnsubscribeToken(token, encodedSecret, purpose);
   } catch (err) {
-    if (err instanceof ExpiredUnsubscribeTokenRejection) {
-      return {
-        kind: "rejected",
-        tenantId: err.tenantId,
-        locale: err.locale ?? localeFromAcceptLanguage(headers["accept-language"]),
-      };
-    }
-    if (err instanceof ExtraRouteRejection) {
-      return {
-        kind: "rejected",
-        tenantId: undefined,
-        locale: localeFromAcceptLanguage(headers["accept-language"]),
-      };
-    }
-    throw err;
+    if (!(err instanceof ExtraRouteRejection)) throw err;
+    // Only an expired token still says whose page this is.
+    const expired = err instanceof ExpiredUnsubscribeTokenRejection ? err : undefined;
+    return {
+      kind: "rejected",
+      tenantId: expired?.tenantId,
+      locale: expired?.locale ?? localeFromAcceptLanguage(headers["accept-language"]),
+    };
   }
 }
 
@@ -334,7 +309,7 @@ function tokenFromPostRequest(request: SignatureExtraRouteVerifyRequest): string
 // fallback at all.
 function tokenFromRequestBody(request: SignatureExtraRouteVerifyRequest): string | undefined {
   const contentType = request.headers["content-type"];
-  if (contentType?.includes("application/x-www-form-urlencoded")) {
+  if (isFormRequest(contentType)) {
     return new URLSearchParams(request.rawBody).get("token") || undefined;
   }
   if (contentType?.includes("application/json")) {
@@ -372,46 +347,26 @@ async function unsubscribeWithPlan(
   encodedSecret: Uint8Array,
 ): Promise<Response> {
   const applied = await applyUnsubscribePlan(deps, verified, plan);
+  // Nothing to put back (the topic was already off): an undo button would report success and do nothing.
+  const undoOffer = async () =>
+    applied.restore.length === 0
+      ? {}
+      : {
+          resubscribeToken: await signResubscribeToken(verified, encodedSecret, applied.restore),
+          undoMode: undoModeOf(applied.restore),
+        };
   if (applied.kind === "failed") {
-    const state: UnsubscribePageState =
-      applied.restore.length === 0
-        ? { kind: "failed" }
-        : {
-            kind: "failed",
-            resubscribeToken: await signResubscribeToken(verified, encodedSecret, applied.restore),
-            undoMode: undoModeOf(applied.restore),
-          };
-    return pageResponse(c, deps, state, pageScope, 500);
+    return pageResponse(c, deps, { kind: "failed", ...(await undoOffer()) }, pageScope, 500);
   }
   if (!applied.anyChanged) {
     return pageResponse(c, deps, { kind: "locked", plan: applied.plan }, pageScope, 200);
   }
-  // Nothing to put back (the topic was already off): an undo button would report success and do nothing.
-  if (applied.restore.length === 0) {
-    return pageResponse(c, deps, { kind: "unsubscribed", plan: applied.plan }, pageScope, 200);
-  }
-  return pageResponse(
-    c,
-    deps,
-    {
-      kind: "unsubscribed",
-      plan: applied.plan,
-      resubscribeToken: await signResubscribeToken(verified, encodedSecret, applied.restore),
-      undoMode: undoModeOf(applied.restore),
-    },
-    pageScope,
-    200,
-  );
+  const done = { kind: "unsubscribed", plan: applied.plan, ...(await undoOffer()) } as const;
+  return pageResponse(c, deps, done, pageScope, 200);
 }
 
-// GET renders a confirmation page without writing; POST performs the opt-out.
-export function createUnsubscribeRoutes(
-  options: UnsubscribeRouteOptions,
-): readonly ExtraRouteDefinition[] {
-  assertUnsubscribeSecret(options.secret, "createUnsubscribeRoutes");
-  const encodedSecret = new TextEncoder().encode(options.secret);
-
-  const confirmRoute = signatureRoute<
+function confirmPageRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
+  return signatureRoute<
     | ({
         readonly kind: "confirm";
         readonly token: string;
@@ -455,10 +410,10 @@ export function createUnsubscribeRoutes(
       return pageResponse(c, deps, state, verified, 200);
     },
   });
+}
 
-  const writeRoute = signatureRoute<
-    (VerifiedUnsubscribe & { readonly oneClick: boolean }) | RejectedForPage
-  >({
+function optOutRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
+  return signatureRoute<(VerifiedUnsubscribe & { readonly oneClick: boolean }) | RejectedForPage>({
     method: "POST",
     path: DELIVERY_UNSUBSCRIBE_PATH,
     entry: "signature",
@@ -511,11 +466,13 @@ export function createUnsubscribeRoutes(
       );
     },
   });
+}
 
-  // Undo direction: token only from the JSON/form body, never the query
-  // (see tokenFromRequestBody) — no GET confirmation-page variant,
-  // this is a one-shot POST from the unsubscribe-page's "Undo" button.
-  const resubscribeRoute = signatureRoute<VerifiedUnsubscribe | RejectedForPage>({
+// Undo direction: token only from the JSON/form body, never the query
+// (see tokenFromRequestBody) — no GET confirmation-page variant,
+// this is a one-shot POST from the unsubscribe-page's "Undo" button.
+function undoRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
+  return signatureRoute<VerifiedUnsubscribe | RejectedForPage>({
     method: "POST",
     path: DELIVERY_RESUBSCRIBE_PATH,
     entry: "signature",
@@ -548,6 +505,14 @@ export function createUnsubscribeRoutes(
       return c.json({ isSuccess: true }, 200, NO_STORE_HEADERS);
     },
   });
+}
 
-  return [confirmRoute, writeRoute, resubscribeRoute];
+// GET renders a confirmation page without writing; POST performs the opt-out.
+export function createUnsubscribeRoutes(
+  options: UnsubscribeRouteOptions,
+): readonly ExtraRouteDefinition[] {
+  assertUnsubscribeSecret(options.secret, "createUnsubscribeRoutes");
+  const encodedSecret = new TextEncoder().encode(options.secret);
+
+  return [confirmPageRoute(encodedSecret), optOutRoute(encodedSecret), undoRoute(encodedSecret)];
 }

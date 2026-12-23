@@ -153,52 +153,11 @@ async function exportUserData(args: RunUserExportArgs): Promise<UserExportBundle
   });
 
   const tenantList: TenantId[] = memberships.map((m) => m.tenantId);
-
-  // EXT_USER_DATA-Usages → export-Hook-Liste.
-  const usages = registry.getExtensionUsages(EXT_USER_DATA);
-  const hookEntries: HookEntry[] = usages
-    .map((u): HookEntry | null => {
-      const opts = (u.options ?? {}) as { export?: UserDataExportHook }; // @cast-boundary engine-payload
-      return opts.export
-        ? {
-            entityName: u.entityName,
-            exportHook: opts.export,
-            escapeHatchReason: extensionUsageEscapeHatchReason(u),
-          }
-        : null;
-    })
-    .filter((x): x is HookEntry => x !== null);
+  const hookEntries = collectExportHooks(registry);
 
   const tenants: UserExportTenantSection[] = [];
-  const fileRefs: UserExportFileRef[] = [];
-
   for (const tenantId of tenantList) {
-    const entities: UserDataExportSnippet[] = [];
-    for (const entry of hookEntries) {
-      const rawSnippet = await entry.exportHook({
-        db: buildHookDb(db, tenantId, entry, args),
-        registry,
-        tenantId,
-        userId,
-      });
-      if (rawSnippet === null) continue;
-      const snippet = await decryptSnippetFields(registry, entry.entityName, rawSnippet);
-      entities.push(snippet);
-      if (snippet.fileRefs) {
-        for (const ref of snippet.fileRefs) {
-          fileRefs.push({
-            ...ref,
-            tenantId,
-            zipPath: buildFileRefZipPath({
-              tenantId,
-              fileRefId: ref.fileRefId,
-              fileName: ref.fileName,
-            }),
-          });
-        }
-      }
-    }
-    tenants.push({ tenantId, entities });
+    tenants.push(await exportTenantSection(args, hookEntries, tenantId));
   }
 
   // Edge case "0 memberships": tenant-agnostic hooks (for example, the
@@ -210,43 +169,65 @@ async function exportUserData(args: RunUserExportArgs): Promise<UserExportBundle
   //
   // Cross-tenant consistency must not silently break when memberships are
   // empty.
-  if (tenantList.length === 0 && hookEntries.length > 0) {
-    const orphanEntities: UserDataExportSnippet[] = [];
-    for (const entry of hookEntries) {
-      const rawSnippet = await entry.exportHook({
-        db: buildHookDb(db, SYSTEM_TENANT_ID_FOR_ORPHANS, entry, args),
-        registry,
-        tenantId: SYSTEM_TENANT_ID_FOR_ORPHANS,
-        userId,
-      });
-      if (rawSnippet === null) continue;
-      const snippet = await decryptSnippetFields(registry, entry.entityName, rawSnippet);
-      orphanEntities.push(snippet);
-      if (snippet.fileRefs) {
-        for (const ref of snippet.fileRefs) {
-          fileRefs.push({
-            ...ref,
-            tenantId: SYSTEM_TENANT_ID_FOR_ORPHANS,
-            zipPath: buildFileRefZipPath({
-              tenantId: SYSTEM_TENANT_ID_FOR_ORPHANS,
-              fileRefId: ref.fileRefId,
-              fileName: ref.fileName,
-            }),
-          });
-        }
-      }
-    }
-    if (orphanEntities.length > 0) {
-      tenants.push({ tenantId: SYSTEM_TENANT_ID_FOR_ORPHANS, entities: orphanEntities });
-    }
+  if (tenantList.length === 0) {
+    const orphan = await exportTenantSection(args, hookEntries, SYSTEM_TENANT_ID_FOR_ORPHANS);
+    if (orphan.entities.length > 0) tenants.push(orphan);
   }
 
   return {
     userId,
     generatedAt: now.toString(),
     tenants,
-    fileRefs,
+    fileRefs: tenants.flatMap(fileRefsOfSection),
   };
+}
+
+function collectExportHooks(registry: Registry): readonly HookEntry[] {
+  return registry.getExtensionUsages(EXT_USER_DATA).flatMap((u): HookEntry[] => {
+    const opts = (u.options ?? {}) as { export?: UserDataExportHook }; // @cast-boundary engine-payload
+    if (!opts.export) return [];
+    return [
+      {
+        entityName: u.entityName,
+        exportHook: opts.export,
+        escapeHatchReason: extensionUsageEscapeHatchReason(u),
+      },
+    ];
+  });
+}
+
+async function exportTenantSection(
+  args: RunUserExportArgs,
+  hookEntries: readonly HookEntry[],
+  tenantId: TenantId,
+): Promise<UserExportTenantSection> {
+  const { db, registry, userId } = args;
+  const entities: UserDataExportSnippet[] = [];
+  for (const entry of hookEntries) {
+    const rawSnippet = await entry.exportHook({
+      db: buildHookDb(db, tenantId, entry, args),
+      registry,
+      tenantId,
+      userId,
+    });
+    if (rawSnippet === null) continue;
+    entities.push(await decryptSnippetFields(registry, entry.entityName, rawSnippet));
+  }
+  return { tenantId, entities };
+}
+
+function fileRefsOfSection({ tenantId, entities }: UserExportTenantSection): UserExportFileRef[] {
+  return entities
+    .flatMap((snippet) => snippet.fileRefs ?? [])
+    .map((ref) => ({
+      ...ref,
+      tenantId,
+      zipPath: buildFileRefZipPath({
+        tenantId,
+        fileRefId: ref.fileRefId,
+        fileName: ref.fileName,
+      }),
+    }));
 }
 
 // Art. 20 requires the data, not its ciphertext: export hooks read raw

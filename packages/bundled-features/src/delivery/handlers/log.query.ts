@@ -133,6 +133,12 @@ function isDeliveryLogSortField(value: string): value is DeliveryLogSortField {
 
 type DeliveryLogSortColumn = (typeof DELIVERY_LOG_SORT_COLUMNS)[DeliveryLogSortField];
 
+function requestedSortColumn(sort: string | undefined): DeliveryLogSortColumn {
+  return DELIVERY_LOG_SORT_COLUMNS[
+    sort !== undefined && isDeliveryLogSortField(sort) ? sort : "createdAt"
+  ];
+}
+
 // createdAt round-trips through Temporal.Instant (matches how the WHERE
 // builder coerces timestamptz values — see db/query.ts prepareValue);
 // every other whitelisted column is a plain text column. Keyed by the
@@ -157,6 +163,10 @@ function decodeSortCursor(column: DeliveryLogSortColumn, cursor: string): Decode
   return { sortValue, lastId: decoded.id };
 }
 
+function isPersonId(id: string | null): id is string {
+  return id !== null && id !== SYSTEM_USER_ID && isUuid(id);
+}
+
 // One batched name lookup for the whole page. Only when the user feature is
 // mounted: delivery does not require it, and a direct-address send has no user.
 export async function loadDisplayNames(
@@ -165,11 +175,7 @@ export async function loadDisplayNames(
   rows: readonly DeliveryLogRow[],
 ): Promise<ReadonlyMap<string, string>> {
   const recipientIds = [
-    ...new Set(
-      rows
-        .flatMap((row) => [row.recipientId, row.onBehalfOfUserId])
-        .filter((id): id is string => id !== null && id !== SYSTEM_USER_ID && isUuid(id)),
-    ),
+    ...new Set(rows.flatMap((row) => [row.recipientId, row.onBehalfOfUserId]).filter(isPersonId)),
   ];
   if (recipientIds.length === 0 || registry.getFeature(USER_FEATURE) === undefined)
     return new Map();
@@ -280,14 +286,19 @@ function listFilterValues(filters: readonly LogListFilter[], field: LogListFilte
   return filters.filter((entry) => entry.field === field).flatMap((entry) => entry.value);
 }
 
-// Facet choices arrive as `filters`; the status chip is single choice, "notArrived" is a group of states.
+// The status chip is single choice, "notArrived" is a group of states.
+function statusWhere(statuses: readonly string[]): WhereObject {
+  if (statuses.includes(PROOF_STATUS_FILTER_NOT_ARRIVED)) {
+    return { status: { in: ["failed", "skipped"] }, error: { notIn: ARRIVED_OR_NEUTRAL_ERRORS } };
+  }
+  return statuses.length > 0 ? { status: { in: statuses } } : {};
+}
+
+// Facet choices arrive as `filters`.
 function listFilterWhere(filters: readonly LogListFilter[]): WhereObject {
-  const statuses = listFilterValues(filters, "status");
   const people = listFilterValues(filters, "recipientId");
   return {
-    ...(statuses.includes(PROOF_STATUS_FILTER_NOT_ARRIVED)
-      ? { status: { in: ["failed", "skipped"] }, error: { notIn: ARRIVED_OR_NEUTRAL_ERRORS } }
-      : statuses.length > 0 && { status: { in: statuses } }),
+    ...statusWhere(listFilterValues(filters, "status")),
     ...(people.length > 0 && { recipientId: { in: people } }),
   };
 }
@@ -325,13 +336,9 @@ function matchingNotificationTypes(
 ): readonly string[] | undefined {
   const needle = search?.toLowerCase();
   if (needle === undefined || needle === "") return undefined;
-  const matches: string[] = [];
-  for (const type of registry.getAllNotifications().keys()) {
-    if (typeLabel(type).toLowerCase().includes(needle)) {
-      matches.push(...notificationTypeNames(registry, type));
-    }
-  }
-  return matches;
+  return [...registry.getAllNotifications().keys()]
+    .filter((type) => typeLabel(type).toLowerCase().includes(needle))
+    .flatMap((type) => notificationTypeNames(registry, type));
 }
 
 export const MAX_SEARCHED_PEOPLE = 5000;
@@ -384,16 +391,10 @@ async function matchingPeople(
       i18nKey: "delivery.errors.tooManyRecipients",
     });
   }
-  const recipientIds = recipients
-    .map((row) => row.recipientId)
-    .filter((id): id is string => id !== null && id !== SYSTEM_USER_ID && isUuid(id));
+  const recipientIds = recipients.map((row) => row.recipientId).filter(isPersonId);
   if (recipientIds.length === 0) return [];
   const names = await resolveUserDisplayNames(db, recipientIds);
-  const matching: string[] = [];
-  for (const [id, name] of names) {
-    if (name.toLowerCase().includes(needle)) matching.push(id);
-  }
-  return matching;
+  return [...names].filter(([, name]) => name.toLowerCase().includes(needle)).map(([id]) => id);
 }
 
 // The search matches the plain names of the kinds of message people see in the list. A name that
@@ -416,13 +417,9 @@ async function searchedWhere(
   if (searchedPeople === "by-kind") {
     return { ...filterWhere, notificationType: { in: searched ?? [] } };
   }
-  if (searched !== undefined && searched.length === 0 && searchedPeople.length === 0) return null;
-  return {
-    ...filterWhere,
-    ...(searchedPeople.length > 0
-      ? { recipientId: { in: searchedPeople } }
-      : searched !== undefined && { notificationType: { in: searched } }),
-  };
+  if (searchedPeople.length > 0) return { ...filterWhere, recipientId: { in: searchedPeople } };
+  if (searched === undefined) return filterWhere;
+  return searched.length === 0 ? null : { ...filterWhere, notificationType: { in: searched } };
 }
 
 // Keyset page = rows still tied on the cursor's sort value (id after the cursor's id), then rows
@@ -515,14 +512,7 @@ export function createLogQuery(
         "SystemAdmin reads delivery attempts across all tenants including SYSTEM_TENANT_ID",
       );
 
-      const requestedSort = query.payload.sort;
-      const sortField: DeliveryLogSortField =
-        requestedSort !== undefined && isDeliveryLogSortField(requestedSort)
-          ? requestedSort
-          : "createdAt";
-      const sortDirection = query.payload.sortDirection ?? "desc";
-      const requestedColumn = DELIVERY_LOG_SORT_COLUMNS[sortField];
-
+      const requestedColumn = requestedSortColumn(query.payload.sort);
       const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
       const { where: filterWhere, createdAtRange } = logFilters(
         query.payload,
@@ -543,7 +533,7 @@ export function createLogQuery(
           : requestedColumn;
       const { rows, nextCursor } = await pageOfRows(db, baseWhere, {
         column: sortColumn,
-        direction: sortDirection,
+        direction: query.payload.sortDirection ?? "desc",
         limit: query.payload.limit,
         cursorToken: query.payload.cursor,
         createdAtRange,

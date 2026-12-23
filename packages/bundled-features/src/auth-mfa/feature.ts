@@ -175,79 +175,35 @@ export function createAuthMfaFeature(
       boundTokenSecrets = resolveMfaTokenSecretsFromEnv(masterSecret, env, opts);
     };
 
-    const emailPreauthOptions = {
+    const tokenOptions = {
       get challengeTokenSecret() {
         return tokenSecrets().challengeTokenSecret;
+      },
+      get setupTokenSecret() {
+        return tokenSecrets().setupTokenSecret;
       },
       issuer: opts.issuer,
     };
 
     const handlers = {
       ...(hasTotp && {
-        enableStart: r.writeHandler(
-          createEnableStartHandler({
-            get setupTokenSecret() {
-              return tokenSecrets().setupTokenSecret;
-            },
-            issuer: opts.issuer,
-          }),
-        ),
-        enableStartPreauth: r.writeHandler(
-          createEnableStartPreauthHandler({
-            get challengeTokenSecret() {
-              return tokenSecrets().challengeTokenSecret;
-            },
-            get setupTokenSecret() {
-              return tokenSecrets().setupTokenSecret;
-            },
-            issuer: opts.issuer,
-          }),
-        ),
-        enableConfirm: r.writeHandler(
-          createEnableConfirmHandler({
-            get setupTokenSecret() {
-              return tokenSecrets().setupTokenSecret;
-            },
-          }),
-        ),
+        enableStart: r.writeHandler(createEnableStartHandler(tokenOptions)),
+        enableStartPreauth: r.writeHandler(createEnableStartPreauthHandler(tokenOptions)),
+        enableConfirm: r.writeHandler(createEnableConfirmHandler(tokenOptions)),
         disable: r.writeHandler(createDisableHandler()),
         regenerateRecovery: r.writeHandler(createRegenerateRecoveryHandler()),
       }),
       ...(hasEmail && {
         enableEmailStart: r.writeHandler(createEnableEmailStartHandler({ issuer: opts.issuer })),
         enableEmailConfirm: r.writeHandler(createEnableEmailConfirmHandler()),
-        enableEmailStartPreauth: r.writeHandler(
-          createEnableEmailStartPreauthHandler({
-            get challengeTokenSecret() {
-              return tokenSecrets().challengeTokenSecret;
-            },
-            get setupTokenSecret() {
-              return tokenSecrets().setupTokenSecret;
-            },
-            issuer: opts.issuer,
-          }),
-        ),
+        enableEmailStartPreauth: r.writeHandler(createEnableEmailStartPreauthHandler(tokenOptions)),
         disableEmailStart: r.writeHandler(createDisableEmailStartHandler({ issuer: opts.issuer })),
         disableEmailConfirm: r.writeHandler(createDisableEmailConfirmHandler()),
-        emailChallengeResend: r.writeHandler(
-          createEmailChallengeResendHandler(emailPreauthOptions),
-        ),
+        emailChallengeResend: r.writeHandler(createEmailChallengeResendHandler(tokenOptions)),
       }),
       // Serves the framework's single preauth-confirm route for both factors.
-      enableConfirmPreauth: r.writeHandler(
-        createEnableConfirmPreauthHandler({
-          get setupTokenSecret() {
-            return tokenSecrets().setupTokenSecret;
-          },
-        }),
-      ),
-      verify: r.writeHandler(
-        createMfaVerifyHandler({
-          get challengeTokenSecret() {
-            return tokenSecrets().challengeTokenSecret;
-          },
-        }),
-      ),
+      enableConfirmPreauth: r.writeHandler(createEnableConfirmPreauthHandler(tokenOptions)),
+      verify: r.writeHandler(createMfaVerifyHandler(tokenOptions)),
       ...(opts.adminReset && {
         adminReset: r.writeHandler(createAdminResetHandler(opts.adminReset)),
       }),
@@ -258,7 +214,7 @@ export function createAuthMfaFeature(
       // Always registered: the verify screen asks which prompt a challenge needs
       // and the pre-auth setup screen asks which factors to offer, so no app prop
       // has to mirror `factors`.
-      challengeInfo: r.queryHandler(createChallengeInfoQuery(emailPreauthOptions)),
+      challengeInfo: r.queryHandler(createChallengeInfoQuery(tokenOptions)),
       mfaOptions: r.queryHandler(createMfaOptionsQuery(factors)),
     };
 

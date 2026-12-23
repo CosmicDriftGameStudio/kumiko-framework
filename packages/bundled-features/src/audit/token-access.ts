@@ -23,6 +23,7 @@ import {
 import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Redis } from "ioredis";
 import { configValuesTable } from "../config/index.ts";
 import { accessLogTableMeta, appendAccessLogRow } from "./access-log.ts";
@@ -55,6 +56,7 @@ const UNKNOWN_SUBJECT = "unknown";
 const ACTION_MAX = 64;
 const ARG_KEYS_MAX = 200;
 const SUBJECT_MAX = 128;
+const CONFIG_KEYS = [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY];
 
 function clip(value: string, max: number): string {
   return value.length > 0 ? value.slice(0, max) : UNKNOWN_SUBJECT;
@@ -111,7 +113,7 @@ async function readConfig(
 ): Promise<{ readonly timezone: string; readonly budget: number }> {
   const resolved = new Map<string, unknown>();
   if (config) {
-    for (const key of [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY]) {
+    for (const key of CONFIG_KEYS) {
       const keyDef = config.registry.getConfigKey(key);
       if (keyDef) {
         resolved.set(key, await config.resolver.get(key, keyDef, tenantId, SYSTEM_USER_ID, db));
@@ -119,12 +121,12 @@ async function readConfig(
     }
   } else {
     const rows = await selectMany<ConfigValueRow>(db, configValuesTable, {
-      key: { in: [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY] },
+      key: { in: CONFIG_KEYS },
       tenantId: [SYSTEM_TENANT_ID, tenantId],
       userId: null,
     });
     // A tenant row wins over the system row of the same key.
-    for (const key of [TENANT_TIMEZONE_CONFIG_KEY, MCP_ROW_BUDGET_PER_DAY_KEY]) {
+    for (const key of CONFIG_KEYS) {
       const own = rows.find((r) => r.key === key && r.tenantId === tenantId);
       const row = own ?? rows.find((r) => r.key === key);
       if (row?.value == null) continue;
@@ -160,6 +162,15 @@ function budgetKey(tenantId: TenantId, userId: string, dayStartMs: number): stri
 export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
   const throttle = createTokenThrottle(redis);
 
+  const appendRow = (
+    tenantId: TenantId,
+    actorId: string,
+    entry: Parameters<typeof appendAccessLogRow>[2],
+  ) =>
+    inTenant(tenantId, () =>
+      appendAccessLogRow(db, { tenantId, actorId, occurredAt: getTemporal().Now.instant() }, entry),
+    );
+
   async function recordTokenAccess(args: {
     readonly tenantId: TenantId;
     readonly userId: string;
@@ -172,27 +183,17 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
     readonly reservation?: RowReservation;
   }): Promise<void> {
     try {
-      await inTenant(args.tenantId, () =>
-        appendAccessLogRow(
-          db,
-          {
-            tenantId: args.tenantId,
-            actorId: clip(args.userId, SUBJECT_MAX),
-            occurredAt: getTemporal().Now.instant(),
-          },
-          {
-            subjectType: TOKEN_SUBJECT_TYPE,
-            subjectId: clip(args.tokenId, SUBJECT_MAX),
-            action: clip(args.action, ACTION_MAX),
-            details: {
-              argKeys: args.argKeys.join(",").slice(0, ARG_KEYS_MAX),
-              rowCount: args.rowCount,
-              durationMs: Math.round(args.durationMs),
-              outcome: args.outcome,
-            },
-          },
-        ),
-      );
+      await appendRow(args.tenantId, clip(args.userId, SUBJECT_MAX), {
+        subjectType: TOKEN_SUBJECT_TYPE,
+        subjectId: clip(args.tokenId, SUBJECT_MAX),
+        action: clip(args.action, ACTION_MAX),
+        details: {
+          argKeys: args.argKeys.join(",").slice(0, ARG_KEYS_MAX),
+          rowCount: args.rowCount,
+          durationMs: Math.round(args.durationMs),
+          outcome: args.outcome,
+        },
+      });
     } catch (err) {
       reportWriteFailure("access", args.tenantId, err);
     } finally {
@@ -200,7 +201,7 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
       await args.reservation?.settle(args.rowCount).catch((err: unknown) => {
         log.error("could not settle the row reservation", {
           tenantId: args.tenantId,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorMessageOf(err),
         });
       });
     }
@@ -216,7 +217,7 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
     log.error("could not write the token access log", {
       kind,
       tenantId,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorMessageOf(err),
     });
   }
 
@@ -225,18 +226,12 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
     tokenId: string,
     refusals: number | undefined,
   ): Promise<void> {
-    await inTenant(tenantId, () =>
-      appendAccessLogRow(
-        db,
-        { tenantId, actorId: UNKNOWN_SUBJECT, occurredAt: getTemporal().Now.instant() },
-        {
-          subjectType: TOKEN_ALERT_SUBJECT_TYPE,
-          subjectId: tokenId,
-          action: TOKEN_ALERT_ACTION,
-          ...(refusals !== undefined && { details: { refusals } }),
-        },
-      ),
-    );
+    await appendRow(tenantId, UNKNOWN_SUBJECT, {
+      subjectType: TOKEN_ALERT_SUBJECT_TYPE,
+      subjectId: tokenId,
+      action: TOKEN_ALERT_ACTION,
+      ...(refusals !== undefined && { details: { refusals } }),
+    });
   }
 
   // Throttled by Redis (see token-throttle.ts): one log row per token, reason and minute; the
@@ -252,47 +247,35 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
   }): Promise<void> {
     try {
       const tokenId = clip(args.tokenId ?? UNKNOWN_SUBJECT, SUBJECT_MAX);
-      let perHour: number | undefined;
-      let crossedThreshold = false;
-      if (tokenId !== UNKNOWN_SUBJECT) {
-        perHour = await throttle.bumpRejectionsPerHour(args.tenantId, tokenId);
-        crossedThreshold = perHour === TOKEN_REJECTION_ALERT_THRESHOLD + 1;
-        // A budget refusal repeats on every call; the minute slot below keeps its marker rows to one a minute.
-        if (crossedThreshold) await queueAlert(args.tenantId, tokenId, perHour);
-      }
+      const isKnownToken = tokenId !== UNKNOWN_SUBJECT;
+      const perHour = isKnownToken
+        ? await throttle.bumpRejectionsPerHour(args.tenantId, tokenId)
+        : undefined;
+      const crossedThreshold = perHour === TOKEN_REJECTION_ALERT_THRESHOLD + 1;
+      // A budget refusal repeats on every call; the minute slot below keeps its marker rows to one a minute.
+      if (crossedThreshold) await queueAlert(args.tenantId, tokenId, perHour);
       // The refusal that trips the alert is always logged, so the log already holds every refusal
       // the warning counts; later ones are carried by the next row (`repeats`).
       const claimed = await throttle.claimRejectionLogSlot(args.tenantId, tokenId, args.reason);
       if (!claimed && !crossedThreshold) {
-        if (tokenId !== UNKNOWN_SUBJECT) await throttle.countUnlogged(args.tenantId, tokenId);
+        if (isKnownToken) await throttle.countUnlogged(args.tenantId, tokenId);
         return;
       }
-      if (args.reason === "budget" && tokenId !== UNKNOWN_SUBJECT && claimed) {
+      if (args.reason === "budget" && isKnownToken && claimed) {
         await queueAlert(args.tenantId, tokenId, perHour);
       }
-      const repeats =
-        1 + (tokenId === UNKNOWN_SUBJECT ? 0 : await throttle.takeUnlogged(args.tenantId, tokenId));
-      await inTenant(args.tenantId, () =>
-        appendAccessLogRow(
-          db,
-          {
-            tenantId: args.tenantId,
-            actorId: clip(args.userId ?? UNKNOWN_SUBJECT, SUBJECT_MAX),
-            occurredAt: getTemporal().Now.instant(),
-          },
-          {
-            subjectType: TOKEN_SUBJECT_TYPE,
-            subjectId: tokenId,
-            action: TOKEN_REJECTED_ACTION,
-            details: {
-              outcome: "rejected",
-              reason: args.reason,
-              repeats,
-              ...(args.tool !== undefined && { tool: clip(args.tool, 64) }),
-            },
-          },
-        ),
-      );
+      const unlogged = isKnownToken ? await throttle.takeUnlogged(args.tenantId, tokenId) : 0;
+      await appendRow(args.tenantId, clip(args.userId ?? UNKNOWN_SUBJECT, SUBJECT_MAX), {
+        subjectType: TOKEN_SUBJECT_TYPE,
+        subjectId: tokenId,
+        action: TOKEN_REJECTED_ACTION,
+        details: {
+          outcome: "rejected",
+          reason: args.reason,
+          repeats: 1 + unlogged,
+          ...(args.tool !== undefined && { tool: clip(args.tool, 64) }),
+        },
+      });
     } catch (err) {
       reportWriteFailure("rejection", args.tenantId, err);
     }
@@ -383,9 +366,13 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
       return { ok: false, resetsAt };
     }
 
+    return { ok: true, reservation: holdRows(key, budget, args.reserveRows) };
+  }
+
+  function holdRows(key: string, budget: number, reservedRows: number): RowReservation {
     let settled = false;
-    let held = args.reserveRows;
-    const reservation: RowReservation = {
+    let held = reservedRows;
+    return {
       settle: async (actualRows) => {
         if (settled) return;
         settled = true;
@@ -403,7 +390,6 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
         return true;
       },
     };
-    return { ok: true, reservation };
   }
 
   return {

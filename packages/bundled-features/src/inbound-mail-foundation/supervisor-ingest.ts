@@ -119,6 +119,14 @@ function blockedReasonOf(failures: readonly FailureClass[]): IngestBlockedReason
   return "ingest_unavailable";
 }
 
+function failureTargetOf(account: MailAccountRecord, msg: RawInboundMessage) {
+  return {
+    tenantId: account.tenantId,
+    accountId: account.id,
+    providerMessageId: msg.providerMessageId,
+  };
+}
+
 // The original is what failed to store; writing it again would fail the header import too.
 async function everyFailureCountedBefore(
   db: DbConnection,
@@ -127,12 +135,7 @@ async function everyFailureCountedBefore(
 ): Promise<boolean> {
   for (const { msg, failure } of failures) {
     if (failure === "encryption") return false;
-    const target = {
-      tenantId: account.tenantId,
-      accountId: account.id,
-      providerMessageId: msg.providerMessageId,
-    };
-    if (!(await hasCountedIngestFailure(db, target))) return false;
+    if (!(await hasCountedIngestFailure(db, failureTargetOf(account, msg)))) return false;
   }
   return true;
 }
@@ -146,10 +149,13 @@ function quarantineHeadersOf(msg: RawInboundMessage, failure: FailureClass): Raw
 export function createMessageIngester(deps: IngesterDeps): MessageIngester {
   async function quarantine(
     account: MailAccountRecord,
-    providerMessageId: string,
-    reason: QuarantineReasonCode,
-    headerOnly: RawInboundMessage | null,
+    entry: {
+      readonly providerMessageId: string;
+      readonly reason: QuarantineReasonCode;
+      readonly headerOnly: RawInboundMessage | null;
+    },
   ): Promise<boolean> {
+    const { providerMessageId, reason, headerOnly } = entry;
     const created = await quarantineMessage(
       deps.db,
       { tenantId: account.tenantId, accountId: account.id, providerMessageId },
@@ -224,23 +230,23 @@ export function createMessageIngester(deps: IngesterDeps): MessageIngester {
       !(proof.ingested && proof.storageHealthy) &&
       (await everyFailureCountedBefore(deps.db, account, failures));
     for (const { msg, failure } of failures) {
-      const target = {
-        tenantId: account.tenantId,
-        accountId: account.id,
-        providerMessageId: msg.providerMessageId,
-      };
       const proven =
         (failure === "storage" ? proof.storageHealthy : proof.ingested) || countedBefore;
       if (!proven) {
         unproven.push(failure);
         continue;
       }
-      const count = bucket === undefined ? null : await countIngestFailure(deps.db, target, bucket);
+      const count =
+        bucket === undefined
+          ? null
+          : await countIngestFailure(deps.db, failureTargetOf(account, msg), bucket);
       if (count !== null && count >= MAX_COUNTED_INGEST_FAILURES) {
-        const headerOnly = quarantineHeadersOf(msg, failure);
-        if (await quarantine(account, msg.providerMessageId, "ingest_failed", headerOnly)) {
-          quarantinedNew += 1;
-        }
+        const created = await quarantine(account, {
+          providerMessageId: msg.providerMessageId,
+          reason: "ingest_failed",
+          headerOnly: quarantineHeadersOf(msg, failure),
+        });
+        if (created) quarantinedNew += 1;
         continue;
       }
       waiting = true;
@@ -255,9 +261,12 @@ export function createMessageIngester(deps: IngesterDeps): MessageIngester {
   ): Promise<number> {
     let created = 0;
     for (const entry of rejected) {
-      const headerOnly = headerOnlyOfRejected(entry);
-      if (await quarantine(account, entry.providerMessageId, "unparseable", headerOnly))
-        created += 1;
+      const isNew = await quarantine(account, {
+        providerMessageId: entry.providerMessageId,
+        reason: "unparseable",
+        headerOnly: headerOnlyOfRejected(entry),
+      });
+      if (isNew) created += 1;
     }
     return created;
   }
@@ -279,13 +288,11 @@ export function createMessageIngester(deps: IngesterDeps): MessageIngester {
       options.signal?.throwIfAborted();
       const result = await attempt(account, msg, cursorSnapshot);
       if (result.kind === "permanent") {
-        const headerOnly = headerOnlyOf(msg);
-        const created = await quarantine(
-          account,
-          msg.providerMessageId,
-          "invalid_message",
-          headerOnly,
-        );
+        const created = await quarantine(account, {
+          providerMessageId: msg.providerMessageId,
+          reason: "invalid_message",
+          headerOnly: headerOnlyOf(msg),
+        });
         if (created) quarantinedNew += 1;
         continue;
       }

@@ -5,7 +5,7 @@ import {
   runAsAgentToolCallEntry,
 } from "@cosmicdrift/kumiko-framework/internal/request-context";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
-import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { errorMessageOf, isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { FILTER_OPS, isRecord } from "./filter-ops.ts";
 import type { ToolDispatchDescriptor } from "./types.ts";
@@ -96,7 +96,7 @@ function toolFailureOf(err: unknown): ToolFailure {
   return {
     code: "internal_error",
     httpStatus: HTTP_SERVER_ERROR,
-    message: err instanceof Error ? err.message : String(err),
+    message: errorMessageOf(err),
     retryAfterSeconds: undefined,
   };
 }
@@ -302,81 +302,41 @@ function buildEntityListPayload(
 function extractIdAndVersion(data: unknown): { id?: string; version?: number } {
   if (!isRecord(data)) return {};
   const nested = isRecord(data["data"]) ? data["data"] : undefined;
-  const id =
-    typeof data["id"] === "string"
-      ? data["id"]
-      : typeof nested?.["id"] === "string"
-        ? nested["id"]
-        : undefined;
-  const version =
-    typeof data["version"] === "number"
-      ? data["version"]
-      : typeof nested?.["version"] === "number"
-        ? nested["version"]
-        : undefined;
+  const candidates = (key: string) => [data[key], nested?.[key]];
+  const id = candidates("id").find((value) => typeof value === "string");
+  const version = candidates("version").find((value) => typeof value === "number");
   return { ...(id !== undefined && { id }), ...(version !== undefined && { version }) };
 }
 
-async function dispatchSearch(
-  descriptor: Extract<ToolDispatchDescriptor, { kind: "search" }>,
-  dispatcher: ToolDispatcher,
-  user: SessionUser,
-  toolName: string,
-  input: Readonly<Record<string, unknown>>,
-): Promise<ToolCallResult> {
-  const payload = buildSearchPayload(toolName, input);
-  if (!payload.ok) return payload;
-  const data = await dispatcher.query(descriptor.qn, payload.value, user);
-  return { ok: true, data };
-}
-
-async function dispatchFindBy(
-  descriptor: Extract<ToolDispatchDescriptor, { kind: "findBy" }>,
-  dispatcher: ToolDispatcher,
-  user: SessionUser,
-  toolName: string,
-  input: Readonly<Record<string, unknown>>,
-): Promise<ToolCallResult> {
-  const payload = buildFindByPayload(toolName, descriptor.fieldName, input);
-  if (!payload.ok) return payload;
-  const data = await dispatcher.query(descriptor.qn, payload.value, user);
-  return { ok: true, data };
-}
-
-async function dispatchServerQuery(
+function buildServerQueryPayload(
   descriptor: Extract<ToolDispatchDescriptor, { kind: "server"; op: "query" }>,
-  dispatcher: ToolDispatcher,
-  user: SessionUser,
   input: Readonly<Record<string, unknown>>,
-): Promise<ToolCallResult> {
+): PayloadResult {
   if (descriptor.detail) {
     const id = input["id"];
     if (typeof id !== "string" || id.length === 0) {
       return invalidToolCall(`This tool requires a non-empty string "id" argument`);
     }
-    const data = await dispatcher.query(descriptor.qn, { id }, user);
-    return { ok: true, data };
+    return { ok: true, value: { id } };
   }
+  if (descriptor.list) return buildEntityListPayload(descriptor.list, input);
+  return { ok: true, value: input };
+}
 
-  if (descriptor.list) {
-    const payload = buildEntityListPayload(descriptor.list, input);
-    if (!payload.ok) return payload;
-    const data = await dispatcher.query(descriptor.qn, payload.value, user);
-    return { ok: true, data };
-  }
-
-  const data = await dispatcher.query(descriptor.qn, input, user);
+async function runQuery(
+  { dispatcher, user }: ToolCallRequest,
+  qn: string,
+  payload: PayloadResult,
+): Promise<ToolCallResult> {
+  if (!payload.ok) return payload;
+  const data = await dispatcher.query(qn, payload.value, user);
   return { ok: true, data };
 }
 
 /** Runs a write tool call with a run-scoped idempotency key, passing the model's `version` through untouched so optimistic locking holds, and on success re-reads through the detail handler so the returned data goes through the field-level read filter (the raw write result does not). */
 async function dispatchServerWrite(
   descriptor: Extract<ToolDispatchDescriptor, { kind: "server"; op: "write" }>,
-  dispatcher: ToolDispatcher,
-  user: SessionUser,
-  input: Readonly<Record<string, unknown>>,
-  runId: string,
-  toolCallId: string,
+  { dispatcher, user, input, runId, toolCallId }: ToolCallRequest,
   classifyFailure: FailureClassifier,
 ): Promise<ToolCallResult> {
   const requestId = `${runId}:${toolCallId}`;
@@ -394,12 +354,11 @@ async function dispatchServerWrite(
     );
   }
 
-  const { id, version } = extractIdAndVersion(result.data);
-  const scalars = { ...(id !== undefined && { id }), ...(version !== undefined && { version }) };
+  const scalars = extractIdAndVersion(result.data);
 
-  if (descriptor.detailQn && id !== undefined) {
+  if (descriptor.detailQn && scalars.id !== undefined) {
     try {
-      const data = await dispatcher.query(descriptor.detailQn, { id }, user);
+      const data = await dispatcher.query(descriptor.detailQn, { id: scalars.id }, user);
       return { ok: true, data };
     } catch {
       return { ok: true, data: scalars };
@@ -407,6 +366,10 @@ async function dispatchServerWrite(
   }
 
   return { ok: true, data: scalars };
+}
+
+function isStringRecord(value: unknown): value is Readonly<Record<string, string>> {
+  return isRecord(value) && Object.values(value).every((entry) => typeof entry === "string");
 }
 
 function dispatchClientNavigate(
@@ -425,21 +388,15 @@ function dispatchClientNavigate(
   }
 
   const screenId = input["screenId"];
-  if (typeof screenId === "string") {
-    if (!descriptor.screenIds.has(screenId)) {
-      return invalidToolCall(`Unknown screen "${screenId}"`);
-    }
-    const params = input["params"];
-    if (params !== undefined) {
-      if (!isRecord(params) || Object.values(params).some((value) => typeof value !== "string")) {
-        return invalidToolCall(`"params" must be an object of string values`);
-      }
-      return { ok: true, data: { kind: "navigate", screenId, params } };
-    }
-    return { ok: true, data: { kind: "navigate", screenId, params: {} } };
+  if (typeof screenId !== "string") {
+    return invalidToolCall(`navigate requires either { entity, id } or { screenId }`);
   }
-
-  return invalidToolCall(`navigate requires either { entity, id } or { screenId }`);
+  if (!descriptor.screenIds.has(screenId)) return invalidToolCall(`Unknown screen "${screenId}"`);
+  const params = input["params"];
+  if (params !== undefined && !isStringRecord(params)) {
+    return invalidToolCall(`"params" must be an object of string values`);
+  }
+  return { ok: true, data: { kind: "navigate", screenId, params: params ?? {} } };
 }
 
 function dispatchClientOpenForm(
@@ -518,7 +475,7 @@ function dispatchClient(
  *  `request.user` must be the caller's real identity: server-kind tools run through the same
  *  permission-checked pipeline as an HTTP request. */
 export async function dispatchToolCall(request: ToolCallRequest): Promise<ToolCallResult> {
-  const { dispatcher, user, toolName, input, dispatchTable, runId, toolCallId, channel } = request;
+  const { toolName, input, dispatchTable, channel } = request;
   const classifyFailure = createFailureClassifier(toolName, request.log ?? fallbackLog);
   const descriptor = dispatchTable.get(toolName);
   if (!descriptor) {
@@ -529,23 +486,20 @@ export async function dispatchToolCall(request: ToolCallRequest): Promise<ToolCa
     return await runAsAgentToolCallEntry(async () => {
       switch (descriptor.kind) {
         case "search":
-          return await dispatchSearch(descriptor, dispatcher, user, toolName, input);
-        case "findBy":
-          return await dispatchFindBy(descriptor, dispatcher, user, toolName, input);
+          return await runQuery(request, descriptor.qn, buildSearchPayload(toolName, input));
+        case "findBy": {
+          const payload = buildFindByPayload(toolName, descriptor.fieldName, input);
+          return await runQuery(request, descriptor.qn, payload);
+        }
         case "client":
           return dispatchClient(descriptor, input);
-        case "server":
-          return descriptor.op === "query"
-            ? await dispatchServerQuery(descriptor, dispatcher, user, input)
-            : await dispatchServerWrite(
-                descriptor,
-                dispatcher,
-                user,
-                input,
-                runId,
-                toolCallId,
-                classifyFailure,
-              );
+        case "server": {
+          if (descriptor.op === "write") {
+            return await dispatchServerWrite(descriptor, request, classifyFailure);
+          }
+          const payload = buildServerQueryPayload(descriptor, input);
+          return await runQuery(request, descriptor.qn, payload);
+        }
       }
     }, channel);
   } catch (err) {

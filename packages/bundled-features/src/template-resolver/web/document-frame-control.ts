@@ -55,20 +55,17 @@ export function resizeFrameBox(
 ): DocumentFrameBox {
   const right = box.xMm + box.widthMm;
   const bottom = box.yMm + box.heightMm;
-  const movesLeft = handle === "nw" || handle === "sw" || handle === "w";
-  const movesRight = handle === "ne" || handle === "se" || handle === "e";
-  const movesTop = handle === "nw" || handle === "ne" || handle === "n";
-  const movesBottom = handle === "sw" || handle === "se" || handle === "s";
-  const left = movesLeft
+  // A handle names the edges it moves by compass direction.
+  const left = handle.includes("w")
     ? Math.min(Math.max(0, roundToHalfMm(box.xMm + dxMm)), right - FRAME_MIN_SIZE_MM)
     : box.xMm;
-  const top = movesTop
+  const top = handle.includes("n")
     ? Math.min(Math.max(0, roundToHalfMm(box.yMm + dyMm)), bottom - FRAME_MIN_SIZE_MM)
     : box.yMm;
-  const newRight = movesRight
+  const newRight = handle.includes("e")
     ? Math.max(left + FRAME_MIN_SIZE_MM, roundToHalfMm(right + dxMm))
     : right;
-  const newBottom = movesBottom
+  const newBottom = handle.includes("s")
     ? Math.max(top + FRAME_MIN_SIZE_MM, roundToHalfMm(bottom + dyMm))
     : bottom;
   return { xMm: left, yMm: top, widthMm: newRight - left, heightMm: newBottom - top };
@@ -86,7 +83,13 @@ export type FrameSnapTargets = {
 export type FrameGuides = { readonly xMm: number | null; readonly yMm: number | null };
 
 type AxisMode = "move" | "low" | "high" | "none";
-type AxisSnap = { readonly start: number; readonly size: number; readonly guide: number | null };
+type AxisSpan = { readonly start: number; readonly size: number };
+type AxisSnap = AxisSpan & { readonly guide: number | null };
+type AxisCandidates = {
+  readonly lines: readonly number[];
+  readonly sizes: readonly number[];
+  readonly toleranceMm: number;
+};
 
 function nearestWithin(
   value: number,
@@ -103,12 +106,8 @@ function nearestWithin(
   return best;
 }
 
-function snapMove(
-  start: number,
-  size: number,
-  lines: readonly number[],
-  toleranceMm: number,
-): AxisSnap {
+function snapMove(span: AxisSpan, { lines, toleranceMm }: AxisCandidates): AxisSnap {
+  const { start, size } = span;
   const unchanged: AxisSnap = { start, size, guide: null };
   const end = start + size;
   const leading = nearestWithin(start, lines, toleranceMm);
@@ -127,12 +126,9 @@ function snapMove(
 
 // The dragged edge snaps to a line or the size to another frame's size; the fixed edge stays.
 function snapResize(
-  start: number,
-  size: number,
+  { start, size }: AxisSpan,
   mode: "low" | "high",
-  lines: readonly number[],
-  sizes: readonly number[],
-  toleranceMm: number,
+  { lines, sizes, toleranceMm }: AxisCandidates,
 ): AxisSnap {
   const unchanged: AxisSnap = { start, size, guide: null };
   const end = start + size;
@@ -155,17 +151,20 @@ function snapResize(
   return unchanged;
 }
 
-function snapAxis(
-  start: number,
-  size: number,
-  mode: AxisMode,
-  lines: readonly number[],
-  sizes: readonly number[],
-  toleranceMm: number,
-): AxisSnap {
-  if (mode === "none") return { start, size, guide: null };
-  if (mode === "move") return snapMove(start, size, lines, toleranceMm);
-  return snapResize(start, size, mode, lines, sizes, toleranceMm);
+function snapAxis(span: AxisSpan, mode: AxisMode, candidates: AxisCandidates): AxisSnap {
+  if (mode === "none") return { ...span, guide: null };
+  if (mode === "move") return snapMove(span, candidates);
+  return snapResize(span, mode, candidates);
+}
+
+function axisMode(
+  gesture: FrameHandle | "move",
+  lowEdge: "w" | "n",
+  highEdge: "e" | "s",
+): AxisMode {
+  if (gesture === "move") return "move";
+  if (gesture.includes(lowEdge)) return "low";
+  return gesture.includes(highEdge) ? "high" : "none";
 }
 
 export function snapFrameBox(
@@ -174,31 +173,16 @@ export function snapFrameBox(
   targets: FrameSnapTargets,
   toleranceMm: number = FRAME_SNAP_TOLERANCE_MM,
 ): { readonly box: DocumentFrameBox; readonly guides: FrameGuides } {
-  const xMode: AxisMode =
-    gesture === "move"
-      ? "move"
-      : gesture.includes("w")
-        ? "low"
-        : gesture.includes("e")
-          ? "high"
-          : "none";
-  const yMode: AxisMode =
-    gesture === "move"
-      ? "move"
-      : gesture.includes("n")
-        ? "low"
-        : gesture.includes("s")
-          ? "high"
-          : "none";
-  const x = snapAxis(box.xMm, box.widthMm, xMode, targets.xLinesMm, targets.widthsMm, toleranceMm);
-  const y = snapAxis(
-    box.yMm,
-    box.heightMm,
-    yMode,
-    targets.yLinesMm,
-    targets.heightsMm,
+  const x = snapAxis({ start: box.xMm, size: box.widthMm }, axisMode(gesture, "w", "e"), {
+    lines: targets.xLinesMm,
+    sizes: targets.widthsMm,
     toleranceMm,
-  );
+  });
+  const y = snapAxis({ start: box.yMm, size: box.heightMm }, axisMode(gesture, "n", "s"), {
+    lines: targets.yLinesMm,
+    sizes: targets.heightsMm,
+    toleranceMm,
+  });
   return {
     box: { xMm: x.start, yMm: y.start, widthMm: x.size, heightMm: y.size },
     guides: { xMm: x.guide, yMm: y.guide },
@@ -212,24 +196,37 @@ export type PageEdgesMm = {
   readonly widthMm: number;
 };
 
+function framesOf(
+  doc: ProseMirrorNode,
+): { readonly offset: number; readonly attrs: DocumentFrameAttributes }[] {
+  const frames: { offset: number; attrs: DocumentFrameAttributes }[] = [];
+  doc.forEach((child, offset) => {
+    if (child.type.name === FRAME_NODE_NAME) {
+      frames.push({ offset, attrs: frameAttributesOf(child) });
+    }
+  });
+  return frames;
+}
+
 export function collectSnapTargets(
   doc: ProseMirrorNode,
   ownPos: number,
   page: PageEdgesMm,
 ): FrameSnapTargets {
-  const xLinesMm = [page.marginLeftMm, page.widthMm - page.marginRightMm];
-  const yLinesMm = [page.marginTopMm];
-  const widthsMm: number[] = [];
-  const heightsMm: number[] = [];
-  doc.forEach((child, offset) => {
-    if (child.type.name !== FRAME_NODE_NAME || offset === ownPos) return;
-    const other = frameAttributesOf(child);
-    xLinesMm.push(other.xMm, other.xMm + other.widthMm);
-    yLinesMm.push(other.yMm, other.yMm + other.heightMm);
-    widthsMm.push(other.widthMm);
-    heightsMm.push(other.heightMm);
-  });
-  return { xLinesMm, yLinesMm, widthsMm, heightsMm };
+  const others = framesOf(doc).flatMap(({ offset, attrs }) => (offset === ownPos ? [] : [attrs]));
+  return {
+    xLinesMm: [
+      page.marginLeftMm,
+      page.widthMm - page.marginRightMm,
+      ...others.flatMap((other) => [other.xMm, other.xMm + other.widthMm]),
+    ],
+    yLinesMm: [
+      page.marginTopMm,
+      ...others.flatMap((other) => [other.yMm, other.yMm + other.heightMm]),
+    ],
+    widthsMm: others.map((other) => other.widthMm),
+    heightsMm: others.map((other) => other.heightMm),
+  };
 }
 
 export type FrameTagKind = "addressFormA" | "addressFormB" | "address" | "text";
@@ -242,14 +239,10 @@ export function frameTagKind(preset: DocumentFrameAttributes["preset"], yMm: num
 }
 
 export function frameFlowBottomMm(doc: ProseMirrorNode): number {
-  let bottom = 0;
-  doc.forEach((child) => {
-    if (child.type.name !== FRAME_NODE_NAME) return;
-    const attrs = frameAttributesOf(child);
-    if (attrs.reserveFlow)
-      bottom = Math.max(bottom, attrs.yMm + attrs.heightMm + FRAME_FLOW_GAP_MM);
-  });
-  return bottom;
+  const bottoms = framesOf(doc).flatMap(({ attrs }) =>
+    attrs.reserveFlow ? [attrs.yMm + attrs.heightMm + FRAME_FLOW_GAP_MM] : [],
+  );
+  return Math.max(0, ...bottoms);
 }
 
 function numberAttr(value: unknown): number {
@@ -339,90 +332,98 @@ export function frameLocationOf(selection: Selection): FrameLocation | null {
   return null;
 }
 
-export function isSenderLine(paragraph: ProseMirrorNode | null | undefined): boolean {
-  if (paragraph === null || paragraph === undefined) return false;
-  if (paragraph.type.name !== "paragraph" || paragraph.childCount === 0) return false;
-  let everyChildSmall = true;
-  paragraph.forEach((child) => {
-    const small = child.marks.some(
-      (mark) => mark.type.name === TEXT_STYLE_MARK && mark.attrs["sizePt"] === SENDER_LINE_SIZE_PT,
-    );
-    if (!small) everyChildSmall = false;
+function childrenOf(node: ProseMirrorNode): ProseMirrorNode[] {
+  const children: ProseMirrorNode[] = [];
+  node.forEach((child) => {
+    children.push(child);
   });
-  return everyChildSmall;
+  return children;
+}
+
+export function isSenderLine(paragraph: ProseMirrorNode | null | undefined): boolean {
+  if (paragraph?.type.name !== "paragraph" || paragraph.childCount === 0) return false;
+  return childrenOf(paragraph).every((child) =>
+    child.marks.some(
+      (mark) => mark.type.name === TEXT_STYLE_MARK && mark.attrs["sizePt"] === SENDER_LINE_SIZE_PT,
+    ),
+  );
+}
+
+// The last paragraph takes the recipient, unless it is the frame's only one and the sender line.
+function holdsRecipient(frame: ProseMirrorNode, last: ProseMirrorNode): boolean {
+  return last.type.name === "paragraph" && !(frame.childCount === 1 && isSenderLine(last));
 }
 
 function recipientOf(frame: ProseMirrorNode): string | null {
   const last = frame.lastChild;
-  if (last === null || last.type.name !== "paragraph") return null;
-  if (frame.childCount === 1 && isSenderLine(last)) return null;
-  let name: string | null = null;
-  last.forEach((child) => {
+  if (last === null || !holdsRecipient(frame, last)) return null;
+  const names = childrenOf(last).flatMap((child) => {
     const value: unknown = child.attrs["name"];
-    if (name === null && child.type.name === "variable" && typeof value === "string") name = value;
+    return child.type.name === "variable" && typeof value === "string" ? [value] : [];
   });
-  return name;
+  return names[0] ?? null;
+}
+
+function setFrameSenderLine(editor: Editor, { pos, node }: FrameLocation, on: boolean): void {
+  const first = node.firstChild;
+  // skip: an empty frame, or the sender line is already as asked
+  if (first === null || on === isSenderLine(first)) return;
+  const { tr, schema } = editor.state;
+  const end = pos + 1 + first.nodeSize;
+  if (on) tr.insert(pos + 1, schema.nodeFromJSON(senderLineParagraph()));
+  else if (node.childCount === 1) {
+    tr.replaceWith(pos + 1, end, schema.nodeFromJSON(EMPTY_PARAGRAPH));
+  } else tr.delete(pos + 1, end);
+  editor.view.dispatch(tr);
+}
+
+function setFrameRecipient(
+  editor: Editor,
+  { pos, node }: FrameLocation,
+  variableName: string | null,
+): void {
+  const last = node.lastChild;
+  // skip: an empty frame has no place for a recipient
+  if (last === null) return;
+  const { tr, schema } = editor.state;
+  const variable =
+    variableName === null ? undefined : schema.nodes["variable"]?.create({ name: variableName });
+  const frameEnd = pos + node.nodeSize - 1;
+  if (!holdsRecipient(node, last)) {
+    const paragraph = schema.nodes["paragraph"]?.create(null, variable);
+    // skip: the schema has no paragraph node
+    if (paragraph === undefined) return;
+    tr.insert(frameEnd, paragraph);
+  } else {
+    const from = frameEnd - last.nodeSize + 1;
+    const to = frameEnd - 1;
+    if (variable === undefined) tr.delete(from, to);
+    else tr.replaceWith(from, to, variable);
+  }
+  editor.view.dispatch(tr);
 }
 
 export function buildFrameControl(editor: Editor, location: FrameLocation): DocumentFrameControl {
   const { pos } = location;
-  const currentFrame = (): ProseMirrorNode | null => {
+  // The frame as it is now: the control may outlive the document state it was built from.
+  const withFrame = (apply: (frame: ProseMirrorNode) => void): void => {
     const node = editor.state.doc.nodeAt(pos);
-    return node !== null && node.type.name === FRAME_NODE_NAME ? node : null;
+    if (node?.type.name === FRAME_NODE_NAME) apply(node);
   };
   return {
     attrs: frameAttributesOf(location.node),
-    update: (patch) => {
-      const frame = currentFrame();
-      if (frame === null) return;
-      editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(pos, undefined, { ...frame.attrs, ...patch }),
-      );
-    },
-    remove: () => {
-      const frame = currentFrame();
-      if (frame === null) return;
-      editor.view.dispatch(editor.state.tr.delete(pos, pos + frame.nodeSize));
-    },
+    update: (patch) =>
+      withFrame((frame) =>
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(pos, undefined, { ...frame.attrs, ...patch }),
+        ),
+      ),
+    remove: () =>
+      withFrame((frame) => editor.view.dispatch(editor.state.tr.delete(pos, pos + frame.nodeSize))),
     senderLine: isSenderLine(location.node.firstChild),
-    setSenderLine: (on) => {
-      const frame = currentFrame();
-      const first = frame?.firstChild;
-      if (frame === null || first === null || first === undefined) return;
-      const present = isSenderLine(first);
-      const { tr, schema } = editor.state;
-      if (on && !present) {
-        tr.insert(pos + 1, schema.nodeFromJSON(senderLineParagraph()));
-      } else if (!on && present) {
-        const end = pos + 1 + first.nodeSize;
-        if (frame.childCount === 1)
-          tr.replaceWith(pos + 1, end, schema.nodeFromJSON(EMPTY_PARAGRAPH));
-        else tr.delete(pos + 1, end);
-      } else return;
-      editor.view.dispatch(tr);
-    },
+    setSenderLine: (on) => withFrame((node) => setFrameSenderLine(editor, { pos, node }, on)),
     recipient: recipientOf(location.node),
-    setRecipient: (variableName) => {
-      const frame = currentFrame();
-      const last = frame?.lastChild;
-      if (frame === null || last === null || last === undefined) return;
-      const { tr, schema } = editor.state;
-      const variable =
-        variableName === null ? null : schema.nodes["variable"]?.create({ name: variableName });
-      const frameEnd = pos + frame.nodeSize - 1;
-      const lastIsRecipient =
-        last.type.name === "paragraph" && !(frame.childCount === 1 && isSenderLine(last));
-      if (!lastIsRecipient) {
-        const paragraph = schema.nodes["paragraph"]?.create(null, variable ?? undefined);
-        if (paragraph === undefined) return;
-        tr.insert(frameEnd, paragraph);
-      } else {
-        const from = frameEnd - last.nodeSize + 1;
-        const to = frameEnd - 1;
-        if (variable === null || variable === undefined) tr.delete(from, to);
-        else tr.replaceWith(from, to, variable);
-      }
-      editor.view.dispatch(tr);
-    },
+    setRecipient: (variableName) =>
+      withFrame((node) => setFrameRecipient(editor, { pos, node }, variableName)),
   };
 }

@@ -49,11 +49,12 @@ export function iconButton(
   text?: string,
 ): ReactNode {
   const { Button, canvas, readOnly } = c;
-  return canvas ? (
+  const filledVariant = isActive ? "primary" : "secondary";
+  return (
     <Button
       type="button"
-      variant="ghost"
-      size="sm"
+      variant={canvas ? "ghost" : filledVariant}
+      size={canvas ? "sm" : "icon"}
       pressed={isActive}
       disabled={readOnly}
       onClick={onClick}
@@ -61,20 +62,7 @@ export function iconButton(
       title={label}
     >
       {icon}
-      {text}
-    </Button>
-  ) : (
-    <Button
-      type="button"
-      variant={isActive ? "primary" : "secondary"}
-      size="icon"
-      pressed={isActive}
-      disabled={readOnly}
-      onClick={onClick}
-      ariaLabel={label}
-      title={label}
-    >
-      {icon}
+      {canvas && text}
     </Button>
   );
 }
@@ -202,22 +190,6 @@ export function renderListButtons(c: TiptapContext): ReactNode {
 const DEFAULT_OPTION_VALUE = "";
 const FALLBACK_COLOR = "#000000";
 
-function numberOptions(
-  values: readonly number[],
-  current: number | null,
-  defaultLabel: string,
-  format: (value: number) => string,
-) {
-  const all =
-    current === null || values.includes(current)
-      ? values
-      : [...values, current].sort((a, b) => a - b);
-  return [
-    { value: DEFAULT_OPTION_VALUE, label: defaultLabel },
-    ...all.map((value) => ({ value: String(value), label: format(value) })),
-  ];
-}
-
 function parseOptionNumber(value: string): number | null {
   return value === DEFAULT_OPTION_VALUE ? null : Number(value);
 }
@@ -253,6 +225,33 @@ function printSelect(c: TiptapContext, spec: PrintSelectSpec): ReactNode {
       </FlatSelectBox>
     </EditorToolbarPill>
   );
+}
+
+function numberSelect(
+  c: TiptapContext,
+  spec: Pick<PrintSelectSpec, "key" | "leading" | "label"> & {
+    readonly values: readonly number[];
+    readonly current: number | null;
+    readonly defaultLabel: string;
+    readonly format: (value: number) => string;
+    readonly onPick: (value: number | null) => void;
+  },
+): ReactNode {
+  const { values, current, defaultLabel, format, onPick, ...select } = spec;
+  // A stored value outside the presets stays selectable.
+  const all =
+    current === null || values.includes(current)
+      ? values
+      : [...values, current].sort((a, b) => a - b);
+  return printSelect(c, {
+    ...select,
+    value: current === null ? DEFAULT_OPTION_VALUE : String(current),
+    options: [
+      { value: DEFAULT_OPTION_VALUE, label: defaultLabel },
+      ...all.map((value) => ({ value: String(value), label: format(value) })),
+    ],
+    onChange: (value) => onPick(parseOptionNumber(value)),
+  });
 }
 
 export function colorPicker(
@@ -293,30 +292,10 @@ export function colorPicker(
   );
 }
 
-export function renderPrintTextStyleGroup(c: TiptapContext): ReactNode {
+function renderCharacterStyleControls(c: TiptapContext): ReactNode {
   const { t, editor } = c;
   const text = c.activeState?.textStyle ?? { font: null, sizePt: null, color: null };
-  const block = c.activeState?.paragraphStyle ?? {
-    lineHeight: null,
-    spaceBeforePt: null,
-    spaceAfterPt: null,
-  };
   const defaults = c.printDefaults;
-  const space = (
-    key: string,
-    label: string,
-    defaultLabel: string,
-    current: number | null,
-    field: "spaceBeforePt" | "spaceAfterPt",
-    format: (value: number) => string,
-  ) =>
-    printSelect(c, {
-      key,
-      label,
-      value: current === null ? DEFAULT_OPTION_VALUE : String(current),
-      options: numberOptions(PARAGRAPH_SPACES_PT, current, defaultLabel, format),
-      onChange: (value) => setPrintBlockStyle(editor, { [field]: parseOptionNumber(value) }),
-    });
   return (
     <>
       {printSelect(c, {
@@ -330,12 +309,14 @@ export function renderPrintTextStyleGroup(c: TiptapContext): ReactNode {
         onChange: (value) =>
           setPrintTextStyle(editor, { font: isOneOf(DOCUMENT_FONTS, value) ? value : null }),
       })}
-      {printSelect(c, {
+      {numberSelect(c, {
         key: "size",
         label: t("documentDesigner.editor.fontSize"),
-        value: text.sizePt === null ? DEFAULT_OPTION_VALUE : String(text.sizePt),
-        options: numberOptions(FONT_SIZES_PT, text.sizePt, defaults.size, defaults.formatSize),
-        onChange: (value) => setPrintTextStyle(editor, { sizePt: parseOptionNumber(value) }),
+        values: FONT_SIZES_PT,
+        current: text.sizePt,
+        defaultLabel: defaults.size,
+        format: defaults.formatSize,
+        onPick: (sizePt) => setPrintTextStyle(editor, { sizePt }),
       })}
       {colorPicker(
         c,
@@ -344,8 +325,21 @@ export function renderPrintTextStyleGroup(c: TiptapContext): ReactNode {
         text.color,
         (color) => setPrintTextStyle(editor, { color }),
       )}
-      <Separator compact={c.canvas} />
-      {printSelect(c, {
+    </>
+  );
+}
+
+function renderParagraphSpacingControls(c: TiptapContext): ReactNode {
+  const { t, editor } = c;
+  const block = c.activeState?.paragraphStyle ?? {
+    lineHeight: null,
+    spaceBeforePt: null,
+    spaceAfterPt: null,
+  };
+  const defaults = c.printDefaults;
+  return (
+    <>
+      {numberSelect(c, {
         key: "line-height",
         leading: (
           <MoveVertical
@@ -355,32 +349,41 @@ export function renderPrintTextStyleGroup(c: TiptapContext): ReactNode {
           />
         ),
         label: t("documentDesigner.editor.lineHeight"),
-        value: block.lineHeight === null ? DEFAULT_OPTION_VALUE : String(block.lineHeight),
-        options: numberOptions(
-          LINE_HEIGHTS,
-          block.lineHeight,
-          defaults.lineHeight,
-          defaults.formatLineHeight,
-        ),
-        onChange: (value) => setPrintBlockStyle(editor, { lineHeight: parseOptionNumber(value) }),
+        values: LINE_HEIGHTS,
+        current: block.lineHeight,
+        defaultLabel: defaults.lineHeight,
+        format: defaults.formatLineHeight,
+        onPick: (lineHeight) => setPrintBlockStyle(editor, { lineHeight }),
       })}
       {block.spaceBeforePt !== null &&
-        space(
-          "space-before",
-          t("documentDesigner.editor.spaceBefore"),
-          defaults.spaceBefore,
-          block.spaceBeforePt,
-          "spaceBeforePt",
-          defaults.formatSpaceBefore,
-        )}
-      {space(
-        "space-after",
-        t("documentDesigner.editor.spaceAfter"),
-        defaults.spaceAfter,
-        block.spaceAfterPt,
-        "spaceAfterPt",
-        defaults.formatSpaceAfter,
-      )}
+        numberSelect(c, {
+          key: "space-before",
+          label: t("documentDesigner.editor.spaceBefore"),
+          values: PARAGRAPH_SPACES_PT,
+          current: block.spaceBeforePt,
+          defaultLabel: defaults.spaceBefore,
+          format: defaults.formatSpaceBefore,
+          onPick: (spaceBeforePt) => setPrintBlockStyle(editor, { spaceBeforePt }),
+        })}
+      {numberSelect(c, {
+        key: "space-after",
+        label: t("documentDesigner.editor.spaceAfter"),
+        values: PARAGRAPH_SPACES_PT,
+        current: block.spaceAfterPt,
+        defaultLabel: defaults.spaceAfter,
+        format: defaults.formatSpaceAfter,
+        onPick: (spaceAfterPt) => setPrintBlockStyle(editor, { spaceAfterPt }),
+      })}
+    </>
+  );
+}
+
+export function renderPrintTextStyleGroup(c: TiptapContext): ReactNode {
+  return (
+    <>
+      {renderCharacterStyleControls(c)}
+      <Separator compact={c.canvas} />
+      {renderParagraphSpacingControls(c)}
     </>
   );
 }
@@ -424,28 +427,49 @@ export function renderNumberField(
   );
 }
 
+function textButton(
+  c: TiptapContext,
+  spec: {
+    readonly testId: string;
+    readonly label: string;
+    readonly onClick: () => void;
+    readonly pressed?: boolean;
+    readonly disabled?: boolean;
+  },
+): ReactNode {
+  return (
+    <c.Button
+      key={spec.testId}
+      type="button"
+      variant="ghost"
+      size="sm"
+      pressed={spec.pressed}
+      disabled={spec.disabled ?? c.readOnly}
+      testId={spec.testId}
+      onClick={spec.onClick}
+    >
+      {spec.label}
+    </c.Button>
+  );
+}
+
 function renderRowLineControls(
   c: TiptapContext,
   edge: "lineAbove" | "lineBelow",
   line: DocumentRowLine | null,
 ): ReactNode {
-  const { t, editor, Button } = c;
+  const { t, editor } = c;
   const id = edge === "lineAbove" ? "document-row-line-above" : "document-row-line-below";
   const label = t(`documentDesigner.editor.table.${edge}`);
   return (
     <>
       <EditorToolbarPill>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          pressed={line !== null}
-          disabled={c.readOnly}
-          testId={id}
-          onClick={() => setRowLine(editor, edge, line === null ? DEFAULT_ROW_LINE : null)}
-        >
-          {label}
-        </Button>
+        {textButton(c, {
+          testId: id,
+          label,
+          pressed: line !== null,
+          onClick: () => setRowLine(editor, edge, line === null ? DEFAULT_ROW_LINE : null),
+        })}
       </EditorToolbarPill>
       {line !== null && (
         <>
@@ -467,7 +491,7 @@ function renderRowLineControls(
 }
 
 function renderTableLayoutControls(c: TiptapContext, table: PrintTableState): ReactNode {
-  const { t, editor, Button } = c;
+  const { t, editor } = c;
   return (
     <EditorToolbarPill>
       {renderNumberField(c, {
@@ -484,44 +508,32 @@ function renderTableLayoutControls(c: TiptapContext, table: PrintTableState): Re
         range: TABLE_WIDTH_MM_RANGE,
         onChange: (widthMm) => setTableAttributes(editor, { widthMm }),
       })}
-      {DOCUMENT_TABLE_ALIGNMENTS.map((align) => (
-        <Button
-          key={align}
-          type="button"
-          variant="ghost"
-          size="sm"
-          pressed={table.align === align}
-          disabled={c.readOnly}
-          testId={`document-table-align-${align}`}
-          onClick={() =>
-            setTableAttributes(editor, { align: table.align === align ? null : align })
-          }
-        >
-          {t(`documentDesigner.editor.imageAlign.${align}`)}
-        </Button>
-      ))}
+      {DOCUMENT_TABLE_ALIGNMENTS.map((align) =>
+        textButton(c, {
+          testId: `document-table-align-${align}`,
+          label: t(`documentDesigner.editor.imageAlign.${align}`),
+          pressed: table.align === align,
+          onClick: () =>
+            setTableAttributes(editor, { align: table.align === align ? null : align }),
+        }),
+      )}
     </EditorToolbarPill>
   );
 }
 
 export function renderPrintTableGroup(c: TiptapContext): ReactNode {
-  const { t, editor, Button } = c;
+  const { t, editor } = c;
   const table = c.activeState?.printTable ?? null;
   if (table === null) return null;
   return (
     <>
       <EditorToolbarPill>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          pressed={!table.bordersOff}
-          disabled={c.readOnly}
-          testId="document-table-borders"
-          onClick={() => toggleTableBorders(editor)}
-        >
-          {t("documentDesigner.editor.tableBorders")}
-        </Button>
+        {textButton(c, {
+          testId: "document-table-borders",
+          label: t("documentDesigner.editor.tableBorders"),
+          pressed: !table.bordersOff,
+          onClick: () => toggleTableBorders(editor),
+        })}
       </EditorToolbarPill>
       {renderTableLayoutControls(c, table)}
       {renderRowLineControls(c, "lineAbove", table.lineAbove)}
@@ -534,58 +546,33 @@ export function renderPrintTableGroup(c: TiptapContext): ReactNode {
         (color) => editor.chain().focus().setCellAttribute("background", color).run(),
       )}
       <EditorToolbarPill>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={c.readOnly}
-          testId="document-table-add-row"
-          onClick={() => addPlainRowBelow(editor)}
-        >
-          {t("documentDesigner.editor.table.addRow")}
-        </Button>
+        {textButton(c, {
+          testId: "document-table-add-row",
+          label: t("documentDesigner.editor.table.addRow"),
+          onClick: () => addPlainRowBelow(editor),
+        })}
       </EditorToolbarPill>
       <EditorToolbarPill>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={c.readOnly || !table.rowRemovable}
-          testId="document-table-remove-row"
-          onClick={() => {
-            editor.chain().focus().deleteRow().run();
-          }}
-        >
-          {t("documentDesigner.editor.table.removeRow")}
-        </Button>
+        {textButton(c, {
+          testId: "document-table-remove-row",
+          label: t("documentDesigner.editor.table.removeRow"),
+          disabled: c.readOnly || !table.rowRemovable,
+          onClick: () => editor.chain().focus().deleteRow().run(),
+        })}
       </EditorToolbarPill>
       <EditorToolbarPill>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={c.readOnly}
-          testId="document-table-add-column"
-          onClick={() => {
-            editor.chain().focus().addColumnAfter().run();
-          }}
-        >
-          {t("documentDesigner.editor.table.addColumn")}
-        </Button>
+        {textButton(c, {
+          testId: "document-table-add-column",
+          label: t("documentDesigner.editor.table.addColumn"),
+          onClick: () => editor.chain().focus().addColumnAfter().run(),
+        })}
       </EditorToolbarPill>
       <EditorToolbarPill>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={c.readOnly}
-          testId="document-table-remove-column"
-          onClick={() => {
-            editor.chain().focus().deleteColumn().run();
-          }}
-        >
-          {t("documentDesigner.editor.table.removeColumn")}
-        </Button>
+        {textButton(c, {
+          testId: "document-table-remove-column",
+          label: t("documentDesigner.editor.table.removeColumn"),
+          onClick: () => editor.chain().focus().deleteColumn().run(),
+        })}
       </EditorToolbarPill>
     </>
   );

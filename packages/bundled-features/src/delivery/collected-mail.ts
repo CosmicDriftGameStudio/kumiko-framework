@@ -14,9 +14,7 @@ import {
   type NotificationTemplateContext,
   type NotifyDelivery,
   type NotifyPriority,
-  type Registry,
   type TemplateVariables,
-  type TenantId,
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
@@ -28,6 +26,7 @@ import {
   resolveMailLocale,
 } from "@cosmicdrift/kumiko-framework/i18n";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
@@ -50,6 +49,7 @@ import {
   requireTenantScopedDeps,
   type SendSkipReason,
   settleCollectedItems,
+  type TenantScope,
   wasReadInApp,
 } from "./jobs.ts";
 import { isDeliveryChannelStopped } from "./kill-switch.ts";
@@ -215,12 +215,9 @@ export function nextCollectionTime(
   );
 }
 
-type Collection = {
+type Collection = TenantScope & {
   readonly ctx: JobContext;
   readonly linkFor: NotificationLinkFor | undefined;
-  readonly db: DbConnection;
-  readonly registry: Registry;
-  readonly tenantId: TenantId;
   readonly boundary: Temporal.Instant;
   // Undefined for the system tenant, which has no row; the mail then names the platform.
   readonly tenantName: string | undefined;
@@ -238,10 +235,11 @@ type PersonLookups = {
 
 // Loaded once per person and run: every line of the mail asks the same questions.
 function personLookups(
-  { db, registry, tenantId }: Collection,
+  collection: Collection,
   recipientId: string,
   rows: readonly CollectedItemRow[],
 ): PersonLookups {
+  const { db, registry, tenantId } = collection;
   const namesOf = (notificationType: string) =>
     preferenceTypeNamesFor(
       notificationTypeNames(registry, notificationType),
@@ -255,7 +253,7 @@ function personLookups(
       const ignoresOptOut = entry !== undefined && overridesOptOut(entry);
       const known = blockReasons.get(ignoresOptOut);
       if (known !== undefined) return known;
-      const reason = recipientBlockReason(db, registry, tenantId, recipientId, entry);
+      const reason = recipientBlockReason(collection, recipientId, entry);
       blockReasons.set(ignoresOptOut, reason);
       return reason;
     },
@@ -279,10 +277,11 @@ function personLookups(
 
 // The same checks as before a single send; the reason is what the log then shows.
 async function skipReasonNow(
-  { db, registry, tenantId }: Collection,
+  collection: Collection,
   row: CollectedItemRow,
   lookups: PersonLookups,
 ): Promise<SendSkipReason | typeof STILL_HELD | undefined> {
+  const { db, registry, tenantId } = collection;
   // A type that left the catalog cannot be judged any more; it counts as expired, not as sendable.
   if (catalogEntryOf(registry, row.notificationType) === undefined) return "expired";
   const verdict = await judgeBeforeSend({
@@ -303,8 +302,7 @@ async function skipReasonNow(
     preference: async (entry, userId) => {
       const mode = await lookups.modeOf(row, entry);
       if (mode === "never") return "preference_disabled";
-      const notifyCallId = row.notifyCallId ?? undefined;
-      const read = await wasReadInApp(db, registry, { notifyCallId }, tenantId, userId);
+      const read = await wasReadInApp(collection, row.notifyCallId ?? undefined, userId);
       return read ? "already_read" : undefined;
     },
   });
@@ -326,7 +324,7 @@ async function endItem(
 }
 
 function itemIdsHash(rows: readonly CollectedItemRow[]): string {
-  const ids = rows.map((row) => row.deliveryAttemptId).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const ids = rows.map((row) => row.deliveryAttemptId).sort(compareByCodepoint);
   return createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16);
 }
 
@@ -476,6 +474,33 @@ async function wasUnsubscribedSince(
   return known.some((address) => isAddressSuppressed(suppressed, address, EMAIL_CHANNEL_NAME));
 }
 
+async function mailBasicsFor(
+  collection: Collection,
+  recipientId: string,
+  rows: readonly CollectedItemRow[],
+): Promise<MailBasics> {
+  const { ctx, db, registry } = collection;
+  const tenantConfig = ctx.config;
+  const context = await createTemplateContextResolver(registry, ctx.defaultLocale).forRecipient({
+    db,
+    userId: recipientId,
+    requestedLocale: undefined,
+    tenantLocale: async () => tenantConfig?.(TENANT_LOCALE_CONFIG_KEY),
+  });
+  const language = resolveMailLocale(context.locale);
+  return {
+    // Once per person and run: the address may have changed since the items were queued.
+    // Without the user feature there is no user table to ask; the sealed address is checked anyway.
+    currentAddress: hasUserFeature(registry)
+      ? await readOwnEmail(db, recipientId, "delivery:collected-mail-recheck")
+      : undefined,
+    context,
+    locale: hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en",
+    labelOf: createNotificationLabeller(registry, context.locale),
+    lookups: personLookups(collection, recipientId, rows),
+  };
+}
+
 async function collectForRecipient(
   collection: Collection,
   recipientId: string,
@@ -488,25 +513,7 @@ async function collectForRecipient(
       message: "collected mail: process has no master key (configEncryption)",
     });
   }
-  const tenantConfig = ctx.config;
-  const context = await createTemplateContextResolver(registry, ctx.defaultLocale).forRecipient({
-    db,
-    userId: recipientId,
-    requestedLocale: undefined,
-    tenantLocale: async () => tenantConfig?.(TENANT_LOCALE_CONFIG_KEY),
-  });
-  const language = resolveMailLocale(context.locale);
-  const basics: MailBasics = {
-    // Once per person and run: the address may have changed since the items were queued.
-    // Without the user feature there is no user table to ask; the sealed address is checked anyway.
-    currentAddress: hasUserFeature(registry)
-      ? await readOwnEmail(db, recipientId, "delivery:collected-mail-recheck")
-      : undefined,
-    context,
-    locale: hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en",
-    labelOf: createNotificationLabeller(registry, context.locale),
-    lookups: personLookups(collection, recipientId, rows),
-  };
+  const basics = await mailBasicsFor(collection, recipientId, rows);
 
   // Rows tied to a mail stay until that mail is known to be out.
   const assigned = Map.groupBy(
@@ -571,7 +578,7 @@ async function resumeMail(
     ) ??
     attempts.find((attempt) => attempt.status === "skipped" && attempt.error === "held");
   if (done !== undefined) {
-    await settleCollectedItems(db, registry, tenantId, mailKey, done.id);
+    await settleCollectedItems(collection, mailKey, done.id);
     return [];
   }
   const queued = attempts.find((attempt) => attempt.status === "queued");
@@ -598,24 +605,24 @@ async function resumeMail(
   return rows.map((row) => ({ ...row, mailKey: null }));
 }
 
-async function sendMail(
-  collection: Collection,
-  basics: MailBasics,
-  recipientId: string,
-  items: readonly OpenItem[],
-  idempotencyKey: string,
-): Promise<void> {
-  const { ctx, db, registry, tenantId } = collection;
-  const { locale } = basics;
-  const kept = [...items].sort(
-    (a, b) =>
-      deliveryPriorityRank[a.row.priority] - deliveryPriorityRank[b.row.priority] ||
-      a.categoryLabel.localeCompare(b.categoryLabel) ||
-      a.row.queuedAt.epochMilliseconds - b.row.queuedAt.epochMilliseconds ||
-      // One fan-out stamps many notices alike; without this the listed ones change per run.
-      Temporal.Instant.compare(a.row.createdAt, b.row.createdAt) ||
-      a.row.id.localeCompare(b.row.id),
+function compareOpenItems(a: OpenItem, b: OpenItem): number {
+  return (
+    deliveryPriorityRank[a.row.priority] - deliveryPriorityRank[b.row.priority] ||
+    a.categoryLabel.localeCompare(b.categoryLabel) ||
+    a.row.queuedAt.epochMilliseconds - b.row.queuedAt.epochMilliseconds ||
+    // One fan-out stamps many notices alike; without this the listed ones change per run.
+    Temporal.Instant.compare(a.row.createdAt, b.row.createdAt) ||
+    a.row.id.localeCompare(b.row.id)
   );
+}
+
+// The variables of the mail template for items already in reading order.
+function mailDataFor(
+  collection: Collection,
+  locale: string,
+  kept: readonly OpenItem[],
+): Readonly<Record<string, unknown>> {
+  const { ctx, registry, tenantName } = collection;
   const timeFormat = new Intl.DateTimeFormat(locale, {
     timeZone: ctx.tz.tenant,
     dateStyle: "medium",
@@ -632,20 +639,20 @@ async function sendMail(
     ...(item.link !== undefined && { link: item.link }),
   }));
   const workspace =
-    collection.tenantName ??
-    createDeclaredI18n(registry).t("delivery.settings.systemTenant", locale);
+    tenantName ?? createDeclaredI18n(registry).t("delivery.settings.systemTenant", locale);
   const subjectParams = { workspace, count: String(kept.length) };
+  const isSingle = kept.length === 1;
   const more = kept.length - listed.length;
 
-  const queued = await queueMail(collection, recipientId, idempotencyKey, locale, {
+  return {
     subject: mailT(
       locale,
-      kept.length === 1 ? SUBJECT_ONE_KEY : "mail.collected.subjectMany",
+      isSingle ? SUBJECT_ONE_KEY : "mail.collected.subjectMany",
       subjectParams,
     ),
     intro: mailT(
       locale,
-      kept.length === 1 ? "mail.collected.introOne" : "mail.collected.introMany",
+      isSingle ? "mail.collected.introOne" : "mail.collected.introMany",
       subjectParams,
     ),
     items: lines,
@@ -654,7 +661,21 @@ async function sendMail(
         count: String(more),
       }),
     }),
-  });
+  };
+}
+
+async function sendMail(
+  collection: Collection,
+  basics: MailBasics,
+  recipientId: string,
+  items: readonly OpenItem[],
+  idempotencyKey: string,
+): Promise<void> {
+  const { ctx, db } = collection;
+  const { locale } = basics;
+  const kept = [...items].sort(compareOpenItems);
+  const data = mailDataFor(collection, locale, kept);
+  const queued = await queueMail(collection, recipientId, idempotencyKey, locale, data);
   if (queued.kind === "refused") {
     // A refusal that cannot change ends the waiting with its true reason; a passing one (channel
     // paused, on hold, rate limit) leaves the items for the next collection.
@@ -673,7 +694,7 @@ async function sendMail(
   }
   // A queued mail can still fail: its send job closes the items once it is out.
   if (queued.kind === "sent") {
-    await settleCollectedItems(db, registry, tenantId, idempotencyKey, queued.attemptId);
+    await settleCollectedItems(collection, idempotencyKey, queued.attemptId);
   }
 }
 
@@ -774,10 +795,8 @@ export async function collectedMailJob(
 
 export function resolveCollectedMailHours(hours: readonly number[] | undefined): readonly number[] {
   if (hours === undefined) return DEFAULT_COLLECTED_MAIL_HOURS;
-  if (
-    hours.length === 0 ||
-    !hours.every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)
-  ) {
+  const isHourOfDay = (hour: number) => Number.isInteger(hour) && hour >= 0 && hour <= 23;
+  if (hours.length === 0 || !hours.every(isHourOfDay)) {
     throw new Error("delivery: collectedMailHours must list whole hours from 0 to 23");
   }
   return [...new Set(hours)].sort((a, b) => a - b);

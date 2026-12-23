@@ -36,27 +36,25 @@ function hasTenantOwned(field: unknown): field is ResolvedPiiFlags {
 }
 
 export function validateTenantDataHookCoverage(features: readonly FeatureDefinition[]): void {
-  const hookedEntities = new Set<string>();
-  const delegatedEntityNames = new Set<string>();
-  for (const f of features) {
-    for (const usage of f.extensionUsages) {
-      if (usage.extensionName !== EXT_TENANT_DATA) continue;
-      const isDelegated =
-        f.name === TENANT_LIFECYCLE_FEATURE && DELEGATED_DESTROY_HOOK_OWNERS.has(usage.entityName);
-      if (isDelegated) delegatedEntityNames.add(usage.entityName);
-      else hookedEntities.add(usage.entityName);
-    }
-  }
+  const usages = features.flatMap((feature) =>
+    feature.extensionUsages
+      .filter((usage) => usage.extensionName === EXT_TENANT_DATA)
+      .map((usage) => ({ entityName: usage.entityName, registeredBy: feature.name })),
+  );
+  const isDelegated = (usage: (typeof usages)[number]): boolean =>
+    usage.registeredBy === TENANT_LIFECYCLE_FEATURE &&
+    DELEGATED_DESTROY_HOOK_OWNERS.has(usage.entityName);
+  const hookedEntities = new Set(usages.filter((u) => !isDelegated(u)).map((u) => u.entityName));
+  const delegatedEntityNames = new Set(usages.filter(isDelegated).map((u) => u.entityName));
+  // A delegated hook covers only the entity of the feature it was delegated for.
+  const isCovered = (entityName: string, featureName: string): boolean =>
+    hookedEntities.has(entityName) ||
+    (delegatedEntityNames.has(entityName) &&
+      DELEGATED_DESTROY_HOOK_OWNERS.get(entityName) === featureName);
 
   for (const feature of features) {
     for (const [entityName, entity] of entitiesOf(feature)) {
-      if (hookedEntities.has(entityName)) continue;
-      if (
-        delegatedEntityNames.has(entityName) &&
-        DELEGATED_DESTROY_HOOK_OWNERS.get(entityName) === feature.name
-      ) {
-        continue;
-      }
+      if (isCovered(entityName, feature.name)) continue;
       const tenantSubjectFields = Object.entries(entity.fields)
         .filter(([, field]) => hasTenantOwned(field))
         .map(([name]) => name);

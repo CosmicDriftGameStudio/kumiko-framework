@@ -20,10 +20,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import Stripe from "stripe";
 import { SUBSCRIPTION_STRIPE_FEATURE } from "../constants.ts";
+import { createStripePlanSwitchSession } from "../plan-switch-session.ts";
 import {
   createStripeCancelSubscription,
   createStripeCheckoutSession,
-  createStripePlanSwitchSession,
   createStripePortalSession,
   createStripePriceCache,
   createStripeRetrievePrices,

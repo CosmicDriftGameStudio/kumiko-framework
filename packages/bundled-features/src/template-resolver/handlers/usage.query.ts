@@ -5,9 +5,6 @@ import { templateResourcesTable } from "../table.ts";
 import { deliveryPolicyOf } from "../template-delivery-policy.ts";
 import { draftViewerTenantId, parseTemplateDraft, servedVersionOf } from "../template-draft.ts";
 import type { TemplateEditPolicy } from "../template-edit-policy.ts";
-import { templateSlugSchema } from "../template-meta.ts";
-import { collectTemplateUsage } from "../template-usage.ts";
-import { TEMPLATE_KINDS } from "../web/constants.ts";
 import {
   effectiveMailLayoutSlugs,
   effectiveRowsOf,
@@ -15,7 +12,10 @@ import {
   ownLayoutSlugOf,
   TEMPLATE_LISTING_FIELDS,
   type TemplateListingRow,
-} from "./overview.query.ts";
+} from "../template-listing.ts";
+import { templateSlugSchema } from "../template-meta.ts";
+import { collectTemplateUsage } from "../template-usage.ts";
+import { TEMPLATE_KINDS } from "../web/constants.ts";
 import { storedRecord } from "./template-gates.ts";
 import { defaultPdfLayoutSlug } from "./tenant-settings.ts";
 

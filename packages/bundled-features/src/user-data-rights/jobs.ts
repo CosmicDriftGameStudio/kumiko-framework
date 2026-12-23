@@ -16,6 +16,10 @@ import { EMAIL_CHANNEL_NAME, isDeliveryChannelStopped } from "../delivery/index.
 import { makeTenantStorageProviderResolver } from "../file-foundation/index.ts";
 import { makeTenantMailTransportResolver } from "../mail-foundation/index.ts";
 import {
+  EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
+  EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
+} from "./export-storage-cleanup.ts";
+import {
   isGdprMailDeliveryAvailable,
   isMailRendererAvailable,
   isMailTransportAvailable,
@@ -25,11 +29,7 @@ import {
 } from "./lib/default-mailers.ts";
 import { resolveAppTenantModel } from "./lib/resolve-tenant-model.ts";
 import type { UserDataRightsOptions } from "./options.ts";
-import {
-  EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
-  EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
-  runExportJobs,
-} from "./run-export-jobs.ts";
+import { runExportJobs } from "./run-export-jobs.ts";
 import {
   FORGET_CLEANUP_HANDLER_NAME,
   runForgetCleanup,

@@ -17,14 +17,16 @@ import {
 import { attachmentFileNameSchema } from "../../shared/index.ts";
 import {
   type PreparedTemplateFile,
-  prepareTemplateAttachmentBeforeTransaction,
   prepareTemplateResourceBeforeTransaction,
   readTemplateResourceMaxBytes,
-  type StoredTemplateAttachment,
   type StoredTemplateResource,
-  storePreparedTemplateAttachment,
   storePreparedTemplateResource,
 } from "../store-template-resource.ts";
+import {
+  prepareTemplateAttachmentBeforeTransaction,
+  type StoredTemplateAttachment,
+  storePreparedTemplateAttachment,
+} from "../template-attachments.ts";
 import {
   refuseTemplateEditById,
   type TemplateEditPolicy,

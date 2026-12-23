@@ -29,37 +29,32 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
-import { findProviderPlugin } from "../checkout-core.ts";
-import {
-  findCheckoutOpened,
-  type IgnoredEventReason,
-  IgnoredEventReasons,
-} from "../checkout-ledger.ts";
+import type { IgnoredEventReason } from "../checkout-ledger.ts";
 import { SUBSCRIPTION_PII_FIELDS, subscriptionEntity } from "../entities.ts";
 import {
-  CHECKOUT_CONSENT_RECORDED_EVENT_QN,
-  type CheckoutOpenedPayload,
-  checkoutConsentRecordedPayloadSchema,
   INVOICE_PAID_EVENT_QN,
   INVOICE_PAYMENT_FAILED_EVENT_QN,
   PROVIDER_ID_MAX_CHARS,
   SUBSCRIPTION_AGGREGATE_TYPE,
   SUBSCRIPTION_CANCELED_EVENT_QN,
   SUBSCRIPTION_CREATED_EVENT_QN,
-  SUBSCRIPTION_STATE_EVENT_QNS,
   SUBSCRIPTION_UPDATED_EVENT_QN,
   type SubscriptionEventHeaders,
   type SubscriptionEventPayload,
   subscriptionItemsSchema,
 } from "../events.ts";
-import { getSubscriptionForTenant, type SubscriptionView } from "../get-subscription-for-tenant.ts";
+import { getSubscriptionForTenant } from "../get-subscription-for-tenant.ts";
 import { currentTierShortfalls } from "../plan-fit.ts";
+import {
+  admitProviderEvent,
+  clampProviderEventAt,
+  isStaleSubscriptionEvent,
+  type SubscriptionStreamEvent,
+} from "../provider-event-admission.ts";
 import { hasSeenProviderEvent } from "../provider-event-seen.ts";
 import type { BillingPlanCatalog } from "../types.ts";
 import {
   BILLING_SUBSCRIPTION_LOCK_NAMESPACE,
-  isSubscriptionBlockingCheckout,
-  isSwitchableSubscriptionStatus,
   SubscriptionEventTypes,
   SubscriptionStatuses,
 } from "../web/constants.ts";
@@ -156,8 +151,6 @@ export function isLateStateEvent(
 // who constructs `payload` and what `providerEventId` they use.
 // =============================================================================
 
-type SubscriptionStreamEvent = Awaited<ReturnType<HandlerContext["events"]["load"]>>[number];
-
 // Locks per aggregate id, so the payment stream reuses it too.
 export async function lockAndLoadSubscriptionStream(
   ctx: HandlerContext,
@@ -167,18 +160,56 @@ export async function lockAndLoadSubscriptionStream(
   return ctx.events.load(aggId);
 }
 
-// A provider timestamp far in the future would make every later, genuine event look late.
-const PROVIDER_EVENT_CLOCK_SKEW_SECONDS = 300;
+type ProviderIds = Pick<SubscriptionEventPayload, "providerCustomerId" | "providerSubscriptionId">;
 
-export function clampProviderEventAt(
+// ---------------------------------------------------------------
+// Encrypt the two provider-subject PII fields before they touch
+//    storage — this is the ONLY write path onto the subscription
+//    stream, so encrypting here covers both the event-log payload AND
+//    (via projection.ts copying the event fields as-is) the
+//    read_subscriptions row with a single call. The subject is the
+//    TENANT (tenantOwned) — tenant-destroy's subject-keys stage
+//    (eraseSubjectKeys) erases exactly this key, so both copies become
+//    genuinely unreadable once that stage runs, not just
+//    "encrypted at rest". No adapter configured = engine off (fields
+//    stay plaintext) — mirrors how the
+//    event-store-executor treats an absent piiKms().
+// ---------------------------------------------------------------
+async function encryptProviderIds(
+  tenantId: string,
+  { providerCustomerId, providerSubscriptionId, providerEventId }: ProcessEventPayload,
+): Promise<ProviderIds> {
+  const piiKms = configuredPiiSubjectKms();
+  if (!piiKms) return { providerCustomerId, providerSubscriptionId };
+  return encryptPiiFieldValues(
+    { tenantId, providerCustomerId, providerSubscriptionId },
+    subscriptionEntity,
+    SUBSCRIPTION_PII_FIELDS,
+    piiKms,
+    { requestId: `billing-foundation:process-event:${providerEventId}`, tenantId },
+    { tenantId, entityName: SUBSCRIPTION_AGGREGATE_TYPE },
+  );
+}
+
+function toStoredPayload(
   payload: ProcessEventPayload,
-  now: Temporal.Instant,
-): ProcessEventPayload {
-  if (payload.providerEventAtIso === undefined) return payload;
-  const ceiling = now.add({ seconds: PROVIDER_EVENT_CLOCK_SKEW_SECONDS });
-  return Temporal.Instant.compare(Temporal.Instant.from(payload.providerEventAtIso), ceiling) > 0
-    ? { ...payload, providerEventAtIso: ceiling.toString() }
-    : payload;
+  providerIds: ProviderIds,
+  consentId: string | undefined,
+): SubscriptionEventPayload {
+  return {
+    providerName: payload.providerName,
+    providerCustomerId: providerIds.providerCustomerId,
+    providerSubscriptionId: providerIds.providerSubscriptionId,
+    status: payload.status,
+    tier: payload.tier,
+    currentPeriodEndIso: payload.currentPeriodEndIso,
+    ...(payload.cancelAtIso !== undefined && { cancelAtIso: payload.cancelAtIso }),
+    ...(payload.items !== undefined && { items: payload.items }),
+    ...(consentId !== undefined && { consentId }),
+    ...(payload.providerEventAtIso !== undefined && {
+      providerEventAtIso: payload.providerEventAtIso,
+    }),
+  };
 }
 
 export async function appendSubscriptionEvent(
@@ -233,56 +264,12 @@ export async function appendSubscriptionEvent(
     throw new Error(`subscription-foundation: no ES event-type mapping for "${payload.type}"`);
   }
 
-  // ---------------------------------------------------------------
-  // 3. Encrypt the two provider-subject PII fields before they touch
-  //    storage — this is the ONLY write path onto the subscription
-  //    stream, so encrypting here covers both the event-log payload AND
-  //    (via projection.ts copying the event fields as-is) the
-  //    read_subscriptions row with a single call. The subject is the
-  //    TENANT (tenantOwned) — tenant-destroy's subject-keys stage
-  //    (eraseSubjectKeys) erases exactly this key, so both copies become
-  //    genuinely unreadable once that stage runs, not just
-  //    "encrypted at rest". No adapter configured = engine off (fields
-  //    stay plaintext) — mirrors how the
-  //    event-store-executor treats an absent piiKms().
-  // ---------------------------------------------------------------
-  const piiKms = configuredPiiSubjectKms();
-  const encryptedFields = piiKms
-    ? await encryptPiiFieldValues(
-        {
-          tenantId,
-          providerCustomerId: payload.providerCustomerId,
-          providerSubscriptionId: payload.providerSubscriptionId,
-        },
-        subscriptionEntity,
-        SUBSCRIPTION_PII_FIELDS,
-        piiKms,
-        { requestId: `billing-foundation:process-event:${payload.providerEventId}`, tenantId },
-        { tenantId, entityName: SUBSCRIPTION_AGGREGATE_TYPE },
-      )
-    : {
-        providerCustomerId: payload.providerCustomerId,
-        providerSubscriptionId: payload.providerSubscriptionId,
-      };
+  const providerIds = await encryptProviderIds(tenantId, payload);
 
   // ---------------------------------------------------------------
-  // 4. Append the event onto the subscription stream. The inline projection
+  // 3. Append the event onto the subscription stream. The inline projection
   //    materializes the read_subscriptions row in the same TX.
   // ---------------------------------------------------------------
-  const eventPayload: SubscriptionEventPayload = {
-    providerName: payload.providerName,
-    providerCustomerId: encryptedFields.providerCustomerId,
-    providerSubscriptionId: encryptedFields.providerSubscriptionId,
-    status: payload.status,
-    tier: payload.tier,
-    currentPeriodEndIso: payload.currentPeriodEndIso,
-    ...(payload.cancelAtIso !== undefined && { cancelAtIso: payload.cancelAtIso }),
-    ...(payload.items !== undefined && { items: payload.items }),
-    ...(consentId !== undefined && { consentId }),
-    ...(payload.providerEventAtIso !== undefined && {
-      providerEventAtIso: payload.providerEventAtIso,
-    }),
-  };
   const headers: SubscriptionEventHeaders = {
     providerEventId: payload.providerEventId,
     providerName: payload.providerName,
@@ -291,155 +278,12 @@ export async function appendSubscriptionEvent(
     aggregateId: aggId,
     aggregateType: SUBSCRIPTION_AGGREGATE_TYPE,
     type: esEventType,
-    payload: eventPayload,
+    payload: toStoredPayload(payload, providerIds, consentId),
     headers,
     expectedVersion: existingEvents.at(-1)?.version ?? 0,
   });
 
   return { duplicate: false, subscriptionAggregateId: aggId };
-}
-
-// =============================================================================
-// Handler
-// =============================================================================
-//
-// SystemAdmin-only: this handler is called exclusively by the programmatic
-// webhook handler (with an internal SystemUser), never directly by the
-// tenant admin.
-// One subscription aggregate exists per tenant, but a tenant can legitimately hold two provider
-// subscriptions over time (a stale `incomplete` one superseded by a fresh checkout). A late or
-// retried event of the old subscription must not overwrite the row of the live one, so an event of a
-// different provider subscription only replaces a row that no longer blocks a checkout. The exception
-// is a `created` of a subscription that is itself live (a provider switch); a late `created` of a
-// never-completed `incomplete` one stays stale, since delivery order is not guaranteed.
-function isStaleSubscriptionEvent(
-  current: SubscriptionView | null,
-  payload: ProcessEventPayload,
-  now: Temporal.Instant,
-): boolean {
-  if (current === null) return false;
-  const sameSubscription =
-    current.providerName === payload.providerName &&
-    current.providerSubscriptionId === payload.providerSubscriptionId;
-  if (sameSubscription || !isSubscriptionBlockingCheckout(current, now)) return false;
-  const supersedesCurrent =
-    payload.type === SubscriptionEventTypes.created &&
-    isSwitchableSubscriptionStatus(payload.status);
-  return !supersedesCurrent;
-}
-
-type Admission =
-  | { readonly admitted: true; readonly consentId?: string }
-  | { readonly admitted: false; readonly reason: IgnoredEventReason; readonly retry?: true };
-
-function isBoundToLedgerEntry(
-  ctx: HandlerContext,
-  entry: CheckoutOpenedPayload,
-  payload: ProcessEventPayload,
-): boolean {
-  const plugin = findProviderPlugin(ctx, payload.providerName)?.plugin;
-  return plugin?.priceToTier?.[entry.priceId] === payload.tier;
-}
-
-// A plan switch has no checkout of its own: its consent is the newest one recorded for the target
-// tier, as long as no stored subscription event carries it yet. No window by state events: another
-// state event (renewal, status change) may arrive between the consent and the tier change. The age
-// limit keeps an abandoned consent from being attached to a portal switch months later.
-const SWITCH_CONSENT_MAX_AGE_HOURS = 24;
-
-function providerEventInstant(payload: ProcessEventPayload, now: Temporal.Instant) {
-  const iso = clampProviderEventAt(payload, now).providerEventAtIso;
-  return iso === undefined ? now : Temporal.Instant.from(iso);
-}
-
-function pendingSwitchConsentId(
-  storedEvents: readonly SubscriptionStreamEvent[],
-  payload: ProcessEventPayload,
-  now: Temporal.Instant,
-): string | undefined {
-  const referenceAt = providerEventInstant(payload, now);
-  const oldestAcceptedAt = referenceAt.subtract({ hours: SWITCH_CONSENT_MAX_AGE_HOURS });
-  const carried = new Set<string>();
-  for (const stored of storedEvents) {
-    // skip: only subscription state events can carry a consent
-    if (!SUBSCRIPTION_STATE_EVENT_QNS.has(stored.type)) continue;
-    const consentId = propertyOf(stored.payload, "consentId");
-    if (typeof consentId === "string") carried.add(consentId);
-  }
-  for (let index = storedEvents.length - 1; index >= 0; index--) {
-    const stored = storedEvents[index];
-    if (stored?.type !== CHECKOUT_CONSENT_RECORDED_EVENT_QN) continue;
-    if (Temporal.Instant.compare(stored.createdAt, oldestAcceptedAt) < 0) continue;
-    const parsed = checkoutConsentRecordedPayloadSchema.safeParse(stored.payload);
-    if (!parsed.success) continue;
-    const consent = parsed.data;
-    if (
-      consent.mode === "subscription" &&
-      consent.tier === payload.tier &&
-      (consent.providerName === undefined || consent.providerName === payload.providerName) &&
-      !carried.has(consent.consentId)
-    ) {
-      return consent.consentId;
-    }
-  }
-  return undefined;
-}
-
-// A `created` that never comes (subscription from before the ledger, foreign custom_data, deleted
-// subscription) would otherwise answer 503 until the provider gives up, and Stripe disables an
-// endpoint that keeps failing. Only a young event may still be overtaken by its `created`.
-// A provider that sends no event time (mollie) cannot be aged and keeps retrying.
-const MISSING_SUBSCRIPTION_RETRY_WINDOW_MINUTES = 60;
-
-function isWithinMissingSubscriptionRetryWindow(
-  payload: ProcessEventPayload,
-  now: Temporal.Instant,
-): boolean {
-  if (payload.providerEventAtIso === undefined) return true;
-  const oldestRetriedAt = now.subtract({ minutes: MISSING_SUBSCRIPTION_RETRY_WINDOW_MINUTES });
-  return Temporal.Instant.compare(providerEventInstant(payload, now), oldestRetriedAt) >= 0;
-}
-
-function admitProviderEvent(
-  ctx: HandlerContext,
-  storedEvents: readonly SubscriptionStreamEvent[],
-  current: SubscriptionView | null,
-  payload: ProcessEventPayload,
-  now: Temporal.Instant,
-): Admission {
-  const entry =
-    payload.providerCheckoutId === undefined
-      ? undefined
-      : findCheckoutOpened(storedEvents, {
-          providerName: payload.providerName,
-          providerCheckoutId: payload.providerCheckoutId,
-          mode: "subscription",
-        });
-  if (entry !== undefined && isBoundToLedgerEntry(ctx, entry, payload)) {
-    return { admitted: true, ...(entry.consentId !== undefined && { consentId: entry.consentId }) };
-  }
-  if (payload.type === SubscriptionEventTypes.created) {
-    return { admitted: false, reason: IgnoredEventReasons.checkoutNotInLedger };
-  }
-  // The provider does not guarantee order: an update that beats the `created` of its
-  // subscription must be redelivered, not dropped.
-  if (current === null) {
-    return {
-      admitted: false,
-      reason: IgnoredEventReasons.subscriptionNotYetCreated,
-      ...(isWithinMissingSubscriptionRetryWindow(payload, now) && { retry: true }),
-    };
-  }
-  const isCurrentSubscription =
-    current.providerName === payload.providerName &&
-    current.providerSubscriptionId === payload.providerSubscriptionId;
-  if (!isCurrentSubscription)
-    return { admitted: false, reason: IgnoredEventReasons.foreignSubscription };
-  const switchConsentId =
-    payload.type === SubscriptionEventTypes.updated && current.tier !== payload.tier
-      ? pendingSwitchConsentId(storedEvents, payload, now)
-      : undefined;
-  return { admitted: true, ...(switchConsentId !== undefined && { consentId: switchConsentId }) };
 }
 
 type ProcessEventData =
@@ -491,6 +335,13 @@ async function warnIfTierExceedsStock(
   );
 }
 
+// =============================================================================
+// Handler
+// =============================================================================
+//
+// SystemAdmin-only: this handler is called exclusively by the programmatic
+// webhook handler (with an internal SystemUser), never directly by the
+// tenant admin.
 export function createProcessEventHandler(
   now: () => Temporal.Instant,
   catalog?: Pick<BillingPlanCatalog, "fit" | "plans">,

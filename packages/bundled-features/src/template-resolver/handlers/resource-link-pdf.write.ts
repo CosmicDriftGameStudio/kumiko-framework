@@ -1,6 +1,6 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import { linkTemplatePdfAttachment } from "../store-template-resource.ts";
+import { linkTemplatePdfAttachment } from "../template-attachments.ts";
 import {
   refuseTemplateEditById,
   type TemplateEditPolicy,

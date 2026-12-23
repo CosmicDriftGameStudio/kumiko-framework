@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  clampProviderEventAt,
-  isLateStateEvent,
-  processEventSchema,
-} from "../handlers/process-event.write.ts";
+import { isLateStateEvent, processEventSchema } from "../handlers/process-event.write.ts";
+import { clampProviderEventAt } from "../provider-event-admission.ts";
 
 const NOW = Temporal.Instant.from("2026-10-20T10:00:00Z");
 

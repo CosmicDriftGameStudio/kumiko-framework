@@ -11,7 +11,14 @@ import {
   type RenderedPdfAttachmentRef,
   RendererError,
 } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
-import type { TemplatePdfAttachmentLink } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import {
+  TemplateNotFoundError,
+  type TemplatePdfAttachmentLink,
+  type TemplateResolverApi,
+  type TemplateResource,
+} from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { renderFailure } from "./mail-render-failure.ts";
 
 export function buildRenderedPdfAttachments(args: {
   readonly slug: string;
@@ -69,4 +76,65 @@ export function mergeInheritedAttachments<T>(
     ...inherited.filter((attachment) => !ownNames.has(fileNameOf(attachment).toLowerCase())),
     ...own,
   ];
+}
+
+// Same fallback as for images (resolveResourceFileRefs): a tenant override of a system mail
+// keeps the attachments the system mail carries.
+async function resolveSystemAttachments(
+  tplApi: TemplateResolverApi,
+  template: TemplateResource,
+): Promise<Pick<TemplateResource, "fileAttachments" | "pdfAttachmentLinks">> {
+  if (template.scope !== "tenant") return {};
+  try {
+    const system = await tplApi.resolveTemplate({
+      tenantId: SYSTEM_TENANT_ID,
+      slug: template.slug,
+      kind: template.kind,
+      locale: template.locale,
+    });
+    return {
+      fileAttachments: system.fileAttachments ?? [],
+      pdfAttachmentLinks: system.pdfAttachmentLinks ?? [],
+    };
+  } catch (e) {
+    if (e instanceof TemplateNotFoundError) return {};
+    throw renderFailure(`resolving the system attachments of "${template.slug}" failed`, e);
+  }
+}
+
+export async function assembleMailAttachments(args: {
+  readonly tplApi: TemplateResolverApi;
+  readonly slug: string;
+  readonly template: TemplateResource;
+  readonly resourceFileRefs: ReadonlyMap<string, string>;
+  readonly variables: Readonly<Record<string, unknown>>;
+  readonly locale: string;
+  readonly renderFileName: (pattern: string) => string;
+}): Promise<readonly MailAttachmentRef[]> {
+  const { tplApi, slug, template, resourceFileRefs, variables, locale, renderFileName } = args;
+  const inherited = await resolveSystemAttachments(tplApi, template);
+  const inlineAttachments: readonly InlineAttachmentRef[] = [...resourceFileRefs].map(
+    ([cid, fileRefId]) => ({ kind: "inline", cid, fileRefId }),
+  );
+  const renderedPdfs = buildRenderedPdfAttachments({
+    slug,
+    links: mergeInheritedAttachments(
+      template.pdfAttachmentLinks ?? [],
+      inherited.pdfAttachmentLinks ?? [],
+      (link) => link.fileName,
+    ),
+    variables,
+    locale,
+    renderFileName,
+  });
+  return combineMailAttachments(
+    slug,
+    inlineAttachments,
+    mergeInheritedAttachments(
+      template.fileAttachments ?? [],
+      inherited.fileAttachments ?? [],
+      (file) => file.fileName,
+    ),
+    renderedPdfs,
+  );
 }

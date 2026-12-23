@@ -18,10 +18,6 @@ import * as z from "zod";
 import { requireForTenant } from "../../shared/index.ts";
 import { type LinkedResourceEntry, parseLinkedResourceEntries } from "../linked-resources.ts";
 import type { PrepareContext } from "../store-template-resource.ts";
-import {
-  createLinkedResourceCopies,
-  prepareLinkedResourceCopiesBeforeTransaction,
-} from "../store-template-resource.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { toWorkingRow, type WorkingRow } from "../template-draft.ts";
 import {
@@ -29,6 +25,10 @@ import {
   type TemplateEditPolicy,
   templateEditAccess,
 } from "../template-edit-policy.ts";
+import {
+  createLinkedResourceCopies,
+  prepareLinkedResourceCopiesBeforeTransaction,
+} from "../template-resource-copies.ts";
 import { attachTemplateResources } from "../template-resources.ts";
 import { resolveTemplateVariables } from "../template-validation.ts";
 import { CONTENT_FORMATS, type ContentFormat } from "../web/constants.ts";

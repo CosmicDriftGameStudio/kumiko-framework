@@ -1,14 +1,14 @@
 import type { TemplateVariableDef, TemplateVariables } from "@cosmicdrift/kumiko-framework/engine";
-import { isOneOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Element as ScanElement } from "happy-dom";
 import { isResourceImageContentType } from "../shared/index.ts";
-import { appendStyle, applyDocumentPrintStyles } from "./compile-document-styles.ts";
+import { applyDocumentPrintStyles } from "./compile-document-styles.ts";
+import { applyMailInlineStyles, mailLinkStyle } from "./compile-mail-styles.ts";
 import { rewriteStepsBlock } from "./compile-steps-block.ts";
 import { conditionScopeElement, withParsedDocument } from "./document-sanitizer.ts";
 import { readDocumentImageColumns } from "./web/document-images.ts";
 import {
   DOCUMENT_CONDITION_ATTRIBUTE,
-  DOCUMENT_TEXT_ALIGNMENTS,
   type DocumentDateStyle,
   isAllowedDocumentUrlHref,
   isDocumentPlaceholderHref,
@@ -55,15 +55,20 @@ function rowScopeOf(element: ScanElement, state: CompileState): RowScope {
   return itemFields === null ? null : { listName, itemFields };
 }
 
+// A name a repeat row declares wins over a body variable of the same name.
 function resolveReference(
   name: string,
-  scope: RowScope,
-  variables: TemplateVariables,
+  element: ScanElement,
+  state: CompileState,
 ): { readonly path: string; readonly def: TemplateVariableDef | undefined } {
+  const scope = rowScopeOf(element, state);
   if (scope !== null && ownVariable(scope.itemFields, name) !== undefined) {
     return { path: name, def: ownVariable(scope.itemFields, name) };
   }
-  return { path: scope === null ? name : `@root.${name}`, def: ownVariable(variables, name) };
+  return {
+    path: scope === null ? name : `@root.${name}`,
+    def: ownVariable(state.variables, name),
+  };
 }
 
 // The sanitized rich text value always consists of blocks; inside a line of
@@ -74,15 +79,18 @@ function valueExpression(
   isWholeBlock: boolean,
   dateStyle: DocumentDateStyle | null,
 ): string {
-  if (def?.type === "money") return `{{money ${path}}}`;
-  if (def?.type === "date") {
-    return dateStyle === null ? `{{date ${path}}}` : `{{date ${path} dateStyle="${dateStyle}"}}`;
+  switch (def?.type) {
+    case "money":
+      return `{{money ${path}}}`;
+    case "date":
+      return dateStyle === null ? `{{date ${path}}}` : `{{date ${path} dateStyle="${dateStyle}"}}`;
+    case "percent":
+      return `{{percent ${path}}}`;
+    case "richText":
+      return isWholeBlock ? `{{richText ${path}}}` : `{{richText ${path} inline=true}}`;
+    default:
+      return `{{${path}}}`;
   }
-  if (def?.type === "percent") return `{{percent ${path}}}`;
-  if (def?.type === "richText") {
-    return isWholeBlock ? `{{richText ${path}}}` : `{{richText ${path} inline=true}}`;
-  }
-  return `{{${path}}}`;
 }
 
 // Never interpolated as text: its value is a list of file ids.
@@ -90,30 +98,32 @@ function isImagesVariable(def: TemplateVariableDef | undefined): boolean {
   return def?.type === "images";
 }
 
-function rewriteVariable(element: ScanElement, state: CompileState): void {
+function variableExpression(element: ScanElement, state: CompileState): string {
   const name = element.getAttribute("data-variable") ?? "";
-  const replacement = element.ownerDocument.createTextNode(
-    isDocumentReferenceName(name) && !isImagesVariable(pathAndDef(name, element, state)[1])
-      ? marker(
-          state,
-          valueExpression(
-            ...pathAndDef(name, element, state),
-            state.blockRichTextSpans.has(element),
-            readDocumentDateStyle(element),
-          ),
-        )
-      : "",
-  );
-  element.replaceWith(replacement);
+  if (!isDocumentReferenceName(name)) return "";
+  const { path, def } = resolveReference(name, element, state);
+  if (isImagesVariable(def)) return "";
+  const isWholeBlock = state.blockRichTextSpans.has(element);
+  return marker(state, valueExpression(path, def, isWholeBlock, readDocumentDateStyle(element)));
 }
 
-function pathAndDef(
-  name: string,
+function rewriteVariable(element: ScanElement, state: CompileState): void {
+  element.replaceWith(element.ownerDocument.createTextNode(variableExpression(element, state)));
+}
+
+function surround(
   element: ScanElement,
   state: CompileState,
-): [string, TemplateVariableDef | undefined] {
-  const { path, def } = resolveReference(name, rowScopeOf(element, state), state.variables);
-  return [path, def];
+  { open, close }: { readonly open: string; readonly close: string },
+): void {
+  const document = element.ownerDocument;
+  element.before(document.createTextNode(marker(state, open)));
+  element.after(document.createTextNode(marker(state, close)));
+}
+
+// includeZero keeps an amount of 0.
+function surroundWithCondition(element: ScanElement, state: CompileState, path: string): void {
+  surround(element, state, { open: `{{#if ${path} includeZero=true}}`, close: "{{/if}}" });
 }
 
 const VARIABLE_ONLY_BLOCK_SELECTOR = "p, h1, h2, h3, h4";
@@ -137,20 +147,17 @@ function soleVariableName(block: ScanElement): string | null {
 }
 
 // A line that holds nothing but one optional placeholder would otherwise leave
-// an empty paragraph (a visible gap) when the value is missing. includeZero
-// keeps an amount of 0.
+// an empty paragraph (a visible gap) when the value is missing.
 function wrapVariableOnlyBlock(block: ScanElement, state: CompileState): void {
   const name = soleVariableName(block);
   // skip: a line with static content or several placeholders stays as it is
   if (name === null) return;
-  const [path, def] = pathAndDef(name, block, state);
+  const { path, def } = resolveReference(name, block, state);
   // skip: images blocks are rewritten by rewriteImagesBlock
   if (isImagesVariable(def)) return;
   const host =
     def?.type === "richText" && block.tagName === "P" ? richTextBlockHost(block, state) : block;
-  const document = host.ownerDocument;
-  host.before(document.createTextNode(marker(state, `{{#if ${path} includeZero=true}}`)));
-  host.after(document.createTextNode(marker(state, "{{/if}}")));
+  surroundWithCondition(host, state, path);
 }
 
 // A paragraph cannot hold the paragraphs of a rich text value, a div can; it
@@ -168,16 +175,16 @@ function richTextBlockHost(paragraph: ScanElement, state: CompileState): ScanEle
   return host;
 }
 
+function placeholderHref(name: string, element: ScanElement, state: CompileState): string {
+  if (!isDocumentReferenceName(name)) return "#";
+  const { path, def } = resolveReference(name, element, state);
+  return isImagesVariable(def) ? "#" : marker(state, `{{link ${path}}}`);
+}
+
 function rewriteLink(element: ScanElement, state: CompileState): void {
   const href = element.getAttribute("href") ?? "";
   if (isDocumentPlaceholderHref(href)) {
-    const name = href.slice(2, -2);
-    if (isDocumentReferenceName(name)) {
-      const [path, def] = pathAndDef(name, element, state);
-      element.setAttribute("href", isImagesVariable(def) ? "#" : marker(state, `{{link ${path}}}`));
-    } else {
-      element.setAttribute("href", "#");
-    }
+    element.setAttribute("href", placeholderHref(href.slice(2, -2), element, state));
   } else if (!isAllowedDocumentUrlHref(href)) {
     element.setAttribute("href", "#");
   }
@@ -185,15 +192,14 @@ function rewriteLink(element: ScanElement, state: CompileState): void {
 
 function rewriteRepeatRow(row: ScanElement, state: CompileState): void {
   const listName = row.getAttribute("data-each") ?? "";
-  const document = row.ownerDocument;
   if (itemFieldsOf(state.variables, listName) === null || !isDocumentReferenceName(listName)) {
     row.remove();
-  } else {
-    row.before(document.createTextNode(marker(state, `{{#each ${listName}}}`)));
-    row.after(document.createTextNode(marker(state, "{{/each}}")));
-    row.removeAttribute("data-each");
-    row.removeAttribute("data-repeat-header");
+    // skip: a repeat over something that is not a declared list renders no row
+    return;
   }
+  surround(row, state, { open: `{{#each ${listName}}}`, close: "{{/each}}" });
+  row.removeAttribute("data-each");
+  row.removeAttribute("data-repeat-header");
 }
 
 function rewriteConditionalBlock(block: ScanElement, state: CompileState): void {
@@ -204,10 +210,8 @@ function rewriteConditionalBlock(block: ScanElement, state: CompileState): void 
     // skip: a condition on a name that cannot be a variable never shows
     return;
   }
-  const [path] = pathAndDef(name, conditionScopeElement(block), state);
-  const document = block.ownerDocument;
-  block.before(document.createTextNode(marker(state, `{{#if ${path} includeZero=true}}`)));
-  block.after(document.createTextNode(marker(state, "{{/if}}")));
+  const { path } = resolveReference(name, conditionScopeElement(block), state);
+  surroundWithCondition(block, state, path);
 }
 
 function stripActiveContent(element: ScanElement): void {
@@ -278,21 +282,6 @@ export type CompileDocumentBodyOptions = {
 
 const IMAGES_PLACEHOLDER_STYLE = "height:96px;margin:8px 0;border-radius:4px;background:#e5e7eb";
 
-const MAIL_LINK_DEFAULT_COLOR = "#1f5468";
-
-const MAIL_BUTTON_STYLE =
-  "display:inline-block;padding:10px 20px;border-radius:6px;background-color:#1f5468;color:#ffffff;font-weight:600;text-decoration:none";
-
-const MAIL_TABLE_STYLE = "width:100%;border-collapse:collapse";
-const MAIL_TABLE_CELL_STYLE = "padding:6px 12px;vertical-align:top;border-bottom:1px solid #e5e5e5";
-const MAIL_TABLE_HEAD_STYLE = "font-size:12px;font-weight:600;color:#6b7280;text-align:left";
-const MAIL_SMALL_STYLE = "font-size:13px;color:#4A515E";
-const MAIL_HEADING_STYLES: Readonly<Record<string, string>> = {
-  h1: "margin:0 0 12px 0;font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-0.035em;color:#0B0D12",
-  h2: "margin:0 0 12px 0;font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-0.02em;color:#0B0D12",
-  h3: "margin:20px 0 8px 0;font-size:17px;line-height:1.3;font-weight:600;color:#0B0D12",
-};
-
 function collectUniqueValidAttributes(
   html: string,
   selector: string,
@@ -300,12 +289,11 @@ function collectUniqueValidAttributes(
   isValid: (value: string) => boolean,
 ): readonly string[] {
   return withParsedDocument(html, (root) => {
-    const values = new Set<string>();
-    for (const element of Array.from(root.querySelectorAll(selector))) {
-      const value = element.getAttribute(attribute) ?? "";
-      if (isValid(value)) values.add(value);
-    }
-    return [...values];
+    const values = Array.from(
+      root.querySelectorAll(selector),
+      (element) => element.getAttribute(attribute) ?? "",
+    );
+    return [...new Set(values.filter(isValid))];
   });
 }
 
@@ -329,6 +317,30 @@ export function collectDocumentImageVariables(html: string): readonly string[] {
   );
 }
 
+function showImagesPlaceholder(element: ScanElement, columns: string | null): void {
+  element.setAttribute("class", "kumiko-doc-image-placeholder");
+  const widthStyle = `;width:${Math.floor(100 / Number(columns ?? DEFAULT_IMAGE_COLUMNS))}%`;
+  element.setAttribute("style", `${IMAGES_PLACEHOLDER_STYLE}${widthStyle}`);
+}
+
+function recordImageElement(
+  container: ScanElement,
+  { src, caption }: DocumentRecordImage,
+): ScanElement {
+  const document = container.ownerDocument;
+  const image = document.createElement("img");
+  image.setAttribute("src", src);
+  const text = caption?.trim().slice(0, MAX_IMAGE_CAPTION_LENGTH) ?? "";
+  image.setAttribute("alt", text);
+  if (text === "") return image;
+  const figure = document.createElement("figure");
+  figure.setAttribute("class", "kumiko-doc-image");
+  const figcaption = document.createElement("figcaption");
+  figcaption.append(document.createTextNode(text));
+  figure.append(image, figcaption);
+  return figure;
+}
+
 function rewriteImagesBlock(
   element: ScanElement,
   state: CompileState,
@@ -342,14 +354,11 @@ function rewriteImagesBlock(
     // skip: an images block bound to anything but a declared images variable renders nothing
     return;
   }
-  const document = element.ownerDocument;
   const columns = readDocumentImageColumns(element.getAttribute("data-image-columns"));
   element.removeAttribute("data-images");
   element.removeAttribute("data-image-columns");
   if (options.recordImagesPlaceholder === true) {
-    element.setAttribute("class", "kumiko-doc-image-placeholder");
-    const widthStyle = `;width:${Math.floor(100 / Number(columns ?? DEFAULT_IMAGE_COLUMNS))}%`;
-    element.setAttribute("style", `${IMAGES_PLACEHOLDER_STYLE}${widthStyle}`);
+    showImagesPlaceholder(element, columns);
     // skip: preview and drafts never resolve record images
     return;
   }
@@ -357,21 +366,8 @@ function rewriteImagesBlock(
   if (columns !== null) {
     element.setAttribute("style", `grid-template-columns:repeat(${columns},1fr)`);
   }
-  for (const { src, caption } of options.recordImagesSrc?.(name) ?? []) {
-    const image = document.createElement("img");
-    image.setAttribute("src", src);
-    const text = caption?.trim().slice(0, MAX_IMAGE_CAPTION_LENGTH) ?? "";
-    image.setAttribute("alt", text);
-    if (text === "") {
-      element.append(image);
-      continue;
-    }
-    const figure = document.createElement("figure");
-    figure.setAttribute("class", "kumiko-doc-image");
-    const figcaption = document.createElement("figcaption");
-    figcaption.append(document.createTextNode(text));
-    figure.append(image, figcaption);
-    element.append(figure);
+  for (const image of options.recordImagesSrc?.(name) ?? []) {
+    element.append(recordImageElement(element, image));
   }
 }
 
@@ -382,20 +378,9 @@ export function toResourceDataUri(contentType: string, bytes: Uint8Array): strin
   return `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
-function rewriteAlignment(element: ScanElement): void {
-  const align = element.getAttribute("data-align");
-  element.removeAttribute("data-align");
-  if (isOneOf(DOCUMENT_TEXT_ALIGNMENTS, align)) appendStyle(element, `text-align:${align}`);
-}
-
-function rewriteResourceImage(
-  element: ScanElement,
-  resourceSrc: CompileDocumentBodyOptions["resourceSrc"],
-  maxWidthPx: number | undefined,
-  maxHeightPx: number | undefined,
-): void {
+function rewriteResourceImage(element: ScanElement, options: CompileDocumentBodyOptions): void {
   const key = element.getAttribute("data-resource") ?? "";
-  const src = isDocumentResourceKey(key) ? resourceSrc?.(key) : undefined;
+  const src = isDocumentResourceKey(key) ? options.resourceSrc?.(key) : undefined;
   if (src === undefined) {
     element.remove();
     // skip: an unresolved resource key drops the image
@@ -403,6 +388,7 @@ function rewriteResourceImage(
   }
   element.setAttribute("src", src);
   element.removeAttribute("data-resource");
+  const { resourceImageMaxWidthPx: maxWidthPx, resourceImageMaxHeightPx: maxHeightPx } = options;
   const caps = [
     ...(maxWidthPx === undefined ? [] : [`max-width:${maxWidthPx}px`]),
     ...(maxHeightPx === undefined ? [] : [`max-height:${maxHeightPx}px;width:auto`]),
@@ -410,49 +396,21 @@ function rewriteResourceImage(
   if (caps.length > 0) element.setAttribute("style", `${caps.join(";")};height:auto`);
 }
 
+function forEachMatch(
+  root: ScanElement,
+  selector: string,
+  rewrite: (element: ScanElement) => void,
+): void {
+  for (const element of Array.from(root.querySelectorAll(selector))) rewrite(element);
+}
+
 function stripScriptsAndActiveContent(
   root: ScanElement,
   options: CompileDocumentBodyOptions,
 ): void {
-  for (const element of Array.from(root.querySelectorAll("script"))) element.remove();
-  for (const element of Array.from(root.querySelectorAll("img[data-resource]"))) {
-    rewriteResourceImage(
-      element,
-      options.resourceSrc,
-      options.resourceImageMaxWidthPx,
-      options.resourceImageMaxHeightPx,
-    );
-  }
-  for (const element of Array.from(root.querySelectorAll("*"))) stripActiveContent(element);
-}
-
-function applyAlignmentInlineStyles(root: ScanElement): void {
-  for (const element of Array.from(root.querySelectorAll("[data-align]"))) {
-    rewriteAlignment(element);
-  }
-  for (const element of Array.from(root.querySelectorAll("[data-size]"))) {
-    element.removeAttribute("data-size");
-    appendStyle(element, MAIL_SMALL_STYLE);
-  }
-}
-
-function applyHeadingInlineStyles(root: ScanElement): void {
-  for (const heading of Array.from(root.querySelectorAll("h1, h2, h3"))) {
-    const style = MAIL_HEADING_STYLES[heading.tagName.toLowerCase()];
-    if (style !== undefined) appendStyle(heading, style);
-  }
-}
-
-function applyTableInlineStyles(root: ScanElement): void {
-  for (const table of Array.from(root.querySelectorAll("table"))) {
-    appendStyle(table, MAIL_TABLE_STYLE);
-  }
-  for (const cell of Array.from(root.querySelectorAll("td, th"))) {
-    appendStyle(cell, MAIL_TABLE_CELL_STYLE);
-  }
-  for (const head of Array.from(root.querySelectorAll("th"))) {
-    appendStyle(head, MAIL_TABLE_HEAD_STYLE);
-  }
+  forEachMatch(root, "script", (script) => script.remove());
+  forEachMatch(root, "img[data-resource]", (image) => rewriteResourceImage(image, options));
+  forEachMatch(root, "*", stripActiveContent);
 }
 
 function rewriteLinks(
@@ -460,14 +418,12 @@ function rewriteLinks(
   state: CompileState,
   options: CompileDocumentBodyOptions,
 ): void {
-  for (const element of Array.from(root.querySelectorAll("a[href]"))) {
-    rewriteLink(element, state);
-    if (options.buttonAsInlineStyle === true && element.hasAttribute("data-button")) {
-      element.setAttribute("style", options.buttonInlineStyle ?? MAIL_BUTTON_STYLE);
-    } else if (options.buttonAsInlineStyle === true) {
-      element.setAttribute("style", `color:${options.linkColor ?? MAIL_LINK_DEFAULT_COLOR}`);
+  forEachMatch(root, "a[href]", (link) => {
+    rewriteLink(link, state);
+    if (options.buttonAsInlineStyle === true) {
+      link.setAttribute("style", mailLinkStyle(link, options));
     }
-  }
+  });
 }
 
 // Turns a sanitized document body into Handlebars source. Rows and links are
@@ -483,33 +439,27 @@ export function compileDocumentBodyToHandlebars(
   const compiled = withParsedDocument(scrubbed, (root) => {
     stripScriptsAndActiveContent(root, options);
     applyDocumentPrintStyles(root);
-    if (options.alignmentAsInlineStyle === true) applyAlignmentInlineStyles(root);
-    if (options.headingAsInlineStyle === true) applyHeadingInlineStyles(root);
-    if (options.tableAsInlineStyle === true) applyTableInlineStyles(root);
-    for (const element of Array.from(root.querySelectorAll("div[data-steps]"))) {
+    applyMailInlineStyles(root, options);
+    forEachMatch(root, "div[data-steps]", (element) =>
       rewriteStepsBlock(element, {
         expression: (source) => marker(state, source),
-        pathOf: (name, at) => pathAndDef(name, at, state)[0],
+        pathOf: (name, at) => resolveReference(name, at, state).path,
         color: options.stepsColor,
-      });
-    }
-    for (const element of Array.from(root.querySelectorAll("div[data-images]"))) {
-      rewriteImagesBlock(element, state, options);
-    }
+      }),
+    );
+    forEachMatch(root, "div[data-images]", (element) =>
+      rewriteImagesBlock(element, state, options),
+    );
     // Order matters: the conditional wraps first so the row's #each lands inside the #if (evaluated once per list).
-    for (const block of Array.from(root.querySelectorAll(`[${DOCUMENT_CONDITION_ATTRIBUTE}]`))) {
-      rewriteConditionalBlock(block, state);
-    }
-    for (const block of Array.from(root.querySelectorAll(VARIABLE_ONLY_BLOCK_SELECTOR))) {
-      wrapVariableOnlyBlock(block, state);
-    }
-    for (const element of Array.from(root.querySelectorAll("span[data-variable]"))) {
-      rewriteVariable(element, state);
-    }
+    forEachMatch(root, `[${DOCUMENT_CONDITION_ATTRIBUTE}]`, (block) =>
+      rewriteConditionalBlock(block, state),
+    );
+    forEachMatch(root, VARIABLE_ONLY_BLOCK_SELECTOR, (block) =>
+      wrapVariableOnlyBlock(block, state),
+    );
+    forEachMatch(root, "span[data-variable]", (element) => rewriteVariable(element, state));
     rewriteLinks(root, state, options);
-    for (const element of Array.from(root.querySelectorAll("tr[data-each]"))) {
-      rewriteRepeatRow(element, state);
-    }
+    forEachMatch(root, "tr[data-each]", (element) => rewriteRepeatRow(element, state));
     return root.innerHTML;
   });
   return neutralizeBraces(compiled).replace(

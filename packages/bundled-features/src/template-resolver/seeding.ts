@@ -9,12 +9,7 @@
 // Default ifExists="skip". The actor is `createSystemUser(SYSTEM_TENANT_ID)`,
 // deliberately not TestUsers (prod seeds are not test utilities).
 
-import {
-  type DbConnection,
-  fetchOne,
-  selectMany,
-  type TenantDb,
-} from "@cosmicdrift/kumiko-framework/db";
+import { type DbConnection, fetchOne, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   type Registry,
@@ -22,20 +17,18 @@ import {
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { NotFoundError, VersionConflictError } from "@cosmicdrift/kumiko-framework/errors";
 import {
   deleteRowsWithoutReplayableStream,
   getStreamVersion,
   getUnscopedStreamMaxVersionForSeed,
 } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import type { Dispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
 import { runEventStoreSeed, type SeedIfExists } from "@cosmicdrift/kumiko-framework/seeding";
-import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { executor } from "./handlers/shared.ts";
 import { evaluateTemplateWrite } from "./handlers/template-gates.ts";
+import { removeOrphanedNotificationTemplates } from "./orphaned-notification-templates.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "./table.ts";
 import type { TemplateBundle } from "./template-bundle.ts";
 import { activeStampChanges, servedStampChanges } from "./template-draft.ts";
@@ -45,8 +38,6 @@ import { variablesFromSchema } from "./template-validation.ts";
 import { variantOfMatchesSlug } from "./template-variants.ts";
 import { type ContentFormat, TEXT_BLOCK_KIND, type UpsertKind } from "./web/constants.ts";
 import { TEMPLATE_RESOLVER_FEATURE, TemplateResolverHandlers } from "./web/qualified-names.ts";
-
-const log = createFallbackLogger("template-resolver-seeding");
 
 /** Drop projection orphans (no events anywhere) so boot seeds can recreate. */
 async function resolveExistingForEventStoreSeed(
@@ -80,6 +71,8 @@ type TemplateRowKey = {
   readonly locale: string;
 };
 
+type RowRef = { id: string; version: number };
+
 // Parallel boot pods can both delete an orphan and race on create; the unique key (tenantId, slug, kind, locale)
 // names the winner, and the loser goes through the same skip/update contract as a normal re-seed.
 async function seedTemplateRowByKey(args: {
@@ -90,10 +83,11 @@ async function seedTemplateRowByKey(args: {
   readonly label: string;
   readonly ifExists: SeedIfExists | undefined;
   readonly createFields: Parameters<typeof executor.create>[0];
-  readonly applyUpdate: (
-    row: { id: string; version: number },
-    current: TemplateResourceRow | undefined,
-  ) => Promise<{ id: string }>;
+  /** Null leaves the row untouched. */
+  readonly changesOnReseed: (
+    row: RowRef,
+    current: TemplateResourceRow | null | undefined,
+  ) => Record<string, unknown> | null;
 }): Promise<{ id: string }> {
   const lookup = async () => {
     const row = await fetchOne<TemplateResourceRow>(args.db, templateResourcesTable, {
@@ -106,6 +100,20 @@ async function seedTemplateRowByKey(args: {
       args.key.tenantId,
     );
     return { row, existing };
+  };
+  const update = async (row: RowRef, current: TemplateResourceRow | null | undefined) => {
+    const changes = args.changesOnReseed(row, current);
+    if (changes !== null) {
+      const result = await executor.update(
+        { id: row.id, version: row.version, changes },
+        args.by,
+        args.tdb,
+      );
+      if (!result.isSuccess) {
+        throw new Error(`${args.label} update failed: ${JSON.stringify(result)}`);
+      }
+    }
+    return { id: String(row.id) };
   };
   const first = await lookup();
   return runEventStoreSeed({
@@ -131,10 +139,10 @@ async function seedTemplateRowByKey(args: {
         existing: again.existing,
         ifExists: args.ifExists,
         create: () => Promise.reject(new Error(`${args.label}: unreachable create`)),
-        update: (row) => args.applyUpdate(row, again.row),
+        update: (row) => update(row, again.row),
       });
     },
-    update: (row) => args.applyUpdate(row, first.row),
+    update: (row) => update(row, first.row),
   });
 }
 
@@ -187,19 +195,8 @@ function seedRawMeta(opts: SeedSystemTemplateOptions, label: string): unknown {
   return rawMeta;
 }
 
-export async function seedSystemTemplate(
-  db: DbConnection,
-  opts: SeedSystemTemplateOptions,
-): Promise<{ id: string }> {
-  const tenantId = SYSTEM_TENANT_ID;
-  const by = opts.by ?? createSystemUser(tenantId);
-  const tdb = createTenantDb({
-    db,
-    tenantId,
-    mode: "system",
-    reason: "system templates live in the system tenant",
-  });
-
+// The row a system template seed writes; throws for everything the upsert handler would refuse.
+function systemRowFields(opts: SeedSystemTemplateOptions) {
   const label = `seedSystemTemplate ${opts.slug}/${opts.kind}/${opts.locale}`;
   const slug = templateSlugSchema.safeParse(opts.slug);
   if (!slug.success) throw new Error(`${label} rejected: ${slug.error.issues[0]?.message}`);
@@ -219,64 +216,63 @@ export async function seedSystemTemplate(
   });
   const issues = evaluated.ok ? evaluated.publishIssues : evaluated.issues;
   if (!evaluated.ok || issues.length > 0) {
-    throw new Error(
-      `${label} rejected: ${issues.map((issue) => `${issue.code} (${issue.params?.["detail"] ?? issue.path})`).join("; ")}`,
+    const details = issues.map(
+      (issue) => `${issue.code} (${issue.params?.["detail"] ?? issue.path})`,
     );
+    throw new Error(`${label} rejected: ${details.join("; ")}`);
   }
 
-  const variableSchema = JSON.stringify(opts.variableSchema ?? {});
-  const meta = evaluated.metaJson;
-  const linkedResources =
-    opts.linkedResources === undefined ? undefined : JSON.stringify(opts.linkedResources);
-  const parentTemplateId = opts.parentTemplateId ?? null;
-
-  const rowFields = {
+  return {
     slug: opts.slug,
     kind: opts.kind,
     locale: opts.locale,
     content: evaluated.content,
     contentFormat: opts.contentFormat,
-    variableSchema,
-    ...(linkedResources !== undefined && { linkedResources }),
-    meta,
+    variableSchema: JSON.stringify(opts.variableSchema ?? {}),
+    ...(opts.linkedResources !== undefined && {
+      linkedResources: JSON.stringify(opts.linkedResources),
+    }),
+    meta: evaluated.metaJson,
     title,
     folder: null,
     scope: "system" as const,
-    parentTemplateId,
+    parentTemplateId: opts.parentTemplateId ?? null,
     status: "active" as const,
   };
+}
 
-  const applyUpdate = async (
-    row: { id: string; version: number },
-    current: TemplateResourceRow | null | undefined,
-  ): Promise<{ id: string }> => {
-    // Skip no-op updates so re-seeding on every pod boot does not bump
-    // version/modifiedAt or grow the event store.
-    if (
-      current?.content === rowFields.content &&
-      current?.contentFormat === rowFields.contentFormat &&
-      current?.title === rowFields.title &&
-      current?.variableSchema === rowFields.variableSchema &&
-      current?.meta === rowFields.meta &&
-      current?.parentTemplateId === rowFields.parentTemplateId &&
-      (linkedResources === undefined || current?.linkedResources === linkedResources)
-    ) {
-      return { id: String(row.id) };
-    }
-    // An archived system row is a SystemAdmin decision (reversible with publish-system) that a
-    // pod-boot re-seed must not undo; content still follows the code. The seed replaces the
-    // content, so an open draft on the old content is dropped with it.
-    const { status: _status, ...contentFields } = rowFields;
-    const changes =
-      current?.status === "archived"
-        ? { ...contentFields, status: "archived" as const, draft: null }
-        : { ...rowFields, ...activeStampChanges(row), draft: null };
-    const result = await executor.update({ id: row.id, version: row.version, changes }, by, tdb);
-    if (!result.isSuccess) {
-      throw new Error(`seedSystemTemplate update failed: ${JSON.stringify(result)}`);
-    }
-    return { id: String(row.id) };
-  };
+const RESEEDED_FIELDS = [
+  "content",
+  "contentFormat",
+  "title",
+  "variableSchema",
+  "meta",
+  "parentTemplateId",
+] as const;
+
+function isSystemRowUnchanged(
+  current: TemplateResourceRow,
+  fields: ReturnType<typeof systemRowFields>,
+): boolean {
+  return (
+    RESEEDED_FIELDS.every((field) => current[field] === fields[field]) &&
+    (fields.linkedResources === undefined || current.linkedResources === fields.linkedResources)
+  );
+}
+
+export async function seedSystemTemplate(
+  db: DbConnection,
+  opts: SeedSystemTemplateOptions,
+): Promise<{ id: string }> {
+  const tenantId = SYSTEM_TENANT_ID;
+  const by = opts.by ?? createSystemUser(tenantId);
+  const tdb = createTenantDb({
+    db,
+    tenantId,
+    mode: "system",
+    reason: "system templates live in the system tenant",
+  });
+  const rowFields = systemRowFields(opts);
 
   return seedTemplateRowByKey({
     db,
@@ -289,10 +285,21 @@ export async function seedSystemTemplate(
       ...rowFields,
       ...activeStampChanges(null),
       draft: null,
-      linkedResources: linkedResources ?? "{}",
+      linkedResources: rowFields.linkedResources ?? "{}",
       tenantId,
     },
-    applyUpdate,
+    changesOnReseed: (row, current) => {
+      // Skip no-op updates so re-seeding on every pod boot does not bump
+      // version/modifiedAt or grow the event store.
+      if (current && isSystemRowUnchanged(current, rowFields)) return null;
+      // An archived system row is a SystemAdmin decision (reversible with publish-system) that a
+      // pod-boot re-seed must not undo; content still follows the code. The seed replaces the
+      // content, so an open draft on the old content is dropped with it.
+      const { status: _status, ...contentFields } = rowFields;
+      return current?.status === "archived"
+        ? { ...contentFields, status: "archived" as const, draft: null }
+        : { ...rowFields, ...activeStampChanges(row), draft: null };
+    },
   });
 }
 
@@ -334,6 +341,23 @@ export async function seedSystemTemplateBundle(
   return { ids };
 }
 
+async function seededLocaleIds(
+  db: DbConnection,
+  bundle: TemplateBundle,
+): Promise<Record<string, string>> {
+  const ids: Record<string, string> = {};
+  for (const locale of Object.keys(bundle.locales)) {
+    const row = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+      tenantId: SYSTEM_TENANT_ID,
+      slug: bundle.slug,
+      kind: bundle.kind,
+      locale,
+    });
+    if (row) ids[locale] = String(row.id);
+  }
+  return ids;
+}
+
 async function seedSystemTemplateBundleWithResources(
   db: DbConnection,
   bundle: TemplateBundle,
@@ -347,33 +371,16 @@ async function seedSystemTemplateBundleWithResources(
     );
   }
   const skipExisting = (opts.ifExists ?? "skip") === "skip";
-  const existingIds: Record<string, string> = {};
-  let bundleToImport = bundle;
-  if (skipExisting) {
-    for (const locale of Object.keys(bundle.locales)) {
-      const row = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
-        tenantId: SYSTEM_TENANT_ID,
-        slug: bundle.slug,
-        kind: bundle.kind,
-        locale,
-      });
-      if (row) existingIds[locale] = String(row.id);
-    }
-    if (Object.keys(existingIds).length === Object.keys(bundle.locales).length) {
-      return { ids: existingIds };
-    }
-    // import-bundle-system always overwrites, so only the missing locales go in: a
-    // hand-edited system row of an already seeded locale must survive the new-locale boot.
-    bundleToImport = {
-      ...bundle,
-      locales: Object.fromEntries(
-        Object.entries(bundle.locales).filter(([locale]) => !(locale in existingIds)),
-      ),
-    };
-  }
+  const existingIds = skipExisting ? await seededLocaleIds(db, bundle) : {};
+  const missingLocales = Object.entries(bundle.locales).filter(
+    ([locale]) => !(locale in existingIds),
+  );
+  if (skipExisting && missingLocales.length === 0) return { ids: existingIds };
   const result = await dispatcher.write(
     TemplateResolverHandlers.importBundleSystem,
-    { bundle: bundleToImport },
+    // import-bundle-system always overwrites, so only the missing locales go in: a
+    // hand-edited system row of an already seeded locale must survive the new-locale boot.
+    { bundle: { ...bundle, locales: Object.fromEntries(missingLocales) } },
     opts.by ?? createSystemUser(SYSTEM_TENANT_ID, ["SystemAdmin"]),
   );
   if (!result.isSuccess) {
@@ -395,6 +402,24 @@ export function hasNotificationTemplates(registry: Registry): boolean {
   );
 }
 
+async function assertMailTemplatesDeliverable(
+  registry: Registry,
+  hasResolver: boolean,
+): Promise<void> {
+  if (!hasResolver) {
+    throw new Error(
+      `Notifications declare a mail template but the "${TEMPLATE_RESOLVER_FEATURE}" feature is not mounted`,
+    );
+  }
+  // Dynamic: renderer-foundation imports this feature's barrel, a static import would cycle.
+  const { collectRendererPlugins } = await import("../renderer-foundation/index.ts");
+  if (!collectRendererPlugins(registry).some((plugin) => plugin.kinds.includes("mail"))) {
+    throw new Error(
+      'Notifications declare a mail template but no renderer plugin for kind "mail" is registered (mount renderer-foundation and @cosmicdrift/kumiko-bundled-features/renderer-mail-html)',
+    );
+  }
+}
+
 // Boot seed for notifications that ship their mail text with the code
 // (`r.notification({ template, meta, variables })`). The code is authoritative,
 // so existing system rows are updated; tenant overrides are untouched.
@@ -402,21 +427,9 @@ export async function seedNotificationTemplates(
   db: DbConnection,
   registry: Registry,
 ): Promise<void> {
-  const hasTemplates = hasNotificationTemplates(registry);
   const hasResolver = registry.getFeature(TEMPLATE_RESOLVER_FEATURE) !== undefined;
-  if (hasTemplates && !hasResolver) {
-    throw new Error(
-      `Notifications declare a mail template but the "${TEMPLATE_RESOLVER_FEATURE}" feature is not mounted`,
-    );
-  }
-  if (hasTemplates) {
-    // Dynamic: renderer-foundation imports this feature's barrel, a static import would cycle.
-    const { collectRendererPlugins } = await import("../renderer-foundation/index.ts");
-    if (!collectRendererPlugins(registry).some((plugin) => plugin.kinds.includes("mail"))) {
-      throw new Error(
-        'Notifications declare a mail template but no renderer plugin for kind "mail" is registered (mount renderer-foundation and @cosmicdrift/kumiko-bundled-features/renderer-mail-html)',
-      );
-    }
+  if (hasNotificationTemplates(registry)) {
+    await assertMailTemplatesDeliverable(registry, hasResolver);
   }
   // skip: only optional templates and nowhere to store them
   if (!hasResolver) return;
@@ -435,104 +448,6 @@ export async function seedNotificationTemplates(
     }
   }
   await removeOrphanedNotificationTemplates(db, registry);
-}
-
-// WriteResult errors are plain objects, so the class instances only supply the codes.
-const ALREADY_REMOVED_ERROR_CODES: ReadonlySet<string> = new Set([
-  new NotFoundError("template").code,
-  new VersionConflictError({ entityId: "", expectedVersion: 0, currentVersion: 0 }).code,
-]);
-
-const NOTIFICATION_SLUG_PATTERN = /^([^:]+):notify:[^:]+$/;
-
-type OrphanVerdict = "renamed-away" | "unknown-to-registry" | "not-orphaned";
-
-function orphanVerdictOf(registry: Registry, slug: string): OrphanVerdict {
-  const feature = NOTIFICATION_SLUG_PATTERN.exec(slug)?.[1];
-  if (feature === undefined) return "not-orphaned";
-  const notifications = registry.getAllNotifications();
-  if (notifications.has(slug)) return "not-orphaned";
-  const renamedAway = Array.from(notifications.values()).some((notification) =>
-    notification.renamedFrom?.includes(slug),
-  );
-  if (renamedAway) return "renamed-away";
-  return registry.getFeature(feature) !== undefined ? "unknown-to-registry" : "not-orphaned";
-}
-
-// Seeds write as the system user; a row only the system user ever touched still holds seed text.
-function isUneditedSeedRow(row: TemplateResourceRow): boolean {
-  return (
-    row.insertedById === SYSTEM_USER_ID &&
-    (row.modifiedById === null || row.modifiedById === SYSTEM_USER_ID)
-  );
-}
-
-// A removed or renamed notification leaves its seeded system rows behind; they would keep
-// showing up in the template overview. A notification that is merely unknown to this boot
-// (conditional registration, older pod during a rolling deploy) only loses rows nobody edited.
-// Tenant overrides may hold customer text, so they stay and are only reported. Slugs of
-// unmounted features are not ours to judge.
-async function removeOrphanedNotificationTemplates(
-  db: DbConnection,
-  registry: Registry,
-): Promise<void> {
-  const rows = await selectMany<TemplateResourceRow>(db, templateResourcesTable, {
-    kind: "mail",
-  });
-  const orphans: TemplateResourceRow[] = [];
-  for (const row of rows) {
-    const verdict = orphanVerdictOf(registry, row.slug);
-    if (verdict === "not-orphaned") continue;
-    if (
-      verdict === "unknown-to-registry" &&
-      row.tenantId === SYSTEM_TENANT_ID &&
-      !isUneditedSeedRow(row)
-    ) {
-      log.warn("edited system template of a notification unknown to this boot is kept", {
-        slug: row.slug,
-        locale: row.locale,
-      });
-      continue;
-    }
-    orphans.push(row);
-  }
-  // skip: nothing orphaned
-  if (orphans.length === 0) return;
-
-  const tdb = createTenantDb({
-    db,
-    tenantId: SYSTEM_TENANT_ID,
-    mode: "system",
-    reason: "seeding removes orphaned system notification templates",
-  });
-  const by = createSystemUser(SYSTEM_TENANT_ID);
-  const overrideCountBySlug = new Map<string, number>();
-  for (const row of orphans) {
-    if (row.tenantId !== SYSTEM_TENANT_ID) {
-      overrideCountBySlug.set(row.slug, (overrideCountBySlug.get(row.slug) ?? 0) + 1);
-      continue;
-    }
-    const result = await executor.delete({ id: String(row.id) }, by, tdb);
-    if (!result.isSuccess && ALREADY_REMOVED_ERROR_CODES.has(result.error.code)) {
-      // A replica booting at the same time removed it first.
-      log.info("orphaned notification template was already removed", {
-        slug: row.slug,
-        locale: row.locale,
-      });
-      continue;
-    }
-    if (!result.isSuccess) {
-      throw new Error(
-        `removeOrphanedNotificationTemplates: delete of ${row.slug} (${row.locale}) failed: ${JSON.stringify(result)}`,
-      );
-    }
-  }
-  for (const [slug, count] of overrideCountBySlug) {
-    log.warn("tenant template override of a notification that no longer exists is kept", {
-      slug,
-      count,
-    });
-  }
 }
 
 export type SeedTextBlockOptions = {
@@ -579,42 +494,6 @@ export async function seedTextBlock(
     status: "active" as const,
   };
 
-  const applyUpdate = async (
-    row: { id: string; version: number },
-    current: TemplateResourceRow | null | undefined,
-  ): Promise<{ id: string }> => {
-    // No folder option keeps the row's folder, so a re-seed cannot drop it from the content tree.
-    const folder = opts.folder === undefined ? (current?.folder ?? null) : fields.folder;
-    // Skip no-op updates so a legal re-seed on every pod boot does not bump
-    // version/modifiedAt (ETag, "last changed", event-store growth).
-    if (
-      current?.title === fields.title &&
-      current?.content === fields.content &&
-      current?.folder === folder
-    ) {
-      return { id: String(row.id) };
-    }
-    const result = await executor.update(
-      {
-        id: row.id,
-        version: row.version,
-        changes: {
-          title: fields.title,
-          content: fields.content,
-          folder,
-          // A re-seed must not revive an archived block; only a served one gets a new served version.
-          ...(current?.status === "active" && servedStampChanges(row)),
-        },
-      },
-      by,
-      tdb,
-    );
-    if (!result.isSuccess) {
-      throw new Error(`seedTextBlock update failed: ${JSON.stringify(result)}`);
-    }
-    return { id: String(row.id) };
-  };
-
   return seedTemplateRowByKey({
     db,
     tdb,
@@ -623,7 +502,24 @@ export async function seedTextBlock(
     label: "seedTextBlock",
     ifExists: opts.ifExists,
     createFields: { ...fields, ...activeStampChanges(null), draft: null, tenantId: opts.tenantId },
-    applyUpdate,
+    changesOnReseed: (row, current) => {
+      // No folder option keeps the row's folder, so a re-seed cannot drop it from the content tree.
+      const folder = opts.folder === undefined ? (current?.folder ?? null) : fields.folder;
+      // Skip no-op updates so a legal re-seed on every pod boot does not bump
+      // version/modifiedAt (ETag, "last changed", event-store growth).
+      const isUnchanged =
+        current?.title === fields.title &&
+        current?.content === fields.content &&
+        current?.folder === folder;
+      if (isUnchanged) return null;
+      return {
+        title: fields.title,
+        content: fields.content,
+        folder,
+        // A re-seed must not revive an archived block; only a served one gets a new served version.
+        ...(current?.status === "active" && servedStampChanges(row)),
+      };
+    },
   });
 }
 

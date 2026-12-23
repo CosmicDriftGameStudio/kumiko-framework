@@ -2,10 +2,6 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   type HandlerContext,
   type SessionUser,
-  type TemplateListVariableDef,
-  type TemplateScalarVariableDef,
-  type TemplateVariableDef,
-  type TemplateVariables,
   templateVariablesToZod,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -15,10 +11,6 @@ import {
   ValidationError,
   validationErrorFromZod,
 } from "@cosmicdrift/kumiko-framework/errors";
-import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
-import { createI18n } from "@cosmicdrift/kumiko-framework/i18n";
-import { systemTenantReadDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
 import * as z from "zod";
 import { createEmailAttachmentReader, createTemplateMailRenderer } from "../delivery/index.ts";
 import { fileContextForTenant } from "../file-foundation/index.ts";
@@ -45,6 +37,11 @@ import {
   type TemplateWriteScope,
 } from "./layout-regions.ts";
 import { type LinkedResourceEntry, parseLinkedResourceEntries } from "./linked-resources.ts";
+import {
+  describeAttachments,
+  estimateMailBytes,
+  type PreviewAttachment,
+} from "./mail-preview-attachments.ts";
 import { buildDisplayHtml } from "./preview-display-html.ts";
 import { resolveTrustedLayout } from "./stored-template-body.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "./table.ts";
@@ -56,92 +53,13 @@ import {
   parseTemplateMeta,
   readPdfTemplateMeta,
 } from "./template-meta.ts";
+import { labelTextFor, sampleValuesFor } from "./template-sample-values.ts";
 import {
   DEFAULT_MAIL_LAYOUT_SLUG,
   MAIL_PREVIEW_MAX_BYTES,
   type TemplateScope,
 } from "./web/constants.ts";
 import { TemplateResolverErrors } from "./web/qualified-names.ts";
-
-const SAMPLE_LINK = "https://example.com";
-const SAMPLE_DATE = "2026-01-15";
-const SAMPLE_LIST_ROWS = 3;
-
-// A variable label, and the example of a text variable, is an i18n key or plain text; an unknown
-// key reads as itself.
-type LabelText = (label: string) => string;
-
-function exampleFor(
-  def: TemplateScalarVariableDef,
-  example: unknown,
-  labelText: LabelText,
-): unknown {
-  const isText = def.type === "text" || def.type === "richText";
-  return isText && typeof example === "string" ? labelText(example) : example;
-}
-
-function sampleScalar(name: string, def: TemplateScalarVariableDef, labelText: LabelText): unknown {
-  if (def.example !== undefined) return exampleFor(def, def.example, labelText);
-  const label = def.label === undefined ? name : labelText(def.label);
-  switch (def.type) {
-    case "text":
-      return `[${label}]`;
-    case "richText":
-      return `<p>[${escapeHtml(label)}]</p>`;
-    case "link":
-      return SAMPLE_LINK;
-    case "money":
-      return 0;
-    case "date":
-      return SAMPLE_DATE;
-    case "percent":
-      return 0;
-  }
-}
-
-function sampleRow(
-  item: TemplateListVariableDef["item"],
-  labelText: LabelText,
-  given: Readonly<Record<string, unknown>> = {},
-): Record<string, unknown> {
-  const row: Record<string, unknown> = {};
-  for (const [name, def] of Object.entries(item)) {
-    row[name] = Object.hasOwn(given, name)
-      ? exampleFor(def, given[name], labelText)
-      : sampleScalar(name, def, labelText);
-  }
-  return { ...given, ...row };
-}
-
-function sampleList(def: TemplateListVariableDef, labelText: LabelText): Record<string, unknown>[] {
-  const declared = (def.example ?? []).slice(0, SAMPLE_LIST_ROWS);
-  // Declared rows are the whole sample: padding them shows rows the data does not have.
-  if (declared.length > 0) return declared.map((given) => sampleRow(def.item, labelText, given));
-  return Array.from({ length: SAMPLE_LIST_ROWS }, () => sampleRow(def.item, labelText));
-}
-
-function sampleValueFor(name: string, def: TemplateVariableDef, labelText: LabelText): unknown {
-  // An images variable has no sample: file ids are record data, never preview content.
-  if (def.type === "images") return [];
-  return def.type === "list" ? sampleList(def, labelText) : sampleScalar(name, def, labelText);
-}
-
-// Declared examples win; the fallbacks are deterministic so a preview never differs between calls.
-export function sampleValuesFor(
-  variables: TemplateVariables,
-  labelText: LabelText = (label) => label,
-): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
-  for (const [name, def] of Object.entries(variables)) {
-    values[name] = sampleValueFor(name, def, labelText);
-  }
-  return values;
-}
-
-function labelTextFor(ctx: HandlerContext, locale: string): LabelText {
-  const i18n = createI18n(ctx.registry, { defaultLocale: "en" });
-  return (label) => i18n.t(label, locale);
-}
 
 export type PreviewCheckCode =
   "resources_resolved" | "text_present" | "size_under_cap" | "required_placeholders";
@@ -152,21 +70,6 @@ export type PreviewCheck = {
   readonly i18nKey: string;
   readonly params?: Readonly<Record<string, unknown>>;
 };
-
-export type PreviewAttachment =
-  | {
-      readonly kind: "inline";
-      readonly cid: string;
-      readonly name: string;
-      readonly sizeBytes: number;
-    }
-  | { readonly kind: "file"; readonly name: string; readonly sizeBytes: number }
-  // Rendered when the mail is sent, so the preview knows the name but not the size.
-  | {
-      readonly kind: "rendered-pdf";
-      readonly name: string;
-      readonly templateSlug: string;
-    };
 
 export type PreviewLayout = {
   readonly slug: string;
@@ -220,8 +123,6 @@ export type TemplatePreviewOutcome =
     }
   | { readonly ok: false; readonly error: KumikoError };
 
-const utf8Bytes = (value: string): number => new TextEncoder().encode(value).length;
-
 const failed = (error: KumikoError): TemplatePreviewOutcome => ({ ok: false, error });
 
 async function loadStoredDraft(
@@ -240,80 +141,6 @@ async function loadStoredDraft(
     if (e instanceof TemplateNotFoundError) return null;
     throw e;
   }
-}
-
-async function describeAttachments(
-  ctx: HandlerContext,
-  refs: readonly MailAttachmentRef[],
-): Promise<{ readonly attachments: PreviewAttachment[]; readonly missing: string[] }> {
-  const fileRefIds = refs.flatMap((ref) => (ref.kind === "rendered-pdf" ? [] : [ref.fileRefId]));
-  type SizedFileRef = { id: string; size: number | bigint | string };
-  const ownRows =
-    fileRefIds.length === 0
-      ? []
-      : await selectMany<SizedFileRef>(ctx.db, fileRefsTable, { id: fileRefIds });
-  // System template resources are invisible to a tenant session; read them through the narrow
-  // system-tenant path, only for ids the own tenant does not hold.
-  const ownIds = new Set(ownRows.map((row) => row.id));
-  const systemIds = fileRefIds.filter((id) => !ownIds.has(id));
-  const systemRows =
-    systemIds.length === 0
-      ? []
-      : await selectMany<SizedFileRef>(systemTenantReadDb(ctx.db), fileRefsTable, {
-          id: systemIds,
-        });
-  const rows = [...ownRows, ...systemRows];
-  const sizeById = new Map(rows.map((row) => [row.id, Number(row.size)]));
-  // An inline image is named by its content id because the stored file name is personal data and
-  // may be ciphertext; a file attachment carries the name the admin gave it.
-  const attachments = refs.map((ref) => previewAttachmentOf(ref, sizeById));
-  // A fileRef without a row has no known size: it is reported, not counted as 0 bytes.
-  const missing = refs.flatMap((ref, index) =>
-    ref.kind !== "rendered-pdf" && !sizeById.has(ref.fileRefId)
-      ? [attachments[index]?.name ?? ""]
-      : [],
-  );
-  return { attachments, missing };
-}
-
-function previewAttachmentOf(
-  ref: MailAttachmentRef,
-  sizeById: ReadonlyMap<string, number>,
-): PreviewAttachment {
-  switch (ref.kind) {
-    case "inline":
-      return {
-        kind: "inline",
-        cid: ref.cid,
-        name: ref.cid,
-        sizeBytes: sizeById.get(ref.fileRefId) ?? 0,
-      };
-    case "file":
-      return { kind: "file", name: ref.fileName, sizeBytes: sizeById.get(ref.fileRefId) ?? 0 };
-    case "rendered-pdf":
-      return { kind: "rendered-pdf", name: ref.fileName, templateSlug: ref.templateSlug };
-  }
-}
-
-// Part headers and multipart boundary lines around one attachment in the MIME message.
-export const MIME_PART_OVERHEAD_BYTES = 512;
-
-// The provider cap applies to the encoded message: attachments travel base64-encoded.
-export function encodedAttachmentBytes(rawBytes: number): number {
-  return Math.ceil(rawBytes / 3) * 4 + MIME_PART_OVERHEAD_BYTES;
-}
-
-export function estimateMailBytes(args: {
-  readonly html: string;
-  readonly text: string;
-  readonly attachments: readonly PreviewAttachment[];
-}): number {
-  const attachmentBytes = args.attachments.reduce(
-    (sum, attachment) =>
-      sum + (attachment.kind === "rendered-pdf" ? 0 : encodedAttachmentBytes(attachment.sizeBytes)),
-    0,
-  );
-  return utf8Bytes(args.html) + utf8Bytes(args.text) + attachmentBytes;
 }
 
 // The row an editor is working on, whatever its status: the stored template only resolves when
@@ -391,7 +218,7 @@ function toRenderFailure(e: unknown): TemplatePreviewOutcome {
   );
 }
 
-type DocumentPreviewArgs = {
+type PreviewArgs = {
   readonly input: TemplatePreviewInput;
   readonly content: string;
   readonly meta: ReturnType<typeof parseTemplateMeta>;
@@ -412,10 +239,23 @@ function documentPreviewPlugin(ctx: HandlerContext): RendererPlugin | null {
   }
 }
 
+type PrintedDocument = Awaited<ReturnType<NonNullable<RendererPlugin["previewDocument"]>>>;
+
+function toPreviewLayout(layout: PrintedDocument["layout"]): PreviewLayout | null {
+  if (layout === null) return null;
+  const { slug, scope, headerHtml, signatureHtml, footerHtml } = layout;
+  return {
+    slug,
+    scope,
+    html: `${headerHtml}${signatureHtml}${footerHtml}`,
+    regions: { header: headerHtml, signature: signatureHtml, footer: footerHtml },
+  };
+}
+
 async function renderDocumentPreview(
   ctx: HandlerContext,
   user: SessionUser,
-  args: DocumentPreviewArgs,
+  args: PreviewArgs,
 ): Promise<TemplatePreviewOutcome> {
   const { input, content, meta, validation, sampleValues } = args;
   const pdfMeta = meta.ok ? readPdfTemplateMeta(meta.meta) : null;
@@ -454,7 +294,7 @@ async function renderDocumentPreview(
     );
   }
 
-  let document: Awaited<ReturnType<NonNullable<RendererPlugin["previewDocument"]>>>;
+  let document: PrintedDocument;
   try {
     document = await plugin.previewDocument(
       {
@@ -476,23 +316,7 @@ async function renderDocumentPreview(
   } catch (e) {
     return toRenderFailure(e);
   }
-  const layout = document.layout;
-  return outcome(
-    document.bodyHtml,
-    layout === null
-      ? null
-      : {
-          slug: layout.slug,
-          scope: layout.scope,
-          html: `${layout.headerHtml}${layout.signatureHtml}${layout.footerHtml}`,
-          regions: {
-            header: layout.headerHtml,
-            signature: layout.signatureHtml,
-            footer: layout.footerHtml,
-          },
-        },
-    document.missingResourceKeys,
-  );
+  return outcome(document.bodyHtml, toPreviewLayout(document.layout), document.missingResourceKeys);
 }
 
 export type DocumentDraftOutcome =
@@ -560,10 +384,42 @@ async function resolveDraftSource(
   return loadStoredDraft(ctx, user, input);
 }
 
+function mailPreviewChecks(mail: {
+  readonly content: string;
+  readonly rendered: { readonly html: string; readonly text: string };
+  readonly attachments: readonly PreviewAttachment[];
+  readonly missingAttachments: readonly string[];
+  readonly missingPlaceholders: readonly string[];
+}): PreviewCheck[] {
+  const { rendered, attachments } = mail;
+  const resolvedCids = new Set(
+    attachments.flatMap((attachment) => (attachment.kind === "inline" ? [attachment.cid] : [])),
+  );
+  const unresolved = collectDocumentResourceKeys(mail.content).filter(
+    (key) => !resolvedCids.has(key),
+  );
+  const totalBytes = estimateMailBytes({ html: rendered.html, text: rendered.text, attachments });
+  return [
+    missingResourceCheck([...unresolved, ...mail.missingAttachments]),
+    {
+      code: "text_present",
+      ok: rendered.text.trim() !== "",
+      i18nKey: "templateResolver.checks.textPresent",
+    },
+    {
+      code: "size_under_cap",
+      ok: totalBytes <= MAIL_PREVIEW_MAX_BYTES,
+      i18nKey: "templateResolver.checks.sizeUnderCap",
+      params: { totalBytes, maxBytes: MAIL_PREVIEW_MAX_BYTES },
+    },
+    requiredPlaceholdersCheck(mail.missingPlaceholders),
+  ];
+}
+
 async function renderMailPreview(
   ctx: HandlerContext,
   user: SessionUser,
-  args: DocumentPreviewArgs,
+  args: PreviewArgs,
 ): Promise<TemplatePreviewOutcome> {
   const { input, content, meta, validation, sampleValues, variableSchema } = args;
   if (!meta.ok || !isMailTemplateMeta(meta.meta)) {
@@ -612,9 +468,6 @@ async function renderMailPreview(
       fileContextForTenant(ctx, ctx.user.tenantId, tenantId),
     ),
   );
-  const resolvedCids = new Set(inline.map((ref) => ref.cid));
-  const unresolved = collectDocumentResourceKeys(content).filter((key) => !resolvedCids.has(key));
-  const totalBytes = estimateMailBytes({ html: rendered.html, text: rendered.text, attachments });
   return {
     ok: true,
     mailAttachments,
@@ -640,21 +493,13 @@ async function renderMailPreview(
               version: rendered.layout.templateVersion,
             },
       sampleValues,
-      checks: [
-        missingResourceCheck([...unresolved, ...missingAttachments]),
-        {
-          code: "text_present",
-          ok: rendered.text.trim() !== "",
-          i18nKey: "templateResolver.checks.textPresent",
-        },
-        {
-          code: "size_under_cap",
-          ok: totalBytes <= MAIL_PREVIEW_MAX_BYTES,
-          i18nKey: "templateResolver.checks.sizeUnderCap",
-          params: { totalBytes, maxBytes: MAIL_PREVIEW_MAX_BYTES },
-        },
-        requiredPlaceholdersCheck(validation.missingRequired),
-      ],
+      checks: mailPreviewChecks({
+        content,
+        rendered,
+        attachments,
+        missingAttachments,
+        missingPlaceholders: validation.missingRequired,
+      }),
       validation,
     },
   };
@@ -695,7 +540,7 @@ export async function renderTemplatePreview(
     sampleValues = { ...exampleValues, ...input.variables };
   }
 
-  const previewArgs: DocumentPreviewArgs = {
+  const previewArgs: PreviewArgs = {
     input,
     content,
     meta,
