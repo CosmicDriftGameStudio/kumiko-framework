@@ -3406,6 +3406,29 @@ type StatLink = { // Makes a tile a link; `onPress` is the SPA navigation, `href
   href: string;
   onPress: () => void;
 };
+type StatTileProps = {
+  icon?: ReactNode; // Chip before the label, colored by `accentColor` or the tone.
+  label: string;
+  value: string;
+  sub?: string; // Small text: StatCard puts it on the value's baseline, StatStripCell on its own line.
+  subTone?: StatTone; // Color of the `sub` line; default muted.
+  tone?: StatTone;
+  accentColor?: string;
+  delta?: StatDelta;
+  spark?: number[];
+  testId?: string;
+  link?: StatLink;
+};
+```
+
+## packages/renderer/src/web/widgets/step-bar.tsx
+
+```ts
+type UpNext = {
+  heading: string;
+  title: string;
+  subtitle?: string;
+};
 ```
 
 ## packages/testing/src/bundled-injection.ts
