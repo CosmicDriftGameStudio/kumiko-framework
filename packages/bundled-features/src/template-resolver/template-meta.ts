@@ -172,7 +172,7 @@ export type TemplateMetaIssue = {
 };
 
 function valueAt(raw: unknown, path: readonly PropertyKey[]): unknown {
-  return path.reduce<unknown>(ownPropertyOf, raw);
+  return path.reduce<unknown>((value, key) => ownPropertyOf(value, key), raw);
 }
 
 export type TemplateMetaResult =
