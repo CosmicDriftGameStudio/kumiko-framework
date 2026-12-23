@@ -117,6 +117,15 @@ describe("defineAppE2eConfig remote target", () => {
     expect(config.use).not.toHaveProperty("storageState");
   });
 
+  test("in CI a local run records no trace but still screenshots failures", () => {
+    process.env["CI"] = "true";
+
+    const config = defineAppE2eConfig({ port: 4321 });
+
+    expect(config.use?.trace).toBe("off");
+    expect(config.use?.screenshot).toBe("only-on-failure");
+  });
+
   test.each(["ftp://example.com", "not a url", "file:///tmp/x"])(
     "rejects %p as remote base URL",
     (value) => {

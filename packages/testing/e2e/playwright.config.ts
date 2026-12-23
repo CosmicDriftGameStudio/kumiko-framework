@@ -15,7 +15,7 @@ export default defineConfig({
 
   use: {
     baseURL: BASE_URL,
-    trace: "retain-on-failure",
+    trace: process.env["CI"] ? "off" : "retain-on-failure",
   },
 
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
