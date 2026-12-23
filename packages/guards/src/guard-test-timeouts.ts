@@ -1,4 +1,12 @@
 #!/usr/bin/env bun
+import {
+  type CallExpression,
+  Node,
+  type PropertyAssignment,
+  type SourceFile,
+  SyntaxKind,
+  type Type,
+} from "ts-morph";
 /**
  * Guard: tests wait for a condition, not for time. Flags, in test files and
  * Playwright specs/helpers:
@@ -38,14 +46,7 @@
  * Consumer (via the published `kumiko-guards` CLI):
  *   kumiko-guards guards --guard=test-timeouts
  */
-import {
-  type CallExpression,
-  Node,
-  type PropertyAssignment,
-  type SourceFile,
-  SyntaxKind,
-  type Type,
-} from "ts-morph";
+import { callExpressionsOf, propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   type GuardOutcome,
@@ -297,7 +298,7 @@ export function scanTimeouts(
   const aliases = testFrameworkAliases(sf);
   const playwright = isPlaywrightFile(file);
   const reportedCalls = new Set<Node>();
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const reason = raisedTimeoutReason(call, aliases, playwright);
     if (reason !== undefined) {
       reportedCalls.add(call);
@@ -305,7 +306,7 @@ export function scanTimeouts(
     }
   }
   if (playwright) {
-    for (const prop of sf.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
+    for (const prop of propertyAssignmentsOf(sf)) {
       if (!isLiteralTimeoutProperty(prop)) continue;
       const enclosingCall = prop.getFirstAncestorByKind(SyntaxKind.CallExpression);
       if (enclosingCall !== undefined && reportedCalls.has(enclosingCall)) continue;

@@ -16,6 +16,7 @@
 
 import { dirname, resolve } from "node:path";
 import { Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 
 const SCAN: ScanSpec = {
@@ -73,7 +74,7 @@ function findJsSpecifiers(sf: SourceFile): Finding[] {
     const argument = importType.getArgument();
     if (Node.isLiteralTypeNode(argument)) add(argument.getLiteral());
   }
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     if (callee.getKind() === SyntaxKind.ImportKeyword || callee.getText() === "mock.module") {
       add(call.getArguments()[0]);

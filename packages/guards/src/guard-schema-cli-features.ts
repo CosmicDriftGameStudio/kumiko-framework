@@ -10,7 +10,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { Node, Project, type SourceFile, SyntaxKind } from "ts-morph";
+import { Node, Project, type SourceFile } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type GuardViolation,
   type RepoCheck,
@@ -114,7 +115,7 @@ function problemOf(sf: SourceFile, optionsArg: Node | undefined): string | undef
 
 export function findSchemaCliFeatureProblems(sf: SourceFile): SchemaCliFinding[] {
   const findings: SchemaCliFinding[] = [];
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     if (!isRunSchemaCliCall(sf, call.getExpression())) continue;
     const problem = problemOf(sf, call.getArguments()[OPTIONS_ARG_INDEX]);
     if (problem !== undefined) {

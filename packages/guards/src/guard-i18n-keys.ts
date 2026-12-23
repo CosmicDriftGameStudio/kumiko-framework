@@ -21,6 +21,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, type GuardOutcome, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 
 const ROOT = process.cwd();
@@ -68,7 +69,7 @@ function isI18nBundleFile(filePath: string): boolean {
 
 function collectUsedKeys(sf: SourceFile): UsedKey[] {
   const keys: UsedKey[] = [];
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const exprText = call.getExpression().getText();
     if (exprText !== "t" && !/(^|\.)t$/.test(exprText)) continue;
     const args = call.getArguments();
@@ -260,7 +261,7 @@ function collectInlineTranslationsDefinedKeys(
   resolveDeclaration: VariableDeclarationResolver = resolveByLanguageService,
 ): DefinedKey[] {
   const defined: DefinedKey[] = [];
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const expr = call.getExpression();
     if (!expr.getText().endsWith(".translations")) continue;
     const args = call.getArguments();

@@ -13,7 +13,8 @@
 
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
-import { Node, Project, type SourceFile, SyntaxKind } from "ts-morph";
+import { Node, Project, type SourceFile } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type GuardViolation,
   type RepoCheck,
@@ -51,7 +52,7 @@ function unwrapExpression(node: Node): Node {
 
 export function findUnsafeArrayParams(sf: SourceFile): UnsafeArrayParamFinding[] {
   const findings: UnsafeArrayParamFinding[] = [];
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     if (!Node.isPropertyAccessExpression(callee) || callee.getName() !== "unsafe") continue;
     const params = call.getArguments()[UNSAFE_PARAMS_ARG_INDEX];

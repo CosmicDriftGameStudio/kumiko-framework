@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import type { SourceFile } from "ts-morph";
+import { Node } from "ts-morph";
 /**
  * Guard: tests do not write event-sourced rows past the event store.
  * Flags updateRows/deleteRows from kumiko-testing/helpers and seedRow on an entity table
@@ -11,8 +13,7 @@
  * Usage:
  *   bun packages/guards/src/guard-test-es-row-writes.ts
  */
-import type { SourceFile } from "ts-morph";
-import { Node, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   type GuardViolation,
@@ -153,8 +154,7 @@ function collect(sourceFile: SourceFile, roots: readonly RepoRoot[]): GuardViola
   const seedRow = helperBindings(sourceFile, SEED_ROW_NAMES);
   const importsBypass = bypass.names.size > 0 || bypass.namespaces.size > 0;
   const bypassCalls = importsBypass
-    ? sourceFile
-        .getDescendantsOfKind(SyntaxKind.CallExpression)
+    ? callExpressionsOf(sourceFile)
         .filter(
           (call) => isHelperCallee(call.getExpression(), bypass) && !hasProjectionOnlyReason(call),
         )

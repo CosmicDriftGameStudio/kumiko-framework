@@ -27,6 +27,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   type GuardViolation,
@@ -312,7 +313,7 @@ function objectRegistersGermanClientFeatures(value: Node | undefined): boolean {
 function clientMountViolations(sf: SourceFile): GuardViolation[] {
   const violations: GuardViolation[] = [];
 
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     if (!MOUNT_FACTORY_NAMES.has(call.getExpression().getText())) continue;
     const arg = call.getArguments()[0];
     const registered = objectRegistersGermanClientFeatures(arg);
@@ -345,9 +346,7 @@ function clientMountViolations(sf: SourceFile): GuardViolation[] {
 }
 
 function hasServerLocaleCall(sf: SourceFile): boolean {
-  return sf
-    .getDescendantsOfKind(SyntaxKind.CallExpression)
-    .some((c) => c.getExpression().getText() === "localeDe");
+  return callExpressionsOf(sf).some((c) => c.getExpression().getText() === "localeDe");
 }
 
 export function findViolations(files: readonly SourceFile[]): GuardViolation[] {

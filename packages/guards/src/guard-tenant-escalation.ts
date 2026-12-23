@@ -41,6 +41,7 @@
 import * as path from "node:path";
 import { type CallExpression, Node, type SourceFile, SyntaxKind } from "ts-morph";
 import { scanCommentTrivia } from "./_lib/comment-trivia";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { ALL_REPO_KINDS, type AstGuard, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import { literalStringOf, mentionsAsWord, nameForms } from "./_lib/handler-name-forms";
 import { TEST_FILE_RE } from "./_lib/test-file";
@@ -84,7 +85,7 @@ export function findRoleInputHandlers(files: readonly SourceFile[]): RoleHandler
   const out: RoleHandler[] = [];
   for (const sf of files) {
     if (TEST_FILE_RE.test(sf.getFilePath())) continue;
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       if (!isWriteHandlerRegistration(call)) continue;
       const arg = call.getArguments()[0];
       if (!arg || arg.getKind() !== SyntaxKind.ObjectLiteralExpression) continue;
@@ -163,7 +164,7 @@ function textWithoutComments(fullText: string): string {
 }
 
 function callsMembershipStrip(sf: SourceFile): boolean {
-  return sf.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
+  return callExpressionsOf(sf).some((call) => {
     const callee = call.getExpression();
     if (Node.isIdentifier(callee)) return MEMBERSHIP_STRIP_CALLEES.has(callee.getText());
     return (
@@ -259,7 +260,7 @@ export function findGlobalUserWritesMissingMembershipCheck(
   const out: GlobalUserWrite[] = [];
   for (const sf of files) {
     if (TEST_FILE_RE.test(sf.getFilePath())) continue;
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       const write = globalUserWriteMissingCheck(call, sf.getFilePath());
       if (write) out.push(write);
     }

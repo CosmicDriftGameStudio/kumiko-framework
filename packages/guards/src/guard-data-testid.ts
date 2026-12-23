@@ -9,6 +9,7 @@
 
 import path from "node:path";
 import { type SourceFile, SyntaxKind } from "ts-morph";
+import { propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   baselineRatchet,
@@ -44,7 +45,7 @@ function countHooks(sf: SourceFile): number {
   const jsxHooks = sf
     .getDescendantsOfKind(SyntaxKind.JsxAttribute)
     .filter((attr) => TEST_HOOK_ATTRIBUTES.has(attr.getNameNode().getText())).length;
-  const objectKeyHooks = sf.getDescendantsOfKind(SyntaxKind.PropertyAssignment).filter((prop) => {
+  const objectKeyHooks = propertyAssignmentsOf(sf).filter((prop) => {
     const name = prop.getNameNode();
     return (
       name.getKind() === SyntaxKind.StringLiteral &&

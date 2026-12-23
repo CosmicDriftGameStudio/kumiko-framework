@@ -61,6 +61,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   ALL_REPO_KINDS,
   type AstGuard,
@@ -193,7 +194,7 @@ export function collectEsTables(files: readonly SourceFile[]): Set<TableId> {
     if (!text.includes("createEventStoreExecutor") && !text.includes("createEntityExecutor")) {
       continue;
     }
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       const callee = call.getExpression().getText();
       let id: Identifier | undefined;
       if (callee === "createEventStoreExecutor") {
@@ -295,7 +296,7 @@ export function collectEntityProjectionTables(files: readonly SourceFile[]): Set
   // Pass 1: entity-def decls that r.entity makes rebuildable (+ {table} override).
   for (const sf of files) {
     if (!ENTITY_METHOD_ACCESS.test(sf.getFullText())) continue;
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       const registration = entityRegistrationOf(call);
       if (!registration) continue;
       if (registration.entityDid) rebuildableEntities.add(registration.entityDid);
@@ -307,7 +308,7 @@ export function collectEntityProjectionTables(files: readonly SourceFile[]): Set
   // is in the rebuildable set → xTable is a rebuildable entity table.
   for (const sf of files) {
     if (!sf.getFullText().includes("buildEntityTable")) continue;
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       const did = rebuildableEntityTableDeclId(call, rebuildableEntities);
       if (did) tables.add(did);
     }
@@ -324,7 +325,7 @@ export function collectProjectionTables(files: readonly SourceFile[]): Set<Table
   const tables = new Set<TableId>();
   for (const sf of files) {
     if (!PROJECTION_METHOD_ACCESS.test(sf.getFullText())) continue;
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       const callee = call.getExpression().asKind(SyntaxKind.PropertyAccessExpression);
       if (callee?.getName() !== "projection") continue;
       const definition = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
@@ -582,7 +583,7 @@ function isTableBuilderCall(call: CallExpression): boolean {
 function hasAnyTableWriteOrDeclaration(files: readonly SourceFile[]): boolean {
   for (const sf of files) {
     if (EXCLUDE.test(sf.getFilePath())) continue;
-    for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    for (const call of callExpressionsOf(sf)) {
       if (isTableWriteCall(call) || isTableBuilderCall(call)) return true;
     }
   }
@@ -886,7 +887,7 @@ export function scanDirectWrites(
   const out: Omit<Violation, "file">[] = [];
   // Superset of every name a write may use for an ES table: definition names plus import bindings.
   const candidateNames = new Set([...tableNamesOf(esTables), ...importedBindingNames(sf)]);
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     for (const w of resolveWrites(call)) {
       const hit = directWriteOf(call, w, esTables, externalEsTables, candidateNames);
       if (hit) out.push(hit);

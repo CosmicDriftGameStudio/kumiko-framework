@@ -19,6 +19,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
+import { callExpressionsOf, variableDeclarationsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   baselineRatchet,
@@ -84,7 +85,7 @@ function calleeName(call: Node): string | undefined {
 
 function handlerDefinitionsOf(sf: SourceFile): HandlerDefinition[] {
   const found: HandlerDefinition[] = [];
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const name = calleeName(call);
     if (name === undefined) continue;
     const factoryKind = FACTORY_KIND.get(name);
@@ -148,7 +149,7 @@ function erasedLiteralsOf(sf: SourceFile): Map<Node, Node> {
     }
   };
 
-  for (const decl of sf.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+  for (const decl of variableDeclarationsOf(sf)) {
     if (isErasedTypeText(decl.getTypeNode())) add(decl.getInitializer(), decl);
   }
   for (const expr of [

@@ -10,6 +10,7 @@ import {
   findAppPortProblems,
 } from "@cosmicdrift/kumiko-framework/config";
 import { type Node, type ObjectLiteralExpression, Project, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "../../_lib/descendants-of-kind";
 
 export type StaticAppConfig =
   | { readonly kind: "missing" }
@@ -96,9 +97,9 @@ function readInfraPorts(node: Node | undefined): AppInfraPorts | undefined {
 export function parseStaticAppConfig(source: string): StaticAppConfig {
   const project = new Project({ useInMemoryFileSystem: true, skipFileDependencyResolution: true });
   const file = project.createSourceFile(APP_CONFIG_FILE, source);
-  const call = file
-    .getDescendantsOfKind(SyntaxKind.CallExpression)
-    .find((candidate) => candidate.getExpression().getText() === "defineAppConfig");
+  const call = callExpressionsOf(file).find(
+    (candidate) => candidate.getExpression().getText() === "defineAppConfig",
+  );
   if (call === undefined) return { kind: "legacy" };
   try {
     const config = objectLiteral(call.getArguments()[0], "defineAppConfig argument");

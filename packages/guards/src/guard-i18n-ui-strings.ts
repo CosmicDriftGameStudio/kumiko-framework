@@ -7,6 +7,7 @@
 // Part of App-Mounting 2.0.
 
 import { type CallExpression, type Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, type GuardViolation, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import { hasIgnoreTag } from "./_lib/ignore-tag";
 
@@ -210,7 +211,7 @@ function checkRegistrarLabelProperties(sf: SourceFile, violations: GuardViolatio
   // r.nav({ label: "..." }) etc.: registrar param is conventionally
   // named "r" across framework/bundled-features/app repos (verified,
   // no exceptions found) — see the samples/ scan-boundary note above.
-  for (const prop of sf.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
+  for (const prop of propertyAssignmentsOf(sf)) {
     if (!LABEL_PROPS.has(prop.getName())) continue;
     if (HEADER_SPEC_PROPS.has(prop.getName())) {
       const enclosingObject = prop.getParentIfKind(SyntaxKind.ObjectLiteralExpression);

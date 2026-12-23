@@ -48,6 +48,10 @@ describe("Access-Log-Append-Only Guard", () => {
     ).toHaveLength(0);
   });
 
+  test("flags raw SQL that spells the table in upper case", () => {
+    expect(messagesFor(OTHER, 'export const q = "DELETE FROM STORE_ACCESS_LOG";')).toHaveLength(1);
+  });
+
   test("flags raw SQL writes but not reads", () => {
     expect(
       messagesFor(OTHER, 'export const q = "DELETE FROM store_access_log WHERE 1=1";'),

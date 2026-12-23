@@ -17,6 +17,7 @@
 
 import path from "node:path";
 import { Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   baselineRatchet,
@@ -80,7 +81,7 @@ function countEnvWrites(sf: SourceFile): number {
   const deletes = sf
     .getDescendantsOfKind(SyntaxKind.DeleteExpression)
     .filter((expr) => targetsEnv(expr.getExpression())).length;
-  const assigns = sf.getDescendantsOfKind(SyntaxKind.CallExpression).filter((call) => {
+  const assigns = callExpressionsOf(sf).filter((call) => {
     if (call.getExpression().getText() !== "Object.assign") return false;
     const [target] = call.getArguments();
     return target !== undefined && ENV_OBJECTS.has(target.getText());
