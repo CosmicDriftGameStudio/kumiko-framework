@@ -7,7 +7,7 @@ import {
 } from "ts-morph";
 
 // ts-morph walks the whole file on every query and the guards repeat the same kinds over the same
-// files (CallExpression in 38 places); caching is sound because no guard mutates the tree.
+// files (CallExpression in 37 places); caching is sound because no guard mutates the tree.
 function perFile<T>(find: (sf: SourceFile) => T[]): (sf: SourceFile) => readonly T[] {
   const found = new WeakMap<SourceFile, readonly T[]>();
   return (sf) => {
