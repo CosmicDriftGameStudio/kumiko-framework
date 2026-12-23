@@ -1,8 +1,3 @@
-// Boot-validator tests for r.step.unsafeProjection-* allowlist enforcement.
-// Recursive walk through sub-pipelines (branch.onTrue/onFalse, forEach.do)
-// is included here, plus the self-registration via defineStep({ subPaths })
-// gate.
-
 import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as z from "zod";
@@ -15,609 +10,243 @@ import { createEntity, createTextField } from "../factories.ts";
 import { stepsPipeline } from "../pipeline.ts";
 import { validateProjectionAllowlist } from "../validate-projection-allowlist.ts";
 
-describe("validateProjectionAllowlist", () => {
-  const demoLogTable = pgTable("validate_demo_log", {
+type Payload = { msg: string };
+type Build = Parameters<typeof stepsPipeline<Payload, { ok: true }>>[0];
+type Ctx = Parameters<Build>[0];
+
+function writingFeature(
+  featureName: string,
+  steps: (ctx: Ctx) => ReturnType<Build>,
+  requires: { projection?: string; step?: string } = {},
+) {
+  return defineFeature(featureName, (r) => {
+    if (requires.projection) r.requires.projection(requires.projection);
+    if (requires.step) r.requires.step(requires.step);
+    r.writeHandler(
+      defineWriteHandler({
+        name: "write",
+        schema: z.object({ msg: z.string() }),
+        access: { roles: ["User"] },
+        perform: stepsPipeline<Payload, { ok: true }>((ctx) => [
+          ...steps(ctx),
+          ctx.r.step.return({ isSuccess: true as const, data: { ok: true } }),
+        ]),
+      }),
+    );
+  });
+}
+
+const demoLogTable = pgTable("validate_demo_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  message: text("message").notNull(),
+});
+
+const widgetTable = (name: string) =>
+  pgTable(name, {
     id: uuid("id").primaryKey().defaultRandom(),
-    message: text("message").notNull(),
+    label: text("label").notNull(),
   });
 
-  it("rejects unsafeProjectionUpsert on an undeclared table", () => {
-    const featureWithMissingDeclaration = defineFeature("vproj-missing", (r) => {
-      // Note: NO r.requires.projection("validate_demo_log") here.
-      r.writeHandler(
-        defineWriteHandler({
-          name: "log",
-          schema: z.object({ msg: z.string() }),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<{ msg: string }, { ok: true }>(({ event, r }) => [
-            r.step.unsafeProjectionUpsert({
-              table: demoLogTable,
-              on: ["id"],
-              row: () => ({ message: event.payload.msg }),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
+const upsert = ({ r }: Ctx, table = demoLogTable) =>
+  r.step.unsafeProjectionUpsert({ table, on: ["id"], row: () => ({ message: "x" }) });
 
-    expect(() => validateProjectionAllowlist([featureWithMissingDeclaration])).toThrow(
-      /did not declare it via r\.requires\.projection\("validate_demo_log"\)/,
+const remove = ({ r }: Ctx, table = demoLogTable) =>
+  r.step.unsafeProjectionDelete({ table, where: () => ({ id: "anything" }) });
+
+const entityFeature = (featureName: string, entityName: string, table?: string) =>
+  defineFeature(featureName, (r) => {
+    r.entity(
+      createEntity({
+        name: entityName,
+        ...(table !== undefined && { table }),
+        fields: {
+          label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
+        },
+      }),
     );
   });
 
-  it("rejects unsafeProjectionUpsert on an aggregate-table (registered via r.entity)", () => {
-    // Feature A registers `widget` as an aggregate (with table "widgets").
-    const ownerFeature = defineFeature("vproj-owner", (r) => {
-      r.entity(
-        createEntity({
-          name: "widget",
-          table: "widgets",
-          fields: {
-            label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
-    });
+const undeclared = /did not declare it via r\.requires\.projection\("validate_demo_log"\)/;
 
-    // Feature B tries to upsert directly into the widgets table — bypassing
-    // the aggregate-pipeline. Even with r.requires.projection it must fail.
-    const trespasserFeature = defineFeature("vproj-trespasser", (r) => {
-      r.requires.projection("widgets");
-      const widgetsTable = pgTable("widgets", {
-        id: uuid("id").primaryKey().defaultRandom(),
-        label: text("label").notNull(),
-      });
-      r.writeHandler(
-        defineWriteHandler({
-          name: "sneaky",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.unsafeProjectionUpsert({
-              table: widgetsTable,
-              on: ["id"],
-              row: () => ({ label: "trespass" }),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
+describe("validateProjectionAllowlist", () => {
+  // Nested rows guard the recursive walk: wrapping a step must not bypass the allowlist.
+  it.each<[string, (ctx: Ctx) => ReturnType<Build>]>([
+    ["unsafeProjectionUpsert", (ctx) => [upsert(ctx)]],
+    ["unsafeProjectionDelete", (ctx) => [remove(ctx)]],
+    [
+      "upsert inside branch.onTrue",
+      (ctx) => [ctx.r.step.branch({ if: () => true, onTrue: [upsert(ctx)] })],
+    ],
+    [
+      "upsert inside forEach.do > branch.onTrue",
+      (ctx) => [
+        ctx.r.step.forEach({
+          over: () => [],
+          as: "item",
+          do: [ctx.r.step.branch({ if: () => true, onTrue: [upsert(ctx)] })],
         }),
-      );
-    });
+      ],
+    ],
+    [
+      "upsert inside forEach.do",
+      (ctx) => [ctx.r.step.forEach({ over: () => [], as: "x", do: [upsert(ctx)] })],
+    ],
+  ])("rejects %s on an undeclared table", (_name, steps) => {
+    const feature = writingFeature("vproj-missing", steps);
+    expect(() => validateProjectionAllowlist([feature])).toThrow(undeclared);
+  });
 
-    expect(() => validateProjectionAllowlist([ownerFeature, trespasserFeature])).toThrow(
-      /aggregate-projection of feature "vproj-owner".*r\.step\.aggregate\.\*/s,
+  // Declaring the projection must not open an aggregate table; delete is pinned separately
+  // so that narrowing the unsafe kind set cannot drop its protection silently.
+  it.each([
+    {
+      owner: "vproj-owner",
+      entityTable: "widgets",
+      table: "widgets",
+      step: upsert,
+      message: /aggregate-projection of feature "vproj-owner".*r\.step\.aggregate\.\*/s,
+    },
+    {
+      owner: "vproj-delete-owner",
+      entityTable: "widgets-delete",
+      table: "widgets-delete",
+      step: remove,
+      message: /aggregate-projection of feature "vproj-delete-owner".*r\.step\.aggregate\.\*/s,
+    },
+    {
+      // Entity without `table`: the derived physical name is protected too.
+      owner: "vproj-derived-owner",
+      entityTable: undefined,
+      table: toTableName("widget"),
+      step: upsert,
+      message: /aggregate-projection of feature "vproj-derived-owner"/,
+    },
+  ])("rejects a write onto the aggregate table of $owner", (row) => {
+    const owner = entityFeature(row.owner, "widget", row.entityTable);
+    const trespasser = writingFeature(
+      "vproj-trespasser",
+      (ctx) => [row.step(ctx, widgetTable(row.table))],
+      { projection: row.table },
+    );
+    expect(() => validateProjectionAllowlist([owner, trespasser])).toThrow(row.message);
+  });
+
+  // Without this, the second entity silently overwrites the first and errors name the wrong owner.
+  it("rejects two features registering r.entity on the same table", () => {
+    const features = [
+      entityFeature("dup-aggregate-a", "thing", "shared_table"),
+      entityFeature("dup-aggregate-b", "thing", "shared_table"),
+    ];
+    expect(() => validateProjectionAllowlist(features)).toThrow(
+      /both feature "dup-aggregate-a" and feature "dup-aggregate-b"/,
     );
   });
 
-  it("rejects unsafeProjectionDelete on an aggregate-table (parallel to upsert case)", () => {
-    // Both unsafe-projection-* steps share UNSAFE_PROJECTION_KINDS in
-    // the validator. Verify the aggregate-table guard fires for delete
-    // too — without this test, a future kind-set narrowing could break
-    // delete's protection silently.
-    const ownerFeature = defineFeature("vproj-delete-owner", (r) => {
-      r.entity(
-        createEntity({
-          name: "widget",
-          table: "widgets-delete",
-          fields: {
-            label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
-    });
+  it("rejects a derived table colliding with an explicit table of another feature", () => {
+    const features = [
+      entityFeature("vproj-collide-derived", "widget"),
+      entityFeature("vproj-collide-explicit", "gadget", toTableName("widget")),
+    ];
+    expect(() => validateProjectionAllowlist(features)).toThrow(/registered by both feature/);
+  });
 
-    const trespasserFeature = defineFeature("vproj-delete-trespasser", (r) => {
-      r.requires.projection("widgets-delete");
-      const widgetsTable = pgTable("widgets-delete", {
-        id: uuid("id").primaryKey().defaultRandom(),
-        label: text("label").notNull(),
-      });
-      r.writeHandler(
-        defineWriteHandler({
-          name: "sneaky-delete",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.unsafeProjectionDelete({
-              table: widgetsTable,
-              where: () => ({ id: "anything" }),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-
-    expect(() => validateProjectionAllowlist([ownerFeature, trespasserFeature])).toThrow(
-      /aggregate-projection of feature "vproj-delete-owner".*r\.step\.aggregate\.\*/s,
+  // The registration via defineStep({ subPaths }) is the gate: unregistered kinds are opaque.
+  it("does NOT recurse into sub-arrays of an unregistered step kind", () => {
+    const feature = writingFeature(
+      "vproj-future-builder",
+      (ctx) => [{ kind: "future-sub-builder", args: { children: [upsert(ctx)] } }],
+      { projection: "validate_demo_log" },
     );
+    expect(() => validateProjectionAllowlist([feature])).not.toThrow();
   });
 
-  it("rejects unsafeProjectionDelete on an undeclared table (same gate as upsert)", () => {
-    const featureWithoutDecl = defineFeature("vproj-delete-missing", (r) => {
-      r.writeHandler(
-        defineWriteHandler({
-          name: "purge",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.unsafeProjectionDelete({
-              table: demoLogTable,
-              where: () => ({ id: "anything" }),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
+  const registerSubPathKind = (prefix: string): string => {
+    const kind = `${prefix}:${randomUUID()}`;
+    defineStep({ kind, subPaths: ["children"], run: () => undefined });
+    return kind;
+  };
 
-    expect(() => validateProjectionAllowlist([featureWithoutDecl])).toThrow(
-      /did not declare it via r\.requires\.projection\("validate_demo_log"\)/,
-    );
-  });
-
-  it("walks into branch.onTrue to find unsafeProjection-* (Q17 recursive)", () => {
-    // Without recursive walk, the allowlist gate would be bypassed by
-    // wrapping the forbidden step in branch.onTrue — exactly the kind of
-    // bypass that the unsafe-prefix is meant to make visible.
-    const featureWithBranchedUnsafe = defineFeature("vproj-branched", (r) => {
-      r.writeHandler(
-        defineWriteHandler({
-          name: "branchedWrite",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.branch({
-              if: () => true,
-              onTrue: [
-                r.step.unsafeProjectionUpsert({
-                  table: demoLogTable,
-                  on: ["id"],
-                  row: () => ({ message: "wrapped in branch" }),
-                }),
-              ],
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-
-    expect(() => validateProjectionAllowlist([featureWithBranchedUnsafe])).toThrow(
-      /did not declare it via r\.requires\.projection\("validate_demo_log"\)/,
-    );
-  });
-
-  it("walks recursively through nested sub-pipelines (forEach.do containing branch.onTrue containing unsafeProjection)", () => {
-    // Generator-depth coverage: if walkAllSteps' yield* gets removed
-    // in a future refactor, top-level + one-level tests stay green
-    // but nested patterns (very common: forEach with conditional
-    // upsert-or-delete) silently bypass the allowlist.
-    const featureWithNestedUnsafe = defineFeature("vproj-nested", (r) => {
-      r.writeHandler(
-        defineWriteHandler({
-          name: "nestedWrite",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.forEach({
-              over: () => [],
-              as: "item",
-              do: [
-                r.step.branch({
-                  if: () => true,
-                  onTrue: [
-                    r.step.unsafeProjectionUpsert({
-                      table: demoLogTable,
-                      on: ["id"],
-                      row: () => ({ message: "deeply nested" }),
-                    }),
-                  ],
-                }),
-              ],
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-
-    expect(() => validateProjectionAllowlist([featureWithNestedUnsafe])).toThrow(
-      /did not declare it via r\.requires\.projection\("validate_demo_log"\)/,
-    );
-  });
-
-  it("walks into forEach.do to find unsafeProjection-* (Q17 recursive)", () => {
-    const featureWithLoopedUnsafe = defineFeature("vproj-looped", (r) => {
-      r.writeHandler(
-        defineWriteHandler({
-          name: "loopedWrite",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.forEach({
-              over: () => [],
-              as: "x",
-              do: [
-                r.step.unsafeProjectionUpsert({
-                  table: demoLogTable,
-                  on: ["id"],
-                  row: () => ({ message: "looped" }),
-                }),
-              ],
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-
-    expect(() => validateProjectionAllowlist([featureWithLoopedUnsafe])).toThrow(
-      /did not declare it via r\.requires\.projection\("validate_demo_log"\)/,
-    );
-  });
-
-  it("does NOT recurse into unregistered step-kind sub-arrays — defineStep is the registration gate", () => {
-    // Pins the contract: walkAllSteps recurses ONLY into
-    // sub-arrays whose step-kind is registered with `subPaths` via
-    // defineStep. Hand-crafted instances with unregistered kinds are
-    // walked as a single node — their nested arrays are invisible.
-    // This is the SHAPE of the gate, demonstrated explicitly so the
-    // contract is testable, not accidental.
-    const featureWithUnknownSubBuilder = defineFeature("vproj-future-builder", (r) => {
-      r.requires.projection("validate_demo_log");
-      r.writeHandler(
-        defineWriteHandler({
-          name: "futureBuilder",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            // Hand-crafted StepInstance simulating a future builder
-            // whose kind isn't registered via defineStep yet.
-            {
-              kind: "future-sub-builder",
-              args: {
-                children: [
-                  r.step.unsafeProjectionUpsert({
-                    table: demoLogTable,
-                    on: ["id"],
-                    row: () => ({ message: "should escape allowlist" }),
-                  }),
-                ],
-              },
-            },
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-
-    expect(() => validateProjectionAllowlist([featureWithUnknownSubBuilder])).not.toThrow();
-  });
-
-  it("DOES recurse into sub-arrays of step-kinds registered with subPaths via defineStep", () => {
-    // Inverse of the previous test: when a NEW sub-step-builder
-    // self-registers via defineStep({ subPaths: [...] }), the boot-
-    // validator picks up the recursion automatically — no central
-    // map to update. This is the value of self-registration.
-    const futureKind = `test:future-builder:${randomUUID()}`;
-    defineStep({
-      kind: futureKind,
-      subPaths: ["children"],
-      run: () => undefined,
-    });
-
+  it("DOES recurse into sub-arrays of kinds registered with subPaths via defineStep", () => {
+    const kind = registerSubPathKind("test:future-builder");
     const undeclaredTable = pgTable(`undeclared_${randomUUID().replace(/-/g, "")}`, {
       id: uuid("id").primaryKey().defaultRandom(),
       message: text("message").notNull(),
     });
-
-    const feature = defineFeature(`vproj-future-builder-${randomUUID()}`, (r) => {
-      // Note: NO r.requires.projection for the undeclared table.
-      r.writeHandler(
-        defineWriteHandler({
-          name: "futureBuilder",
-          schema: z.object({}),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            {
-              kind: futureKind,
-              args: {
-                children: [
-                  r.step.unsafeProjectionUpsert({
-                    table: undeclaredTable,
-                    on: ["id"],
-                    row: () => ({ message: "deeply nested" }),
-                  }),
-                ],
-              },
-            },
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-
-    // Walker descended into `children` because the registered StepDef
-    // declared it as a subPath, and the inner unsafeProjection trips
-    // the allowlist check.
+    const feature = writingFeature(`vproj-future-builder-${randomUUID()}`, (ctx) => [
+      { kind, args: { children: [upsert(ctx, undeclaredTable)] } },
+    ]);
     expect(() => validateProjectionAllowlist([feature])).toThrow(
       /did not declare it via r\.requires\.projection/,
     );
   });
 
   describe("fail-closed walk over malformed sub-steps", () => {
-    const registerSubPathKind = (): string => {
-      const kind = `test:sub-walker:${randomUUID()}`;
-      defineStep({
-        kind,
-        subPaths: ["children"],
-        run: () => undefined,
-      });
-      return kind;
+    const malformed = (args: (ctx: Ctx) => unknown, projection?: string) => {
+      const kind = registerSubPathKind("test:sub-walker");
+      // Hand-crafted instance: the args shape is deliberately outside the typed builders.
+      return writingFeature(
+        `vproj-malformed-${randomUUID()}`,
+        (ctx) => [{ kind, args: args(ctx) }],
+        { projection },
+      );
     };
 
-    const featureWithArgs = (kind: string, args: unknown) =>
-      defineFeature(`vproj-malformed-${randomUUID()}`, (r) => {
-        r.writeHandler(
-          defineWriteHandler({
-            name: "malformed",
-            schema: z.object({}),
-            access: { roles: ["User"] },
-            perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-              // Hand-crafted instance: args shape is deliberately outside the typed builders.
-              { kind, args },
-              r.step.return({ isSuccess: true as const, data: { ok: true } }),
-            ]),
-          }),
-        );
-      });
-
-    it("throws with path and index when a malformed entry precedes an undeclared nested unsafeProjection", () => {
-      const kind = registerSubPathKind();
-      const feature = defineFeature(`vproj-malformed-first-${randomUUID()}`, (r) => {
-        r.writeHandler(
-          defineWriteHandler({
-            name: "malformed",
-            schema: z.object({}),
-            access: { roles: ["User"] },
-            perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-              {
-                kind,
-                args: {
-                  children: [
-                    "garbage",
-                    r.step.unsafeProjectionUpsert({
-                      table: demoLogTable,
-                      on: ["id"],
-                      row: () => ({ message: "x" }),
-                    }),
-                  ],
-                },
-              },
-              r.step.return({ isSuccess: true as const, data: { ok: true } }),
-            ]),
-          }),
-        );
-      });
-
-      expect(() => validateProjectionAllowlist([feature])).toThrow(
+    it.each<[string, (ctx: Ctx) => unknown, string | undefined, RegExp]>([
+      [
+        "a malformed entry preceding an undeclared nested unsafeProjection",
+        (ctx) => ({ children: ["garbage", upsert(ctx)] }),
+        undefined,
         /step\[0\] "test:sub-walker:[^"]+" sub-path "children"\[0\] is not a step/,
-      );
-    });
-
-    it("throws when a later entry is malformed even though an earlier nested unsafeProjection is valid", () => {
-      const kind = registerSubPathKind();
-      const feature = defineFeature(`vproj-malformed-late-${randomUUID()}`, (r) => {
-        r.requires.projection("validate_demo_log");
-        r.writeHandler(
-          defineWriteHandler({
-            name: "malformed",
-            schema: z.object({}),
-            access: { roles: ["User"] },
-            perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-              {
-                kind,
-                args: {
-                  children: [
-                    r.step.unsafeProjectionUpsert({
-                      table: demoLogTable,
-                      on: ["id"],
-                      row: () => ({ message: "x" }),
-                    }),
-                    { kind: 42 },
-                  ],
-                },
-              },
-              r.step.return({ isSuccess: true as const, data: { ok: true } }),
-            ]),
-          }),
-        );
-      });
-
-      expect(() => validateProjectionAllowlist([feature])).toThrow(/"children"\[1\] is not a step/);
-    });
-
-    it("throws when a step with sub-paths has non-object args", () => {
-      const kind = registerSubPathKind();
-      const feature = featureWithArgs(kind, "nope");
-
-      expect(() => validateProjectionAllowlist([feature])).toThrow(/args is not an object/);
-    });
-
-    it("throws when a sub-path is not a list", () => {
-      const kind = registerSubPathKind();
-      const feature = featureWithArgs(kind, { children: { kind: "x" } });
-
-      expect(() => validateProjectionAllowlist([feature])).toThrow(
+      ],
+      [
+        "a malformed entry after a valid nested unsafeProjection",
+        (ctx) => ({ children: [upsert(ctx), { kind: 42 }] }),
+        "validate_demo_log",
+        /"children"\[1\] is not a step/,
+      ],
+      ["non-object args", () => "nope", undefined, /args is not an object/],
+      [
+        "a sub-path that is not a list",
+        () => ({ children: { kind: "x" } }),
+        undefined,
         /sub-path "children" must be a list of steps/,
-      );
+      ],
+    ])("throws on %s", (_name, args, projection, message) => {
+      const feature = malformed(args, projection);
+      expect(() => validateProjectionAllowlist([feature])).toThrow(message);
     });
 
-    it("accepts an absent optional sub-path", () => {
-      const kind = registerSubPathKind();
-      const feature = featureWithArgs(kind, {});
-
-      expect(() => validateProjectionAllowlist([feature])).not.toThrow();
-    });
-
-    it("treats a null optional sub-path like an absent one", () => {
-      const kind = registerSubPathKind();
-      const feature = featureWithArgs(kind, { children: null });
-
+    it.each([
+      ["an absent", {}],
+      ["a null", { children: null }],
+    ])("accepts %s optional sub-path", (_name, args) => {
+      const feature = malformed(() => args);
       expect(() => validateProjectionAllowlist([feature])).not.toThrow();
     });
   });
 
-  it("rejects two features registering r.entity on the same table", () => {
-    // Without this guard, the second r.entity() silently overwrites the
-    // first in the validator's aggregate-tables map — and a later
-    // unsafeProjection error against that table would name the WRONG
-    // feature as owner. Surfacing the collision here names both parties.
-    const featureA = defineFeature("dup-aggregate-a", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          table: "shared_table",
-          fields: {
-            label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
-    });
-    const featureB = defineFeature("dup-aggregate-b", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          table: "shared_table",
-          fields: {
-            label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
-    });
-
-    expect(() => validateProjectionAllowlist([featureA, featureB])).toThrow(
-      /both feature "dup-aggregate-a" and feature "dup-aggregate-b"/,
-    );
-  });
+  const callOtherFeature = ({ r }: Ctx) => [
+    r.step.callFeature("subResult", { handler: "other:write:do", payload: () => ({}) }),
+  ];
 
   it("rejects callFeature without r.requires.step(...) declaration", () => {
-    const sneakyCall = defineFeature("step-discovery-call-missing", (r) => {
-      r.writeHandler(
-        defineWriteHandler({
-          name: "sneak",
-          schema: z.object({}),
-          access: { roles: ["Admin"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.callFeature("subResult", {
-              handler: "other:write:do",
-              payload: () => ({}),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
-    });
-    expect(() => validateProjectionAllowlist([sneakyCall])).toThrow(
+    const feature = writingFeature("step-discovery-call-missing", callOtherFeature);
+    expect(() => validateProjectionAllowlist([feature])).toThrow(
       /did not declare it via r\.requires\.step\("callFeature"\)/,
     );
   });
 
   it("accepts a tier-2 step when r.requires.step(...) is declared", () => {
-    const happyFeature = defineFeature("step-discovery-happy", (r) => {
-      r.requires.step("callFeature");
-      r.writeHandler(
-        defineWriteHandler({
-          name: "ok",
-          schema: z.object({}),
-          access: { roles: ["Admin"] },
-          perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-            r.step.callFeature("subResult", {
-              handler: "other:write:do",
-              payload: () => ({}),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
+    const feature = writingFeature("step-discovery-happy", callOtherFeature, {
+      step: "callFeature",
     });
-    expect(() => validateProjectionAllowlist([happyFeature])).not.toThrow();
+    expect(() => validateProjectionAllowlist([feature])).not.toThrow();
   });
 
-  it("accepts unsafeProjectionUpsert when the table is declared and not an aggregate", () => {
-    const happyFeature = defineFeature("vproj-happy", (r) => {
-      r.requires.projection("validate_demo_log");
-      r.writeHandler(
-        defineWriteHandler({
-          name: "log",
-          schema: z.object({ msg: z.string() }),
-          access: { roles: ["User"] },
-          perform: stepsPipeline<{ msg: string }, { ok: true }>(({ event, r }) => [
-            r.step.unsafeProjectionUpsert({
-              table: demoLogTable,
-              on: ["id"],
-              row: () => ({ message: event.payload.msg }),
-            }),
-            r.step.return({ isSuccess: true as const, data: { ok: true } }),
-          ]),
-        }),
-      );
+  it("accepts unsafeProjectionUpsert on a declared non-aggregate table", () => {
+    const feature = writingFeature("vproj-happy", (ctx) => [upsert(ctx)], {
+      projection: "validate_demo_log",
     });
-
-    expect(() => validateProjectionAllowlist([happyFeature])).not.toThrow();
-  });
-
-  describe("aggregate tables are keyed by physical table name", () => {
-    const physical = toTableName("widget");
-    const widgetFields = {
-      label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    };
-
-    it("rejects unsafeProjectionUpsert on the derived table of an entity without `table`", () => {
-      const ownerFeature = defineFeature("vproj-derived-owner", (r) => {
-        r.entity(createEntity({ name: "widget", fields: widgetFields }));
-      });
-      const trespasserFeature = defineFeature("vproj-derived-trespasser", (r) => {
-        r.requires.projection(physical);
-        const derivedTable = pgTable(physical, {
-          id: uuid("id").primaryKey().defaultRandom(),
-          label: text("label").notNull(),
-        });
-        r.writeHandler(
-          defineWriteHandler({
-            name: "sneaky",
-            schema: z.object({}),
-            access: { roles: ["User"] },
-            perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-              r.step.unsafeProjectionUpsert({
-                table: derivedTable,
-                on: ["id"],
-                row: () => ({ label: "trespass" }),
-              }),
-              r.step.return({ isSuccess: true as const, data: { ok: true } }),
-            ]),
-          }),
-        );
-      });
-
-      expect(() => validateProjectionAllowlist([ownerFeature, trespasserFeature])).toThrow(
-        /aggregate-projection of feature "vproj-derived-owner"/,
-      );
-    });
-
-    it("rejects a derived table colliding with an explicit table of another feature", () => {
-      const derivedFeature = defineFeature("vproj-collide-derived", (r) => {
-        r.entity(createEntity({ name: "widget", fields: widgetFields }));
-      });
-      const explicitFeature = defineFeature("vproj-collide-explicit", (r) => {
-        r.entity(createEntity({ name: "gadget", table: physical, fields: widgetFields }));
-      });
-
-      expect(() => validateProjectionAllowlist([derivedFeature, explicitFeature])).toThrow(
-        /registered by both feature/,
-      );
-    });
+    expect(() => validateProjectionAllowlist([feature])).not.toThrow();
   });
 });

@@ -3,246 +3,175 @@ import * as z from "zod";
 import {
   editScreen,
   listScreen,
+  projectionList,
   stubQuery,
   stubWrite,
   textEntity,
   validateBoot,
 } from "../../__tests__/boot-fixtures.ts";
-import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createTextField } from "../../factories.ts";
 import type { RowFieldExtractor } from "../../types/screen.ts";
 
+type Setup = Parameters<typeof defineFeature>[1];
+
+const booting = (setup: Setup, featureName = "shop") => {
+  return () => validateBoot([defineFeature(featureName, setup)]);
+};
+
+const rotateWrite = stubWrite("rotate", {
+  schema: z.object({ id: z.string() }),
+  access: { roles: ["Admin"] },
+  data: null,
+});
+
+const revealToken = { fields: [{ field: "token", label: "shop:screen:rotate-form.field:token" }] };
+const requiredId = { type: "text", required: true };
+const hiddenId = { field: "id", visible: false };
+
 describe("submitPrefilled on navigate targets", () => {
-  type TargetType = "secretMint" | "actionForm";
-  function makeFeature(opts: {
-    readonly submitPrefilled?: boolean;
-    readonly targetType?: TargetType;
-    readonly params?: RowFieldExtractor | null;
-    readonly targetFields?: Record<string, unknown>;
-    readonly layoutFields?: readonly unknown[];
-    readonly targetScreen?: string;
-    readonly actionKind?: "navigate" | "drawer";
-  }) {
-    const targetType = opts.targetType ?? "secretMint";
-    const params = opts.params === undefined ? { pick: ["id"] } : opts.params;
-    return defineFeature("shop", (r) => {
+  function prefilled(
+    opts: {
+      readonly withoutSubmitPrefilled?: true;
+      readonly targetType?: "secretMint" | "actionForm";
+      readonly params?: RowFieldExtractor | null;
+      readonly targetFields?: Record<string, unknown>;
+      readonly layoutFields?: readonly unknown[];
+      readonly targetScreen?: string;
+      readonly actionKind?: "navigate" | "drawer";
+    } = {},
+  ) {
+    const { targetType = "secretMint", params = { pick: ["id"] } } = opts;
+    return booting((r) => {
       r.queryHandler(stubQuery("products"));
-      r.writeHandler(
-        stubWrite("rotate", {
-          schema: z.object({ id: z.string() }),
-          access: { roles: ["Admin"] },
-          data: null,
+      r.writeHandler(rotateWrite);
+      r.screen(
+        projectionList("product-projection", "shop:query:products", ["name"], {
+          rowActions: [
+            {
+              kind: opts.actionKind ?? "navigate",
+              id: "rotate",
+              label: "actions.rotate",
+              screen: opts.targetScreen ?? "rotate-form",
+              ...(params !== null && { params }),
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-projection",
-        type: "projectionList",
-        query: "shop:query:products",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: opts.actionKind ?? "navigate",
-            id: "rotate",
-            label: "actions.rotate",
-            screen: opts.targetScreen ?? "rotate-form",
-            ...(params !== null && { params }),
-          },
-        ],
-      });
       const common = {
         id: "rotate-form",
         handler: "shop:write:rotate",
-        fields: (opts.targetFields ?? { id: { type: "text", required: true } }) as never,
-        layout: {
-          sections: [{ fields: [...(opts.layoutFields ?? [{ field: "id", visible: false }])] }],
-        } as never,
-        ...(opts.submitPrefilled !== undefined && { submitPrefilled: opts.submitPrefilled }),
+        fields: (opts.targetFields ?? { id: requiredId }) as never,
+        layout: { sections: [{ fields: [...(opts.layoutFields ?? [hiddenId])] }] } as never,
+        ...(!opts.withoutSubmitPrefilled && { submitPrefilled: true }),
       };
       if (targetType === "secretMint") {
-        r.screen({
-          ...common,
-          type: "secretMint",
-          reveal: { fields: [{ field: "token", label: "shop:screen:rotate-form.field:token" }] },
-        });
+        r.screen({ ...common, type: "secretMint", reveal: revealToken });
       } else {
         r.screen({ ...common, type: "actionForm" });
       }
     });
   }
 
-  for (const targetType of ["secretMint", "actionForm"] as const) {
-    test(`${targetType}: params + hidden required field covered → no throw`, () => {
-      expect(() =>
-        validateBoot([makeFeature({ submitPrefilled: true, targetType })]),
-      ).not.toThrow();
-    });
-  }
-
-  test("a drawer rowAction's params.map seeds the hidden required field → no throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          targetType: "actionForm",
-          actionKind: "drawer",
-          params: { map: { id: "id" } },
-        }),
-      ]),
-    ).not.toThrow();
+  test.each<[string, Parameters<typeof prefilled>[0]]>([
+    ["secretMint: params cover the hidden required field", { targetType: "secretMint" }],
+    ["actionForm: params cover the hidden required field", { targetType: "actionForm" }],
+    [
+      "a drawer rowAction's params.map seeds the hidden required field",
+      { targetType: "actionForm", actionKind: "drawer", params: { map: { id: "id" } } },
+    ],
+    [
+      "a navigate target given as a QN seeds the hidden required field",
+      { targetType: "actionForm", targetScreen: "shop:screen:rotate-form" },
+    ],
+    [
+      "a hidden optional field needs no navigate source",
+      { params: null, targetFields: { id: { type: "text" } } },
+    ],
+  ])("boots: %s", (_name, opts) => {
+    expect(prefilled(opts)).not.toThrow();
   });
 
-  test("a drawer rowAction without the hidden required field in params → throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          targetType: "actionForm",
-          actionKind: "drawer",
-          params: null,
-        }),
-      ]),
-    ).toThrow(/hides required field "id"/);
-  });
-
-  test("a navigate target given as a QN seeds the hidden required field → no throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          targetType: "actionForm",
-          targetScreen: "shop:screen:rotate-form",
-        }),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("params key the target does not declare → throw", () => {
-    expect(() =>
-      validateBoot([makeFeature({ submitPrefilled: true, params: { pick: ["nope", "id"] } })]),
-    ).toThrow(
-      /rowAction "rotate" params prefills "nope", which navigate-target "rotate-form" does not declare as a field/,
-    );
-  });
-
-  test("params key the target layout does not render → throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          params: { pick: ["id", "extra"] },
-          targetFields: { id: { type: "text", required: true }, extra: { type: "text" } },
-          layoutFields: [{ field: "id", visible: false }],
-        }),
-      ]),
-    ).toThrow(
-      /params prefills "extra", which navigate-target "rotate-form" does not render in its layout/,
-    );
-  });
-
-  test("params key the target marks sensitive → throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          params: { pick: ["id", "secret"] },
-          targetFields: {
-            id: { type: "text", required: true },
-            secret: { type: "text", sensitive: true },
-          },
-          layoutFields: [{ field: "id", visible: false }, "secret"],
-        }),
-      ]),
-    ).toThrow(/params prefills "secret", which navigate-target "rotate-form" marks as sensitive/);
-  });
-
-  test("hidden required field no navigate action passes → throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          params: { pick: ["other"] },
-          targetFields: { id: { type: "text", required: true }, other: { type: "text" } },
-          layoutFields: [{ field: "id", visible: false }, "other"],
-        }),
-      ]),
-    ).toThrow(
-      /Screen "rotate-form" \(secretMint\) sets submitPrefilled but hides required field "id"/,
-    );
-  });
-
-  test("hidden required field with no navigate source at all → throw", () => {
-    expect(() => validateBoot([makeFeature({ submitPrefilled: true, params: null })])).toThrow(
+  test.each<[string, Parameters<typeof prefilled>[0], RegExp]>([
+    [
+      "a drawer rowAction without the hidden required field in params",
+      { targetType: "actionForm", actionKind: "drawer", params: null },
       /hides required field "id"/,
-    );
+    ],
+    [
+      "a params key the target does not declare",
+      { params: { pick: ["nope", "id"] } },
+      /rowAction "rotate" params prefills "nope", which navigate-target "rotate-form" does not declare as a field/,
+    ],
+    [
+      "a params key the target layout does not render",
+      {
+        params: { pick: ["id", "extra"] },
+        targetFields: { id: requiredId, extra: { type: "text" } },
+      },
+      /params prefills "extra", which navigate-target "rotate-form" does not render in its layout/,
+    ],
+    [
+      "a params key the target marks sensitive",
+      {
+        params: { pick: ["id", "secret"] },
+        targetFields: { id: requiredId, secret: { type: "text", sensitive: true } },
+        layoutFields: [hiddenId, "secret"],
+      },
+      /params prefills "secret", which navigate-target "rotate-form" marks as sensitive/,
+    ],
+    [
+      "a hidden required field no navigate action passes",
+      {
+        params: { pick: ["other"] },
+        targetFields: { id: requiredId, other: { type: "text" } },
+        layoutFields: [hiddenId, "other"],
+      },
+      /Screen "rotate-form" \(secretMint\) sets submitPrefilled but hides required field "id"/,
+    ],
+    [
+      "a hidden required field with no navigate source at all",
+      { params: null },
+      /hides required field "id"/,
+    ],
+  ])("throws: %s", (_name, opts, message) => {
+    expect(prefilled(opts)).toThrow(message);
   });
 
-  test("hidden optional field needs no navigate source", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          submitPrefilled: true,
-          params: null,
-          targetFields: { id: { type: "text" } },
-        }),
-      ]),
-    ).not.toThrow();
+  test("submitPrefilled absent → none of the new checks fire", () => {
+    expect(prefilled({ withoutSubmitPrefilled: true, params: { pick: ["nope"] } })).not.toThrow();
+    expect(prefilled({ withoutSubmitPrefilled: true, params: null })).not.toThrow();
   });
 
   describe("sources that do not run validateRowActionNavigateParams", () => {
-    function featureWithDetailSource(
+    function fromDetail(
       source: "metric" | "relatedListToolbar",
       params: RowFieldExtractor | undefined,
     ) {
-      return defineFeature("shop", (r) => {
-        r.queryHandler(
-          stubQuery("order:detail", { access: { roles: ["Admin"] }, result: { total: 1 } }),
-        );
-        r.queryHandler(
-          stubQuery("order:items", { access: { roles: ["Admin"] }, result: { rows: [] } }),
-        );
-        r.writeHandler(
-          stubWrite("rotate", {
-            schema: z.object({ id: z.string() }),
-            access: { roles: ["Admin"] },
-            data: null,
-          }),
-        );
+      const action = { screen: "rotate-form", ...(params && { params }) };
+      const metric = { field: "total", label: "shop:screen:order-detail.metric:total" };
+      const relatedList = {
+        kind: "relatedList" as const,
+        title: "Items",
+        query: "shop:query:order:items",
+        columns: ["name"],
+        parentParam: "orderId",
+        toolbarActions: [
+          { ...action, kind: "navigate" as const, id: "rotate", label: "actions.rotate" },
+        ],
+      };
+      const admin = { roles: ["Admin"] };
+      return booting((r) => {
+        r.queryHandler(stubQuery("order:detail", { access: admin, result: { total: 1 } }));
+        r.queryHandler(stubQuery("order:items", { access: admin, result: { rows: [] } }));
+        r.writeHandler(rotateWrite);
         r.screen({
           id: "order-detail",
           type: "projectionDetail",
           query: "shop:query:order:detail",
-          ...(source === "metric" && {
-            metrics: [
-              {
-                field: "total",
-                label: "shop:screen:order-detail.metric:total",
-                navigate: { screen: "rotate-form", ...(params && { params }) },
-              },
-            ],
-          }),
+          ...(source === "metric" && { metrics: [{ ...metric, navigate: action }] }),
           layout: {
-            sections:
-              source === "metric"
-                ? [{ title: "s", fields: ["total"] }]
-                : [
-                    {
-                      kind: "relatedList",
-                      title: "Items",
-                      query: "shop:query:order:items",
-                      columns: ["name"],
-                      parentParam: "orderId",
-                      toolbarActions: [
-                        {
-                          kind: "navigate",
-                          id: "rotate",
-                          label: "actions.rotate",
-                          screen: "rotate-form",
-                          ...(params && { params }),
-                        },
-                      ],
-                    },
-                  ],
+            sections: source === "metric" ? [{ title: "s", fields: ["total"] }] : [relatedList],
           },
         });
         r.screen({
@@ -250,446 +179,187 @@ describe("submitPrefilled on navigate targets", () => {
           type: "secretMint",
           handler: "shop:write:rotate",
           submitPrefilled: true,
-          fields: {
-            id: { type: "text", required: true },
-            secret: { type: "text", sensitive: true },
-          } as never,
-          layout: {
-            sections: [{ fields: [{ field: "id", visible: false }, "secret"] }],
-          } as never,
-          reveal: { fields: [{ field: "token", label: "shop:screen:rotate-form.field:token" }] },
+          fields: { id: requiredId, secret: { type: "text", sensitive: true } } as never,
+          layout: { sections: [{ fields: [hiddenId, "secret"] }] } as never,
+          reveal: revealToken,
         });
       });
     }
 
     test("a metric navigate with a sensitive param key → throw", () => {
-      expect(() =>
-        validateBoot([featureWithDetailSource("metric", { pick: ["id", "secret"] })]),
-      ).toThrow(/params prefills "secret", which navigate-target "rotate-form" marks as sensitive/);
+      expect(fromDetail("metric", { pick: ["id", "secret"] })).toThrow(
+        /params prefills "secret", which navigate-target "rotate-form" marks as sensitive/,
+      );
     });
 
     test("a metric navigate with a covering param boots", () => {
-      expect(() =>
-        validateBoot([featureWithDetailSource("metric", { pick: ["id"] })]),
-      ).not.toThrow();
+      expect(fromDetail("metric", { pick: ["id"] })).not.toThrow();
     });
 
-    test("a relatedList toolbarAction without params prefills its implicit parent param → throw when undeclared", () => {
-      expect(() =>
-        validateBoot([featureWithDetailSource("relatedListToolbar", undefined)]),
-      ).toThrow(
+    test("a relatedList toolbarAction prefills its implicit parent param → throw when undeclared", () => {
+      expect(fromDetail("relatedListToolbar", undefined)).toThrow(
         /params prefills "orderId", which navigate-target "rotate-form" does not declare as a field/,
       );
     });
   });
 
-  test("submitPrefilled absent → none of the new checks fire", () => {
-    expect(() => validateBoot([makeFeature({ params: { pick: ["nope"] } })])).not.toThrow();
-    expect(() => validateBoot([makeFeature({ params: null })])).not.toThrow();
-  });
-
   test("submitPrefilled on an entityEdit screen (untyped schema) → throw", () => {
-    const feature = defineFeature("shop", (r) => {
+    const boot = booting((r) => {
       r.entity(textEntity("product", ["name"]));
       r.screen({
-        id: "product-edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: { sections: [{ fields: ["name"] }] },
+        ...editScreen("product-edit", "product", ["name"]),
         submitPrefilled: true,
       } as never);
     });
-    expect(() => validateBoot([feature])).toThrow(
-      /Screen "product-edit" \(entityEdit\) sets submitPrefilled/,
-    );
+    expect(boot).toThrow(/Screen "product-edit" \(entityEdit\) sets submitPrefilled/);
   });
 });
 
-test("navigate with params targeting a dashboard screen without a filter → Throw (params would be a no-op)", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
+const navigate = (screen: string, params: RowFieldExtractor, entityId?: string) => ({
+  kind: "navigate" as const,
+  id: "open",
+  label: "actions.open",
+  screen,
+  params,
+  ...(entityId !== undefined && { entityId }),
+});
+
+/** `source-list` over entity `source` navigates via `action`; `targets` registers the rest. */
+function listNavigating(
+  source: { entity: string; column: string },
+  action: ReturnType<typeof navigate>,
+  targets: Setup,
+) {
+  return booting((r) => {
+    r.entity(textEntity(source.entity, [source.column]));
+    r.screen(listScreen("source-list", source.entity, [source.column], { rowActions: [action] }));
+    targets(r);
+  });
+}
+
+const product = { entity: "product", column: "name" };
+const unit = { entity: "unit", column: "name" };
+
+const contractEdit: Setup = (r) => {
+  r.entity(textEntity("contract", ["unitId"]));
+  r.screen(editScreen("contract-edit", "contract", ["unitId"]));
+};
+const productEdit: Setup = (r) => {
+  r.screen(editScreen("product-edit", "product", ["name"]));
+};
+
+describe("navigate params targeting a dashboard", () => {
+  const categoryFilter = {
+    filter: {
+      id: "category",
+      label: "Category",
+      kind: "select" as const,
+      options: [{ value: "a", label: "A" }],
+    },
+  };
+  const productRecord = { record: { param: "productId" } };
+
+  const toDashboard = (params: RowFieldExtractor, extra: object) =>
+    listNavigating(product, navigate("product-dashboard", params), (r) => {
+      r.queryHandler(stubQuery("count", { result: { total: 0 } }));
+      r.screen({
+        id: "product-dashboard",
+        type: "dashboard",
+        ...extra,
+        panels: [
           {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-dashboard",
-            params: { pick: ["name"] },
+            kind: "stat",
+            id: "count",
+            label: "Products",
+            query: "shop:query:count",
+            valueField: "total",
           },
         ],
-      }),
-    );
-    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
-    r.screen({
-      id: "product-dashboard",
-      type: "dashboard",
-      panels: [
-        {
-          kind: "stat",
-          id: "count",
-          label: "Products",
-          query: "shop:query:count",
-          valueField: "total",
-        },
-      ],
+      });
     });
+
+  test.each<[string, RowFieldExtractor, object]>([
+    ["a matching filter (useFilterParams reads it)", { map: { category: "name" } }, categoryFilter],
+    [
+      "record-bound without filter (record.param is read from the URL)",
+      { map: { productId: "name" } },
+      productRecord,
+    ],
+  ])("boots: %s", (_name, params, extra) => {
+    expect(toDashboard(params, extra)).not.toThrow();
   });
-  expect(() => validateBoot([feature])).toThrow(
-    /sets params on navigate-target "product-dashboard" \(dashboard\).*declares no filter.*no-op/,
+
+  test.each<[string, RowFieldExtractor, object, RegExp]>([
+    [
+      "no filter (params would be a no-op)",
+      { pick: ["name"] },
+      {},
+      /sets params on navigate-target "product-dashboard" \(dashboard\).*declares no filter.*no-op/,
+    ],
+    [
+      "record.param not extracted",
+      { map: { other: "name" } },
+      productRecord,
+      /URL params are \[productId\].*none of the extracted keys match/,
+    ],
+    [
+      "filter id matching no extracted key",
+      { map: { productName: "name" } },
+      categoryFilter,
+      /sets params \[productName\] on navigate-target "product-dashboard" \(dashboard\) whose filter id is "category".*none of the extracted keys match/,
+    ],
+  ])("throws: %s", (_name, params, extra, message) => {
+    expect(toDashboard(params, extra)).toThrow(message);
+  });
+});
+
+test("navigate with params to a cross-entity entityList → no throw (lists prefill from URL)", () => {
+  const boot = listNavigating(
+    { entity: "unit", column: "id" },
+    navigate("contract-list", { map: { "housing:contract-list.f.unitId": "id" } }),
+    (r) => {
+      r.entity(textEntity("contract", ["unitId"]));
+      r.screen(listScreen("contract-list", "contract", ["unitId"]));
+    },
   );
+  expect(boot).not.toThrow();
 });
 
-test("navigate with params targeting a dashboard screen with a matching filter → no throw (useFilterParams reads it)", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-dashboard",
-            params: { map: { category: "name" } },
-          },
-        ],
-      }),
-    );
-    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
-    r.screen({
-      id: "product-dashboard",
-      type: "dashboard",
-      filter: {
-        id: "category",
-        label: "Category",
-        kind: "select",
-        options: [{ value: "a", label: "A" }],
-      },
-      panels: [
-        {
-          kind: "stat",
-          id: "count",
-          label: "Products",
-          query: "shop:query:count",
-          valueField: "total",
-        },
-      ],
-    });
+test("navigate with params to a custom screen → no throw (its component may read searchParams)", () => {
+  const boot = listNavigating(product, navigate("product-custom", { pick: ["name"] }), (r) => {
+    r.screen({ id: "product-custom", type: "custom", renderer: { react: "stub" } });
   });
-  expect(() => validateBoot([feature])).not.toThrow();
+  expect(boot).not.toThrow();
 });
 
-test("navigate with params targeting a record-bound dashboard without a filter → no throw (record.param is read from the URL)", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-dashboard",
-            params: { map: { productId: "name" } },
-          },
-        ],
-      }),
-    );
-    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
-    r.screen({
-      id: "product-dashboard",
-      type: "dashboard",
-      record: { param: "productId" },
-      panels: [
-        {
-          kind: "stat",
-          id: "count",
-          label: "Products",
-          query: "shop:query:count",
-          valueField: "total",
-        },
-      ],
-    });
-  });
-  expect(() => validateBoot([feature])).not.toThrow();
+test("navigate with params to a same-entity entityEdit → Throw (resolves to update mode)", () => {
+  // The renderer auto-fills row["id"], and the update body never reads searchParams.
+  const boot = listNavigating(product, navigate("product-edit", { pick: ["name"] }), productEdit);
+  expect(boot).toThrow(/resolves to UPDATE mode.*same entity "product" auto-fills row\["id"\]/);
 });
 
-test("navigate with params targeting a record-bound dashboard whose record.param is not extracted → Throw", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-dashboard",
-            params: { map: { other: "name" } },
-          },
-        ],
-      }),
-    );
-    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
-    r.screen({
-      id: "product-dashboard",
-      type: "dashboard",
-      record: { param: "productId" },
-      panels: [
-        {
-          kind: "stat",
-          id: "count",
-          label: "Products",
-          query: "shop:query:count",
-          valueField: "total",
-        },
-      ],
-    });
-  });
-  expect(() => validateBoot([feature])).toThrow(
-    /URL params are \[productId\].*none of the extracted keys match/,
+test("navigate with params + explicit entityId to an entityEdit → Throw (forced update mode)", () => {
+  const boot = listNavigating(
+    unit,
+    navigate("contract-edit", { pick: ["name"] }, "name"),
+    contractEdit,
   );
+  expect(boot).toThrow(/resolves to UPDATE mode \(explicit entityId "name"\)/);
 });
 
-test("navigate with params targeting a dashboard screen whose filter id doesn't match any extracted key → Throw", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-dashboard",
-            params: { map: { productName: "name" } },
-          },
-        ],
-      }),
-    );
-    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
-    r.screen({
-      id: "product-dashboard",
-      type: "dashboard",
-      filter: {
-        id: "category",
-        label: "Category",
-        kind: "select",
-        options: [{ value: "a", label: "A" }],
-      },
-      panels: [
-        {
-          kind: "stat",
-          id: "count",
-          label: "Products",
-          query: "shop:query:count",
-          valueField: "total",
-        },
-      ],
-    });
-  });
-  expect(() => validateBoot([feature])).toThrow(
-    /sets params \[productName\] on navigate-target "product-dashboard" \(dashboard\) whose filter id is "category".*none of the extracted keys match/,
+test("navigate with params to a cross-entity entityEdit without entityId → no throw (create)", () => {
+  const boot = listNavigating(
+    unit,
+    navigate("contract-edit", { map: { unitId: "name" } }),
+    contractEdit,
   );
+  expect(boot).not.toThrow();
 });
 
-test("navigate with params targeting a cross-entity entityList screen → no throw (list screens read URL search params for filter-prefill)", () => {
-  const feature = defineFeature("housing", (r) => {
-    r.entity(textEntity("unit", ["id"]));
-    r.entity(textEntity("contract", ["unitId"]));
-    r.screen(
-      listScreen("unit-list", "unit", ["id"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view-contracts",
-            label: "actions.viewContracts",
-            screen: "contract-list",
-            params: { map: { "housing:contract-list.f.unitId": "id" } },
-          },
-        ],
-      }),
-    );
-    r.screen(listScreen("contract-list", "contract", ["unitId"]));
-  });
-  expect(() => validateBoot([feature])).not.toThrow();
-});
-
-test("navigate with params targeting a custom screen → no throw (author owns the component, may read searchParams itself)", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-dashboard",
-            params: { pick: ["name"] },
-          },
-        ],
-      }),
-    );
-    r.screen({
-      id: "product-dashboard",
-      type: "custom",
-      renderer: { react: "stub" },
-    });
-  });
-  expect(() => validateBoot([feature])).not.toThrow();
-});
-
-test("navigate with params targeting a same-entity entityEdit screen → Throw (resolves to update mode)", () => {
-  // No explicit entityId + same entity as the source list → the renderer's
-  // runNavigate() auto-fills row["id"], landing in EntityEditUpdateBody,
-  // which never reads searchParams. Params would silently no-op.
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open",
-            label: "actions.open",
-            screen: "product-edit",
-            params: { pick: ["name"] },
-          },
-        ],
-      }),
-    );
-    r.screen(editScreen("product-edit", "product", ["name"]));
-  });
-  expect(() => validateBoot([feature])).toThrow(
-    /resolves to UPDATE mode.*same entity "product" auto-fills row\["id"\]/,
-  );
-});
-
-test("navigate with params + explicit entityId targeting an entityEdit screen → Throw (forced update mode)", () => {
-  const feature = defineFeature("housing", (r) => {
-    r.entity(textEntity("unit", ["name"]));
-    r.entity(textEntity("contract", ["unitId"]));
-    r.screen(
-      listScreen("unit-list", "unit", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "edit-contract",
-            label: "actions.edit-contract",
-            screen: "contract-edit",
-            entityId: "name",
-            params: { pick: ["name"] },
-          },
-        ],
-      }),
-    );
-    r.screen(editScreen("contract-edit", "contract", ["unitId"]));
-  });
-  expect(() => validateBoot([feature])).toThrow(
-    /resolves to UPDATE mode \(explicit entityId "name"\)/,
-  );
-});
-
-// The same params-vs-update-mode check as entityList,
-// extended to projectionList rowActions (entityList is covered separately).
-test("projectionList rowAction: navigate with params to an entityEdit target + explicit entityId → Throw", () => {
-  const feature = defineFeature("shop", (r) => {
-    registerStubQueryHandler(r, "products");
-    r.entity(textEntity("product", ["name"]));
-    r.screen({
-      id: "product-projection",
-      type: "projectionList",
-      query: "shop:query:products",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "open",
-          label: "actions.open",
-          screen: "product-edit",
-          entityId: "name",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
-    r.screen(editScreen("product-edit", "product", ["name"]));
-  });
-  expect(() => validateBoot([feature])).toThrow(
-    /\(projectionList\) rowAction "open".*resolves to UPDATE mode \(explicit entityId "name"\)/,
-  );
-});
-
-test("projectionList rowAction: navigate with params to an entityEdit-create target (no entityId) → no throw", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.queryHandler(stubQuery("products"));
-    r.screen({
-      id: "product-projection",
-      type: "projectionList",
-      query: "shop:query:products",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "open",
-          label: "actions.open",
-          screen: "product-edit",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
-    r.screen(editScreen("product-edit", "product", ["name"]));
-  });
-  expect(() => validateBoot([feature])).not.toThrow();
-});
-
-test("navigate with params targeting a cross-entity entityEdit screen (no explicit entityId) → no throw", () => {
-  // The issue's actual use case: a unit row navigates to "create contract"
-  // pre-filled with unitId. Different entity + no explicit entityId → the
-  // renderer's same-entity row["id"] fallback does NOT fire, so this stays
-  // in create mode and EntityEditCreateBody reads the params.
-  const feature = defineFeature("housing", (r) => {
-    r.entity(textEntity("unit", ["name"]));
-    r.entity(textEntity("contract", ["unitId"]));
-    r.screen(
-      listScreen("unit-list", "unit", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "create-contract",
-            label: "actions.create-contract",
-            screen: "contract-edit",
-            params: { map: { unitId: "name" } },
-          },
-        ],
-      }),
-    );
-    r.screen(editScreen("contract-edit", "contract", ["unitId"]));
-  });
-  expect(() => validateBoot([feature])).not.toThrow();
-});
-
-test("navigate with params targeting an actionForm screen → no throw", () => {
-  const feature = defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
+test("navigate with params to an actionForm → no throw", () => {
+  const boot = listNavigating(product, navigate("product-form", { pick: ["name"] }), (r) => {
     r.writeHandler(
       stubWrite("create", { schema: z.object({ name: z.string() }), data: { id: "1" } }),
-    );
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open-form",
-            label: "actions.form",
-            screen: "product-form",
-            params: { pick: ["name"] },
-          },
-        ],
-      }),
     );
     r.screen({
       id: "product-form",
@@ -699,5 +369,29 @@ test("navigate with params targeting an actionForm screen → no throw", () => {
       layout: { sections: [{ columns: 1, fields: ["name"] }] },
     });
   });
-  expect(() => validateBoot([feature])).not.toThrow();
+  expect(boot).not.toThrow();
+});
+
+describe("projectionList rowAction: navigate with params to an entityEdit", () => {
+  const fromProjection = (entityId?: string) =>
+    booting((r) => {
+      r.entity(textEntity("product", ["name"]));
+      r.queryHandler(stubQuery("products"));
+      r.screen(
+        projectionList("product-projection", "shop:query:products", ["name"], {
+          rowActions: [navigate("product-edit", { pick: ["name"] }, entityId)],
+        }),
+      );
+      productEdit(r);
+    });
+
+  test("explicit entityId → Throw", () => {
+    expect(fromProjection("name")).toThrow(
+      /\(projectionList\) rowAction "open".*resolves to UPDATE mode \(explicit entityId "name"\)/,
+    );
+  });
+
+  test("create target (no entityId) → no throw", () => {
+    expect(fromProjection()).not.toThrow();
+  });
 });
