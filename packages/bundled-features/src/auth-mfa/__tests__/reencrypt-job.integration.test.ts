@@ -45,22 +45,15 @@ const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 
 const v1Key = randomBytes(32).toString("base64");
 const v2Key = randomBytes(32).toString("base64");
-const v1Provider = () =>
-  createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: v1Key,
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-const v2Provider = () =>
+const keyring = (currentVersion: "1" | "2") =>
   createEnvMasterKeyProvider({
     env: {
       KUMIKO_SECRETS_MASTER_KEY_V1: v1Key,
       KUMIKO_SECRETS_MASTER_KEY_V2: v2Key,
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2",
+      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: currentVersion,
     },
   });
-const mutableProvider = createMutableMasterKeyProvider(v1Provider());
+const mutableProvider = createMutableMasterKeyProvider(keyring("1"));
 
 const stack = setupTestStackForSuite(() => {
   const cipher = createEnvelopeCipher(mutableProvider, {});
@@ -104,6 +97,18 @@ const noopLog = {
   child: () => noopLog,
 };
 
+function recordingLog() {
+  const info: string[] = [];
+  const warn: string[] = [];
+  const log: typeof noopLog = {
+    ...noopLog,
+    info: (msg) => void info.push(msg),
+    warn: (msg) => void warn.push(msg),
+    child: () => log,
+  };
+  return { log, info, warn };
+}
+
 function jobCtx(log: typeof noopLog = noopLog): JobContext {
   return {
     db: stack.db,
@@ -141,7 +146,7 @@ describe("auth-mfa KEK-rotation job", () => {
     expect(await totpKekVersion(user.id)).toBe(1);
 
     // Ops added master key version 2 and flipped CURRENT, without a restart.
-    mutableProvider.replace(v2Provider());
+    mutableProvider.replace(keyring("2"));
     await mfaReencryptJob({}, jobCtx(), stack.db);
     expect(await totpKekVersion(user.id)).toBe(2);
 
@@ -163,7 +168,7 @@ const GARBAGE = "not-a-stored-envelope";
 // Enrols under V1 (the row is "current", nothing to rotate), overwrites one column with garbage
 // and runs the job with a capturing log.
 async function runJobOnCorruptedRow(idSeed: number, column: "totp_secret" | "recovery_codes") {
-  mutableProvider.replace(v1Provider());
+  mutableProvider.replace(keyring("1"));
   const { user } = await enableMfaFor(idSeed);
   const beforeRow = await readRawRow(user.id);
   await asRawClient(stack.db).unsafe(`UPDATE read_user_mfa SET ${column} = $1 WHERE id = $2`, [
@@ -171,19 +176,8 @@ async function runJobOnCorruptedRow(idSeed: number, column: "totp_secret" | "rec
     beforeRow.id,
   ]);
 
-  const info: string[] = [];
-  const warn: string[] = [];
-  const capturingLog = {
-    ...noopLog,
-    info: (msg: string) => {
-      info.push(msg);
-    },
-    warn: (msg: string) => {
-      warn.push(msg);
-    },
-    child: () => capturingLog,
-  };
-  await mfaReencryptJob({}, jobCtx(capturingLog), stack.db);
+  const { log, info, warn } = recordingLog();
+  await mfaReencryptJob({}, jobCtx(log), stack.db);
 
   const completeLine = info.find((line) => line.includes("[auth-mfa:reencrypt] complete:"));
   if (!completeLine) throw new Error("job did not log a completion summary");
@@ -218,11 +212,11 @@ describe("auth-mfa KEK-rotation job — unrecognized values are not silently ski
 
 describe("auth-mfa KEK-rotation job — keyset paging", () => {
   test("a batch size smaller than the row count still rotates every enrollment", async () => {
-    mutableProvider.replace(v1Provider());
+    mutableProvider.replace(keyring("1"));
     const first = await enableMfaFor(4);
     const second = await enableMfaFor(5);
 
-    mutableProvider.replace(v2Provider());
+    mutableProvider.replace(keyring("2"));
     // maxFailures is generous: the shared stack still holds the garbage rows of the tests above.
     await mfaReencryptJob({ batchSize: 1, maxFailures: 100 }, jobCtx(), stack.db);
 
@@ -239,15 +233,13 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
 
   // The parallel write lands when the job wraps the first new envelope, so after it read the row.
   async function rotateWhileWriting(idSeed: number, changes: Record<string, string>) {
-    mutableProvider.replace(v1Provider());
+    mutableProvider.replace(keyring("1"));
     const { user } = await enableMfaFor(idSeed);
     const before = await readRawRow(user.id);
-    const provider = v2Provider();
+    const provider = keyring("2");
     let interrupted = false;
     mutableProvider.replace({
-      unwrapDek: provider.unwrapDek.bind(provider),
-      currentVersion: provider.currentVersion.bind(provider),
-      isAvailable: provider.isAvailable.bind(provider),
+      ...provider,
       wrapDek: async (dek, scope) => {
         if (!interrupted) {
           interrupted = true;
@@ -267,20 +259,13 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
         return provider.wrapDek(dek, scope);
       },
     });
-    const warnings: string[] = [];
-    const log = {
-      ...noopLog,
-      warn: (msg: string) => {
-        warnings.push(msg);
-      },
-    };
+    const { log, warn } = recordingLog();
     // maxFailures is generous: the shared stack still holds the garbage rows of the tests above.
     await mfaReencryptJob({ maxFailures: 100 }, jobCtx(log), stack.db);
     expect(interrupted).toBe(true);
     return {
-      rowWarnings: warnings.filter((line) => line.includes(before.id)),
+      rowWarnings: warn.filter((line) => line.includes(before.id)),
       after: await readRawRow(user.id),
-      rowId: before.id,
     };
   }
 
@@ -296,11 +281,11 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
   });
 
   test("new recovery codes do not hide a TOTP secret that is still under the old key", async () => {
-    const { rowWarnings, after, rowId } = await rotateWhileWriting(7, {
+    const { rowWarnings, after } = await rotateWhileWriting(7, {
       recoveryCodes: "fresh-codes",
     });
 
     expect(JSON.parse(after.totpSecret).kekVersion).toBe(1);
-    expect(rowWarnings).toEqual([`[auth-mfa:reencrypt] executor rejected row ${rowId}`]);
+    expect(rowWarnings).toEqual([`[auth-mfa:reencrypt] executor rejected row ${after.id}`]);
   });
 });

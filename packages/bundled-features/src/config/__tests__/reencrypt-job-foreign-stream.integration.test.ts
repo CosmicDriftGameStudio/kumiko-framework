@@ -37,21 +37,15 @@ const PROJECTION_NAME = "config:projection:config-value-entity";
 const KEY = "foreign-stream:config:secret-pass";
 const operator = TestUsers.systemAdmin;
 
-const v1Key = randomBytes(32).toString("base64");
-const v2Key = randomBytes(32).toString("base64");
-const v1Provider = createEnvMasterKeyProvider({
-  env: { KUMIKO_SECRETS_MASTER_KEY_V1: v1Key, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1" },
-});
-const bothKeysProvider = createEnvMasterKeyProvider({
-  env: {
-    KUMIKO_SECRETS_MASTER_KEY_V1: v1Key,
-    KUMIKO_SECRETS_MASTER_KEY_V2: v2Key,
-    KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2",
-  },
-});
-const v2OnlyProvider = createEnvMasterKeyProvider({
-  env: { KUMIKO_SECRETS_MASTER_KEY_V2: v2Key, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2" },
-});
+const V1 = { KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64") };
+const V2 = { KUMIKO_SECRETS_MASTER_KEY_V2: randomBytes(32).toString("base64") };
+const keyring = (currentVersion: "1" | "2", keys: Record<string, string>) =>
+  createEnvMasterKeyProvider({
+    env: { ...keys, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: currentVersion },
+  });
+const v1Provider = keyring("1", V1);
+const bothKeysProvider = keyring("2", { ...V1, ...V2 });
+const v2OnlyProvider = keyring("2", V2);
 
 const mutableProvider = createMutableMasterKeyProvider(v1Provider);
 const cipher = createEnvelopeCipher(mutableProvider, {});
@@ -218,26 +212,24 @@ describe("config KEK rotation of a system value set from another tenant", () => 
 });
 
 describe("config KEK rotation meets a write in flight", () => {
-  for (const [label, store] of [
+  test.each([
     ["set through the handler", () => setAsOperator("old-value")],
     ["stored under the operator's tenant", () => storeUnderStreamOf(operator, "old-value")],
-  ] as const) {
-    test(`the operator's new value wins over the rotation (${label})`, async () => {
-      await store();
-      mutableProvider.replace(bothKeysProvider);
-      beforeNextEncrypt = async () => {
-        await setAsOperator("new-value");
-      };
+  ] as const)("the operator's new value wins over the rotation (%s)", async (_label, store) => {
+    await store();
+    mutableProvider.replace(bothKeysProvider);
+    beforeNextEncrypt = async () => {
+      await setAsOperator("new-value");
+    };
 
-      const { result, warnings } = await runJob();
+    const { result, warnings } = await runJob();
 
-      expect(result).toEqual({ migrated: 0, failed: 0, alreadyCurrent: 1, stoppedReason: "done" });
-      expect(warnings).toEqual([]);
-      expect(await readWithNewKeyOnly()).toBe("new-value");
-      await rebuild();
-      expect(await readWithNewKeyOnly()).toBe("new-value");
-    });
-  }
+    expect(result).toEqual({ migrated: 0, failed: 0, alreadyCurrent: 1, stoppedReason: "done" });
+    expect(warnings).toEqual([]);
+    expect(await readWithNewKeyOnly()).toBe("new-value");
+    await rebuild();
+    expect(await readWithNewKeyOnly()).toBe("new-value");
+  });
 
   test("a value that is still under the old key after the conflict counts as failed", async () => {
     await setAsOperator("old-value");
