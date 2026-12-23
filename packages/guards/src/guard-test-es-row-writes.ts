@@ -74,7 +74,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/framework\/src\/db\/__tests__\/event-store-executor\.integration\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/event-store-executor-write-verbs\.integration\.test\.ts$/,
   /^packages\/framework\/src\/event-store\/__tests__\/backfill-pii\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/pipeline\/__tests__\/search-consumer-named-events\.integration\.test\.ts$/,
   /^packages\/framework\/src\/search\/__tests__\/search-pii-derived-index\.integration\.test\.ts$/,
   // Seed an event-less legacy row that the code under test must adopt or upcast.
   /^packages\/framework\/src\/__tests__\/reference-data\.integration\.test\.ts$/,
