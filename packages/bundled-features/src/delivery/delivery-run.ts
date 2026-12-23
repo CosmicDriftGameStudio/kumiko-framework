@@ -9,12 +9,20 @@ import type {
 import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
 import type { SubstituteCopy } from "./absence-substitutes.ts";
 import type { CollectedOrigin } from "./collected-origin.ts";
+import type { catalogEntryOf } from "./notification-catalog.ts";
 import type { NotificationTargetRef } from "./notification-link.ts";
 import type { ChannelContext, ChannelMessage, DeliveryChannel, DeliveryLogEntry } from "./types.ts";
+import type { UnsubscribeLinkRecipient } from "./unsubscribe-link.ts";
 
 // State of one notify() call: collects the per-channel outcome returned to
 // the caller. Passed explicitly — the service itself is shared across calls.
 export type NotifyRun = {
+  readonly tenantId: TenantId;
+  readonly notificationType: string;
+  readonly priority: NotifyPriority;
+  readonly data: Readonly<Record<string, unknown>> | undefined;
+  readonly catalogEntry: ReturnType<typeof catalogEntryOf>;
+  readonly isSecurity: boolean;
   // One value for all recipients: a withdrawal during the fan-out must reach those not served yet.
   readonly notifiedAtEpochMs: number;
   // All DB work of the call runs here: inside a write transaction the caller passes the
@@ -60,7 +68,10 @@ export function recordDelivery(
 // Single-shot terminal log (inline channels, skips, idempotency dups). Async
 // attempts instead append a queued event up front and a terminal event from
 // the send job — see deliverViaChannel + jobs.ts.
-export function withIdempotencyKey(run: NotifyRun, entry: DeliveryLogEntry): DeliveryLogEntry {
+export function withIdempotencyKey(
+  run: Pick<NotifyRun, "idempotencyKey" | "onBehalf" | "target">,
+  entry: DeliveryLogEntry,
+): DeliveryLogEntry {
   return {
     ...entry,
     ...(run.idempotencyKey !== undefined && { idempotencyKey: run.idempotencyKey }),
@@ -75,16 +86,16 @@ export function withIdempotencyKey(run: NotifyRun, entry: DeliveryLogEntry): Del
   };
 }
 
-export type DeliverArgs = {
-  run: NotifyRun;
-  channel: DeliveryChannel;
-  address: string;
-  message: ChannelMessage;
-  channelCtx: ChannelContext;
-  tenantId: TenantId;
-  recipientId: string | null;
-  notificationType: string;
-  priority: NotifyPriority;
-  recipientIsUser?: boolean;
-  origin?: CollectedOrigin;
+// One channel and address of a run, before the message is built.
+export type Attempt = {
+  readonly channel: DeliveryChannel;
+  readonly channelCtx: ChannelContext;
+  readonly address: string;
+  readonly recipientId: string | null;
+  readonly recipient: UnsubscribeLinkRecipient;
+};
+
+export type DeliverArgs = Attempt & {
+  readonly message: ChannelMessage;
+  readonly origin?: CollectedOrigin;
 };
