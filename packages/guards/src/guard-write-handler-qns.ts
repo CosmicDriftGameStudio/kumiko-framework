@@ -1,7 +1,4 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync } from "node:fs";
-import * as path from "node:path";
-import { type Node, type SourceFile, SyntaxKind } from "ts-morph";
 /**
  * Guard: checks that `dispatcher.write("qn:literal:...")` calls in
  * custom screens reference valid write-handler QNs. Typos
@@ -16,6 +13,10 @@ import { type Node, type SourceFile, SyntaxKind } from "ts-morph";
  * Usage:
  *   bun infra/guards/guard-write-handler-qns.ts
  */
+
+import { existsSync, readFileSync } from "node:fs";
+import * as path from "node:path";
+import { type Node, type SourceFile, SyntaxKind } from "ts-morph";
 import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import { toKebab, VALID_QN_RE } from "./_lib/qn";

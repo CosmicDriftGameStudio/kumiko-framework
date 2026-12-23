@@ -1,12 +1,4 @@
 #!/usr/bin/env bun
-import {
-  type CallExpression,
-  Node,
-  type PropertyAssignment,
-  type SourceFile,
-  SyntaxKind,
-  type Type,
-} from "ts-morph";
 /**
  * Guard: tests wait for a condition, not for time. Flags, in test files and
  * Playwright specs/helpers:
@@ -46,6 +38,15 @@ import {
  * Consumer (via the published `kumiko-guards` CLI):
  *   kumiko-guards guards --guard=test-timeouts
  */
+
+import {
+  type CallExpression,
+  Node,
+  type PropertyAssignment,
+  type SourceFile,
+  SyntaxKind,
+  type Type,
+} from "ts-morph";
 import { callExpressionsOf, propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
