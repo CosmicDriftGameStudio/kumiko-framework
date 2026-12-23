@@ -54,7 +54,7 @@ const groupOfUser = new Map<string, string>();
 // handler: a hook running under the token marker could not reach it. The token's scopes name only
 // the parcels, so a hit proves the hook answers for the owner and not for the token. The implicit
 // system-scope rate limit does not apply to a token request's own claim lookups; the stack here has
-// no limiter, that is covered by rate-limit-default.integration.test.ts.
+// no limiter, that is covered by rate-limit-charging.integration.test.ts.
 const groupLookupFeature = defineFeature("group-lookup", (r) => {
   r.systemScope();
   r.queryHandler({
