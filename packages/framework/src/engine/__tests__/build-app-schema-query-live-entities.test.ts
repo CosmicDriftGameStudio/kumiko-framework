@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -7,70 +8,54 @@ import { stripDisabledFeaturesFromAppSchema } from "../strip-disabled-features-f
 import type { EntityDefinition } from "../types/fields.ts";
 import { stubQuery } from "./boot-fixtures.ts";
 
-const bannerEntity = {
-  name: "banner",
-  table: "banners",
-  fields: { label: { type: "text" } },
-} as unknown as EntityDefinition;
+const textLabelEntity = (name: string, table: string) =>
+  ({ name, table, fields: { label: { type: "text" } } }) as unknown as EntityDefinition;
 
-const nodeEntity = {
-  name: "driverNode",
-  table: "driver_nodes",
-  fields: { label: { type: "text" } },
-} as unknown as EntityDefinition;
-
-const scenarioEntity = {
-  name: "scenario",
-  table: "scenarios",
-  fields: { label: { type: "text" } },
-} as unknown as EntityDefinition;
-
+const bannerEntity = textLabelEntity("banner", "banners");
 const openAccess = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+
+const rowsQuery = (name: string, rest: Partial<QueryHandlerDef> = {}) => ({
+  name,
+  schema: z.object({}),
+  handler: async () => ({ rows: [] }),
+  access: openAccess,
+  ...rest,
+});
+const plainQuery = (name: string) => stubQuery(name, { access: openAccess, result: { rows: [] } });
 
 function features() {
   const content = defineFeature("content", (r) => {
     r.entity(bannerEntity);
-    r.queryHandler({
-      name: "banner:overview",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: openAccess,
-      liveEntities: ["banner"],
-    });
-    r.queryHandler(stubQuery("banner:plain", { access: openAccess, result: { rows: [] } }));
+    r.queryHandler(rowsQuery("banner:overview", { liveEntities: ["banner"] }));
+    r.queryHandler(plainQuery("banner:plain"));
   });
   const other = defineFeature("other", (r) => {
-    r.queryHandler(stubQuery("thing:list", { access: openAccess, result: { rows: [] } }));
+    r.queryHandler(plainQuery("thing:list"));
   });
   return [content, other];
 }
 
+const liveEntitiesOf = (app: ReturnType<typeof buildAppSchema>, featureName: string) =>
+  app.features.find((f) => f.featureName === featureName)?.queryLiveEntities;
+
 describe("buildAppSchema queryLiveEntities", () => {
   test("projects the handler's entity and its liveEntities, keyed by the dispatched query QN", () => {
     const app = buildAppSchema(createRegistry(features()));
-    const content = app.features.find((f) => f.featureName === "content");
-    const other = app.features.find((f) => f.featureName === "other");
-    expect(content?.queryLiveEntities).toEqual({
+    expect(liveEntitiesOf(app, "content")).toEqual({
       "content:query:banner:overview": ["banner"],
       "content:query:banner:plain": ["banner"],
     });
-    expect(other?.queryLiveEntities).toBeUndefined();
+    expect(liveEntitiesOf(app, "other")).toBeUndefined();
   });
 
   test("a camelCase entity keeps its name, the QN is kebab", () => {
     const graph = defineFeature("graph", (r) => {
-      r.entity(nodeEntity);
-      r.queryHandler({
-        name: "driverNode:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: openAccess,
-        liveEntities: ["scenario"],
-      });
-      r.entity(scenarioEntity);
+      r.entity(textLabelEntity("driverNode", "driver_nodes"));
+      r.queryHandler(rowsQuery("driverNode:list", { liveEntities: ["scenario"] }));
+      r.entity(textLabelEntity("scenario", "scenarios"));
     });
     const app = buildAppSchema(createRegistry([graph]));
-    expect(app.features.find((f) => f.featureName === "graph")?.queryLiveEntities).toEqual({
+    expect(liveEntitiesOf(app, "graph")).toEqual({
       "graph:query:driver-node:list": ["scenario", "driverNode"],
     });
   });
@@ -78,29 +63,20 @@ describe("buildAppSchema queryLiveEntities", () => {
   test("a dispatchOnly query stays out, a regular query of the same entity stays in", () => {
     const content = defineFeature("content", (r) => {
       r.entity(bannerEntity);
-      r.queryHandler({
-        name: "banner:internal",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: openAccess,
-        dispatchOnly: true,
-        liveEntities: ["banner"],
-      });
-      r.queryHandler(stubQuery("banner:overview", { access: openAccess, result: { rows: [] } }));
+      r.queryHandler(
+        rowsQuery("banner:internal", { dispatchOnly: true, liveEntities: ["banner"] }),
+      );
+      r.queryHandler(plainQuery("banner:overview"));
     });
-    const app = buildAppSchema(createRegistry([content]));
-    const projected = app.features.find((f) => f.featureName === "content")?.queryLiveEntities;
+    const projected = liveEntitiesOf(buildAppSchema(createRegistry([content])), "content");
     expect(projected).toEqual({ "content:query:banner:overview": ["banner"] });
     expect(Object.keys(projected ?? {})).not.toContain("content:query:banner:internal");
   });
 
   test("the tenant feature strip drops the projection of a disabled feature", () => {
     const registry = createRegistry(features());
-    const stripped = stripDisabledFeaturesFromAppSchema(buildAppSchema(registry), registry, [
-      "content",
-    ]);
-    expect(
-      stripped.features.find((f) => f.featureName === "content")?.queryLiveEntities,
-    ).toBeUndefined();
+    const app = buildAppSchema(registry);
+    const stripped = stripDisabledFeaturesFromAppSchema(app, registry, ["content"]);
+    expect(liveEntitiesOf(stripped, "content")).toBeUndefined();
   });
 });

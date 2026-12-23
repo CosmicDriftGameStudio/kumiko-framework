@@ -38,35 +38,22 @@ describe("createEventDef", () => {
   });
 
   test("defaults the version to 1", () => {
-    const def = createEventDef({
-      feature: "desk",
-      name: "opened",
-      schema: z.object({}),
-      piiFields: "none",
-    });
+    const opened = { feature: "desk", name: "opened", schema: z.object({}) };
+    const def = createEventDef({ ...opened, piiFields: "none" });
     expect(def.version).toBe(1);
   });
 
   test("rejects the same misconfigurations as r.defineEvent", () => {
+    const opened = { feature: "desk", name: "opened", schema: z.object({}) };
+    expect(() => createEventDef({ ...opened, piiFields: {} })).toThrow(
+      "piiFields: {} is not a stance",
+    );
+    expect(() => createEventDef({ ...opened, version: 0, piiFields: "none" })).toThrow(
+      "version must be a positive integer",
+    );
+    const emailOnly = z.object({ email: z.string() });
     expect(() =>
-      createEventDef({ feature: "desk", name: "opened", schema: z.object({}), piiFields: {} }),
-    ).toThrow("piiFields: {} is not a stance");
-    expect(() =>
-      createEventDef({
-        feature: "desk",
-        name: "opened",
-        schema: z.object({}),
-        version: 0,
-        piiFields: "none",
-      }),
-    ).toThrow("version must be a positive integer");
-    expect(() =>
-      createEventDef({
-        feature: "desk",
-        name: "opened",
-        schema: z.object({ email: z.string() }),
-        piiFields: { email: { personal: { of: "ownerId" } } },
-      }),
+      createEventDef({ ...opened, schema: emailOnly, piiFields: invoiceSentPii }),
     ).toThrow('piiFields references "ownerId"');
   });
 });

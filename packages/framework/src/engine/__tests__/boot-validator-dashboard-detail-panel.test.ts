@@ -20,18 +20,14 @@ function featureEmbeddingDetail(
       }),
     );
     r.queryHandler(stubQuery("site:status", { access: OPEN_ACCESS, result: { enabled: true } }));
-    r.screen({
-      id: "site-detail",
-      type: "projectionDetail",
-      query: "demo:query:site:detail",
-      layout: { sections: [{ title: "demo:site:title", fields: ["name"] }] },
-    } as never);
-    r.screen({
-      id: "site-hint",
-      type: "projectionDetail",
-      query: "demo:query:site:detail",
-      layout: { sections: [{ title: "demo:site:title", fields: ["name"] }] },
-    } as never);
+    for (const id of ["site-detail", "site-hint"]) {
+      r.screen({
+        id,
+        type: "projectionDetail",
+        query: "demo:query:site:detail",
+        layout: { sections: [{ title: "demo:site:title", fields: ["name"] }] },
+      } as never);
+    }
     r.screen({
       id: "overview",
       type: "dashboard",
@@ -61,16 +57,11 @@ function featureEmbeddingDetail(
 }
 
 describe("validateBoot — projectionDetail embedded in a dashboard panel", () => {
-  test("accepts a projectionDetail panel on a dashboard with a record binding", () => {
-    const feature = featureEmbeddingDetail({ record: { param: "id" } }, { screen: "site-detail" });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("accepts a projectionDetail fallback on a dashboard with a record binding", () => {
-    const feature = featureEmbeddingDetail(
-      { record: { param: "id" } },
-      { screen: "site-detail", fallback: "site-hint" },
-    );
+  test.each<[string, { screen: string; fallback?: string }]>([
+    ["panel", { screen: "site-detail" }],
+    ["fallback", { screen: "site-detail", fallback: "site-hint" }],
+  ])("accepts a projectionDetail %s on a dashboard with a record binding", (_case, panel) => {
+    const feature = featureEmbeddingDetail({ record: { param: "id" } }, panel);
     expect(() => validateBoot([feature])).not.toThrow();
   });
 

@@ -23,33 +23,29 @@ const aiProvider = defineFeature("ai-provider", (r) => {
   });
 });
 
+type AppSchema = ReturnType<typeof buildAppSchema>;
+
+function hubScreenFields(schema: AppSchema) {
+  const hub = schema.features.find((f) => f.featureName === SETTINGS_HUB_FEATURE);
+  const screen = hub?.screens.find((s) => s.type === "configEdit");
+  if (screen?.type !== "configEdit") throw new Error("configEdit hub screen missing");
+  return screen.fields;
+}
+
 describe("select config key with optionsQuery: key → client schema → role projection", () => {
   const app = buildAppSchema(createRegistry([catalog, aiProvider]));
+  const field = {
+    type: "select",
+    options: [],
+    optionsQuery: "catalog:query:model-options",
+    optionsQueryPayload: { modality: "text", provider: "anthropic" },
+  };
 
-  function modelField(schema: ReturnType<typeof buildAppSchema>) {
-    const hub = schema.features.find((f) => f.featureName === SETTINGS_HUB_FEATURE);
-    const screen = hub?.screens.find((s) => s.type === "configEdit");
-    if (screen?.type !== "configEdit") throw new Error("configEdit hub screen missing");
-    return screen.fields["model"];
-  }
-
-  test("the generated hub field carries options:[] plus optionsQuery and payload", () => {
-    expect(modelField(app)).toMatchObject({
-      type: "select",
-      options: [],
-      optionsQuery: "catalog:query:model-options",
-      optionsQueryPayload: { modality: "text", provider: "anthropic" },
-    });
-  });
-
-  test("a TenantAdmin projection keeps them", () => {
-    const projected = projectAppSchemaForRoles(app, ["TenantAdmin"]);
-    expect(modelField(projected)).toMatchObject({
-      type: "select",
-      options: [],
-      optionsQuery: "catalog:query:model-options",
-      optionsQueryPayload: { modality: "text", provider: "anthropic" },
-    });
+  test.each<[string, AppSchema]>([
+    ["the generated hub field carries options:[] plus optionsQuery and payload", app],
+    ["a TenantAdmin projection keeps them", projectAppSchemaForRoles(app, ["TenantAdmin"])],
+  ])("%s", (_name, schema) => {
+    expect(hubScreenFields(schema)["model"]).toMatchObject(field);
   });
 });
 
@@ -71,11 +67,7 @@ describe("select config key with a { field } payload ref", () => {
         },
       });
     });
-    const schema = buildAppSchema(createRegistry([catalog, feature]));
-    const hub = schema.features.find((f) => f.featureName === SETTINGS_HUB_FEATURE);
-    const screen = hub?.screens.find((s) => s.type === "configEdit");
-    if (screen?.type !== "configEdit") throw new Error("configEdit hub screen missing");
-    return screen.fields;
+    return hubScreenFields(buildAppSchema(createRegistry([catalog, feature])));
   }
 
   test("the ref points at the generated field id of the referenced key", () => {

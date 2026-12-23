@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { RowActionDrawer } from "@cosmicdrift/kumiko-types/screen";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
+import type {
+  ProjectionDetailScreenDefinition,
+  ProjectionListScreenDefinition,
+  RowActionDrawer,
+} from "@cosmicdrift/kumiko-types/screen";
 import { listScreen, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { defineFeature } from "../../define-feature.ts";
@@ -7,32 +12,41 @@ import { createEntity, createTextField } from "../../factories.ts";
 import { validateEntityListScreens } from "../entity-list-screens.ts";
 
 describe("projectionDetail as a drawer target", () => {
+  const detail = (
+    id: string,
+    rest: Partial<ProjectionDetailScreenDefinition> = {},
+  ): ProjectionDetailScreenDefinition => ({
+    id,
+    type: "projectionDetail",
+    query: "shop:query:order-detail",
+    layout: { sections: [{ fields: ["total"] }] },
+    ...rest,
+  });
+  const orderList = (
+    r: FeatureRegistrar<string>,
+    rest: Partial<ProjectionListScreenDefinition>,
+  ) => {
+    registerStubQueryHandler(r, "orders");
+    r.screen({
+      id: "order-list",
+      type: "projectionList",
+      query: "shop:query:orders",
+      columns: [{ field: "name", label: "shop:col:name" }],
+      ...rest,
+    });
+  };
+  const open = {
+    kind: "drawer",
+    id: "open",
+    label: "shop:action:open",
+    screen: "order-detail",
+  } as const;
+
   test("a rowAction may open a projectionDetail in the drawer", () => {
     const feature = defineFeature("shop", (r) => {
-      registerStubQueryHandler(r, "orders");
+      orderList(r, { rowActions: [{ ...open, rowClick: true, width: "wide" as const }] });
       registerStubQueryHandler(r, "order-detail");
-      r.screen({
-        id: "order-list",
-        type: "projectionList",
-        query: "shop:query:orders",
-        columns: [{ field: "name", label: "shop:col:name" }],
-        rowActions: [
-          {
-            kind: "drawer",
-            id: "open",
-            label: "shop:action:open",
-            screen: "order-detail",
-            rowClick: true,
-            width: "wide",
-          },
-        ],
-      });
-      r.screen({
-        id: "order-detail",
-        type: "projectionDetail",
-        query: "shop:query:order-detail",
-        layout: { sections: [{ fields: ["total"] }] },
-      });
+      r.screen(detail("order-detail"));
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });
@@ -40,19 +54,12 @@ describe("projectionDetail as a drawer target", () => {
   test("a projectionDetail header action cannot open a projectionDetail in the drawer", () => {
     const feature = defineFeature("shop", (r) => {
       registerStubQueryHandler(r, "order-detail");
-      r.screen({
-        id: "order-detail",
-        type: "projectionDetail",
-        query: "shop:query:order-detail",
-        layout: { sections: [{ fields: ["total"] }] },
-        actions: [{ kind: "drawer", id: "view", label: "shop:action:again", screen: "other" }],
-      });
-      r.screen({
-        id: "other",
-        type: "projectionDetail",
-        query: "shop:query:order-detail",
-        layout: { sections: [{ fields: ["total"] }] },
-      });
+      r.screen(
+        detail("order-detail", {
+          actions: [{ kind: "drawer", id: "view", label: "shop:action:again", screen: "other" }],
+        }),
+      );
+      r.screen(detail("other"));
     });
     expect(() => validateBoot([feature])).toThrow(
       /action "view" drawer-target "other" is a "projectionDetail" screen, not an actionForm/,
@@ -61,23 +68,9 @@ describe("projectionDetail as a drawer target", () => {
 
   test("a toolbarAction cannot open a projectionDetail (no row id)", () => {
     const feature = defineFeature("shop", (r) => {
-      registerStubQueryHandler(r, "orders");
+      orderList(r, { toolbarActions: [open] });
       registerStubQueryHandler(r, "order-detail");
-      r.screen({
-        id: "order-list",
-        type: "projectionList",
-        query: "shop:query:orders",
-        columns: [{ field: "name", label: "shop:col:name" }],
-        toolbarActions: [
-          { kind: "drawer", id: "open", label: "shop:action:open", screen: "order-detail" },
-        ],
-      });
-      r.screen({
-        id: "order-detail",
-        type: "projectionDetail",
-        query: "shop:query:order-detail",
-        layout: { sections: [{ fields: ["total"] }] },
-      });
+      r.screen(detail("order-detail"));
     });
     expect(() => validateBoot([feature])).toThrow(
       /toolbarAction "open" drawer-target "order-detail" is a "projectionDetail" screen/,
@@ -86,10 +79,7 @@ describe("projectionDetail as a drawer target", () => {
 });
 
 describe("entity-list/detail-without-navigate with a drawer detail", () => {
-  function featureWith(opts: {
-    readonly rowActions: readonly RowActionDrawer[];
-    readonly detailFor?: string;
-  }) {
+  function featureWith(rowActions: readonly RowActionDrawer[], detailFor?: string) {
     return defineFeature("shop", (r) => {
       r.entity(
         createEntity({
@@ -109,14 +99,14 @@ describe("entity-list/detail-without-navigate with a drawer detail", () => {
       r.screen({
         id: "product-detail",
         type: "projectionDetail",
-        ...(opts.detailFor === undefined ? {} : { detailFor: opts.detailFor }),
+        ...(detailFor === undefined ? {} : { detailFor }),
         query: "shop:query:product-detail",
         layout: { sections: [{ fields: ["name"] }] },
       });
       r.screen(
         listScreen("product-list", "product", ["name"], {
           defaultSort: { field: "name", dir: "asc" },
-          rowActions: [...opts.rowActions],
+          rowActions: [...rowActions],
         }),
       );
     });
@@ -129,35 +119,21 @@ describe("entity-list/detail-without-navigate with a drawer detail", () => {
     screen: "product-detail",
     rowClick: true,
   };
+  const { rowClick: _rowClick, ...withoutRowClick } = rowClickDrawer;
 
-  test("a rowClick drawer onto the projectionDetail of the entity satisfies the rule", () => {
-    expect(() =>
-      validateEntityListScreens([
-        featureWith({ rowActions: [rowClickDrawer], detailFor: "product" }),
-      ]),
-    ).not.toThrow();
+  test.each<[string, RowActionDrawer, string | undefined]>([
+    ["onto the projectionDetail of the entity", rowClickDrawer, "product"],
+    ["onto a projectionDetail without detailFor", rowClickDrawer, undefined],
+  ])("a rowClick drawer %s satisfies the rule", (_name, action, detailFor) => {
+    expect(() => validateEntityListScreens([featureWith([action], detailFor)])).not.toThrow();
   });
 
-  test("a drawer without rowClick does not satisfy the rule", () => {
-    const { rowClick: _rowClick, ...withoutRowClick } = rowClickDrawer;
-    expect(() =>
-      validateEntityListScreens([
-        featureWith({ rowActions: [withoutRowClick], detailFor: "product" }),
-      ]),
-    ).toThrow(/detail screen exists/);
-  });
-
-  test("a drawer onto a projectionDetail of another entity does not satisfy the rule", () => {
-    expect(() =>
-      validateEntityListScreens([
-        featureWith({ rowActions: [rowClickDrawer], detailFor: "order" }),
-      ]),
-    ).toThrow(/detail screen exists/);
-  });
-
-  test("a rowClick drawer onto a projectionDetail without detailFor satisfies the rule", () => {
-    expect(() =>
-      validateEntityListScreens([featureWith({ rowActions: [rowClickDrawer] })]),
-    ).not.toThrow();
+  test.each<[string, RowActionDrawer, string]>([
+    ["a drawer without rowClick", withoutRowClick, "product"],
+    ["a drawer onto a projectionDetail of another entity", rowClickDrawer, "order"],
+  ])("%s does not satisfy the rule", (_name, action, detailFor) => {
+    expect(() => validateEntityListScreens([featureWith([action], detailFor)])).toThrow(
+      /detail screen exists/,
+    );
   });
 });

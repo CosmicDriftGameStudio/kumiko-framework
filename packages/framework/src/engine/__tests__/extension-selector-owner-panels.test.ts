@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ExtensionSelectorPanel } from "@cosmicdrift/kumiko-types/config";
-import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
+import type { ConfigMask, ExtensionSelectorPanel } from "@cosmicdrift/kumiko-types/config";
 import { SETTINGS_HUB_I18N } from "../../i18n/settings-hub-keys.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { buildAppSchema } from "../build-app-schema.ts";
@@ -10,9 +9,10 @@ import { defineFeature } from "../define-feature.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
 import type { FeatureDefinition } from "../types/index.ts";
-import { stubQuery } from "./boot-fixtures.ts";
+import { screenOf, stubQuery } from "./boot-fixtures.ts";
 
 const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const ADMINS = access.roles("TenantAdmin", "Admin");
 
 const STATUS_PANEL: ExtensionSelectorPanel = {
   kind: "custom",
@@ -25,6 +25,9 @@ const QUEUE_PANEL: ExtensionSelectorPanel = {
   screen: "queue",
   visibleWhen: { query: "mail-foundation:query:queue:status", field: "enabled", eq: true },
 };
+
+const textKey = (title: string, rest: Partial<ConfigMask> = {}) =>
+  createTenantConfig("text", { default: "", write: ADMINS, mask: { title, ...rest } });
 
 function mailFoundation(panels: readonly ExtensionSelectorPanel[], withStatusQuery = true) {
   return defineFeature("mail-foundation", (r) => {
@@ -41,28 +44,17 @@ function mailFoundation(panels: readonly ExtensionSelectorPanel[], withStatusQue
     if (withStatusQuery) {
       r.queryHandler(stubQuery("queue:status", { access: OPEN, result: { enabled: true } }));
     }
-    r.screen({
-      id: "queue",
-      type: "projectionList",
-      dormant: true,
-      query: "mail-foundation:query:queue:list",
-      columns: ["name"],
-    });
-    r.screen({
-      id: "queue-hint",
-      type: "projectionList",
-      dormant: true,
-      query: "mail-foundation:query:queue:list",
-      columns: ["name"],
-    });
+    for (const id of ["queue", "queue-hint"]) {
+      r.screen({
+        id,
+        type: "projectionList",
+        dormant: true,
+        query: "mail-foundation:query:queue:list",
+        columns: ["name"],
+      });
+    }
     const keys = r.config({
-      keys: {
-        provider: createTenantConfig("text", {
-          default: "",
-          write: access.roles("TenantAdmin", "Admin"),
-          mask: { title: "mail.provider", order: 1, icon: "mail" },
-        }),
-      },
+      keys: { provider: textKey("mail.provider", { order: 1, icon: "mail" }) },
     });
     r.extensionSelector("mailTransport", keys.provider, { panels });
   });
@@ -70,36 +62,21 @@ function mailFoundation(panels: readonly ExtensionSelectorPanel[], withStatusQue
 
 const configHub = defineFeature("config", (r) => {
   r.translations({
-    keys: {
-      ...SETTINGS_HUB_I18N,
-      "screen:mail-foundation-tenant.title": { en: "Mail" },
-    },
+    keys: { ...SETTINGS_HUB_I18N, "screen:mail-foundation-tenant.title": { en: "Mail" } },
   });
 });
 
-function validateBootWithHub(owner: FeatureDefinition): void {
-  validateBoot([configHub, owner]);
-}
+const validateBootWithHub = (owner: FeatureDefinition) => validateBoot([configHub, owner]);
 
 const smtp = defineFeature("mail-smtp", (r) => {
   r.requires({ features: ["mail-foundation"] });
   r.applyExtension({ name: "mailTransport", entity: "smtp" });
-  r.config({
-    keys: {
-      host: createTenantConfig("text", {
-        default: "",
-        write: access.roles("TenantAdmin", "Admin"),
-        mask: { title: "smtp.host" },
-      }),
-    },
-  });
+  r.config({ keys: { host: textKey("smtp.host") } });
 });
 
-function ownerDashboard(features: Parameters<typeof createRegistry>[0]): DashboardScreenDefinition {
+function ownerDashboard(features: Parameters<typeof createRegistry>[0]) {
   const schema = buildConfigFeatureSchema(createRegistry(features));
-  const dashboard = schema.screens.find((s) => s.id === "mail-foundation-tenant");
-  if (dashboard?.type !== "dashboard") throw new Error("owner dashboard missing");
-  return dashboard;
+  return screenOf(schema.screens, "mail-foundation-tenant", "dashboard");
 }
 
 describe("extensionSelector owner panels — generated dashboard", () => {
@@ -133,16 +110,8 @@ describe("extensionSelector owner panels — generated dashboard", () => {
       r.extendsRegistrar("smsTransport", { onRegister: () => undefined });
       const keys = r.config({
         keys: {
-          provider: createTenantConfig("text", {
-            default: "",
-            write: access.roles("TenantAdmin", "Admin"),
-            mask: { title: "mail.provider" },
-          }),
-          "sms-provider": createTenantConfig("text", {
-            default: "",
-            write: access.roles("TenantAdmin", "Admin"),
-            mask: { title: "sms.provider" },
-          }),
+          provider: textKey("mail.provider"),
+          "sms-provider": textKey("sms.provider"),
         },
       });
       r.extensionSelector("mailTransport", keys.provider, { panels: [STATUS_PANEL] });
@@ -159,12 +128,11 @@ describe("extensionSelector owner panels — generated dashboard", () => {
     ).toThrow(/unsupported kind/);
   });
 
-  test("TenantAdmin's projected schema carries the owner panels on config:screen:<owner>-tenant", () => {
+  test("TenantAdmin's projected schema carries the owner panels on the <owner>-tenant screen", () => {
     const app = buildAppSchema(createRegistry([mailFoundation([STATUS_PANEL, QUEUE_PANEL]), smtp]));
     const projected = projectAppSchemaForRoles(app, ["TenantAdmin"]);
     const config = projected.features.find((f) => f.featureName === "config");
-    const dashboard = config?.screens.find((s) => s.id === "mail-foundation-tenant");
-    if (dashboard?.type !== "dashboard") throw new Error("owner dashboard missing");
+    const dashboard = screenOf(config?.screens ?? [], "mail-foundation-tenant", "dashboard");
     expect(dashboard.panels.map((p) => p.id)).toEqual(["selection", "mail-status", "queue"]);
   });
 });
@@ -192,13 +160,11 @@ describe("extensionSelector owner panels — boot validation", () => {
     expect(() => mailFoundation([labeled])).toThrow(/must not set a label/);
   });
 
-  test("the reserved selection id, duplicate ids and empty ids throw at declaration", () => {
-    for (const panels of [
-      [{ ...STATUS_PANEL, id: "selection" }],
-      [STATUS_PANEL, STATUS_PANEL],
-      [{ ...STATUS_PANEL, id: "" }],
-    ]) {
-      expect(() => mailFoundation(panels)).toThrow(/must be unique, non-empty and not "selection"/);
-    }
+  test.each<[string, ExtensionSelectorPanel[]]>([
+    ["the reserved selection id", [{ ...STATUS_PANEL, id: "selection" }]],
+    ["duplicate ids", [STATUS_PANEL, STATUS_PANEL]],
+    ["an empty id", [{ ...STATUS_PANEL, id: "" }]],
+  ])("%s throws at declaration", (_name, panels) => {
+    expect(() => mailFoundation(panels)).toThrow(/must be unique, non-empty and not "selection"/);
   });
 });

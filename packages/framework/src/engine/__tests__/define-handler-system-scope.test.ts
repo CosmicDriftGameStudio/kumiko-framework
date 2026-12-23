@@ -27,43 +27,27 @@ const schema = z.object({});
 const access = { roles: ["SystemAdmin"] };
 const writeEvent = { type: "probe:write", payload: {}, user: TestUsers.admin };
 const queryEvent = { type: "probe:query", payload: {}, user: TestUsers.admin };
+const succeed = async () => ({ isSuccess: true as const, data: {} });
+const write = (name: string, rest: { excludedFields?: string[]; systemScope?: true } = {}) =>
+  defineWriteHandler({ name, schema, access, handler: succeed, ...rest });
 
 describe("defineWriteHandler excludedFields", () => {
   test("a hand-written handler's excludedFields reach the definition", () => {
-    const def = defineWriteHandler({
-      name: "probe:excluded",
-      schema,
-      access,
-      excludedFields: ["internalNote"],
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
+    const def = write("probe:excluded", { excludedFields: ["internalNote"] });
     expect(def.excludedFields).toEqual(["internalNote"]);
   });
 
   test("excludedFields stays absent when not declared", () => {
-    const def = defineWriteHandler({
-      name: "probe:not-excluded",
-      schema,
-      access,
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
-    expect(def.excludedFields).toBeUndefined();
+    expect(write("probe:not-excluded").excludedFields).toBeUndefined();
   });
 });
 
 describe("defineWriteHandler systemScope marker", () => {
   test("throws InternalError naming the handler when ctx.systemDb is missing", async () => {
-    const def = defineWriteHandler({
-      name: "probe:needs-system-db",
-      schema,
-      access,
-      systemScope: true,
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
-    await expect(def.handler(writeEvent, buildMinimalCtx())).rejects.toThrow(InternalError);
-    await expect(def.handler(writeEvent, buildMinimalCtx())).rejects.toThrow(
-      /probe:needs-system-db/,
-    );
+    const def = write("probe:needs-system-db", { systemScope: true });
+    const run = () => def.handler(writeEvent, buildMinimalCtx());
+    await expect(run()).rejects.toThrow(InternalError);
+    await expect(run()).rejects.toThrow(/probe:needs-system-db/);
   });
 
   test("hands the same ctx object to the author handler when systemDb is present", async () => {
@@ -94,21 +78,14 @@ describe("defineWriteHandler systemScope marker", () => {
         r.step.return({ isSuccess: true as const, data: { ok: true } }),
       ]),
     });
-    await expect(def.handler(writeEvent, buildMinimalCtx())).rejects.toThrow(InternalError);
-    await expect(def.handler(writeEvent, buildMinimalCtx())).rejects.toThrow(
-      /probe:perform-system/,
-    );
+    const run = () => def.handler(writeEvent, buildMinimalCtx());
+    await expect(run()).rejects.toThrow(InternalError);
+    await expect(run()).rejects.toThrow(/probe:perform-system/);
   });
 
   test("without the marker the author function is used as is and no systemScope key is set", () => {
-    const authorHandler = async () => ({ isSuccess: true as const, data: {} });
-    const def = defineWriteHandler({
-      name: "probe:plain",
-      schema,
-      access,
-      handler: authorHandler,
-    });
-    expect(def.handler).toBe(authorHandler);
+    const def = write("probe:plain");
+    expect(def.handler).toBe(succeed);
     expect("systemScope" in def).toBe(false);
   });
 });

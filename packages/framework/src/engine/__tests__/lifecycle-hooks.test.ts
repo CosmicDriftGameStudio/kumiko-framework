@@ -6,17 +6,34 @@ import type {
   PreSaveHookFn,
   SaveContext,
 } from "@cosmicdrift/kumiko-types/hooks";
-import * as z from "zod";
 import { createEntity, createRegistry, defineFeature } from "../index.ts";
 
+import { stubWrite } from "./boot-fixtures.ts";
 import { stubHandlerContext } from "./handler-context-stub.ts";
 
-const stubHandler = async () => ({ isSuccess: true as const, data: null });
+const userEntity = createEntity({ name: "user", table: "Users", fields: {} });
+const keep: PreSaveHookFn = async (changes) => changes;
+const noop = async () => {};
+const preSaveContext = (isNew: boolean, previous: Record<string, unknown> = {}) => ({
+  ...stubHandlerContext(),
+  previous,
+  isNew,
+});
+const saveContext = (rest: Partial<SaveContext>): SaveContext => ({
+  kind: "save",
+  event: createTestStoredEvent(),
+  id: 1,
+  data: {},
+  changes: {},
+  previous: {},
+  isNew: false,
+  ...rest,
+});
 
 describe("lifecycle hook registration", () => {
   test("preSave hooks are registered", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
+      r.entity(userEntity);
       r.hook({
         type: "preSave",
         target: "user",
@@ -39,45 +56,32 @@ describe("lifecycle hook registration", () => {
     ).toThrow('r.hook({ type: "preQuery", … }) is not a known hook type');
   });
 
-  test("postSave hooks are registered", () => {
+  test.each<["postSave" | "preDelete" | "postDelete"]>([
+    ["postSave"],
+    ["preDelete"],
+    ["postDelete"],
+  ])("%s hooks are registered", (type) => {
     const feature = defineFeature("test", (r) => {
-      r.hook({ type: "postSave", target: "user", handler: async () => {} });
+      r.hook({ type, target: "user", handler: noop });
     });
 
-    expect(Object.keys(feature.hooks?.postSave ?? {})).toContain("user");
-  });
-
-  test("preDelete hooks are registered", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type: "preDelete", target: "user", handler: async () => {} });
-    });
-
-    expect(Object.keys(feature.hooks?.preDelete ?? {})).toContain("user");
-  });
-
-  test("postDelete hooks are registered", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type: "postDelete", target: "user", handler: async () => {} });
-    });
-
-    expect(Object.keys(feature.hooks?.postDelete ?? {})).toContain("user");
+    expect(Object.keys(feature.hooks?.[type] ?? {})).toContain("user");
   });
 
   test("multiple hooks on same entity are collected in order", () => {
     const feature = defineFeature("test", (r) => {
-      r.hook({ type: "preSave", target: "user", handler: async (changes) => changes });
-      r.hook({ type: "preSave", target: "user", handler: async (changes) => changes });
+      r.hook({ type: "preSave", target: "user", handler: keep });
+      r.hook({ type: "preSave", target: "user", handler: keep });
     });
 
-    const hooks = feature.hooks?.preSave?.["user"];
-    expect(hooks).toHaveLength(2);
+    expect(feature.hooks?.preSave?.["user"]).toHaveLength(2);
   });
 
   test("validation hooks still work alongside lifecycle hooks", () => {
     const feature = defineFeature("test", (r) => {
       r.hook({ type: "validation", target: "userForm", handler: () => null });
-      r.hook({ type: "preSave", target: "user", handler: async (changes) => changes });
-      r.hook({ type: "postSave", target: "user", handler: async () => {} });
+      r.hook({ type: "preSave", target: "user", handler: keep });
+      r.hook({ type: "postSave", target: "user", handler: noop });
     });
 
     expect(feature.hooks?.validation?.["userForm"]).toBeDefined();
@@ -89,42 +93,26 @@ describe("lifecycle hook registration", () => {
 describe("lifecycle hooks in registry", () => {
   test("merges preSave hooks within same feature", () => {
     const f1 = defineFeature("a", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: stubHandler,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({ type: "preSave", target: "user", handler: async (changes) => changes });
-      r.hook({ type: "preSave", target: "user", handler: async (changes) => changes });
+      r.entity(userEntity);
+      r.writeHandler(stubWrite("user", { data: null }));
+      r.hook({ type: "preSave", target: "user", handler: keep });
+      r.hook({ type: "preSave", target: "user", handler: keep });
     });
 
-    const registry = createRegistry([f1]);
-    expect(registry.getPreSaveHooks("a:write:user")).toHaveLength(2);
+    expect(createRegistry([f1]).getPreSaveHooks("a:write:user")).toHaveLength(2);
   });
 
   test("cross-feature hooks use full prefixed name", () => {
     const f1 = defineFeature("a", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: stubHandler,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({ type: "postSave", target: "user", handler: async () => {} });
+      r.entity(userEntity);
+      r.writeHandler(stubWrite("user", { data: null }));
+      r.hook({ type: "postSave", target: "user", handler: noop });
     });
     // Feature b hooks into a.user by using the full prefixed name
     const f2 = defineFeature("b", (r) => {
-      r.writeHandler({
-        name: "a.user",
-        schema: z.object({}),
-        handler: stubHandler,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({ type: "postSave", target: "a.user", handler: async () => {} });
-      r.hook({ type: "postSave", target: "a.user", handler: async () => {} });
+      r.writeHandler(stubWrite("a.user", { data: null }));
+      r.hook({ type: "postSave", target: "a.user", handler: noop });
+      r.hook({ type: "postSave", target: "a.user", handler: noop });
     });
 
     const registry = createRegistry([f1, f2]);
@@ -135,7 +123,7 @@ describe("lifecycle hooks in registry", () => {
 
   test("returns empty array for entity without hooks", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
+      r.entity(userEntity);
     });
 
     const registry = createRegistry([feature]);
@@ -154,10 +142,8 @@ describe("preSave hook behavior", () => {
       return { ...changes, email: (changes["email"] as string).toLowerCase() };
     };
 
-    const result = await hook(
-      { email: "MARC@TEST.DE" },
-      { ...stubHandlerContext(), previous: { email: "old@test.de" }, isNew: false },
-    );
+    const context = preSaveContext(false, { email: "old@test.de" });
+    const result = await hook({ email: "MARC@TEST.DE" }, context);
     expect(result["email"]).toBe("marc@test.de");
   });
 
@@ -168,7 +154,7 @@ describe("preSave hook behavior", () => {
       return changes;
     };
 
-    await hook({}, { ...stubHandlerContext(), previous: {}, isNew: true });
+    await hook({}, preSaveContext(true));
     expect(wasNew).toBe(true);
   });
 
@@ -177,9 +163,7 @@ describe("preSave hook behavior", () => {
       throw new Error("blocked_by_policy");
     };
 
-    await expect(hook({}, { ...stubHandlerContext(), previous: {}, isNew: false })).rejects.toThrow(
-      "blocked_by_policy",
-    );
+    await expect(hook({}, preSaveContext(false))).rejects.toThrow("blocked_by_policy");
   });
 });
 
@@ -191,15 +175,12 @@ describe("postSave hook behavior", () => {
     };
 
     await hook(
-      {
-        kind: "save",
-        event: createTestStoredEvent(),
+      saveContext({
         id: 42,
         data: { email: "new@test.de", status: "Started" },
         changes: { status: "Started" },
         previous: { email: "new@test.de", status: "Draft" },
-        isNew: false,
-      },
+      }),
       stubHandlerContext(),
     );
 
@@ -211,62 +192,41 @@ describe("postSave hook behavior", () => {
 
   test("postSave: detect status transition for email trigger", async () => {
     let shouldSendEmail = false;
-
     const hook: PostSaveHookFn = async (result) => {
       if (result.changes["status"] === "Started" && result.previous["status"] !== "Started") {
         shouldSendEmail = true;
       }
     };
+    const save = (previousStatus: string) =>
+      hook(
+        saveContext({ changes: { status: "Started" }, previous: { status: previousStatus } }),
+        stubHandlerContext(),
+      );
 
-    // First time: Draft → Started → send email
-    await hook(
-      {
-        kind: "save",
-        event: createTestStoredEvent(),
-        id: 1,
-        data: {},
-        changes: { status: "Started" },
-        previous: { status: "Draft" },
-        isNew: false,
-      },
-      stubHandlerContext(),
-    );
+    await save("Draft");
     expect(shouldSendEmail).toBe(true);
 
-    // Second save: Started → Started (no change) → no email
     shouldSendEmail = false;
-    await hook(
-      {
-        kind: "save",
-        event: createTestStoredEvent(),
-        id: 1,
-        data: {},
-        changes: { status: "Started" },
-        previous: { status: "Started" },
-        isNew: false,
-      },
-      stubHandlerContext(),
-    );
+    await save("Started");
     expect(shouldSendEmail).toBe(false);
   });
 });
 
 describe("preDelete hook behavior", () => {
+  const deletion = (data: Record<string, unknown>) => ({
+    kind: "delete" as const,
+    event: createTestStoredEvent(),
+    id: 1,
+    data,
+  });
+
   test("preDelete receives full entity data before deletion", async () => {
     let receivedData: Record<string, unknown> | undefined;
     const hook: PreDeleteHookFn = async (payload) => {
       receivedData = payload.data;
     };
 
-    await hook(
-      {
-        kind: "delete",
-        event: createTestStoredEvent(),
-        id: 1,
-        data: { email: "delete-me@test.de", hasOrders: true },
-      },
-      stubHandlerContext(),
-    );
+    await hook(deletion({ email: "delete-me@test.de", hasOrders: true }), stubHandlerContext());
     expect(receivedData?.["email"]).toBe("delete-me@test.de");
   });
 
@@ -275,11 +235,8 @@ describe("preDelete hook behavior", () => {
       if (payload.data["hasOrders"]) throw new Error("has_dependencies");
     };
 
-    await expect(
-      hook(
-        { kind: "delete", event: createTestStoredEvent(), id: 1, data: { hasOrders: true } },
-        stubHandlerContext(),
-      ),
-    ).rejects.toThrow("has_dependencies");
+    await expect(hook(deletion({ hasOrders: true }), stubHandlerContext())).rejects.toThrow(
+      "has_dependencies",
+    );
   });
 });

@@ -4,97 +4,59 @@ import type { ValidationError } from "../validation.ts";
 import { runValidation } from "../validation.ts";
 import { textEntity } from "./boot-fixtures.ts";
 
+type Handler = (data: Record<string, unknown>) => ValidationError[] | null;
+
+const required =
+  (field: string, error = "required"): Handler =>
+  (data) =>
+    data[field] ? null : [{ field, error }];
+const rejecting =
+  (field: string): Handler =>
+  (data) =>
+    data[field] ? [{ field, error: `bad_${field}` }] : null;
+const validating = (name: string, target: string, ...handlers: Handler[]) =>
+  defineFeature(name, (r) => {
+    for (const handler of handlers) r.hook({ type: "validation", target, handler });
+  });
+
 describe("validation hooks", () => {
   test("r.hook registers validation hook", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(textEntity("user", ["email"], "Users"));
-      r.hook({
-        type: "validation",
-        target: "user:create",
-        handler: (data) => {
-          const errors: ValidationError[] = [];
-          if (!data["email"]) errors.push({ field: "email", error: "required" });
-          return errors.length > 0 ? errors : null;
-        },
-      });
+      r.hook({ type: "validation", target: "user:create", handler: required("email") });
     });
 
     expect(Object.keys(feature.hooks?.["validation"] ?? {})).toEqual(["user:create"]);
   });
 
   test("two validation hooks on one target both run", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({
-        type: "validation",
-        target: "user:update",
-        handler: (data) => (data["a"] ? [{ field: "a", error: "bad_a" }] : null),
-      });
-      r.hook({
-        type: "validation",
-        target: "user:update",
-        handler: (data) => (data["b"] ? [{ field: "b", error: "bad_b" }] : null),
-      });
-    });
-    const registry = createRegistry([feature]);
-    expect(runValidation(registry, "test:write:user:update", { a: 1 })).toEqual([
-      { field: "a", error: "bad_a" },
+    const registry = createRegistry([
+      validating("test", "user:update", rejecting("a"), rejecting("b")),
     ]);
-    expect(runValidation(registry, "test:write:user:update", { b: 1 })).toEqual([
-      { field: "b", error: "bad_b" },
-    ]);
-    expect(runValidation(registry, "test:write:user:update", {})).toBeNull();
+    const run = (data: Record<string, unknown>) =>
+      runValidation(registry, "test:write:user:update", data);
+    expect(run({ a: 1 })).toEqual([{ field: "a", error: "bad_a" }]);
+    expect(run({ b: 1 })).toEqual([{ field: "b", error: "bad_b" }]);
+    expect(run({})).toBeNull();
   });
 
   test("runValidation returns null when valid", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type: "validation", target: "user:create", handler: () => null });
-    });
-
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([validating("test", "user:create", () => null)]);
     const result = runValidation(registry, "test:write:user:create", { email: "a@b.de" });
     expect(result).toBeNull();
   });
 
   test("runValidation returns errors when invalid", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({
-        type: "validation",
-        target: "user:create",
-        handler: (data) => {
-          if (!data["email"]) return [{ field: "email", error: "required" }];
-          return null;
-        },
-      });
-    });
-
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([validating("test", "user:create", required("email"))]);
     const result = runValidation(registry, "test:write:user:create", {});
     expect(result).toEqual([{ field: "email", error: "required" }]);
   });
 
   test("runValidation scoped to feature", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.hook({
-        type: "validation",
-        target: "task:create",
-        handler: (data) => {
-          if (!data["name"]) return [{ field: "name", error: "required" }];
-          return null;
-        },
-      });
-    });
-    const f2 = defineFeature("b", (r) => {
-      r.hook({
-        type: "validation",
-        target: "task:create",
-        handler: (data) => {
-          if (!data["age"]) return [{ field: "age", error: "required" }];
-          return null;
-        },
-      });
-    });
-
-    const registry = createRegistry([f1, f2]);
+    const registry = createRegistry([
+      validating("a", "task:create", required("name")),
+      validating("b", "task:create", required("age")),
+    ]);
     const resultA = runValidation(registry, "a:write:task:create", {});
     expect(resultA).toEqual([{ field: "name", error: "required" }]);
 
@@ -103,8 +65,7 @@ describe("validation hooks", () => {
   });
 
   test("runValidation returns null for unknown hook", () => {
-    const feature = defineFeature("test", () => {});
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([defineFeature("test", () => {})]);
     expect(runValidation(registry, "test:write:nonexistent", {})).toBeNull();
   });
 });
