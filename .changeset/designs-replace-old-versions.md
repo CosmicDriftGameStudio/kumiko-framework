@@ -11,7 +11,7 @@ Six screen settings and one deprecated flag are gone: where a new design was mea
 feature: renderer
 type: breaking
 title: Every list in the web has the reset button for search, sort, page size, facets and date range
-detail: The button appears while something differs from the screen defaults. The facet-only reset button next to the filters is gone. The phone list is unchanged; its reset still resets the filters only.
+detail: The button appears while something differs from the screen defaults, the trash view included. The facet-only reset button next to the filters is gone. The phone list is unchanged; its reset still resets the filters only.
 affects: table.resetAll, listDefaults, DataTable, onFilterReset
 migration: `table.resetAll`: remove the option (screens and `listDefaults`). A custom `DataTable` or `RenderList` that passed only `onFilterReset` gets no reset button on the web; pass `resetAll`.
 -->
@@ -37,7 +37,7 @@ migration: `live` on a projectionDetail screen: remove the option. `table.keyboa
 feature: renderer
 type: breaking
 title: Record headers always show metrics as tiles
-detail: Screens that used the plain band now show KPI tiles. The flat header of a detail opened in a drawer keeps the band, also for screens that used tiles; it draws no tile icon or tone.
+detail: Screens that used the plain band now show KPI tiles. The flat header of a detail opened in a drawer keeps the band, also for screens that used tiles; the value keeps its tone colour, the tile icon is not drawn.
 affects: metricsStyle, metric test ids
 migration: `metricsStyle`: remove the option. Tests that read `…-metric-<field>-label` or `-value` in a record header read the tile `…-metric-<field>` instead.
 -->
