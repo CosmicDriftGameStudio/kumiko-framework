@@ -111,50 +111,82 @@ function stubDispatcher(state: StubState): Dispatcher {
   });
 }
 
-function buildSchema(): FeatureSchema {
-  const entity: EntityDefinition = {
-    name: "entity",
-    fields: {
-      status: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        maxLength: 50,
-        required: false,
-        searchable: false,
-        sortable: false,
-      },
+const entity: EntityDefinition = {
+  name: "entity",
+  fields: {
+    status: {
+      type: "text",
+      allowPlaintext: "test fixture value, not personal data",
+      maxLength: 50,
+      required: false,
+      searchable: false,
+      sortable: false,
     },
-  };
-  const listScreen: EntityListScreenDefinition = {
-    id: "unit-list",
-    type: "entityList",
-    entity: "unit",
-    columns: ["status"],
-    rowActions: [
-      {
-        id: "archive",
-        label: "Archive",
-        handler: "units:write:unit:archive",
-      },
-    ],
-  };
-  return {
-    featureName: "units",
-    entities: { unit: entity },
-    screens: [listScreen],
-  } as FeatureSchema;
-}
+  },
+};
 
-function renderListScreen(state: StubState): void {
+const listScreen: EntityListScreenDefinition = {
+  id: "unit-list",
+  type: "entityList",
+  entity: "unit",
+  columns: ["status"],
+};
+
+const projectionListScreen: ProjectionListScreenDefinition = {
+  id: "unit-projection-list",
+  type: "projectionList",
+  query: "units:query:unit:list",
+  columns: [{ field: "status", label: "Status" }],
+  rowActions: [
+    { kind: "writeHandler", id: "archive", label: "Archive", handler: "units:write:unit:archive" },
+  ],
+};
+
+const rowActionSchema = {
+  featureName: "units",
+  entities: { unit: entity },
+  screens: [
+    {
+      ...listScreen,
+      rowActions: [{ id: "archive", label: "Archive", handler: "units:write:unit:archive" }],
+    },
+  ],
+} as FeatureSchema;
+
+const toolbarSchema = {
+  featureName: "units",
+  entities: { unit: entity },
+  screens: [
+    {
+      ...listScreen,
+      toolbarActions: [
+        { kind: "writeHandler", id: "sync", label: "Sync", handler: "units:write:unit:sync" },
+      ],
+    },
+  ],
+} as FeatureSchema;
+
+const projectionSchema = {
+  featureName: "units",
+  entities: {},
+  screens: [projectionListScreen],
+} as FeatureSchema;
+
+function renderScreen(
+  state: StubState,
+  schema: FeatureSchema,
+  screenId: string,
+  primitives: CorePrimitives,
+): void {
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE" })}
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={stubDispatcher(state)}>
-        <NavProvider value={createStubNav({ route: { screenId: "units:unit-list" } })}>
-          <PrimitivesProvider value={capturingPrimitives(state)}>
-            <KumikoScreen schema={buildSchema()} qn="units:screen:unit-list" />
+        <NavProvider value={createStubNav({ route: { screenId: `units:${screenId}` } })}>
+          <PrimitivesProvider value={primitives}>
+            <KumikoScreen schema={schema} qn={`units:screen:${screenId}`} />
           </PrimitivesProvider>
         </NavProvider>
       </DispatcherProvider>
@@ -162,54 +194,62 @@ function renderListScreen(state: StubState): void {
   );
 }
 
-function requireArchiveAction(state: StubState): DataTableRowAction {
-  const action = state.capturedRowActions?.find((a) => a.id === "archive");
-  if (!action) throw new Error("expected the 'archive' row action to be captured");
-  return action;
+async function openRowActionList(
+  state: StubState,
+  schema: FeatureSchema,
+  screenId: string,
+): Promise<{ countAfterMount: number; archive: () => Promise<unknown> }> {
+  renderScreen(state, schema, screenId, capturingPrimitives(state));
+  await waitFor(() => {
+    expect(state.capturedRowActions).toBeDefined();
+  });
+  const countAfterMount = state.queryCallCount;
+  expect(countAfterMount).toBeGreaterThan(0);
+
+  const archive = async (): Promise<unknown> => {
+    const action = state.capturedRowActions?.find((a) => a.id === "archive");
+    if (!action) throw new Error("expected the 'archive' row action to be captured");
+    return action.onTrigger({ id: "unit-1", values: { id: "unit-1" } });
+  };
+  return { countAfterMount, archive };
 }
 
-describe("entityList row-action writeHandler refetches the rows query", () => {
-  test("a successful row-action write triggers exactly one refetch", async () => {
-    const state = createStubState(true);
-
-    renderListScreen(state);
-
-    await waitFor(() => {
-      expect(state.capturedRowActions).toBeDefined();
-    });
-
-    const countAfterMount = state.queryCallCount;
-    expect(countAfterMount).toBeGreaterThan(0);
-
-    await act(async () => {
-      await requireArchiveAction(state).onTrigger({ id: "unit-1", values: { id: "unit-1" } });
-    });
-
-    await waitFor(() => {
-      expect(state.queryCallCount).toBe(countAfterMount + 1);
-    });
-
-    // No double-fetch, no refetch loop.
-    await flushPendingWork();
+async function expectExactlyOneRefetch(state: StubState, countAfterMount: number): Promise<void> {
+  await waitFor(() => {
     expect(state.queryCallCount).toBe(countAfterMount + 1);
   });
+  // No double-fetch, no refetch loop.
+  await flushPendingWork();
+  expect(state.queryCallCount).toBe(countAfterMount + 1);
+}
 
-  test("a failed row-action write does not refetch the rows query", async () => {
-    const state = createStubState(false);
-
-    renderListScreen(state);
-
-    await waitFor(() => {
-      expect(state.capturedRowActions).toBeDefined();
-    });
-
-    const countAfterMount = state.queryCallCount;
-    expect(countAfterMount).toBeGreaterThan(0);
+// projectionList runs its own writeHandler-refetch path (ProjectionListBody,
+// separate from EntityListBody).
+describe("row-action writeHandler refetches the rows query", () => {
+  test.each<[string, FeatureSchema, string]>([
+    ["entityList", rowActionSchema, "unit-list"],
+    ["projectionList", projectionSchema, "unit-projection-list"],
+  ])("%s: a successful write triggers exactly one refetch", async (_name, schema, screenId) => {
+    const state = createStubState(true);
+    const { countAfterMount, archive } = await openRowActionList(state, schema, screenId);
 
     await act(async () => {
-      await expect(
-        requireArchiveAction(state).onTrigger({ id: "unit-1", values: { id: "unit-1" } }),
-      ).rejects.toThrow();
+      await archive();
+    });
+
+    await expectExactlyOneRefetch(state, countAfterMount);
+  });
+
+  test("entityList: a failed write does not refetch the rows query", async () => {
+    const state = createStubState(false);
+    const { countAfterMount, archive } = await openRowActionList(
+      state,
+      rowActionSchema,
+      "unit-list",
+    );
+
+    await act(async () => {
+      await expect(archive()).rejects.toThrow();
     });
 
     await flushPendingWork();
@@ -217,11 +257,9 @@ describe("entityList row-action writeHandler refetches the rows query", () => {
   });
 });
 
-// toolbarActions render through RenderList's `toolbarEnd` slot via the real
-// ToolbarActionView primitive, not through the DataTable's `rowActions` prop
-// (that's what captureDataTable above captures) — a stub that ignores
-// `toolbarEnd` never mounts the button, so this needs its own DataTable stub
-// that renders that slot, plus a real Button primitive to click through.
+// toolbarActions render through RenderList's `toolbarEnd` slot, not through the
+// DataTable's `rowActions` prop, so this needs a DataTable stub that renders the
+// slot plus a real Button to click through.
 const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) => (
   <button type="button" data-testid={testId} onClick={() => void onClick?.()}>
     {children}
@@ -236,63 +274,10 @@ const toolbarTestPrimitives = createStubPrimitives({
   DataTable: renderToolbarEnd,
 });
 
-function buildToolbarSchema(): FeatureSchema {
-  const entity: EntityDefinition = {
-    name: "entity",
-    fields: {
-      status: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        maxLength: 50,
-        required: false,
-        searchable: false,
-        sortable: false,
-      },
-    },
-  };
-  const listScreen: EntityListScreenDefinition = {
-    id: "unit-list",
-    type: "entityList",
-    entity: "unit",
-    columns: ["status"],
-    toolbarActions: [
-      {
-        kind: "writeHandler",
-        id: "sync",
-        label: "Sync",
-        handler: "units:write:unit:sync",
-      },
-    ],
-  };
-  return {
-    featureName: "units",
-    entities: { unit: entity },
-    screens: [listScreen],
-  } as FeatureSchema;
-}
-
-function renderToolbarListScreen(state: StubState): void {
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "de-DE" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={stubDispatcher(state)}>
-        <NavProvider value={createStubNav({ route: { screenId: "units:unit-list" } })}>
-          <PrimitivesProvider value={toolbarTestPrimitives}>
-            <KumikoScreen schema={buildToolbarSchema()} qn="units:screen:unit-list" />
-          </PrimitivesProvider>
-        </NavProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-}
-
 describe("entityList toolbarAction writeHandler refetches the rows query", () => {
   test("a successful toolbarAction write triggers exactly one refetch", async () => {
     const state = createStubState(true);
-
-    renderToolbarListScreen(state);
+    renderScreen(state, toolbarSchema, "unit-list", toolbarTestPrimitives);
 
     const button = await waitFor(() => screen.getByTestId("render-list-toolbar-action-sync"));
     const countAfterMount = state.queryCallCount;
@@ -300,82 +285,6 @@ describe("entityList toolbarAction writeHandler refetches the rows query", () =>
 
     fireEvent.click(button);
 
-    await waitFor(() => {
-      expect(state.queryCallCount).toBe(countAfterMount + 1);
-    });
-
-    await flushPendingWork();
-    expect(state.queryCallCount).toBe(countAfterMount + 1);
-  });
-});
-
-// projectionList runs its own writeHandler-refetch path (ProjectionListBody,
-// separate from EntityListBody above) — the copy-paste edit that added the
-// refetch call there is untested without this.
-function buildProjectionListSchema(): FeatureSchema {
-  const listScreen: ProjectionListScreenDefinition = {
-    id: "unit-projection-list",
-    type: "projectionList",
-    query: "units:query:unit:list",
-    columns: [{ field: "status", label: "Status" }],
-    rowActions: [
-      {
-        kind: "writeHandler",
-        id: "archive",
-        label: "Archive",
-        handler: "units:write:unit:archive",
-      },
-    ],
-  };
-  return {
-    featureName: "units",
-    entities: {},
-    screens: [listScreen],
-  } as FeatureSchema;
-}
-
-function renderProjectionListScreen(state: StubState): void {
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "de-DE" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={stubDispatcher(state)}>
-        <NavProvider value={createStubNav({ route: { screenId: "units:unit-projection-list" } })}>
-          <PrimitivesProvider value={capturingPrimitives(state)}>
-            <KumikoScreen
-              schema={buildProjectionListSchema()}
-              qn="units:screen:unit-projection-list"
-            />
-          </PrimitivesProvider>
-        </NavProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-}
-
-describe("projectionList row-action writeHandler refetches the rows query", () => {
-  test("a successful row-action write triggers exactly one refetch", async () => {
-    const state = createStubState(true);
-
-    renderProjectionListScreen(state);
-
-    await waitFor(() => {
-      expect(state.capturedRowActions).toBeDefined();
-    });
-
-    const countAfterMount = state.queryCallCount;
-    expect(countAfterMount).toBeGreaterThan(0);
-
-    await act(async () => {
-      await requireArchiveAction(state).onTrigger({ id: "unit-1", values: { id: "unit-1" } });
-    });
-
-    await waitFor(() => {
-      expect(state.queryCallCount).toBe(countAfterMount + 1);
-    });
-
-    await flushPendingWork();
-    expect(state.queryCallCount).toBe(countAfterMount + 1);
+    await expectExactlyOneRefetch(state, countAfterMount);
   });
 });

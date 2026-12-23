@@ -86,18 +86,10 @@ function editScreen(entity: string, roles?: readonly string[]): EntityEditScreen
   };
 }
 
-function requireAction(id: string): DataTableRowAction {
-  const action = captured.rowActions?.find((a) => a.id === id);
-  if (!action) throw new Error(`expected the '${id}' row action to be captured`);
-  return action;
-}
-
-function renderScreen(
-  schema: FeatureSchema,
-  qn: string,
-  navigateSpy: (target: NavTarget) => void,
-  userRoles: readonly string[],
-): void {
+function renderScreen(schema: FeatureSchema, screenId: string, userRoles: readonly string[]) {
+  captured = { rowActions: undefined, rowCount: 0 };
+  const navigateCalls: NavTarget[] = [];
+  const nav = createStubNav({ navigate: (target) => navigateCalls.push(target) });
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en" })}
@@ -106,9 +98,9 @@ function renderScreen(
       <DispatcherProvider dispatcher={stubDispatcher([{ id: "row-1", name: "Alice" }])}>
         <AppFeaturesProvider features={[schema]}>
           <UserRolesProvider roles={userRoles}>
-            <NavProvider value={createStubNav({ navigate: navigateSpy })}>
+            <NavProvider value={nav}>
               <PrimitivesProvider value={testPrimitives}>
-                <KumikoScreen schema={schema} qn={qn} />
+                <KumikoScreen schema={schema} qn={`app:screen:${screenId}`} />
               </PrimitivesProvider>
             </NavProvider>
           </UserRolesProvider>
@@ -116,6 +108,7 @@ function renderScreen(
       </DispatcherProvider>
     </LocaleProvider>,
   );
+  return navigateCalls;
 }
 
 const entity: EntityDefinition = {
@@ -132,183 +125,101 @@ const entity: EntityDefinition = {
   },
 };
 
-describe("entityList default edit row action", () => {
-  function schemaWith(
-    rowActions?: EntityListScreenDefinition["rowActions"],
-    includeEdit = true,
-  ): FeatureSchema {
-    const listScreen: EntityListScreenDefinition = {
-      id: "rent-list",
-      type: "entityList",
-      entity: "rent",
-      columns: ["name"],
-      ...(rowActions !== undefined && { rowActions }),
-    };
-    return {
-      featureName: "app",
-      entities: { rent: entity },
-      screens: includeEdit ? [listScreen, editScreen("rent")] : [listScreen],
-    };
-  }
+const rentList: EntityListScreenDefinition = {
+  id: "rent-list",
+  type: "entityList",
+  entity: "rent",
+  columns: ["name"],
+};
 
-  test("adds a default edit action at the first position when an entityEdit screen exists", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    const navigateCalls: NavTarget[] = [];
-    renderScreen(schemaWith(undefined), "app:screen:rent-list", (t) => navigateCalls.push(t), []);
+const projectionWithoutDetail: ProjectionListScreenDefinition = {
+  id: "rent-projection-list",
+  type: "projectionList",
+  query: "app:query:rent:list",
+  columns: [{ field: "name", label: "Name" }],
+};
+
+const projectionList: ProjectionListScreenDefinition = {
+  ...projectionWithoutDetail,
+  detailFor: "rent",
+};
+
+const declaredEdit = {
+  kind: "navigate",
+  id: "edit",
+  label: "custom-edit",
+  screen: "rent-edit",
+} as const;
+
+function listSchema(...screens: FeatureSchema["screens"]): FeatureSchema {
+  return { featureName: "app", entities: { rent: entity }, screens };
+}
+
+function projectionSchema(...screens: FeatureSchema["screens"]): FeatureSchema {
+  return { featureName: "app", entities: {}, screens };
+}
+
+describe("default edit row action", () => {
+  test.each<[string, FeatureSchema, string]>([
+    ["entityList", listSchema(rentList, editScreen("rent")), "rent-list"],
+    [
+      "projectionList with detailFor",
+      projectionSchema(projectionList, editScreen("rent")),
+      "rent-projection-list",
+    ],
+  ])("%s: an entityEdit screen adds it at the first position", async (_name, schema, screenId) => {
+    const navigateCalls = renderScreen(schema, screenId, []);
     await waitFor(() => expect(captured.rowCount).toBe(1));
 
-    expect(captured.rowActions?.[0]?.id).toBe("edit");
-    expect(captured.rowActions?.[0]?.label).toBe("Edit");
+    const action = captured.rowActions?.[0];
+    expect(action?.id).toBe("edit");
+    expect(action?.label).toBe("Edit");
 
-    await requireAction("edit").onTrigger({
-      id: "row-1",
-      values: { id: "row-1", name: "Alice" },
-    });
+    await action?.onTrigger({ id: "row-1", values: { id: "row-1", name: "Alice" } });
     expect(navigateCalls).toEqual([{ screenId: "rent-edit", entityId: "row-1" }]);
   });
 
-  test("a declared rowAction with id 'edit' wins — no doubling", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    renderScreen(
-      schemaWith([{ kind: "navigate", id: "edit", label: "custom-edit", screen: "rent-edit" }]),
-      "app:screen:rent-list",
-      () => {},
-      [],
-    );
+  test.each<[string, FeatureSchema, string]>([
+    [
+      "entityList",
+      listSchema({ ...rentList, rowActions: [declaredEdit] }, editScreen("rent")),
+      "rent-list",
+    ],
+    [
+      "projectionList",
+      projectionSchema({ ...projectionList, rowActions: [declaredEdit] }, editScreen("rent")),
+      "rent-projection-list",
+    ],
+  ])("%s: a declared rowAction with id 'edit' wins, no doubling", async (_name, schema, id) => {
+    renderScreen(schema, id, []);
     await waitFor(() => expect(captured.rowCount).toBe(1));
 
     const editActions = captured.rowActions?.filter((a) => a.id === "edit") ?? [];
     expect(editActions).toHaveLength(1);
-    // "custom-edit" has no translation registered, so translate() returns
-    // the raw key — proving this is the declared action, not the default
-    // (whose label is the translated "kumiko.actions.edit" → "Edit").
+    // "custom-edit" has no translation, so translate() returns the raw key, which
+    // proves this is the declared action and not the default (label "Edit").
     expect(editActions[0]?.label).toBe("custom-edit");
   });
 
-  test("no entityEdit screen for the entity → no default edit action", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    renderScreen(schemaWith(undefined, false), "app:screen:rent-list", () => {}, []);
-    await waitFor(() => expect(captured.rowCount).toBe(1));
-
-    expect(captured.rowActions?.some((a) => a.id === "edit") ?? false).toBe(false);
-  });
-
-  test("access denied to the entityEdit screen → no default edit action", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    const listScreen: EntityListScreenDefinition = {
-      id: "rent-list",
-      type: "entityList",
-      entity: "rent",
-      columns: ["name"],
-    };
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: { rent: entity },
-      screens: [listScreen, editScreen("rent", ["admin"])],
-    };
-    renderScreen(schema, "app:screen:rent-list", () => {}, []);
-    await waitFor(() => expect(captured.rowCount).toBe(1));
-
-    expect(captured.rowActions?.some((a) => a.id === "edit") ?? false).toBe(false);
-  });
-});
-
-describe("projectionList default edit row action", () => {
-  function schemaWith(
-    rowActions?: ProjectionListScreenDefinition["rowActions"],
-    includeEdit = true,
-  ): FeatureSchema {
-    const listScreen: ProjectionListScreenDefinition = {
-      id: "rent-projection-list",
-      type: "projectionList",
-      query: "app:query:rent:list",
-      detailFor: "rent",
-      columns: [{ field: "name", label: "Name" }],
-      ...(rowActions !== undefined && { rowActions }),
-    };
-    return {
-      featureName: "app",
-      entities: {},
-      screens: includeEdit ? [listScreen, editScreen("rent")] : [listScreen],
-    };
-  }
-
-  test("adds a default edit action at the first position when detailFor resolves an entityEdit screen", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    const navigateCalls: NavTarget[] = [];
-    renderScreen(
-      schemaWith(undefined),
-      "app:screen:rent-projection-list",
-      (t) => navigateCalls.push(t),
-      [],
-    );
-    await waitFor(() => expect(captured.rowCount).toBe(1));
-
-    expect(captured.rowActions?.[0]?.id).toBe("edit");
-    expect(captured.rowActions?.[0]?.label).toBe("Edit");
-
-    await requireAction("edit").onTrigger({
-      id: "row-1",
-      values: { id: "row-1", name: "Alice" },
-    });
-    expect(navigateCalls).toEqual([{ screenId: "rent-edit", entityId: "row-1" }]);
-  });
-
-  test("a declared rowAction with id 'edit' wins — no doubling", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    renderScreen(
-      schemaWith([{ kind: "navigate", id: "edit", label: "custom-edit", screen: "rent-edit" }]),
-      "app:screen:rent-projection-list",
-      () => {},
-      [],
-    );
-    await waitFor(() => expect(captured.rowCount).toBe(1));
-
-    const editActions = captured.rowActions?.filter((a) => a.id === "edit") ?? [];
-    expect(editActions).toHaveLength(1);
-    expect(editActions[0]?.label).toBe("custom-edit");
-  });
-
-  test("no detailFor → no default edit action", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    const listScreen: ProjectionListScreenDefinition = {
-      id: "rent-projection-list",
-      type: "projectionList",
-      query: "app:query:rent:list",
-      columns: [{ field: "name", label: "Name" }],
-    };
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [listScreen, editScreen("rent")],
-    };
-    renderScreen(schema, "app:screen:rent-projection-list", () => {}, []);
-    await waitFor(() => expect(captured.rowCount).toBe(1));
-
-    expect(captured.rowActions?.some((a) => a.id === "edit") ?? false).toBe(false);
-  });
-
-  test("access denied to the entityEdit screen → no default edit action", async () => {
-    captured = { rowActions: undefined, rowCount: 0 };
-    renderScreen(
-      {
-        featureName: "app",
-        entities: {},
-        screens: [
-          {
-            id: "rent-projection-list",
-            type: "projectionList",
-            query: "app:query:rent:list",
-            detailFor: "rent",
-            columns: [{ field: "name", label: "Name" }],
-          },
-          editScreen("rent", ["admin"]),
-        ],
-      },
-      "app:screen:rent-projection-list",
-      () => {},
-      [],
-    );
+  test.each<[string, FeatureSchema, string]>([
+    ["entityList without an entityEdit screen", listSchema(rentList), "rent-list"],
+    [
+      "entityList with access denied to the entityEdit screen",
+      listSchema(rentList, editScreen("rent", ["admin"])),
+      "rent-list",
+    ],
+    [
+      "projectionList without detailFor",
+      projectionSchema(projectionWithoutDetail, editScreen("rent")),
+      "rent-projection-list",
+    ],
+    [
+      "projectionList with access denied to the entityEdit screen",
+      projectionSchema(projectionList, editScreen("rent", ["admin"])),
+      "rent-projection-list",
+    ],
+  ])("%s → no default edit action", async (_name, schema, screenId) => {
+    renderScreen(schema, screenId, []);
     await waitFor(() => expect(captured.rowCount).toBe(1));
 
     expect(captured.rowActions?.some((a) => a.id === "edit") ?? false).toBe(false);

@@ -11,78 +11,134 @@ import {
   REQUIRED_FIELD_I18N_KEY,
 } from "../form-schema.ts";
 
+type Fields = EntityDefinition["fields"];
+type Values = Record<string, unknown>;
+
 function screenWith(fields: readonly EditFieldSpec[]): EntityEditScreenDefinition {
-  return {
-    id: "s",
-    type: "entityEdit",
-    entity: "e",
-    layout: { sections: [{ fields }] },
-  };
+  return { id: "s", type: "entityEdit", entity: "e", layout: { sections: [{ fields }] } };
 }
 
-function entityWith(fields: EntityDefinition["fields"]): EntityDefinition {
+function entityWith(fields: Fields): EntityDefinition {
   return { fields } as EntityDefinition;
 }
 
-describe("buildFormSchema", () => {
-  describe("required field missing → issue on that field", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-    });
-    const screen = screenWith(["name"]);
+const text = (required: boolean) =>
+  ({ type: "text", allowPlaintext: "test fixture value, not personal data", required }) as const;
 
-    for (const [label, value] of [
-      ['""', ""],
-      ["null", null],
-      ["undefined", undefined],
-      ["[]", [] as unknown[]],
-    ] as const) {
-      test(label, () => {
-        const result = buildFormSchema(entity, screen, "create").safeParse({ name: value });
-        expect(result.success).toBe(false);
-        if (result.success) return;
-        expect(result.error.issues).toHaveLength(1);
-        expect(result.error.issues[0]?.path).toEqual(["name"]);
-      });
-    }
+const issuePaths = (result: ReturnType<ReturnType<typeof buildFormSchema>["safeParse"]>) =>
+  result.success ? [] : result.error.issues.map((issue) => issue.path);
+
+describe("buildFormSchema", () => {
+  const requiredName = { name: text(true) };
+  const tags: Fields = { tags: { type: "multiSelect", required: true, options: ["a", "b"] } };
+  const price: Fields = { price: { type: "money", required: true } };
+  const optionalX = { x: text(false) };
+
+  test.each<[string, Fields, EditFieldSpec, Values]>([
+    ['required text ""', requiredName, "name", { name: "" }],
+    ["required text null", requiredName, "name", { name: null }],
+    ["required text undefined", requiredName, "name", { name: undefined }],
+    ["required text []", requiredName, "name", { name: [] }],
+    ["required multiSelect, empty array", tags, "tags", { tags: [] }],
+    ["required money undefined (has a widget)", price, "price", { price: undefined }],
+    [
+      "spec required:true on an entity-optional field, empty",
+      optionalX,
+      { field: "x", required: true },
+      { x: "" },
+    ],
+  ])("%s → one issue on that field", (_name, fields, spec, values) => {
+    const schema = buildFormSchema(entityWith(fields), screenWith([spec]), "create");
+    const field = typeof spec === "string" ? spec : spec.field;
+    expect(issuePaths(schema.safeParse(values))).toEqual([[field]]);
+  });
+
+  const amount: Fields = { name: { type: "number", required: true } };
+  const gallery: Fields = { gallery: { type: "images" } };
+  const requiredGallery: EditFieldSpec[] = [{ field: "gallery", required: true }];
+
+  test.each<[string, Fields, EditFieldSpec[], Values]>([
+    ["required number 0", amount, ["name"], { name: 0 }],
+    ["required number false", amount, ["name"], { name: false }],
+    ['required number "Ada"', amount, ["name"], { name: "Ada" }],
+    ["optional field left empty", { name: text(false) }, ["name"], { name: "" }],
+    [
+      "required field not rendered by the layout",
+      { name: text(true), hidden: text(true) },
+      ["name"],
+      { name: "Ada", hidden: "" },
+    ],
+    ["required multiSelect, non-empty array", tags, ["tags"], { tags: ["a"] }],
+    ["jsonb (no editable widget)", { data: { type: "jsonb" } }, ["data"], { data: undefined }],
+    [
+      "required embedded (no editable widget)",
+      { lines: { type: "embedded", required: true, schema: {} } },
+      ["lines"],
+      { lines: undefined },
+    ],
+    [
+      "required images with one file id",
+      gallery,
+      requiredGallery,
+      { gallery: ["11111111-1111-1111-1111-111111111111"] },
+    ],
+    ["required money as bare number (create form)", price, ["price"], { price: 1000 }],
+    [
+      "required money as {amount,currency} (update form)",
+      price,
+      ["price"],
+      { price: { amount: 10, currency: "EUR" } },
+    ],
+    [
+      "spec required:false on an entity-required field, empty",
+      { x: text(true) },
+      [{ field: "x", required: false }],
+      { x: "" },
+    ],
+    [
+      "readOnly entity-required field, empty (unresolvable by the user)",
+      { x: text(true) },
+      [{ field: "x", readOnly: true }],
+      { x: "" },
+    ],
+  ])("%s → no issue", (_name, fields, specs, values) => {
+    const schema = buildFormSchema(entityWith(fields), screenWith(specs), "create");
+    expect(schema.safeParse(values).success).toBe(true);
+  });
+
+  test("required embedded list field → issue when missing (has EmbeddedListField widget)", () => {
+    const entity = entityWith({
+      lines: { type: "embedded", multiple: true, required: true, schema: {} },
+    });
+    const schema = buildFormSchema(entity, screenWith(["lines"]), "create");
+    expect(schema.safeParse({ lines: undefined }).success).toBe(false);
+  });
+
+  test.each([
+    ["files", "attachments"],
+    ["images", "gallery"],
+  ] as const)("required %s field → issue when missing or an empty array", (type, name) => {
+    const screen = screenWith([{ field: name, required: true }]);
+    const schema = buildFormSchema(entityWith({ [name]: { type } }), screen, "create");
+    expect(schema.safeParse({ [name]: undefined }).success).toBe(false);
+    expect(schema.safeParse({ [name]: [] }).success).toBe(false);
   });
 
   test("required field inside a groups-only section → presence issue", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-    });
     const screen: EntityEditScreenDefinition = {
-      id: "s",
-      type: "entityEdit",
-      entity: "e",
+      ...screenWith([]),
       layout: { sections: [{ groups: [{ title: "g", fields: ["name"] }] }] },
     };
-
-    const result = buildFormSchema(entity, screen, "create").safeParse({ name: "" });
+    const result = buildFormSchema(entityWith(requiredName), screen, "create").safeParse({
+      name: "",
+    });
     expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.issues[0]?.path).toEqual(["name"]);
+    expect(issuePaths(result)[0]).toEqual(["name"]);
   });
 
   test("required field missing → issue carries the required-field i18nKey override", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-    });
-    const screen = screenWith(["name"]);
-
-    const result = buildFormSchema(entity, screen, "create").safeParse({ name: "" });
+    const schema = buildFormSchema(entityWith(requiredName), screenWith(["name"]), "create");
+    const result = schema.safeParse({ name: "" });
     expect(result.success).toBe(false);
     if (result.success) return;
     const issue = result.error.issues[0];
@@ -90,281 +146,45 @@ describe("buildFormSchema", () => {
     expect(issue.params).toMatchObject({ i18nKey: REQUIRED_FIELD_I18N_KEY });
   });
 
-  // The seam the bug actually lived in — a schema built here only round-trips
-  // through createFormController's validate(), which is what feeds
-  // FormSnapshot.errors that render-edit.tsx passes to RenderField. A unit
-  // test on buildFormSchema() alone can't catch a break in that hand-off
-  // (e.g. zodErrorToFieldIssues not honoring the override).
+  // The seam the bug lived in: only createFormController's validate() feeds FormSnapshot.errors
+  // to RenderField, so buildFormSchema() alone can't catch a break in that hand-off.
   test("end-to-end via createFormController: required field left empty → snapshot error carries kumiko.validation.required", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-    });
-    const screen = screenWith(["name"]);
-
     const form = createFormController({
       initial: { name: "" },
-      schema: buildFormSchema(entity, screen, "create"),
+      schema: buildFormSchema(entityWith(requiredName), screenWith(["name"]), "create"),
     });
 
     expect(form.validate()).toBe(false);
-    const fieldErrors = form.getSnapshot().errors["name"];
-    expect(fieldErrors?.[0]?.i18nKey).toBe(REQUIRED_FIELD_I18N_KEY);
+    expect(form.getSnapshot().errors["name"]?.[0]?.i18nKey).toBe(REQUIRED_FIELD_I18N_KEY);
   });
 
-  describe("required field present → no issue", () => {
-    const entity = entityWith({ name: { type: "number", required: true } });
-    const screen = screenWith(["name"]);
-
-    for (const [label, value] of [
-      ["0", 0],
-      ["false", false],
-      ['"Ada"', "Ada"],
-    ] as const) {
-      test(label, () => {
-        const result = buildFormSchema(entity, screen, "create").safeParse({ name: value });
-        expect(result.success).toBe(true);
-      });
-    }
-  });
-
-  test("optional field left empty → no issue", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: false,
-      },
-    });
-    const screen = screenWith(["name"]);
-    expect(buildFormSchema(entity, screen, "create").safeParse({ name: "" }).success).toBe(true);
-  });
-
-  test("required field not rendered by the layout → no issue", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-      hidden: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-    });
-    const screen = screenWith(["name"]);
-    const result = buildFormSchema(entity, screen, "create").safeParse({ name: "Ada", hidden: "" });
-    expect(result.success).toBe(true);
-  });
-
-  test("required multiSelect, empty array → issue on that field", () => {
-    const entity = entityWith({
-      tags: { type: "multiSelect", required: true, options: ["a", "b"] },
-    });
-    const screen = screenWith(["tags"]);
-    const result = buildFormSchema(entity, screen, "create").safeParse({ tags: [] });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.issues).toHaveLength(1);
-    expect(result.error.issues[0]?.path).toEqual(["tags"]);
-  });
-
-  test("required multiSelect, non-empty array → no issue", () => {
-    const entity = entityWith({
-      tags: { type: "multiSelect", required: true, options: ["a", "b"] },
-    });
-    const screen = screenWith(["tags"]);
-    expect(buildFormSchema(entity, screen, "create").safeParse({ tags: ["a"] }).success).toBe(true);
-  });
-
-  test("jsonb field → no issue (no editable widget on the auto-wired path)", () => {
-    const entity = entityWith({ data: { type: "jsonb" } });
-    const screen = screenWith(["data"]);
-    expect(buildFormSchema(entity, screen, "create").safeParse({ data: undefined }).success).toBe(
-      true,
-    );
-  });
-
-  test("required embedded field → no issue (no editable widget on the auto-wired path)", () => {
-    const entity = entityWith({
-      lines: { type: "embedded", required: true, schema: {} },
-    });
-    const screen = screenWith(["lines"]);
-    expect(buildFormSchema(entity, screen, "create").safeParse({ lines: undefined }).success).toBe(
-      true,
-    );
-  });
-
-  test("required embedded list field → issue when missing (has EmbeddedListField widget)", () => {
-    const entity = entityWith({
-      lines: { type: "embedded", multiple: true, required: true, schema: {} },
-    });
-    const screen = screenWith(["lines"]);
-    const result = buildFormSchema(entity, screen, "create").safeParse({ lines: undefined });
-    expect(result.success).toBe(false);
-  });
-
-  test.each([
-    ["files", "attachments"],
-    ["images", "gallery"],
-  ] as const)("required %s field → issue when missing or an empty array", (type, name) => {
-    const entity = entityWith({ [name]: { type } });
-    const screen = screenWith([{ field: name, required: true }]);
+  test("conditional required, entity-optional field (screen spec)", () => {
+    const entity = entityWith({ kind: text(false), x: text(false) });
+    const screen = screenWith([
+      "kind",
+      { field: "x", required: { field: "kind", eq: "business" } },
+    ]);
     const schema = buildFormSchema(entity, screen, "create");
-    expect(schema.safeParse({ [name]: undefined }).success).toBe(false);
-    expect(schema.safeParse({ [name]: [] }).success).toBe(false);
-  });
 
-  test("required images field → no issue once at least one file id is present", () => {
-    const entity = entityWith({ gallery: { type: "images" } });
-    const screen = screenWith([{ field: "gallery", required: true }]);
-    expect(
-      buildFormSchema(entity, screen, "create").safeParse({
-        gallery: ["11111111-1111-1111-1111-111111111111"],
-      }).success,
-    ).toBe(true);
-  });
-
-  test("required money — bare number (create-form representation) → no issue", () => {
-    const entity = entityWith({ price: { type: "money", required: true } });
-    const screen = screenWith(["price"]);
-    expect(buildFormSchema(entity, screen, "create").safeParse({ price: 1000 }).success).toBe(true);
-  });
-
-  test("required money — {amount,currency} (update-form representation) → no issue", () => {
-    const entity = entityWith({ price: { type: "money", required: true } });
-    const screen = screenWith(["price"]);
-    const result = buildFormSchema(entity, screen, "create").safeParse({
-      price: { amount: 10, currency: "EUR" },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  test("required money — undefined → issue on that field (has a widget)", () => {
-    const entity = entityWith({ price: { type: "money", required: true } });
-    const screen = screenWith(["price"]);
-    const result = buildFormSchema(entity, screen, "create").safeParse({ price: undefined });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.issues).toHaveLength(1);
-    expect(result.error.issues[0]?.path).toEqual(["price"]);
-  });
-
-  describe("screen-spec required/readOnly override the entity default", () => {
-    test("spec required:false on an entity-required field, left empty → no issue", () => {
-      const entity = entityWith({
-        x: {
-          type: "text",
-          allowPlaintext: "test fixture value, not personal data",
-          required: true,
-        },
-      });
-      const screen = screenWith([{ field: "x", required: false }]);
-      expect(buildFormSchema(entity, screen, "create").safeParse({ x: "" }).success).toBe(true);
-    });
-
-    test("spec required:true on an entity-optional field, left empty → issue on that field", () => {
-      const entity = entityWith({
-        x: {
-          type: "text",
-          allowPlaintext: "test fixture value, not personal data",
-          required: false,
-        },
-      });
-      const screen = screenWith([{ field: "x", required: true }]);
-      const result = buildFormSchema(entity, screen, "create").safeParse({ x: "" });
-      expect(result.success).toBe(false);
-      if (result.success) return;
-      expect(result.error.issues).toHaveLength(1);
-      expect(result.error.issues[0]?.path).toEqual(["x"]);
-    });
-
-    test("readOnly field, entity-required and left empty → no issue (unresolvable by the user)", () => {
-      const entity = entityWith({
-        x: {
-          type: "text",
-          allowPlaintext: "test fixture value, not personal data",
-          required: true,
-        },
-      });
-      const screen = screenWith([{ field: "x", readOnly: true }]);
-      expect(buildFormSchema(entity, screen, "create").safeParse({ x: "" }).success).toBe(true);
-    });
-
-    test("conditional required, entity-optional field", () => {
-      const entity = entityWith({
-        kind: {
-          type: "text",
-          allowPlaintext: "test fixture value, not personal data",
-          required: false,
-        },
-        x: {
-          type: "text",
-          allowPlaintext: "test fixture value, not personal data",
-          required: false,
-        },
-      });
-      const screen = screenWith([
-        "kind",
-        { field: "x", required: { field: "kind", eq: "business" } },
-      ]);
-
-      const notTriggered = buildFormSchema(entity, screen, "create").safeParse({
-        kind: "private",
-        x: "",
-      });
-      expect(notTriggered.success).toBe(true);
-
-      const triggered = buildFormSchema(entity, screen, "create").safeParse({
-        kind: "business",
-        x: "",
-      });
-      expect(triggered.success).toBe(false);
-      if (triggered.success) return;
-      expect(triggered.error.issues).toHaveLength(1);
-      expect(triggered.error.issues[0]?.path).toEqual(["x"]);
-    });
+    expect(schema.safeParse({ kind: "private", x: "" }).success).toBe(true);
+    expect(issuePaths(schema.safeParse({ kind: "business", x: "" }))).toEqual([["x"]]);
   });
 
   describe("unchangedFrom (update, payloadMode changes)", () => {
-    const entity = entityWith({
-      legacy: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-      other: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: false,
-      },
-    });
+    const entity = entityWith({ legacy: text(true), other: text(false) });
     const screen = screenWith(["legacy", "other"]);
     const loaded = { legacy: "", other: "a" };
 
     test("legacy row: required field empty and untouched does not block saving another field", () => {
-      const result = buildFormSchema(entity, screen, "update", loaded).safeParse({
-        legacy: "",
-        other: "b",
-      });
-      expect(result.success).toBe(true);
+      const schema = buildFormSchema(entity, screen, "update", loaded);
+      expect(schema.safeParse({ legacy: "", other: "b" }).success).toBe(true);
     });
 
     test("required field that held a value and was cleared is still flagged", () => {
-      const result = buildFormSchema(entity, screen, "update", {
-        legacy: "x",
-        other: "a",
-      }).safeParse({
-        legacy: "",
-        other: "a",
-      });
+      const schema = buildFormSchema(entity, screen, "update", { legacy: "x", other: "a" });
+      const result = schema.safeParse({ legacy: "", other: "a" });
       expect(result.success).toBe(false);
-      if (result.success) return;
-      expect(result.error.issues[0]?.path).toEqual(["legacy"]);
+      expect(issuePaths(result)[0]).toEqual(["legacy"]);
     });
 
     test("without unchangedFrom (create) the empty required field is flagged", () => {
@@ -373,44 +193,19 @@ describe("buildFormSchema", () => {
   });
 
   describe("required field with an entity default", () => {
-    const screen = screenWith(["basis"]);
-    const selectEntity = entityWith({
-      basis: { type: "select", options: ["accrual", "cash"], required: true, default: "accrual" },
-    });
-    const textEntity = entityWith({
-      basis: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-        default: "accrual",
-      },
-    });
-    const selectWithoutDefault = entityWith({
-      basis: { type: "select", options: ["accrual", "cash"], required: true },
-    });
+    const basis = { type: "select", options: ["accrual", "cash"], required: true } as const;
+    const select: Fields = { basis: { ...basis, default: "accrual" } };
+    const textField: Fields = { basis: { ...text(true), default: "accrual" } };
+    const noDefault: Fields = { basis };
 
-    test("create: an empty select is not flagged, the server applies the default", () => {
-      expect(buildFormSchema(selectEntity, screen, "create").safeParse({ basis: "" }).success).toBe(
-        true,
-      );
-    });
-
-    test("update: an empty select is still flagged", () => {
-      expect(buildFormSchema(selectEntity, screen, "update").safeParse({ basis: "" }).success).toBe(
-        false,
-      );
-    });
-
-    test("create: a cleared text field stays flagged, the server rejects an empty string", () => {
-      expect(buildFormSchema(textEntity, screen, "create").safeParse({ basis: "" }).success).toBe(
-        false,
-      );
-    });
-
-    test("create: a required select without default stays flagged", () => {
-      expect(
-        buildFormSchema(selectWithoutDefault, screen, "create").safeParse({ basis: "" }).success,
-      ).toBe(false);
+    test.each<[string, Fields, "create" | "update", boolean]>([
+      ["create: empty select passes, the server applies the default", select, "create", true],
+      ["update: an empty select is still flagged", select, "update", false],
+      ["create: cleared text stays flagged, the server rejects ''", textField, "create", false],
+      ["create: a required select without default stays flagged", noDefault, "create", false],
+    ])("%s", (_name, fields, mode, success) => {
+      const schema = buildFormSchema(entityWith(fields), screenWith(["basis"]), mode);
+      expect(schema.safeParse({ basis: "" }).success).toBe(success);
     });
   });
 
@@ -425,12 +220,10 @@ describe("buildFormSchema", () => {
     });
     const screen = screenWith(["kind", "interval"]);
     const loaded = { kind: "heartbeat", interval: "3600" };
+    const switched = { kind: "http", interval: "3600" };
 
     test("changing the condition field flags the stored option although the option itself is unchanged", () => {
-      const result = buildFormSchema(entity, screen, "update", loaded).safeParse({
-        kind: "http",
-        interval: "3600",
-      });
+      const result = buildFormSchema(entity, screen, "update", loaded).safeParse(switched);
       expect(result.success).toBe(false);
       if (result.success) return;
       expect(result.error.issues[0]?.path).toEqual(["interval"]);
@@ -440,59 +233,36 @@ describe("buildFormSchema", () => {
     });
 
     test("an untouched row stays saveable", () => {
-      expect(buildFormSchema(entity, screen, "update", loaded).safeParse(loaded).success).toBe(
-        true,
-      );
+      const schema = buildFormSchema(entity, screen, "update", loaded);
+      expect(schema.safeParse(loaded).success).toBe(true);
     });
 
     test("a read-only select the user cannot change is reported on its condition field", () => {
-      const readOnlyScreen = screenWith(["kind", { field: "interval", readOnly: true }]);
-      const result = buildFormSchema(entity, readOnlyScreen, "update", loaded).safeParse({
-        kind: "http",
-        interval: "3600",
-      });
+      const readOnly = screenWith(["kind", { field: "interval", readOnly: true }]);
+      const result = buildFormSchema(entity, readOnly, "update", loaded).safeParse(switched);
       expect(result.success).toBe(false);
-      if (result.success) return;
-      expect(result.error.issues[0]?.path).toEqual(["kind"]);
+      expect(issuePaths(result)[0]).toEqual(["kind"]);
     });
 
     test("an unavailable option is flagged on create", () => {
-      expect(
-        buildFormSchema(entity, screen, "create").safeParse({ kind: "http", interval: "3600" })
-          .success,
-      ).toBe(false);
+      expect(buildFormSchema(entity, screen, "create").safeParse(switched).success).toBe(false);
     });
   });
 
   describe("writeExcludedFields skips the field for that verb only", () => {
-    const entity = entityWith({
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-      slug: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        required: true,
-      },
-    });
+    const entity = entityWith({ name: text(true), slug: text(true) });
     const screen: EntityEditScreenDefinition = {
       ...screenWith(["name", "slug"]),
       writeExcludedFields: { create: ["slug"], update: ["name"] },
     };
 
-    test("create ignores the create-excluded required field but still checks the rest", () => {
-      expect(buildFormSchema(entity, screen, "create").safeParse({ name: "a" }).success).toBe(true);
-      const result = buildFormSchema(entity, screen, "create").safeParse({ slug: "s" });
-      expect(result.success).toBe(false);
-    });
-
-    test("update ignores the update-excluded required field but still checks the rest", () => {
-      expect(buildFormSchema(entity, screen, "update").safeParse({ slug: "s" }).success).toBe(true);
-      expect(buildFormSchema(entity, screen, "update").safeParse({ name: "a" }).success).toBe(
-        false,
-      );
+    test.each<["create" | "update", string, Values, boolean]>([
+      ["create", "ignores the create-excluded required field", { name: "a" }, true],
+      ["create", "still checks the rest", { slug: "s" }, false],
+      ["update", "ignores the update-excluded required field", { slug: "s" }, true],
+      ["update", "still checks the rest", { name: "a" }, false],
+    ])("%s %s", (mode, _what, values, success) => {
+      expect(buildFormSchema(entity, screen, mode).safeParse(values).success).toBe(success);
     });
   });
 });
@@ -515,30 +285,27 @@ describe("buildFormSchema — conditional requirements", () => {
       requiredWhen: { field: "operation", eq: "with_condition" },
     },
     operation: { type: "select", options: ["yes", "with_condition"] },
-  } as EntityDefinition["fields"]);
-  const screen = screenWith(["checkpoints", "operation", "condition"]);
+  } as Fields);
+  const schema = buildFormSchema(
+    entity,
+    screenWith(["checkpoints", "operation", "condition"]),
+    "create",
+  );
 
   test("reports the embedded cell path when requiredWhen holds and the value is missing", () => {
-    const result = buildFormSchema(entity, screen, "create").safeParse({
+    const result = schema.safeParse({
       checkpoints: [{ result: "ok" }, { result: "not_ok" }],
       operation: "yes",
     });
     expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.issues.map((issue) => issue.path)).toEqual([["checkpoints", 1, "finding"]]);
+    expect(issuePaths(result)).toEqual([["checkpoints", 1, "finding"]]);
   });
 
   test("a filled finding passes; a top-level requiredWhen reports the field", () => {
-    const schema = buildFormSchema(entity, screen, "create");
-    expect(
-      schema.safeParse({
-        checkpoints: [{ result: "not_ok", finding: "worn" }],
-        operation: "yes",
-      }).success,
-    ).toBe(true);
+    const filled = [{ result: "not_ok", finding: "worn" }];
+    expect(schema.safeParse({ checkpoints: filled, operation: "yes" }).success).toBe(true);
     const result = schema.safeParse({ checkpoints: [], operation: "with_condition" });
     expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.issues.map((issue) => issue.path)).toEqual([["condition"]]);
+    expect(issuePaths(result)).toEqual([["condition"]]);
   });
 });

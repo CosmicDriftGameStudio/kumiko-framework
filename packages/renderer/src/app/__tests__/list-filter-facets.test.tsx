@@ -16,7 +16,6 @@ import {
 import { act, render, waitFor } from "@testing-library/react";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import type { Dispatcher } from "../../headless/index.ts";
 import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
@@ -61,26 +60,15 @@ const testPrimitives = createStubPrimitives({
 
 let queryCalls: Array<{ readonly type: string; readonly payload: unknown }> = [];
 
-function stubDispatcher(): Dispatcher {
-  return createMockDispatcher({
-    write: async () => ({ isSuccess: true, data: {} }),
-    query: async (type: string, payload: unknown) => {
-      queryCalls.push({ type, payload });
-      return { isSuccess: true, data: { rows: [], nextCursor: null } };
-    },
-    batch: async () => ({ isSuccess: true, results: [] }),
-  });
-}
-
 // Stateful nav so setSearchParams (called by useListUrlState.setFilter)
 // actually re-renders the tree — a plain mock object wouldn't trigger React,
 // and toggling a facet would never reach a second query() call.
 function StatefulNav({
   children,
-  initialParams = {},
+  initialParams,
 }: {
   readonly children: ReactNode;
-  readonly initialParams?: Record<string, string>;
+  readonly initialParams: Record<string, string>;
 }): ReactNode {
   const [params, setParams] = useState<Record<string, string>>(initialParams);
   const value = createStubNav({
@@ -100,22 +88,37 @@ function StatefulNav({
   return <NavProvider value={value}>{children}</NavProvider>;
 }
 
-function renderScreen(
-  schema: FeatureSchema,
-  qn: string,
-  dispatcher: Dispatcher = stubDispatcher(),
-  timeZone = "UTC",
-  initialParams: Record<string, string> = {},
+type ShowOptions = {
+  readonly featureName?: string;
+  readonly entities?: FeatureSchema["entities"];
+  readonly params?: Record<string, string>;
+  readonly timeZone?: string;
+  readonly rows?: (type: string, payload: unknown) => readonly unknown[];
+};
+
+function show(
+  screen: EntityListScreenDefinition | ProjectionListScreenDefinition,
+  options: ShowOptions = {},
 ): void {
+  const { featureName = "ledger", entities = {}, timeZone = "UTC", rows = () => [] } = options;
+  const schema: FeatureSchema = { featureName, entities, screens: [screen] };
+  queryCalls = [];
+  capturedProps = undefined;
+  const dispatcher = createMockDispatcher({
+    query: async (type: string, payload: unknown) => {
+      queryCalls.push({ type, payload });
+      return { isSuccess: true, data: { rows: rows(type, payload), nextCursor: null } };
+    },
+  });
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE", timeZone })}
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={dispatcher}>
-        <StatefulNav initialParams={initialParams}>
+        <StatefulNav initialParams={options.params ?? {}}>
           <PrimitivesProvider value={testPrimitives}>
-            <KumikoScreen schema={schema} qn={qn} />
+            <KumikoScreen schema={schema} qn={`${featureName}:screen:${screen.id}`} />
           </PrimitivesProvider>
         </StatefulNav>
       </DispatcherProvider>
@@ -123,47 +126,56 @@ function renderScreen(
   );
 }
 
-function stubDispatcherByType(
-  responses: Readonly<Record<string, { rows: readonly Record<string, unknown>[] }>>,
-): Dispatcher {
-  return createMockDispatcher({
-    write: async () => ({ isSuccess: true, data: {} }),
-    query: async (type: string, payload: unknown) => {
-      queryCalls.push({ type, payload });
-      const rows = responses[type]?.rows ?? [];
-      return { isSuccess: true, data: { rows, nextCursor: null } };
-    },
-    batch: async () => ({ isSuccess: true, results: [] }),
-  });
+const lastPayload = () => queryCalls.at(-1)?.payload;
+const firstFacet = () => getCapturedProps()?.filterFacets?.[0];
+
+async function tableProps(): Promise<DataTableProps> {
+  await waitFor(() => expect(capturedProps).toBeDefined());
+  const props = getCapturedProps();
+  if (props === undefined) throw new Error("DataTable was not rendered");
+  return props;
 }
+
+/** Runs a DataTable callback and returns the payload of the query it triggered. */
+async function payloadAfter(change: () => void): Promise<unknown> {
+  const before = queryCalls.length;
+  await act(async () => change());
+  await waitFor(() => expect(queryCalls.length).toBeGreaterThan(before));
+  return lastPayload();
+}
+
+const memberList = (
+  columns: string[],
+  extra: Partial<ProjectionListScreenDefinition> = {},
+): ProjectionListScreenDefinition => ({
+  id: "member-list",
+  type: "projectionList",
+  query: "ledger:query:member:list",
+  columns,
+  ...extra,
+});
+
+const memberEntityList: EntityListScreenDefinition = {
+  id: "member-list",
+  type: "entityList",
+  entity: "member",
+  columns: ["tenantId"],
+};
+
+const activeFilter = { filters: [{ field: "active", op: "in", value: [true] }] };
 
 describe("entityList facets — unchanged after the shared buildFilterFacets/buildFilterPayload extraction", () => {
   test("a filterable boolean field renders as a facet, and toggling it sends a coerced boolean in payload.filters", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
     const entity: EntityDefinition = {
       name: "entity",
-      fields: {
-        active: { type: "boolean", filterable: true, required: false },
-      },
+      fields: { active: { type: "boolean", filterable: true, required: false } },
     };
-    const screen: EntityListScreenDefinition = {
-      id: "unit-list",
-      type: "entityList",
-      entity: "unit",
-      columns: ["active"],
-    };
-    const schema: FeatureSchema = {
-      featureName: "units",
-      entities: { unit: entity },
-      screens: [screen],
-    } as FeatureSchema;
+    show(
+      { id: "unit-list", type: "entityList", entity: "unit", columns: ["active"] },
+      { featureName: "units", entities: { unit: entity } },
+    );
 
-    renderScreen(schema, "units:screen:unit-list");
-
-    await waitFor(() => expect(capturedProps).toBeDefined());
-    const props = getCapturedProps();
-    if (props === undefined) throw new Error("DataTable was not rendered");
+    const props = await tableProps();
     expect(props.filterFacets).toHaveLength(1);
     expect(props.filterFacets?.[0]?.field).toBe("active");
     expect(props.filterFacets?.[0]?.options).toEqual([
@@ -171,143 +183,66 @@ describe("entityList facets — unchanged after the shared buildFilterFacets/bui
       { value: "false", label: expect.any(String) },
     ]);
 
-    const countBeforeToggle = queryCalls.length;
-    await act(async () => {
-      props.onFilterChange?.("active", ["true"]);
-    });
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(countBeforeToggle));
-    const lastPayload = queryCalls[queryCalls.length - 1]?.payload;
-    expect(lastPayload).toMatchObject({
-      filters: [{ field: "active", op: "in", value: [true] }],
-    });
+    const payload = await payloadAfter(() => props.onFilterChange?.("active", ["true"]));
+    expect(payload).toMatchObject(activeFilter);
   });
 });
 
 describe("projectionList filter + facets", () => {
   test("screen.filter is sent verbatim in the query payload", async () => {
-    queryCalls = [];
-    const screen: ProjectionListScreenDefinition = {
-      id: "member-list",
-      type: "projectionList",
-      query: "ledger:query:member:list",
-      columns: ["status"],
-      filter: { field: "tier", op: "eq", value: "gold" },
-    };
-    const schema: FeatureSchema = {
-      featureName: "ledger",
-      entities: {},
-      screens: [screen],
-    } as FeatureSchema;
-
-    renderScreen(schema, "ledger:screen:member-list");
+    const filter = { field: "tier", op: "eq", value: "gold" } as const;
+    show(memberList(["status"], { filter }));
 
     await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
-    expect(queryCalls[0]?.payload).toMatchObject({
-      filter: { field: "tier", op: "eq", value: "gold" },
-    });
+    expect(queryCalls[0]?.payload).toMatchObject({ filter });
   });
 
   test("a boolean facet renders with the screen's explicit labels, and toggling it sends a coerced boolean in payload.filters", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    const screen: ProjectionListScreenDefinition = {
-      id: "member-list",
-      type: "projectionList",
-      query: "ledger:query:member:list",
-      columns: ["active"],
-      facets: [
-        {
-          field: "active",
-          type: "boolean",
-          label: "Active",
-          trueLabel: "Active",
-          falseLabel: "Inactive",
-        },
-      ],
-    };
-    const schema: FeatureSchema = {
-      featureName: "ledger",
-      entities: {},
-      screens: [screen],
-    } as FeatureSchema;
+    const facet = {
+      field: "active",
+      type: "boolean",
+      label: "Active",
+      trueLabel: "Active",
+      falseLabel: "Inactive",
+    } as const;
+    show(memberList(["active"], { facets: [facet] }));
 
-    renderScreen(schema, "ledger:screen:member-list");
+    const props = await tableProps();
+    const options = [
+      { value: "true", label: "Active" },
+      { value: "false", label: "Inactive" },
+    ];
+    expect(props.filterFacets).toEqual([{ field: "active", label: "Active", options }]);
 
-    await waitFor(() => expect(capturedProps).toBeDefined());
-    const props = getCapturedProps();
-    if (props === undefined) throw new Error("DataTable was not rendered");
-    expect(props.filterFacets).toEqual([
-      {
-        field: "active",
-        label: "Active",
-        options: [
-          { value: "true", label: "Active" },
-          { value: "false", label: "Inactive" },
-        ],
-      },
-    ]);
-
-    const countBeforeToggle = queryCalls.length;
-    await act(async () => {
-      props.onFilterChange?.("active", ["true"]);
-    });
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(countBeforeToggle));
-    const lastPayload = queryCalls[queryCalls.length - 1]?.payload;
-    expect(lastPayload).toMatchObject({
-      filters: [{ field: "active", op: "in", value: [true] }],
-    });
+    const payload = await payloadAfter(() => props.onFilterChange?.("active", ["true"]));
+    expect(payload).toMatchObject(activeFilter);
   });
 
-  // Labels without a translation key must pass through unchanged —
-  // otherwise shipping translate() alone regresses Members filters to raw keys
-  // when locale packs are missing.
+  // Labels without a translation key must pass through unchanged — otherwise shipping
+  // translate() alone regresses Members filters to raw keys when locale packs are missing.
   test("projection facet labels without a translation key pass through unchanged", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    const screen: ProjectionListScreenDefinition = {
-      id: "member-list",
-      type: "projectionList",
-      query: "ledger:query:member:list",
-      columns: ["tier", "active"],
-      facets: [
-        {
-          field: "tier",
-          type: "select",
-          label: "ledger.member.tier",
-          options: [
-            { value: "gold", label: "ledger.member.tier.gold" },
-            { value: "silver", label: "ledger.member.tier.silver" },
-          ],
-        },
-        {
-          field: "active",
-          type: "boolean",
-          label: "ledger.member.active",
-          trueLabel: "ledger.member.active.true",
-          falseLabel: "ledger.member.active.false",
-        },
-      ],
-    };
-    const schema: FeatureSchema = {
-      featureName: "ledger",
-      entities: {},
-      screens: [screen],
-    } as FeatureSchema;
-
-    renderScreen(schema, "ledger:screen:member-list");
-
-    await waitFor(() => expect(capturedProps).toBeDefined());
-    const props = getCapturedProps();
-    if (props === undefined) throw new Error("DataTable was not rendered");
-    expect(props.filterFacets).toEqual([
-      {
-        field: "tier",
-        label: "ledger.member.tier",
-        options: [
-          { value: "gold", label: "ledger.member.tier.gold" },
-          { value: "silver", label: "ledger.member.tier.silver" },
+    const tierOptions = [
+      { value: "gold", label: "ledger.member.tier.gold" },
+      { value: "silver", label: "ledger.member.tier.silver" },
+    ];
+    show(
+      memberList(["tier", "active"], {
+        facets: [
+          { field: "tier", type: "select", label: "ledger.member.tier", options: tierOptions },
+          {
+            field: "active",
+            type: "boolean",
+            label: "ledger.member.active",
+            trueLabel: "ledger.member.active.true",
+            falseLabel: "ledger.member.active.false",
+          },
         ],
-      },
+      }),
+    );
+
+    const props = await tableProps();
+    expect(props.filterFacets).toEqual([
+      { field: "tier", label: "ledger.member.tier", options: tierOptions },
       {
         field: "active",
         label: "ledger.member.active",
@@ -320,34 +255,20 @@ describe("projectionList filter + facets", () => {
   });
 
   test("projection facet labels resolve when a translation key exists", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    const screen: ProjectionListScreenDefinition = {
-      id: "member-list",
-      type: "projectionList",
-      query: "ledger:query:member:list",
-      columns: ["tier"],
-      facets: [
-        {
-          field: "tier",
-          type: "select",
-          label: "kumiko.actions.save",
-          options: [{ value: "gold", label: "kumiko.actions.cancel" }],
-        },
-      ],
-    };
-    const schema: FeatureSchema = {
-      featureName: "ledger",
-      entities: {},
-      screens: [screen],
-    } as FeatureSchema;
+    show(
+      memberList(["tier"], {
+        facets: [
+          {
+            field: "tier",
+            type: "select",
+            label: "kumiko.actions.save",
+            options: [{ value: "gold", label: "kumiko.actions.cancel" }],
+          },
+        ],
+      }),
+    );
 
-    renderScreen(schema, "ledger:screen:member-list");
-
-    await waitFor(() => expect(capturedProps).toBeDefined());
-    const props = getCapturedProps();
-    if (props === undefined) throw new Error("DataTable was not rendered");
-    const facet = props.filterFacets?.[0];
+    const facet = (await tableProps()).filterFacets?.[0];
     // The harness renders de-DE, but only the `en` default bundle ships in the
     // framework (de lives in a locale package), so de-DE resolves through it.
     const en = kumikoDefaultTranslations["en"];
@@ -360,47 +281,29 @@ describe("projectionList filter + facets", () => {
     );
   });
 
-  test("a reference facet loads its options from the referenced entity's list query, and selecting one sends an id filter", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    const dispatcher = stubDispatcherByType({
-      "ledger:query:member:list": { rows: [] },
-      "ledger:query:tenant:list": {
-        rows: [
-          { id: "t1", name: "Acme" },
-          { id: "t2", name: "Globex" },
-        ],
-      },
-    });
-    const screen: ProjectionListScreenDefinition = {
-      id: "member-list",
-      type: "projectionList",
-      query: "ledger:query:member:list",
-      columns: ["tenantId"],
-      facets: [
-        {
-          field: "tenantId",
-          type: "reference",
-          label: "Tenant",
-          entity: "tenant",
-          labelField: "name",
-        },
-      ],
-    };
-    const schema: FeatureSchema = {
-      featureName: "ledger",
-      entities: {},
-      screens: [screen],
-    } as FeatureSchema;
+  const tenantFacet = {
+    field: "tenantId",
+    type: "reference",
+    label: "Tenant",
+    entity: "tenant",
+    labelField: "name",
+  } as const;
+  const tenantMemberList = memberList(["tenantId"], { facets: [tenantFacet] });
 
-    renderScreen(schema, "ledger:screen:member-list", dispatcher);
+  test("a reference facet loads its options from the referenced entity's list query, and selecting one sends an id filter", async () => {
+    const tenantRows = [
+      { id: "t1", name: "Acme" },
+      { id: "t2", name: "Globex" },
+    ];
+    show(tenantMemberList, {
+      rows: (type) => (type === "ledger:query:tenant:list" ? tenantRows : []),
+    });
 
     await waitFor(() =>
       expect(queryCalls.some((c) => c.type === "ledger:query:tenant:list")).toBe(true),
     );
-    await waitFor(() => expect(getCapturedProps()?.filterFacets?.[0]?.options).toHaveLength(2));
-    const props = getCapturedProps();
-    if (props === undefined) throw new Error("DataTable was not rendered");
+    await waitFor(() => expect(firstFacet()?.options).toHaveLength(2));
+    const props = await tableProps();
     expect(props.filterFacets).toEqual([
       {
         field: "tenantId",
@@ -414,46 +317,19 @@ describe("projectionList filter + facets", () => {
       },
     ]);
 
-    const countBeforeSelect = queryCalls.length;
-    await act(async () => {
-      props.onFilterChange?.("tenantId", ["t1"]);
-    });
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(countBeforeSelect));
-    const lastPayload = queryCalls[queryCalls.length - 1]?.payload;
-    expect(lastPayload).toMatchObject({
-      filters: [{ field: "tenantId", op: "in", value: ["t1"] }],
-    });
+    const payload = await payloadAfter(() => props.onFilterChange?.("tenantId", ["t1"]));
+    expect(payload).toMatchObject({ filters: [{ field: "tenantId", op: "in", value: ["t1"] }] });
   });
 
   describe("reference facet beyond the first option page", () => {
-    const TENANT_COUNT = 300;
-    const tenants = Array.from({ length: TENANT_COUNT }, (_, i) => ({
+    const tenants = Array.from({ length: 300 }, (_, i) => ({
       id: `t${i + 1}`,
       name: `Tenant ${i + 1}`,
     }));
-    const memberScreen: ProjectionListScreenDefinition = {
-      id: "member-list",
-      type: "projectionList",
-      query: "ledger:query:member:list",
-      columns: ["tenantId"],
-      facets: [
-        {
-          field: "tenantId",
-          type: "reference",
-          label: "Tenant",
-          entity: "tenant",
-          labelField: "name",
-        },
-      ],
-    };
-    const schema = {
-      featureName: "ledger",
-      entities: {},
-      screens: [memberScreen],
-    } as FeatureSchema;
 
-    // Mirrors an entity list handler: `search` narrows by name, an `id in` filter by id, `limit` caps the page.
-    function answerTenantList(payload: unknown): { rows: Array<Record<string, unknown>> } {
+    // Mirrors an entity list handler: `search` narrows by name, `id in` by id, `limit` caps.
+    function answerTenantList(type: string, payload: unknown) {
+      if (type !== "ledger:query:tenant:list") return [];
       const { search, limit, filters } = payload as {
         readonly search?: string;
         readonly limit: number;
@@ -465,93 +341,48 @@ describe("projectionList filter + facets", () => {
           (search === undefined || row.name.includes(search)) &&
           (idFilter === undefined || idFilter.value.includes(row.id)),
       );
-      return { rows: matching.slice(0, limit) };
+      return matching.slice(0, limit);
     }
 
-    function tenantDispatcher(): Dispatcher {
-      return createMockDispatcher({
-        query: async (type: string, payload: unknown) => {
-          queryCalls.push({ type, payload });
-          return {
-            isSuccess: true,
-            data: type === "ledger:query:tenant:list" ? answerTenantList(payload) : { rows: [] },
-          };
-        },
-      });
-    }
+    const tenant250 = { value: "t250", label: "Tenant 250" };
 
     test("searching finds a row beyond the first page and selecting it filters the list", async () => {
-      queryCalls = [];
-      capturedProps = undefined;
-      renderScreen(schema, "ledger:screen:member-list", tenantDispatcher());
-      await waitFor(() =>
-        expect(getCapturedProps()?.filterFacets?.[0]?.options).toHaveLength(
-          REFERENCE_COMBOBOX_LIMIT,
-        ),
-      );
-      const firstFacet = getCapturedProps()?.filterFacets?.[0];
-      expect(firstFacet?.options.some((option) => option.value === "t250")).toBe(false);
+      show(tenantMemberList, { rows: answerTenantList });
+      await waitFor(() => expect(firstFacet()?.options).toHaveLength(REFERENCE_COMBOBOX_LIMIT));
+      const initialFacet = firstFacet();
+      expect(initialFacet?.options.some((option) => option.value === "t250")).toBe(false);
 
       await act(async () => {
-        firstFacet?.onSearchChange?.("Tenant 250");
+        initialFacet?.onSearchChange?.("Tenant 250");
       });
-      await waitFor(() =>
-        expect(getCapturedProps()?.filterFacets?.[0]?.options).toEqual([
-          { value: "t250", label: "Tenant 250" },
-        ]),
-      );
+      await waitFor(() => expect(firstFacet()?.options).toEqual([tenant250]));
 
       await act(async () => {
         getCapturedProps()?.onFilterChange?.("tenantId", ["t250"]);
       });
       await waitFor(() =>
-        expect(queryCalls[queryCalls.length - 1]?.payload).toMatchObject({
+        expect(lastPayload()).toMatchObject({
           filters: [{ field: "tenantId", op: "in", value: ["t250"] }],
         }),
       );
     });
 
     test("a value chosen from the URL keeps its label although it is not on the first page", async () => {
-      queryCalls = [];
-      capturedProps = undefined;
-      renderScreen(schema, "ledger:screen:member-list", tenantDispatcher(), "UTC", {
-        "member-list.f.tenantId": "t250",
+      show(tenantMemberList, {
+        rows: answerTenantList,
+        params: { "member-list.f.tenantId": "t250" },
       });
-      await waitFor(() =>
-        expect(getCapturedProps()?.filterFacets?.[0]?.options).toContainEqual({
-          value: "t250",
-          label: "Tenant 250",
-        }),
-      );
-      expect(getCapturedProps()?.filterFacets?.[0]?.options).toHaveLength(
-        REFERENCE_COMBOBOX_LIMIT + 1,
-      );
+      await waitFor(() => expect(firstFacet()?.options).toContainEqual(tenant250));
+      expect(firstFacet()?.options).toHaveLength(REFERENCE_COMBOBOX_LIMIT + 1);
     });
   });
 
   test("a reference facet on a field with an optionsQuery asks that handler for options and chosen rows", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
     const optionsRows = [
       { id: "a1", label: "Alpha GmbH" },
       { id: "b2", label: "Beta AG" },
     ];
-    const dispatcher = createMockDispatcher({
-      query: async (type: string, payload: unknown) => {
-        queryCalls.push({ type, payload });
-        if (type !== "ledger:query:tenant-options") {
-          return { isSuccess: true, data: { rows: [] } };
-        }
-        const { search, ids } = payload as { search?: string; ids?: readonly string[] };
-        const rows = optionsRows.filter(
-          (row) =>
-            (search === undefined || row.label.includes(search)) &&
-            (ids === undefined || ids.includes(row.id)),
-        );
-        return { isSuccess: true, data: { rows } };
-      },
-    });
-    const entity: EntityDefinition = {
+    const entity = {
       name: "entity",
       fields: {
         tenantId: {
@@ -564,44 +395,34 @@ describe("projectionList filter + facets", () => {
         },
       },
     } as unknown as EntityDefinition;
-    const screen: EntityListScreenDefinition = {
-      id: "member-list",
-      type: "entityList",
-      entity: "member",
-      columns: ["tenantId"],
-    };
-    const schema = {
-      featureName: "ledger",
+    show(memberEntityList, {
       entities: { member: entity },
-      screens: [screen],
-    } as unknown as FeatureSchema;
-
-    renderScreen(schema, "ledger:screen:member-list", dispatcher, "UTC", {
-      "member-list.f.tenantId": "b2",
+      params: { "member-list.f.tenantId": "b2" },
+      rows: (type, payload) => {
+        if (type !== "ledger:query:tenant-options") return [];
+        const { search, ids } = payload as { search?: string; ids?: readonly string[] };
+        return optionsRows.filter(
+          (row) =>
+            (search === undefined || row.label.includes(search)) &&
+            (ids === undefined || ids.includes(row.id)),
+        );
+      },
     });
-    await waitFor(() =>
-      expect(getCapturedProps()?.filterFacets?.[0]?.options).toEqual([
-        { value: "a1", label: "Alpha GmbH" },
-        { value: "b2", label: "Beta AG" },
-      ]),
-    );
+    const alpha = { value: "a1", label: "Alpha GmbH" };
+    const beta = { value: "b2", label: "Beta AG" };
+    await waitFor(() => expect(firstFacet()?.options).toEqual([alpha, beta]));
     expect(queryCalls.some((call) => call.type === "ledger:query:tenant:list")).toBe(false);
 
     await act(async () => {
-      getCapturedProps()?.filterFacets?.[0]?.onSearchChange?.("Beta");
+      firstFacet()?.onSearchChange?.("Beta");
     });
-    await waitFor(() =>
-      expect(getCapturedProps()?.filterFacets?.[0]?.options).toEqual([
-        { value: "b2", label: "Beta AG" },
-      ]),
-    );
+    await waitFor(() => expect(firstFacet()?.options).toEqual([beta]));
   });
 });
 
-// A dateRange facet is the first facet that does NOT travel in
-// payload.filters — its two bounds go out as the top-level params the screen
-// declares. A screen may declare it as its only facet, so the wiring must not
-// hang off the option-facet path.
+// A dateRange facet is the first facet that does NOT travel in payload.filters — its two bounds
+// go out as the top-level params the screen declares. A screen may declare it as its only facet,
+// so the wiring must not hang off the option-facet path.
 describe("projectionList dateRange facet", () => {
   const dateRangeScreen: ProjectionListScreenDefinition = {
     id: "event-list",
@@ -609,31 +430,23 @@ describe("projectionList dateRange facet", () => {
     query: "ledger:query:event:list",
     columns: ["createdAt"],
     facets: [
-      {
-        field: "createdAt",
-        type: "dateRange",
-        label: "When",
-        params: { from: "from", to: "to" },
-      },
+      { field: "createdAt", type: "dateRange", label: "When", params: { from: "from", to: "to" } },
     ],
   };
-  const schema: FeatureSchema = {
-    featureName: "ledger",
-    entities: {},
-    screens: [dateRangeScreen],
-  } as FeatureSchema;
+  const whenFacet = (from: string, to: string) => ({
+    field: "createdAt",
+    label: "When",
+    from,
+    to,
+  });
+  const pickBound = (bound: "from" | "to", value: string) =>
+    getCapturedProps()?.onDateRangeChange?.("createdAt", bound, value);
 
   test("reaches the DataTable as a dateRange facet, not as a filter dropdown", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "ledger:screen:event-list");
+    show(dateRangeScreen);
 
-    await waitFor(() => expect(capturedProps).toBeDefined());
-    const props = getCapturedProps();
-    if (props === undefined) throw new Error("DataTable was not rendered");
-    expect(props.dateRangeFacets).toEqual([
-      { field: "createdAt", label: "When", from: "", to: "" },
-    ]);
+    const props = await tableProps();
+    expect(props.dateRangeFacets).toEqual([whenFacet("", "")]);
     expect(props.filterFacets).toBeUndefined();
     // Reset still has to be reachable on a dateRange-only screen.
     expect(props.onFilterReset).toBeDefined();
@@ -641,44 +454,31 @@ describe("projectionList dateRange facet", () => {
   });
 
   test("picking a bound sends it as the declared query param, in the viewer's zone", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "ledger:screen:event-list", stubDispatcher(), "Europe/Vienna");
+    show(dateRangeScreen, { timeZone: "Europe/Vienna" });
+    await tableProps();
 
-    await waitFor(() => expect(capturedProps).toBeDefined());
-    const before = queryCalls.length;
-    await act(async () => {
-      getCapturedProps()?.onDateRangeChange?.("createdAt", "to", "2020-06-14");
-    });
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(before));
-    const payload = queryCalls[queryCalls.length - 1]?.payload;
+    const payload = await payloadAfter(() => pickBound("to", "2020-06-14"));
     // Open interval: only the bound the user picked travels.
     expect(payload).toMatchObject({ to: "2020-06-14T21:59:59.999999999Z" });
     expect(payload).not.toHaveProperty("from");
     expect(payload).not.toHaveProperty("filters");
-    expect(getCapturedProps()?.dateRangeFacets).toEqual([
-      { field: "createdAt", label: "When", from: "", to: "2020-06-14" },
-    ]);
+    expect(getCapturedProps()?.dateRangeFacets).toEqual([whenFacet("", "2020-06-14")]);
   });
 
   test("a `from` past the current `to` is clamped before it can reach the handler's refine", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "ledger:screen:event-list", stubDispatcher(), "Europe/Vienna");
+    show(dateRangeScreen, { timeZone: "Europe/Vienna" });
 
-    await waitFor(() => expect(capturedProps).toBeDefined());
+    await tableProps();
     await act(async () => {
-      getCapturedProps()?.onDateRangeChange?.("createdAt", "to", "2020-06-14");
+      pickBound("to", "2020-06-14");
     });
     await act(async () => {
-      getCapturedProps()?.onDateRangeChange?.("createdAt", "from", "2020-06-20");
+      pickBound("from", "2020-06-20");
     });
     await waitFor(() =>
-      expect(getCapturedProps()?.dateRangeFacets).toEqual([
-        { field: "createdAt", label: "When", from: "2020-06-20", to: "2020-06-20" },
-      ]),
+      expect(getCapturedProps()?.dateRangeFacets).toEqual([whenFacet("2020-06-20", "2020-06-20")]),
     );
-    const payload = queryCalls[queryCalls.length - 1]?.payload as Record<string, string>;
+    const payload = lastPayload() as Record<string, string>;
     const from = payload["from"];
     const to = payload["to"];
     expect(from).toBeString();
@@ -697,72 +497,48 @@ describe("projectionList param facet", () => {
     columns: ["createdAt"],
     facets: [{ field: "tokenId", type: "param", label: "Token" }],
   };
-  const schema: FeatureSchema = {
-    featureName: "audit",
-    entities: {},
-    screens: [paramScreen],
-  } as FeatureSchema;
   const params = { "log-list.f.tokenId": "t-1", "log-list.fl.tokenId": "n8n Wachstumsteam" };
+  const showLog = (urlParams: Record<string, string>) =>
+    show(paramScreen, { featureName: "audit", params: urlParams });
+  const chips = () => getCapturedProps()?.paramFilters;
 
   test("the value is sent as its own query param and the chip shows the label the target gave", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", params);
+    showLog(params);
 
-    await waitFor(() => expect(getCapturedProps()?.paramFilters).toBeDefined());
-    expect(getCapturedProps()?.paramFilters).toEqual([
-      { field: "tokenId", label: "Token", valueText: "n8n Wachstumsteam" },
-    ]);
+    await waitFor(() => expect(chips()).toBeDefined());
+    expect(chips()).toEqual([{ field: "tokenId", label: "Token", valueText: "n8n Wachstumsteam" }]);
     expect(getCapturedProps()?.filterFacets).toBeUndefined();
-    const payload = queryCalls[queryCalls.length - 1]?.payload;
-    expect(payload).toMatchObject({ tokenId: "t-1" });
-    expect(payload).not.toHaveProperty("filters");
+    expect(lastPayload()).toMatchObject({ tokenId: "t-1" });
+    expect(lastPayload()).not.toHaveProperty("filters");
   });
 
   test("without a label the chip shows the raw value", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", {
-      "log-list.f.tokenId": "t-1",
-    });
-    await waitFor(() => expect(getCapturedProps()?.paramFilters?.[0]?.valueText).toBe("t-1"));
+    showLog({ "log-list.f.tokenId": "t-1" });
+    await waitFor(() => expect(chips()?.[0]?.valueText).toBe("t-1"));
   });
 
   test("a value with a comma is sent whole, not cut at the comma", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", {
-      "log-list.f.tokenId": "Müller, Anna",
-    });
-    await waitFor(() =>
-      expect(queryCalls[queryCalls.length - 1]?.payload).toMatchObject({ tokenId: "Müller, Anna" }),
-    );
-    expect(getCapturedProps()?.paramFilters?.[0]?.valueText).toBe("Müller, Anna");
+    showLog({ "log-list.f.tokenId": "Müller, Anna" });
+    await waitFor(() => expect(lastPayload()).toMatchObject({ tokenId: "Müller, Anna" }));
+    expect(chips()?.[0]?.valueText).toBe("Müller, Anna");
   });
 
   test("removing the chip drops the param from the next query", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", params);
-    await waitFor(() => expect(getCapturedProps()?.paramFilters).toBeDefined());
+    showLog(params);
+    await waitFor(() => expect(chips()).toBeDefined());
 
     await act(async () => {
       getCapturedProps()?.onParamFilterRemove?.("tokenId");
     });
-    await waitFor(() => expect(getCapturedProps()?.paramFilters).toBeUndefined());
-    expect(queryCalls[queryCalls.length - 1]?.payload).not.toHaveProperty("tokenId");
+    await waitFor(() => expect(chips()).toBeUndefined());
+    expect(lastPayload()).not.toHaveProperty("tokenId");
   });
 
   test("a value for a field the screen does not declare is ignored", async () => {
-    queryCalls = [];
-    capturedProps = undefined;
-    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", {
-      "log-list.f.unknown": "x",
-    });
+    showLog({ "log-list.f.unknown": "x" });
     await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
-    expect(getCapturedProps()?.paramFilters).toBeUndefined();
-    const payload = queryCalls[queryCalls.length - 1]?.payload;
-    expect(payload).not.toHaveProperty("unknown");
-    expect(payload).not.toHaveProperty("filters");
+    expect(chips()).toBeUndefined();
+    expect(lastPayload()).not.toHaveProperty("unknown");
+    expect(lastPayload()).not.toHaveProperty("filters");
   });
 });

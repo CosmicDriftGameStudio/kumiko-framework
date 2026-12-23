@@ -14,7 +14,7 @@ import {
   type LiveEventSubscriber,
   LiveEventsProvider,
 } from "../../index.ts";
-import { createMockDispatcher } from "../../testing.ts";
+import { createMockDispatcher, type MockQueryHandler } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { useScreenListRows } from "../use-screen-list-rows.ts";
@@ -147,13 +147,18 @@ const BASE_PAYLOAD = { limit: 20, sort: "name", sortDirection: "asc", offset: 0,
 
 function setup(
   server: ReturnType<typeof createServer>,
-  options: { infinite?: boolean; payload?: Call } = {},
+  options: {
+    infinite?: boolean;
+    payload?: Call;
+    appFeatures?: readonly FeatureSchema[];
+    query?: MockQueryHandler;
+  } = {},
 ) {
   const feed = createLiveFeed();
-  const dispatcher = createMockDispatcher({ query: server.answer });
+  const dispatcher = createMockDispatcher({ query: options.query ?? server.answer });
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
     <DispatcherProvider dispatcher={dispatcher}>
-      <AppFeaturesProvider features={features}>
+      <AppFeaturesProvider features={options.appFeatures ?? features}>
         <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
       </AppFeaturesProvider>
     </DispatcherProvider>
@@ -185,6 +190,66 @@ async function settle(): Promise<void> {
 }
 
 const namesOf = (rows: readonly Call[]) => rows.map((r) => r["name"]);
+const rowsOf = (...ids: string[]) => ids.map((id) => row(id));
+
+type ListOptions = { infinite?: boolean; payload?: Call; pageSize?: number };
+
+/** A mounted list after its first answer. `payload` overrides parts of BASE_PAYLOAD. */
+async function openList(initial: Row[], options: ListOptions = {}) {
+  const server = createServer(initial, options.pageSize);
+  const { hook, feed } = setup(server, {
+    infinite: options.infinite,
+    payload: { ...BASE_PAYLOAD, ...options.payload },
+  });
+  await advance(0);
+  const view = () => hook.result.current;
+  const loadMore = async () => {
+    await act(async () => {
+      view().infinite?.onReachEnd();
+    });
+  };
+  return {
+    hook,
+    feed,
+    server,
+    view,
+    loadMore,
+    shown: () => namesOf(view().rows),
+    /** The server now holds `next`, one live event arrives and its refetch finishes. */
+    async change(next: Row[], id: string | undefined, eventType?: string) {
+      server.state.rows = next;
+      feed.emit(id, eventType);
+      await settle();
+    },
+    async showNewData() {
+      await act(async () => {
+        await view().showNewData();
+      });
+      await advance(0);
+    },
+    /** Holds back further answers until the returned function is called. */
+    holdAnswers() {
+      let release: () => void = () => {};
+      server.state.hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return async () => {
+        server.state.hold = undefined;
+        await act(async () => {
+          release();
+        });
+      };
+    },
+  };
+}
+
+/** An infinite list over `initial` in pages of two, with the second page loaded. */
+async function openTwoPages(initial = rowsOf("a", "b", "c", "d"), payload?: Call) {
+  const list = await openList(initial, { infinite: true, pageSize: 2, payload });
+  await list.loadMore();
+  await advance(0);
+  return list;
+}
 
 describe("useScreenListRows live row patch", () => {
   beforeEach(() => {
@@ -195,763 +260,507 @@ describe("useScreenListRows live row patch", () => {
   });
 
   test("E1 a changed visible row shows its new values in place with exactly one id query", async () => {
-    const server = createServer([row("a"), row("b"), row("c")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, sort: "id" } });
-    await advance(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c"]);
-    const before = hook.result.current.rows;
+    const list = await openList(rowsOf("a", "b", "c"), { payload: { sort: "id" } });
+    expect(list.shown()).toEqual(["a", "b", "c"]);
+    const before = list.view().rows;
 
-    server.state.rows = [row("a"), row("b", 2, "b changed"), row("c")];
-    feed.emit("b");
-    await settle();
+    await list.change([row("a"), row("b", 2, "b changed"), row("c")], "b");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b changed", "c"]);
-    expect(hook.result.current.rows[0]).toBe(before[0]);
-    expect(hook.result.current.waiting.count).toBe(0);
-    expect(server.state.calls).toHaveLength(2);
-    expect(server.state.calls[1]).toEqual({
+    expect(list.shown()).toEqual(["a", "b changed", "c"]);
+    expect(list.view().rows[0]).toBe(before[0]);
+    expect(list.view().waiting.count).toBe(0);
+    expect(list.server.state.calls).toHaveLength(2);
+    expect(list.server.state.calls[1]).toEqual({
       limit: 1,
       filters: [{ field: "id", op: "in", value: ["b"] }],
     });
   });
 
   test("E2 a new entry moves no row, shows the button and loads only after the click", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
-    const before = hook.result.current.rows;
+    const list = await openList(rowsOf("a", "b"));
+    const before = list.view().rows;
 
-    server.state.rows = [row("n"), row("a"), row("b")];
-    feed.emit("n");
-    await settle();
+    await list.change(rowsOf("n", "a", "b"), "n");
 
-    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
-    expect(hook.result.current.rows).toBe(before);
-    expect(hook.result.current.page?.total).toBe(2);
-    expect(server.state.calls[1]).toEqual({
-      ...BASE_PAYLOAD,
-      fields: ["id"],
-    });
+    expect(list.view().waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
+    expect(list.view().rows).toBe(before);
+    expect(list.view().page?.total).toBe(2);
+    expect(list.server.state.calls[1]).toEqual({ ...BASE_PAYLOAD, fields: ["id"] });
 
-    await act(async () => {
-      await hook.result.current.showNewData();
-    });
-    await advance(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["n", "a", "b"]);
-    expect(hook.result.current.waiting.count).toBe(0);
-    expect(hook.result.current.page?.total).toBe(3);
+    await list.showNewData();
+    expect(list.shown()).toEqual(["n", "a", "b"]);
+    expect(list.view().waiting.count).toBe(0);
+    expect(list.view().page?.total).toBe(3);
   });
 
-  for (const infinite of [false, true]) {
-    test(`the notice clears when the reload returns the identical page (infinite: ${infinite})`, async () => {
-      const server = createServer([row("a"), row("b")]);
-      const { hook, feed } = setup(server, { infinite });
-      await advance(0);
-      const before = hook.result.current.rows;
+  test.each([false, true])(
+    "the notice clears when the reload returns the identical page (infinite: %p)",
+    async (infinite) => {
+      const list = await openList(rowsOf("a", "b"), { infinite });
+      const before = list.view().rows;
 
-      server.state.rows = [row("n"), row("a"), row("b")];
-      feed.emit("n");
-      await settle();
-      expect(hook.result.current.waiting.count).toBe(1);
+      await list.change(rowsOf("n", "a", "b"), "n");
+      expect(list.view().waiting.count).toBe(1);
 
       // The entry is gone again before the click: the reload answers with exactly the shown page.
-      server.state.rows = [row("a"), row("b")];
-      await act(async () => {
-        await hook.result.current.showNewData();
-      });
-      await advance(0);
+      list.server.state.rows = rowsOf("a", "b");
+      await list.showNewData();
 
-      expect(hook.result.current.waiting.count).toBe(0);
-      expect(hook.result.current.rows).toBe(before);
-    });
-  }
+      expect(list.view().waiting.count).toBe(0);
+      expect(list.view().rows).toBe(before);
+    },
+  );
 
   test("E3 a deleted row stays until reload and the button appears", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"));
 
-    server.state.rows = [row("a")];
-    feed.emit("b");
-    await settle();
+    await list.change(rowsOf("a"), "b");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
-    expect(hook.result.current.waiting).toMatchObject({ added: 0, removed: 1, count: 1 });
-    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
-    await act(async () => {
-      await hook.result.current.showNewData();
-    });
-    await advance(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["a"]);
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b"]);
+    expect(list.view().waiting).toMatchObject({ added: 0, removed: 1, count: 1 });
+    expect([...list.view().waiting.removedIds]).toEqual(["b"]);
+    await list.showNewData();
+    expect(list.shown()).toEqual(["a"]);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("E4 changes to entries that are not shown leave the view alone and raise no notice", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
-    const before = hook.result.current.rows;
+    const list = await openList(rowsOf("a", "b"));
+    const before = list.view().rows;
 
-    for (let i = 0; i < 300; i++) feed.emit(`hidden-${i}`);
+    for (let i = 0; i < 300; i++) list.feed.emit(`hidden-${i}`);
     await settle();
 
-    expect(hook.result.current.rows).toBe(before);
-    expect(hook.result.current.waiting.count).toBe(0);
-    expect(server.state.calls).toHaveLength(2);
-    expect(server.state.calls[1]?.["fields"]).toEqual(["id"]);
+    expect(list.view().rows).toBe(before);
+    expect(list.view().waiting.count).toBe(0);
+    expect(list.server.state.calls).toHaveLength(2);
+    expect(list.server.state.calls[1]?.["fields"]).toEqual(["id"]);
   });
 
   test("E5 an own write refreshes at once and its live signal raises no notice", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"));
 
-    server.state.rows = [row("a"), row("b", 2, "b edited"), row("n")];
+    list.server.state.rows = [row("a"), row("b", 2, "b edited"), row("n")];
     await act(async () => {
-      await hook.result.current.refreshAfterWrite();
+      await list.view().refreshAfterWrite();
     });
     await advance(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b edited", "n"]);
+    expect(list.shown()).toEqual(["a", "b edited", "n"]);
 
-    feed.emit("b");
-    feed.emit("n");
+    list.feed.emit("b");
+    list.feed.emit("n");
     await settle();
-    expect(hook.result.current.waiting.count).toBe(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b edited", "n"]);
+    expect(list.view().waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b edited", "n"]);
   });
 
   test("E6 an empty list shows the first entry by itself", async () => {
-    const server = createServer([]);
-    const { hook, feed } = setup(server);
-    await advance(0);
-    expect(hook.result.current.rows).toEqual([]);
+    const list = await openList([]);
+    expect(list.view().rows).toEqual([]);
 
-    server.state.rows = [row("first")];
-    feed.emit("first");
-    await settle();
+    await list.change(rowsOf("first"), "first");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["first"]);
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["first"]);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("E7 a resync after a hidden tab or lost connection compares once and moves no row", async () => {
-    const server = createServer([row("a")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a"));
 
-    server.state.rows = [row("n"), row("a", 2, "a2")];
-    feed.emit(undefined, LIVE_RESYNC_EVENT_TYPE);
-    await settle();
+    await list.change([row("n"), row("a", 2, "a2")], undefined, LIVE_RESYNC_EVENT_TYPE);
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a2"]);
-    expect(hook.result.current.waiting.added).toBe(1);
-    expect(server.state.calls).toHaveLength(2);
-    expect(server.state.calls[1]).toEqual(BASE_PAYLOAD);
+    expect(list.shown()).toEqual(["a2"]);
+    expect(list.view().waiting.added).toBe(1);
+    expect(list.server.state.calls).toHaveLength(2);
+    expect(list.server.state.calls[1]).toEqual(BASE_PAYLOAD);
   });
 
   test("an event of another entity or without id compares and swaps the changed row in place", async () => {
-    const server = createServer([row("a")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a"));
 
-    server.state.rows = [row("a", 2, "a2")];
-    feed.emit(undefined);
-    await settle();
-    expect(namesOf(hook.result.current.rows)).toEqual(["a2"]);
+    await list.change([row("a", 2, "a2")], undefined);
+    expect(list.shown()).toEqual(["a2"]);
 
-    server.state.rows = [row("a", 3, "a3")];
-    feed.emit("x", "updated", FOREIGN_ENTITY);
+    list.server.state.rows = [row("a", 3, "a3")];
+    list.feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
-    expect(namesOf(hook.result.current.rows)).toEqual(["a3"]);
+    expect(list.shown()).toEqual(["a3"]);
   });
 
   test("a failed id query falls back to a full reload", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"));
+    list.server.state.fail = true;
 
-    server.state.rows = [row("a"), row("b", 2, "b2")];
-    server.state.fail = true;
-    feed.emit("b");
-    await settle();
+    await list.change([row("a"), row("b", 2, "b2")], "b");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
-    expect(server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
+    expect(list.shown()).toEqual(["a", "b2"]);
+    expect(list.server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
   });
 
   test("a list handler that ignores the id filter reloads the list and raises no notice", async () => {
-    const server = createServer([row("a"), row("b")]);
-    server.state.ignoresIdFilter = true;
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"));
+    list.server.state.ignoresIdFilter = true;
 
-    server.state.rows = [row("a"), row("b", 2, "b2")];
-    feed.emit("b");
-    await settle();
+    await list.change([row("a"), row("b", 2, "b2")], "b");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
-    expect(hook.result.current.waiting.count).toBe(0);
-    expect(server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
+    expect(list.shown()).toEqual(["a", "b2"]);
+    expect(list.view().waiting.count).toBe(0);
+    expect(list.server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
   });
 
   test("an answer that arrives after a payload change is dropped", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const feed = createLiveFeed();
+    const server = createServer(rowsOf("a", "b"));
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const inner = server.answer;
-    const dispatcher = createMockDispatcher({
+    // Unlike holdAnswers, the id query is answered from the rows at release time.
+    const { hook, feed } = setup(server, {
+      appFeatures: [],
       query: async (type, payload) => {
         if (isPlainObject(payload) && idsOfInFilter(payload) !== undefined) await gate;
-        return inner(type, payload);
+        return server.answer(type, payload);
       },
     });
-    const gated = renderHook(
-      ({ payload }: { readonly payload: Call }) =>
-        useScreenListRows({
-          queryType: QUERY_TYPE,
-          payload,
-          infinite: false,
-          aggregates,
-          patchEntityName: ENTITY,
-        }),
-      {
-        wrapper: ({ children }: { readonly children: ReactNode }) => (
-          <DispatcherProvider dispatcher={dispatcher}>
-            <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
-          </DispatcherProvider>
-        ),
-        initialProps: { payload: BASE_PAYLOAD },
-      },
-    );
     await advance(0);
     server.state.rows = [row("a"), row("b", 2, "b2")];
     feed.emit("b");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    server.state.rows = [row("z")];
-    gated.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
+    server.state.rows = rowsOf("z");
+    hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
     await advance(0);
     await act(async () => {
       release();
     });
     await advance(0);
 
-    expect(namesOf(gated.result.current.rows)).toEqual(["z"]);
-    expect(gated.result.current.waiting.count).toBe(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["z"]);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("an older replacement loses against a newer loaded row", async () => {
-    const server = createServer([row("a", 3, "a3")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList([row("a", 3, "a3")]);
 
-    server.state.rows = [row("a", 2, "a2")];
-    feed.emit("a");
-    await settle();
+    await list.change([row("a", 2, "a2")], "a");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a3"]);
+    expect(list.shown()).toEqual(["a3"]);
   });
 
   test("an infinite list with two pages patches a row of the second page without page queries", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, {
-      infinite: true,
-      payload: { ...BASE_PAYLOAD, sort: "id" },
-    });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    const callsBefore = server.state.calls.length;
+    const list = await openTwoPages(undefined, { sort: "id" });
+    expect(list.shown()).toEqual(["a", "b", "c", "d"]);
+    const callsBefore = list.server.state.calls.length;
 
-    server.state.rows = [row("a"), row("b"), row("c", 2, "c2"), row("d")];
-    feed.emit("c");
-    await settle();
+    await list.change([row("a"), row("b"), row("c", 2, "c2"), row("d")], "c");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
-    expect(server.state.calls).toHaveLength(callsBefore + 1);
-    expect(server.state.calls.at(-1)?.["cursor"]).toBeUndefined();
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b", "c2", "d"]);
+    expect(list.server.state.calls).toHaveLength(callsBefore + 1);
+    expect(list.server.state.calls.at(-1)?.["cursor"]).toBeUndefined();
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("page mode: a new entry behind the full page raises the total silently", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
-    expect(hook.result.current.page?.total).toBe(2);
+    const list = await openList(rowsOf("a", "b"), { payload: { limit: 2 } });
+    expect(list.view().page?.total).toBe(2);
 
-    server.state.rows = [row("a"), row("b"), row("c")];
-    feed.emit("c", "created");
-    await settle();
+    await list.change(rowsOf("a", "b", "c"), "c", "created");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
-    expect(hook.result.current.page?.total).toBe(3);
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b"]);
+    expect(list.view().page?.total).toBe(3);
+    expect(list.view().waiting.count).toBe(0);
   });
 
-  test("infinite: a new entry behind the last loaded row raises the notice", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
+  test.each<[string, string[], string]>([
+    ["behind the last loaded row", ["a", "b", "c", "d", "e"], "e"],
+    ["in the middle of page 2", ["a", "b", "bb", "c", "d"], "bb"],
+  ])("infinite: a new entry %s raises the notice", async (_where, next, added) => {
+    const list = await openTwoPages();
 
-    server.state.rows = [row("a"), row("b"), row("c"), row("d"), row("e")];
-    feed.emit("e", "created");
-    await settle();
+    await list.change(rowsOf(...next), added, "created");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
-  });
-
-  test("infinite: a new entry in the middle of page 2 raises the notice", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-
-    server.state.rows = [row("a"), row("b"), row("bb"), row("c"), row("d")];
-    feed.emit("bb", "created");
-    await settle();
-
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
+    expect(list.shown()).toEqual(["a", "b", "c", "d"]);
+    expect(list.view().waiting.count).toBeGreaterThan(0);
   });
 
   test("a changed sort field that pushes the row off the page raises the notice", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"), { payload: { limit: 2 } });
 
-    server.state.rows = [row("a"), row("c"), row("b", 2, "zzz")];
-    feed.emit("b");
-    await settle();
+    await list.change([row("a"), row("c"), row("b", 2, "zzz")], "b");
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "zzz"]);
-    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
+    expect(list.shown()).toEqual(["a", "zzz"]);
+    expect(list.view().waiting.count).toBeGreaterThan(0);
   });
 
   test("a changed sort field that only reorders the same page gives no notice", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"), { payload: { limit: 2 } });
 
-    server.state.rows = [row("b", 2, "0"), row("a")];
-    feed.emit("b");
-    await settle();
+    await list.change([row("b", 2, "0"), row("a")], "b");
 
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("an automatic reload of an infinite list with two pages sends exactly one query", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-    const callsBefore = server.state.calls.length;
+    const list = await openTwoPages();
+    const callsBefore = list.server.state.calls.length;
 
-    feed.emit("x", "updated", FOREIGN_ENTITY);
+    list.feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
 
-    expect(server.state.calls).toHaveLength(callsBefore + 1);
+    expect(list.server.state.calls).toHaveLength(callsBefore + 1);
   });
 
   test("the notice counts changed entries and drops one that is taken back", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"));
 
-    server.state.rows = [row("a"), row("b"), row("c")];
-    feed.emit("c", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(1);
+    await list.change(rowsOf("a", "b", "c"), "c", "created");
+    expect(list.view().waiting.count).toBe(1);
 
-    server.state.rows = [row("a"), row("b"), row("c"), row("d")];
-    feed.emit("d", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(2);
+    await list.change(rowsOf("a", "b", "c", "d"), "d", "created");
+    expect(list.view().waiting.count).toBe(2);
 
-    server.state.rows = [row("a"), row("b"), row("c")];
-    feed.emit("d", "deleted");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(1);
+    await list.change(rowsOf("a", "b", "c"), "d", "deleted");
+    expect(list.view().waiting.count).toBe(1);
 
-    server.state.rows = [row("a"), row("b")];
-    feed.emit("c", "deleted");
+    list.server.state.rows = rowsOf("a", "b");
+    list.feed.emit("c", "deleted");
     // The fourth run of a stream waits out the scheduler's growing gap.
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("a deleted visible row counts once and a returning row takes it back", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"));
 
-    server.state.rows = [row("a")];
-    feed.emit("b", "deleted");
-    await settle();
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
-    expect(hook.result.current.waiting.count).toBe(1);
-    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
+    await list.change(rowsOf("a"), "b", "deleted");
+    expect(list.shown()).toEqual(["a", "b"]);
+    expect(list.view().waiting.count).toBe(1);
+    expect([...list.view().waiting.removedIds]).toEqual(["b"]);
 
-    server.state.rows = [row("a"), row("b", 2, "b2")];
-    feed.emit("b");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(0);
-    expect(hook.result.current.waiting.removedIds.size).toBe(0);
+    await list.change([row("a"), row("b", 2, "b2")], "b");
+    expect(list.view().waiting.count).toBe(0);
+    expect(list.view().waiting.removedIds.size).toBe(0);
   });
 
   test("new and gone entries are counted apart", async () => {
-    const server = createServer([row("a"), row("b"), row("c")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
+    const list = await openList(rowsOf("a", "b", "c"));
 
-    server.state.rows = [row("a"), row("n"), row("c")];
-    feed.emit("n", "created");
-    feed.emit("b", "deleted");
+    list.server.state.rows = rowsOf("a", "n", "c");
+    list.feed.emit("n", "created");
+    list.feed.emit("b", "deleted");
     await settle();
 
-    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 1, count: 2 });
-    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
+    expect(list.view().waiting).toMatchObject({ added: 1, removed: 1, count: 2 });
+    expect([...list.view().waiting.removedIds]).toEqual(["b"]);
   });
 
   test("a changed row that left the probed range counts as gone, not as new", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"), { payload: { limit: 2 } });
 
-    server.state.rows = [row("a"), row("c"), row("b", 2, "zz")];
-    feed.emit("b");
-    await settle();
+    await list.change([row("a"), row("c"), row("b", 2, "zz")], "b");
 
-    expect(hook.result.current.waiting).toMatchObject({ added: 0, removed: 1, count: 1 });
-    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
+    expect(list.view().waiting).toMatchObject({ added: 0, removed: 1, count: 1 });
+    expect([...list.view().waiting.removedIds]).toEqual(["b"]);
   });
 
   test("a row a new entry pushes to the next page is neither grey nor counted as gone", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"), { payload: { limit: 2 } });
 
-    server.state.rows = [row("a"), row("n"), row("b")];
-    feed.emit("n", "created");
-    await settle();
+    await list.change(rowsOf("a", "n", "b"), "n", "created");
 
-    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
-    expect(hook.result.current.waiting.removedIds.size).toBe(0);
+    expect(list.view().waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
+    expect(list.view().waiting.removedIds.size).toBe(0);
   });
 
   test("a row that only moved up shows the notice with at least one change", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
+    const list = await openList(rowsOf("a", "b"), { payload: { limit: 2 } });
 
-    server.state.rows = [row("a"), row("x"), row("b")];
-    feed.emit("unrelated");
-    await settle();
+    await list.change(rowsOf("a", "x", "b"), "unrelated");
 
-    expect(hook.result.current.waiting).toMatchObject({ added: 0, removed: 0, count: 1 });
+    expect(list.view().waiting).toMatchObject({ added: 0, removed: 0, count: 1 });
   });
 
   test("the notice survives a re-mixed first page while page 2 is still old", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
+    const list = await openTwoPages();
 
-    server.state.rows = [row("a"), row("b"), row("c"), row("d"), row("e")];
-    feed.emit("e", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
+    await list.change(rowsOf("a", "b", "c", "d", "e"), "e", "created");
+    expect(list.view().waiting.count).toBeGreaterThan(0);
 
-    feed.emit("x", "updated", FOREIGN_ENTITY);
+    list.feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
+    expect(list.shown()).toEqual(["a", "b", "c", "d"]);
+    expect(list.view().waiting.count).toBeGreaterThan(0);
   });
 
   test("an event during a page request is judged after the answer, which may hold the old row", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, {
+    const list = await openList(rowsOf("a", "b", "c", "d"), {
       infinite: true,
-      payload: { ...BASE_PAYLOAD, sort: "id" },
+      pageSize: 2,
+      payload: { sort: "id" },
     });
-    await advance(0);
-    let release: () => void = () => {};
-    server.state.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
+    const release = list.holdAnswers();
+    await list.loadMore();
 
-    server.state.rows = [row("a"), row("b"), row("c", 2, "c2"), row("d")];
-    feed.emit("c");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(0);
+    await list.change([row("a"), row("b"), row("c", 2, "c2"), row("d")], "c");
+    expect(list.view().waiting.count).toBe(0);
 
-    server.state.hold = undefined;
-    await act(async () => {
-      release();
-    });
+    await release();
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b", "c2", "d"]);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("an event during the running id query is not lost to a stale read of the notice", async () => {
-    const server = createServer([row("a"), row("b")]);
-    const { hook, feed } = setup(server);
-    await advance(0);
-    let release: () => void = () => {};
-    server.state.holdWhen = (payload) => idsOfInFilter(payload) !== undefined;
-    server.state.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const list = await openList(rowsOf("a", "b"));
+    list.server.state.holdWhen = (payload) => idsOfInFilter(payload) !== undefined;
+    const release = list.holdAnswers();
 
-    server.state.rows = [row("a")];
-    feed.emit("b", "deleted");
+    list.server.state.rows = rowsOf("a");
+    list.feed.emit("b", "deleted");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    feed.emit("a");
-    await act(async () => {
-      release();
-    });
+    list.feed.emit("a");
+    await release();
     await settle();
 
-    expect(hook.result.current.waiting.count).toBe(1);
+    expect(list.view().waiting.count).toBe(1);
   });
 
   test("an event while all loaded pages reload is judged after that answer", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
+    const list = await openTwoPages();
+    const release = list.holdAnswers();
     await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-    let release: () => void = () => {};
-    server.state.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await act(async () => {
-      void hook.result.current.showNewData();
+      void list.view().showNewData();
     });
 
-    server.state.rows = [row("e"), row("a"), row("b"), row("c"), row("d")];
-    feed.emit("e", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(0);
+    await list.change(rowsOf("e", "a", "b", "c", "d"), "e", "created");
+    expect(list.view().waiting.count).toBe(0);
 
-    server.state.hold = undefined;
-    await act(async () => {
-      release();
-    });
+    await release();
     await settle();
 
-    expect(hook.result.current.waiting.count).toBe(1);
+    expect(list.view().waiting.count).toBe(1);
   });
 
   test("a second click while all loaded pages reload sends no further request", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook } = setup(server, { infinite: true });
-    await advance(0);
+    const list = await openTwoPages();
+    const release = list.holdAnswers();
     await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-    let release: () => void = () => {};
-    server.state.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await act(async () => {
-      void hook.result.current.showNewData();
+      void list.view().showNewData();
     });
     await settle();
-    const callsAfterFirstClick = server.state.calls.length;
+    const callsAfterFirstClick = list.server.state.calls.length;
 
     await act(async () => {
-      await hook.result.current.showNewData();
+      await list.view().showNewData();
     });
     await settle();
-    expect(server.state.calls.length).toBe(callsAfterFirstClick);
+    expect(list.server.state.calls.length).toBe(callsAfterFirstClick);
 
-    server.state.hold = undefined;
-    await act(async () => {
-      release();
-    });
+    await release();
     await settle();
   });
 
   test("infinite: the notice is gone after switching the filter away and back", async () => {
-    const server = createServer([row("a"), row("b")], 5);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    server.state.rows = [row("a"), row("b"), row("c")];
-    feed.emit("c", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(1);
+    const list = await openList(rowsOf("a", "b"), { infinite: true, pageSize: 5 });
+    await list.change(rowsOf("a", "b", "c"), "c", "created");
+    expect(list.view().waiting.count).toBe(1);
 
-    hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
+    list.hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
     await advance(0);
-    hook.rerender({ payload: BASE_PAYLOAD });
+    list.hook.rerender({ payload: BASE_PAYLOAD });
     await advance(0);
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c"]);
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b", "c"]);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("infinite: a click while the next page loads reloads every page after its answer", async () => {
-    const server = createServer(
-      ["a", "b", "d", "e", "f", "g"].map((id) => row(id)),
-      2,
-    );
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-    server.state.rows = ["a", "b", "c", "d", "e", "f", "g"].map((id) => row(id));
-    feed.emit("c", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(1);
+    const list = await openTwoPages(rowsOf("a", "b", "d", "e", "f", "g"));
+    await list.change(rowsOf("a", "b", "c", "d", "e", "f", "g"), "c", "created");
+    expect(list.view().waiting.count).toBe(1);
 
-    let release: () => void = () => {};
-    server.state.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const release = list.holdAnswers();
+    await list.loadMore();
     await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
+      await list.view().showNewData();
     });
-    await act(async () => {
-      await hook.result.current.showNewData();
-    });
-    server.state.hold = undefined;
-    await act(async () => {
-      release();
-    });
+    await release();
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d", "e", "f"]);
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("infinite: a change on page 2 survives a foreign event in the same batch", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, {
-      infinite: true,
-      payload: { ...BASE_PAYLOAD, sort: "id" },
-    });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
+    const list = await openTwoPages(undefined, { sort: "id" });
 
-    server.state.rows = [row("a"), row("b"), row("c", 2, "c2")];
-    feed.emit("c");
-    feed.emit("d", "deleted");
-    feed.emit("x", "updated", FOREIGN_ENTITY);
+    list.server.state.rows = [row("a"), row("b"), row("c", 2, "c2")];
+    list.feed.emit("c");
+    list.feed.emit("d", "deleted");
+    list.feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
-    expect(hook.result.current.waiting.count).toBe(1);
-    const settledCalls = server.state.calls.length;
+    expect(list.shown()).toEqual(["a", "b", "c2", "d"]);
+    expect(list.view().waiting.count).toBe(1);
+    const settledCalls = list.server.state.calls.length;
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
-    expect(server.state.calls).toHaveLength(settledCalls);
+    expect(list.server.state.calls).toHaveLength(settledCalls);
   });
 
   test("infinite: a foreign event keeps the standing notice and moves no row", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
-    await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
+    const list = await openTwoPages();
 
-    server.state.rows = [row("n"), row("a"), row("b"), row("c"), row("d")];
-    feed.emit("n", "created");
-    await settle();
-    expect(hook.result.current.waiting.count).toBe(1);
+    await list.change(rowsOf("n", "a", "b", "c", "d"), "n", "created");
+    expect(list.view().waiting.count).toBe(1);
 
-    feed.emit("x", "updated", FOREIGN_ENTITY);
+    list.feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).not.toContain("n");
-    expect(hook.result.current.waiting.count).toBe(1);
-    const settledCalls = server.state.calls.length;
+    expect(list.shown()).not.toContain("n");
+    expect(list.view().waiting.count).toBe(1);
+    const settledCalls = list.server.state.calls.length;
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
-    expect(server.state.calls).toHaveLength(settledCalls);
+    expect(list.server.state.calls).toHaveLength(settledCalls);
   });
 
   test("a sort change beyond the probe cap is no false alarm", async () => {
     const many = Array.from({ length: 300 }, (_, i) => row(`r${String(i).padStart(3, "0")}`));
-    const server = createServer(many, 150);
-    const { hook, feed } = setup(server, { infinite: true });
+    const list = await openList(many, { infinite: true, pageSize: 150 });
+    await list.loadMore();
     await advance(0);
-    await act(async () => {
-      hook.result.current.infinite?.onReachEnd();
-    });
-    await advance(0);
-    expect(hook.result.current.rows).toHaveLength(300);
+    expect(list.view().rows).toHaveLength(300);
 
-    server.state.rows = many.map((r) => (r.id === "r250" ? row("r250", 2, "zzz") : r));
-    feed.emit("r250");
-    await settle();
+    await list.change(
+      many.map((r) => (r.id === "r250" ? row("r250", 2, "zzz") : r)),
+      "r250",
+    );
 
-    expect(namesOf(hook.result.current.rows)).toContain("zzz");
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(list.shown()).toContain("zzz");
+    expect(list.view().waiting.count).toBe(0);
   });
 
   test("a swapped value does not jump back while the next page is loading", async () => {
-    const server = createServer([row("a"), row("b"), row("c"), row("d")]);
-    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
-    await advance(0);
+    const list = await openList(rowsOf("a", "b", "c", "d"), { payload: { limit: 2 } });
 
-    server.state.rows = [row("a"), row("b", 2, "b2"), row("c"), row("d")];
-    feed.emit("b");
-    await settle();
-    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
+    await list.change([row("a"), row("b", 2, "b2"), row("c"), row("d")], "b");
+    expect(list.shown()).toEqual(["a", "b2"]);
 
-    let release: () => void = () => {};
-    server.state.holdWhen = (payload) => payload["offset"] === 2;
-    server.state.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 2, offset: 2 } });
+    list.server.state.holdWhen = (payload) => payload["offset"] === 2;
+    const release = list.holdAnswers();
+    list.hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 2, offset: 2 } });
     await advance(0);
-    expect(namesOf(hook.result.current.rows)).not.toContain("b");
+    expect(list.shown()).not.toContain("b");
 
-    await act(async () => {
-      release();
-    });
+    await release();
     await advance(0);
-    expect(namesOf(hook.result.current.rows)).toEqual(["c", "d"]);
+    expect(list.shown()).toEqual(["c", "d"]);
   });
 });

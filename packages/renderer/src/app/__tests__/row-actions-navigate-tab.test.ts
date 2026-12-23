@@ -34,29 +34,78 @@ const host: ReturnHost = { screenId: "vehicle-list" };
 const noOpenDrawer = (): void => {};
 const noOnWriteSuccess = async (): Promise<void> => {};
 
+const toVehicleDetail = {
+  kind: "navigate",
+  id: "view-channels",
+  label: "app.actions.viewChannels",
+  screen: "vehicle-detail",
+  entityId: "id",
+} as const;
+
+const toVehicleEntity: RowActionNavigate = {
+  kind: "navigate",
+  id: "view-channels",
+  label: "app.actions.viewChannels",
+  entity: "vehicle",
+  entityId: "id",
+  tab: "channels",
+};
+
+const namedRecord = { id: "abc", name: "Vehicle A" };
+
+function pressRecordAction(
+  nav: NavApi,
+  action: RowActionNavigate,
+  record: Record<string, unknown>,
+  returnHost: ReturnHost | undefined,
+): void {
+  const actions = buildRecordActions({
+    actions: [action],
+    record,
+    translate: (key) => key,
+    nav,
+    host: returnHost,
+    dispatcher: undefined,
+    openDrawer: noOpenDrawer,
+    onWriteSuccess: noOnWriteSuccess,
+  });
+  actions?.[0]?.onPress();
+}
+
+function triggerToolbarNavigate(
+  nav: NavApi,
+  id: string,
+  screen: string,
+  options: { navigatePrefill?: Record<string, string>; host: ReturnHost | undefined },
+): void {
+  const action: RelatedListToolbarAction = {
+    kind: "navigate",
+    id,
+    label: "app.actions.open",
+    screen,
+    tab: "channels",
+  };
+  const actions = buildProjectionToolbarActions({
+    toolbarActions: [action],
+    translate: (key) => key,
+    dispatcher: undefined,
+    nav,
+    refetch: async () => {},
+    ...options,
+  });
+  actions?.[0]?.onTrigger();
+}
+
 describe("buildRecordActions — RowActionNavigate.tab", () => {
   test("screen-target: tab lands in the same setSearchParams call as returnTo", () => {
     const { nav, navigateCalls, setSearchParamsCalls } = recordingNav();
     const action: RowActionNavigate = {
-      kind: "navigate",
-      id: "view-channels",
-      label: "app.actions.viewChannels",
-      screen: "vehicle-detail",
-      entityId: "id",
+      ...toVehicleDetail,
       tab: "channels",
       params: { pick: ["name"] },
     };
-    const actions = buildRecordActions({
-      actions: [action],
-      record: { id: "abc", name: "Vehicle A" },
-      translate: (key) => key,
-      nav,
-      host,
-      dispatcher: undefined,
-      openDrawer: noOpenDrawer,
-      onWriteSuccess: noOnWriteSuccess,
-    });
-    actions?.[0]?.onPress();
+
+    pressRecordAction(nav, action, namedRecord, host);
 
     expect(navigateCalls).toEqual([{ screenId: "vehicle-detail", entityId: "abc" }]);
     expect(setSearchParamsCalls).toHaveLength(1);
@@ -69,51 +118,16 @@ describe("buildRecordActions — RowActionNavigate.tab", () => {
 
   test("entity-target: tab is included in the navigate search params", () => {
     const { nav, setSearchParamsCalls } = recordingNav();
-    const action: RowActionNavigate = {
-      kind: "navigate",
-      id: "view-channels",
-      label: "app.actions.viewChannels",
-      entity: "vehicle",
-      entityId: "id",
-      tab: "channels",
-    };
-    const actions = buildRecordActions({
-      actions: [action],
-      record: { id: "abc" },
-      translate: (key) => key,
-      nav,
-      host: undefined,
-      dispatcher: undefined,
-      openDrawer: noOpenDrawer,
-      onWriteSuccess: noOnWriteSuccess,
-    });
-    actions?.[0]?.onPress();
 
-    expect(setSearchParamsCalls).toHaveLength(1);
-    expect(setSearchParamsCalls[0]).toEqual({ tab: "channels" });
+    pressRecordAction(nav, toVehicleEntity, { id: "abc" }, undefined);
+
+    expect(setSearchParamsCalls).toEqual([{ tab: "channels" }]);
   });
 
   test("entity-target: carries returnTo when the target resolves away from the host", () => {
     const { nav, navigateCalls, setSearchParamsCalls } = recordingNav(hrefForVehicleDetail);
-    const action: RowActionNavigate = {
-      kind: "navigate",
-      id: "view-channels",
-      label: "app.actions.viewChannels",
-      entity: "vehicle",
-      entityId: "id",
-      tab: "channels",
-    };
-    const actions = buildRecordActions({
-      actions: [action],
-      record: { id: "abc" },
-      translate: (key) => key,
-      nav,
-      host,
-      dispatcher: undefined,
-      openDrawer: noOpenDrawer,
-      onWriteSuccess: noOnWriteSuccess,
-    });
-    actions?.[0]?.onPress();
+
+    pressRecordAction(nav, toVehicleEntity, { id: "abc" }, host);
 
     expect(navigateCalls).toEqual([{ entity: "vehicle", id: "abc" }]);
     expect(setSearchParamsCalls).toEqual([{ tab: "channels", [RETURN_TO_PARAM]: "vehicle-list" }]);
@@ -121,25 +135,9 @@ describe("buildRecordActions — RowActionNavigate.tab", () => {
 
   test("no tab set: search params carry no tab key", () => {
     const { nav, setSearchParamsCalls } = recordingNav();
-    const action: RowActionNavigate = {
-      kind: "navigate",
-      id: "view-channels",
-      label: "app.actions.viewChannels",
-      screen: "vehicle-detail",
-      entityId: "id",
-      params: { pick: ["name"] },
-    };
-    const actions = buildRecordActions({
-      actions: [action],
-      record: { id: "abc", name: "Vehicle A" },
-      translate: (key) => key,
-      nav,
-      host,
-      dispatcher: undefined,
-      openDrawer: noOpenDrawer,
-      onWriteSuccess: noOnWriteSuccess,
-    });
-    actions?.[0]?.onPress();
+    const action: RowActionNavigate = { ...toVehicleDetail, params: { pick: ["name"] } };
+
+    pressRecordAction(nav, action, namedRecord, host);
 
     expect(setSearchParamsCalls).toHaveLength(1);
     expect(setSearchParamsCalls[0]).not.toHaveProperty("tab");
@@ -149,46 +147,20 @@ describe("buildRecordActions — RowActionNavigate.tab", () => {
 describe("buildProjectionToolbarActions — navigate.tab", () => {
   test("tab lands in the setSearchParams call", () => {
     const { nav, navigateCalls, setSearchParamsCalls } = recordingNav();
-    const action: RelatedListToolbarAction = {
-      kind: "navigate",
-      id: "view-channels",
-      label: "app.actions.viewChannels",
-      screen: "vehicle-detail",
-      tab: "channels",
-    };
-    const actions = buildProjectionToolbarActions({
-      toolbarActions: [action],
-      translate: (key) => key,
-      dispatcher: undefined,
-      nav,
-      refetch: async () => {},
-      host: undefined,
-    });
-    actions?.[0]?.onTrigger();
+
+    triggerToolbarNavigate(nav, "view-channels", "vehicle-detail", { host: undefined });
 
     expect(navigateCalls).toEqual([{ screenId: "vehicle-detail" }]);
     expect(setSearchParamsCalls).toEqual([{ tab: "channels" }]);
   });
 
-  test("navigatePrefill and tab both survive into the same setSearchParams call, plus returnTo with a host", () => {
+  test("navigatePrefill and tab survive into one setSearchParams call, plus returnTo with a host", () => {
     const { nav, setSearchParamsCalls } = recordingNav();
-    const action: RelatedListToolbarAction = {
-      kind: "navigate",
-      id: "create-channel",
-      label: "app.actions.createChannel",
-      screen: "channel-create",
-      tab: "channels",
-    };
-    const actions = buildProjectionToolbarActions({
-      toolbarActions: [action],
-      translate: (key) => key,
-      dispatcher: undefined,
-      nav,
-      refetch: async () => {},
+
+    triggerToolbarNavigate(nav, "create-channel", "channel-create", {
       navigatePrefill: { vehicleId: "abc" },
       host,
     });
-    actions?.[0]?.onTrigger();
 
     expect(setSearchParamsCalls).toHaveLength(1);
     expect(setSearchParamsCalls[0]).toMatchObject({
@@ -200,17 +172,10 @@ describe("buildProjectionToolbarActions — navigate.tab", () => {
 });
 
 describe("runProjectionRowNavigate — entity target carries returnTo", () => {
-  test("entity action with a host and tab: navigate gets the ObjectTarget, returnTo and tab land together", () => {
+  test("host and tab: navigate gets the ObjectTarget, returnTo and tab land together", () => {
     const { nav, navigateCalls, setSearchParamsCalls } = recordingNav(hrefForVehicleDetail);
-    const action: RowActionNavigate = {
-      kind: "navigate",
-      id: "view-channels",
-      label: "app.actions.viewChannels",
-      entity: "vehicle",
-      entityId: "id",
-      tab: "channels",
-    };
-    runProjectionRowNavigate(nav, action, { id: "abc", values: { id: "abc" } }, host);
+
+    runProjectionRowNavigate(nav, toVehicleEntity, { id: "abc", values: { id: "abc" } }, host);
 
     expect(navigateCalls).toEqual([{ entity: "vehicle", id: "abc" }]);
     expect(setSearchParamsCalls).toEqual([{ tab: "channels", [RETURN_TO_PARAM]: "vehicle-list" }]);

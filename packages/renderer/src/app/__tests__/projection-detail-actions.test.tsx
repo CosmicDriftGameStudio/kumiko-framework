@@ -19,7 +19,7 @@ import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../../context/user-roles-context.tsx";
-import type { Dispatcher, WriteResult } from "../../headless/index.ts";
+import type { WriteResult } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import {
@@ -35,8 +35,7 @@ import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi, ScreenTarget } from "../nav.tsx";
-import { NavProvider } from "../nav.tsx";
+import { type NavApi, NavProvider, type ScreenTarget } from "../nav.tsx";
 import type { ProjectionDetailScreenWithTarget } from "../projection-detail-states.tsx";
 
 const noop = (): ReactNode => null;
@@ -122,18 +121,13 @@ const TestActionOverflowMenu: ComponentType<ActionOverflowMenuProps> = ({
   );
 };
 
-// Records the props of the last Dialog rendered *open* (a closed Dialog from
-// an always-mounted RenderEditActionButton never overwrites it) — lets a
-// test assert a confirm was requested and drive its onConfirm, without a
-// real dialog/portal implementation.
-type DialogSpy = ComponentType<DialogProps> & { lastProps: DialogProps | null };
-const TestDialog: DialogSpy = Object.assign(
-  (props: DialogProps): ReactNode => {
-    if (props.open) TestDialog.lastProps = props;
-    return null;
-  },
-  { lastProps: null as DialogProps | null },
-);
+// Records every *open* Dialog render (the always-mounted, closed ones are ignored), so a test
+// can assert a confirm was requested and drive its onConfirm without a portal.
+const openDialogs: DialogProps[] = [];
+const TestDialog: ComponentType<DialogProps> = (props) => {
+  if (props.open) openDialogs.push(props);
+  return null;
+};
 
 const testPrimitives = createStubPrimitives({
   Button: TestButton,
@@ -157,41 +151,12 @@ const testPrimitives = createStubPrimitives({
   ActionOverflowMenu: TestActionOverflowMenu,
 });
 
-function stubDispatcher(
-  record: Readonly<Record<string, unknown>>,
-  writeErrorMessage?: string,
-  calls?: { readonly writes: unknown[][]; queries: number },
-  holdWrites?: Promise<void>,
-): Dispatcher {
-  const writeResult: WriteResult =
-    writeErrorMessage !== undefined
-      ? {
-          isSuccess: false,
-          error: {
-            code: "write-failed",
-            httpStatus: 500,
-            i18nKey: "kumiko.errors.does-not-exist-in-any-bundle",
-            message: writeErrorMessage,
-          },
-        }
-      : { isSuccess: true, data: {} };
-  return createMockDispatcher({
-    write: async (...args: unknown[]) => {
-      calls?.writes.push(args);
-      await holdWrites;
-      return writeResult;
-    },
-    query: async () => {
-      if (calls !== undefined) calls.queries += 1;
-      return { isSuccess: true, data: record };
-    },
-    batch: async () => ({ isSuccess: true, results: [] }),
-  });
-}
+type Screen = FeatureSchema["screens"][number];
+type Actions = NonNullable<ProjectionDetailScreenDefinition["actions"]>;
+type Action = Actions[number];
+type TextAction = Action & { readonly label: string };
 
-function detailScreen(
-  overrides?: Partial<ProjectionDetailScreenWithTarget>,
-): FeatureSchema["screens"][number] {
+function detailScreen(overrides?: Partial<ProjectionDetailScreenWithTarget>): Screen {
   return {
     id: "rent-detail",
     type: "projectionDetail",
@@ -199,71 +164,102 @@ function detailScreen(
     layout: { sections: [{ title: "s", fields: ["description"] }] },
     detailFor: "rent",
     ...overrides,
-  } as FeatureSchema["screens"][number];
+  } as Screen;
 }
 
-// Registry-qualified id ("<feature>:screen:<short>"), matching real schema
-// output — a bare short id here would hide the QN-vs-short-form bug this
-// test suite exists to catch (review finding 1/4).
-function editScreen(
-  entity: string,
-  access?: AccessRule,
-  featureName = "app",
-): EntityEditScreenDefinition {
+// Registry-qualified id ("<feature>:screen:<short>"), matching real schema output — a bare
+// short id would hide the QN-vs-short-form bug this suite exists to catch (review finding 1/4).
+function editScreen(access?: AccessRule, featureName = "app"): EntityEditScreenDefinition {
   return {
     id: `${featureName}:screen:rent-edit`,
     type: "entityEdit",
-    entity,
+    entity: "rent",
     layout: { sections: [{ columns: 1, fields: ["name"] }] },
     ...(access !== undefined && { access }),
   };
 }
 
-function renderDetail(opts: {
-  readonly primarySchema: FeatureSchema;
-  readonly features: readonly FeatureSchema[];
-  readonly userRoles?: readonly string[];
+const schemaOf = (screens: Screen[], featureName = "app"): FeatureSchema => ({
+  featureName,
+  entities: {},
+  screens,
+});
+
+const toEdit = (id: string, label = `actions.${id}`) =>
+  ({ kind: "navigate", id, label, screen: "rent-edit" }) as const;
+const edit = toEdit("edit");
+const duplicate = toEdit("duplicate");
+const auditLog = toEdit("audit-log", "actions.auditLog");
+const archive = toEdit("archive");
+const approve = { ...toEdit("approve"), style: "primary" } as const;
+const archiveWrite = {
+  kind: "writeHandler",
+  id: "archive",
+  label: "actions.archive",
+  handler: "app:write:archive",
+} as const;
+
+type MountOptions = {
+  readonly otherFeatures?: readonly FeatureSchema[];
   readonly record?: Readonly<Record<string, unknown>>;
-  readonly onNavigate?: (target: ScreenTarget) => void;
   readonly writeErrorMessage?: string;
   readonly searchParams?: Readonly<Record<string, string>>;
-  readonly calls?: { readonly writes: unknown[][]; queries: number };
   readonly holdWrites?: Promise<void>;
-}): ReturnType<typeof render> {
+};
+
+const RENT = { id: "rent-1", description: "Rent for April" };
+
+/** Mounts `rent-detail` of a feature holding `screens` and waits until the record is loaded. */
+async function mountDetail(screens: Screen[], options: MountOptions = {}) {
+  openDialogs.length = 0;
+  const schema = schemaOf(screens);
+  const navigated: ScreenTarget[] = [];
+  const calls = { writes: [] as unknown[][], queries: 0 };
+  const writeResult: WriteResult =
+    options.writeErrorMessage === undefined
+      ? { isSuccess: true, data: {} }
+      : {
+          isSuccess: false,
+          error: {
+            code: "write-failed",
+            httpStatus: 500,
+            i18nKey: "kumiko.errors.does-not-exist-in-any-bundle",
+            message: options.writeErrorMessage,
+          },
+        };
+  const dispatcher = createMockDispatcher({
+    write: async (...args: unknown[]) => {
+      calls.writes.push(args);
+      await options.holdWrites;
+      return writeResult;
+    },
+    query: async () => {
+      calls.queries += 1;
+      return { isSuccess: true, data: options.record ?? RENT };
+    },
+  });
   const navApi: NavApi = {
     route: { screenId: "app:screen:rent-detail" },
-    // Header actions only ever navigate with a ScreenTarget (screenId +
-    // entityId) — same narrowing idiom as nav.tsx's resolveTarget.
+    // Header actions only ever navigate with a ScreenTarget (screenId + entityId).
     navigate: (target) => {
-      if ("screenId" in target) opts.onNavigate?.(target);
+      if ("screenId" in target) navigated.push(target);
     },
     replace: () => {},
     hrefFor: () => "",
-    searchParams: opts.searchParams ?? {},
+    searchParams: options.searchParams ?? {},
     setSearchParams: () => {},
   };
-  return render(
+  const view = render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE" })}
       fallbackBundles={[kumikoDefaultTranslations]}
     >
-      <DispatcherProvider
-        dispatcher={stubDispatcher(
-          opts.record ?? { id: "rent-1", description: "Rent for April" },
-          opts.writeErrorMessage,
-          opts.calls,
-          opts.holdWrites,
-        )}
-      >
-        <AppFeaturesProvider features={opts.features}>
-          <UserRolesProvider roles={opts.userRoles}>
+      <DispatcherProvider dispatcher={dispatcher}>
+        <AppFeaturesProvider features={[schema, ...(options.otherFeatures ?? [])]}>
+          <UserRolesProvider roles={[]}>
             <NavProvider value={navApi}>
               <PrimitivesProvider value={testPrimitives}>
-                <KumikoScreen
-                  schema={opts.primarySchema}
-                  qn="app:screen:rent-detail"
-                  entityId="rent-1"
-                />
+                <KumikoScreen schema={schema} qn="app:screen:rent-detail" entityId="rent-1" />
               </PrimitivesProvider>
             </NavProvider>
           </UserRolesProvider>
@@ -271,561 +267,228 @@ function renderDetail(opts: {
       </DispatcherProvider>
     </LocaleProvider>,
   );
+  await waitFor(() => expect(view.queryByText("Loading…")).toBeNull());
+
+  // trigger() is async (busy-state bookkeeping around onPress), so act() flushes its updates.
+  const press = async (actionId: string) => {
+    await act(async () => {
+      fireEvent.click(view.getByTestId(`render-edit-action-${actionId}`));
+    });
+  };
+  const confirm = async () => {
+    await act(async () => {
+      await openDialogs.at(-1)?.onConfirm();
+    });
+  };
+  return { ...view, navigated, calls, press, confirm };
 }
 
+const OVERFLOW = "kumiko-screen-projection-detail-actions-overflow";
+const buttonId = (action: Action) => `render-edit-action-${action.id}`;
+
 describe("projectionDetail default edit action", () => {
-  test("detailFor + matching entityEdit in the SAME feature → edit button navigates with the record id", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [detailScreen(), editScreen("rent")],
-    };
-    let navigated: ScreenTarget | undefined;
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      onNavigate: (target) => {
-        navigated = target;
-      },
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+  const lockedEdit = { ...editScreen({ roles: ["admin"] }), id: "app:screen:rent-edit-locked" };
+  const openEdit = { ...editScreen(), id: "app:screen:rent-edit-open" };
+  const openRecord = toEdit("open-record", "actions.openRecord");
+  const billing = schemaOf([editScreen(undefined, "billing")], "billing");
 
-    // trigger() is async (busy-state bookkeeping around onPress), so the
-    // click's state updates land after this tick — act() flushes them.
-    await act(async () => {
-      fireEvent.click(getByTestId("render-edit-action-edit"));
-    });
-    expect(navigated).toEqual({ screenId: "rent-edit", entityId: "rent-1" });
+  test.each<[string, Screen[], FeatureSchema[], string, string]>([
+    [
+      "detailFor + entityEdit in the SAME feature → edit button",
+      [detailScreen(), editScreen()],
+      [],
+      "edit",
+      "rent-edit",
+    ],
+    [
+      "two entityEdit screens, only the second accessible → targets it (review finding 2)",
+      [detailScreen(), lockedEdit, openEdit],
+      [],
+      "edit",
+      "rent-edit-open",
+    ],
+    [
+      "navigate action without entityId to an entityEdit of the SAME entity (review finding 3)",
+      [detailScreen({ actions: [openRecord] }), editScreen()],
+      [],
+      "open-record",
+      "rent-edit",
+    ],
+    [
+      "entityEdit in ANOTHER feature → edit button (cross-feature resolution)",
+      [detailScreen()],
+      [billing],
+      "edit",
+      "rent-edit",
+    ],
+  ])("%s, navigates with the record id", async (_name, screens, otherFeatures, id, screenId) => {
+    const view = await mountDetail(screens, { otherFeatures });
+
+    await view.press(id);
+    expect(view.navigated).toEqual([{ screenId, entityId: "rent-1" }]);
   });
 
-  test("edit screen access denied → no edit button", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [detailScreen(), editScreen("rent", { roles: ["admin"] })],
-    };
-    const { queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+  const onlyClosed = { ...archive, visible: { field: "status", eq: "closed" } };
 
-    expect(queryByTestId("render-edit-action-edit")).toBeNull();
-  });
+  test.each<[string, Screen[], Readonly<Record<string, unknown>>, string]>([
+    [
+      "edit screen access denied → no edit button",
+      [detailScreen(), editScreen({ roles: ["admin"] })],
+      RENT,
+      "edit",
+    ],
+    ["no entityEdit screen for the entity → no edit button", [detailScreen()], RENT, "edit"],
+    [
+      "declared action with a non-matching visible condition → no button",
+      [detailScreen({ actions: [onlyClosed] })],
+      { ...RENT, status: "open" },
+      "archive",
+    ],
+  ])("%s", async (_name, screens, record, id) => {
+    const view = await mountDetail(screens, { record });
 
-  test("no entityEdit screen for the detailFor entity → no edit button", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [detailScreen()],
-    };
-    const { queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    expect(queryByTestId("render-edit-action-edit")).toBeNull();
+    expect(view.queryByTestId(`render-edit-action-${id}`)).toBeNull();
   });
 
   test('a declared actions entry with id: "edit" wins — exactly one edit button, the declared one', async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "edit", label: "custom-edit-label", screen: "rent-edit" },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    const { getAllByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+    const declared = toEdit("edit", "custom-edit-label");
+    const view = await mountDetail([detailScreen({ actions: [declared] }), editScreen()]);
 
-    const editButtons = getAllByTestId("render-edit-action-edit");
+    const editButtons = view.getAllByTestId("render-edit-action-edit");
     expect(editButtons).toHaveLength(1);
-    // "custom-edit-label" has no translation registered, so translate()
-    // returns the raw key — proving this is the declared action, not the
-    // default (which renders the translated "kumiko.actions.edit").
+    // An unregistered label comes back as the raw key; the default edit action would be translated.
     expect(editButtons[0]?.textContent).toBe("custom-edit-label");
   });
 
-  test("two entityEdit screens for the same entity, only the second accessible → button still renders, targeting the second (review finding 2)", async () => {
-    const lockedEdit: EntityEditScreenDefinition = {
-      id: "app:screen:rent-edit-locked",
-      type: "entityEdit",
-      entity: "rent",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      access: { roles: ["admin"] },
-    };
-    const openEdit: EntityEditScreenDefinition = {
-      id: "app:screen:rent-edit-open",
-      type: "entityEdit",
-      entity: "rent",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-    };
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [detailScreen(), lockedEdit, openEdit],
-    };
-    let navigated: ScreenTarget | undefined;
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      onNavigate: (target) => {
-        navigated = target;
-      },
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    await act(async () => {
-      fireEvent.click(getByTestId("render-edit-action-edit"));
-    });
-    expect(navigated).toEqual({ screenId: "rent-edit-open", entityId: "rent-1" });
-  });
-
-  test("declared navigate action without entityId, targeting an entityEdit of the SAME entity → auto-fills the record id (review finding 3)", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            {
-              kind: "navigate",
-              id: "open-record",
-              label: "actions.openRecord",
-              screen: "rent-edit",
-            },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    let navigated: ScreenTarget | undefined;
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      onNavigate: (target) => {
-        navigated = target;
-      },
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    await act(async () => {
-      fireEvent.click(getByTestId("render-edit-action-open-record"));
-    });
-    expect(navigated).toEqual({ screenId: "rent-edit", entityId: "rent-1" });
-  });
-
-  test("declared action with a non-matching visible condition → no button rendered", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            {
-              kind: "navigate",
-              id: "archive",
-              label: "actions.archive",
-              screen: "rent-edit",
-              visible: { field: "status", eq: "closed" },
-            },
-          ],
-        }),
-      ],
-    };
-    const { queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      record: { id: "rent-1", description: "Rent for April", status: "open" },
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    expect(queryByTestId("render-edit-action-archive")).toBeNull();
-  });
-
-  test("entityEdit screen lives in ANOTHER feature → edit button is still there (cross-feature resolution)", async () => {
-    const appSchema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [detailScreen()],
-    };
-    const billingSchema: FeatureSchema = {
-      featureName: "billing",
-      entities: {},
-      screens: [editScreen("rent", undefined, "billing")],
-    };
-    let navigated: ScreenTarget | undefined;
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: appSchema,
-      features: [appSchema, billingSchema],
-      userRoles: [],
-      onNavigate: (target) => {
-        navigated = target;
-      },
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    // trigger() is async (busy-state bookkeeping around onPress), so the
-    // click's state updates land after this tick — act() flushes them.
-    await act(async () => {
-      fireEvent.click(getByTestId("render-edit-action-edit"));
-    });
-    expect(navigated).toEqual({ screenId: "rent-edit", entityId: "rent-1" });
-  });
-
   test("two header actions → both render as buttons, no overflow trigger (fw bedienkonzept A7)", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    const { getByTestId, queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+    const view = await mountDetail([detailScreen({ actions: [edit, duplicate] }), editScreen()]);
 
-    expect(getByTestId("render-edit-action-edit").textContent).toBe("actions.edit");
-    expect(getByTestId("render-edit-action-duplicate").textContent).toBe("actions.duplicate");
-    expect(queryByTestId("kumiko-screen-projection-detail-actions-overflow")).toBeNull();
+    expect(view.getByTestId(buttonId(edit)).textContent).toBe("actions.edit");
+    expect(view.getByTestId(buttonId(duplicate)).textContent).toBe("actions.duplicate");
+    expect(view.queryByTestId(OVERFLOW)).toBeNull();
   });
 
-  test("three header actions → edit stays a text button, the rest collapse into the overflow menu (fw bedienkonzept A7)", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-            { kind: "navigate", id: "audit-log", label: "actions.auditLog", screen: "rent-edit" },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    const { getByTestId, queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+  const threeActions = [edit, duplicate, auditLog];
 
-    expect(getByTestId("render-edit-action-edit").textContent).toBe("actions.edit");
-    expect(queryByTestId("render-edit-action-duplicate")).toBeNull();
-    expect(queryByTestId("render-edit-action-audit-log")).toBeNull();
+  // Columns: declared screen, further screens, the one text button, hidden until opened, menu items.
+  test.each<[string, Screen, Screen[], TextAction, Action[], TextAction[]]>([
+    [
+      "three header actions → edit stays a text button, the rest collapse",
+      detailScreen({ actions: threeActions }),
+      [editScreen()],
+      edit,
+      [duplicate, auditLog],
+      [duplicate, auditLog],
+    ],
+    [
+      "three header actions with primaryAction → it stays the text button, edit moves to the menu",
+      detailScreen({ primaryAction: "duplicate", actions: threeActions }),
+      [editScreen()],
+      duplicate,
+      [edit],
+      [edit],
+    ],
+    [
+      "four header actions incl. edit → the other three only reachable via the menu",
+      detailScreen({ actions: [...threeActions, archive] }),
+      [editScreen()],
+      edit,
+      [duplicate, auditLog, archive],
+      [duplicate, auditLog, archive],
+    ],
+    [
+      'no id: "edit" entry → the style: "primary" action stays the visible button',
+      detailScreen({ actions: [duplicate, approve, auditLog] }),
+      [],
+      approve,
+      [duplicate, auditLog],
+      [duplicate, auditLog],
+    ],
+  ])("%s (fw bedienkonzept A7)", async (_name, detail, others, shown, hidden, inMenu) => {
+    const view = await mountDetail([detail, ...others]);
 
-    fireEvent.click(getByTestId("kumiko-screen-projection-detail-actions-overflow"));
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-duplicate").textContent,
-    ).toBe("actions.duplicate");
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-audit-log").textContent,
-    ).toBe("actions.auditLog");
-  });
+    expect(view.getByTestId(buttonId(shown)).textContent).toBe(shown.label);
+    for (const action of hidden) expect(view.queryByTestId(buttonId(action))).toBeNull();
 
-  test("three header actions with primaryAction → the declared action stays the text button, edit moves into the overflow menu", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          primaryAction: "duplicate",
-          actions: [
-            { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-            { kind: "navigate", id: "audit-log", label: "actions.auditLog", screen: "rent-edit" },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    const { getByTestId, queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    expect(getByTestId("render-edit-action-duplicate").textContent).toBe("actions.duplicate");
-    expect(queryByTestId("render-edit-action-edit")).toBeNull();
-
-    fireEvent.click(getByTestId("kumiko-screen-projection-detail-actions-overflow"));
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-edit").textContent,
-    ).toBe("actions.edit");
-  });
-
-  test("four header actions incl. edit → edit stays a text button, the other three are only reachable via the overflow menu (fw bedienkonzept A7)", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-            { kind: "navigate", id: "audit-log", label: "actions.auditLog", screen: "rent-edit" },
-            { kind: "navigate", id: "archive", label: "actions.archive", screen: "rent-edit" },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    const { getByTestId, queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    expect(getByTestId("render-edit-action-edit").textContent).toBe("actions.edit");
-    expect(queryByTestId("render-edit-action-duplicate")).toBeNull();
-    expect(queryByTestId("render-edit-action-audit-log")).toBeNull();
-    expect(queryByTestId("render-edit-action-archive")).toBeNull();
-
-    fireEvent.click(getByTestId("kumiko-screen-projection-detail-actions-overflow"));
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-duplicate").textContent,
-    ).toBe("actions.duplicate");
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-audit-log").textContent,
-    ).toBe("actions.auditLog");
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-archive").textContent,
-    ).toBe("actions.archive");
-  });
-
-  test('header action without an id: "edit" entry → the style: "primary" action stays the visible button (fw bedienkonzept A7)', async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-            {
-              kind: "navigate",
-              id: "approve",
-              label: "actions.approve",
-              screen: "rent-edit",
-              style: "primary",
-            },
-            { kind: "navigate", id: "audit-log", label: "actions.auditLog", screen: "rent-edit" },
-          ],
-        }),
-      ],
-    };
-    const { getByTestId, queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    expect(getByTestId("render-edit-action-approve").textContent).toBe("actions.approve");
-    expect(queryByTestId("render-edit-action-duplicate")).toBeNull();
-    expect(queryByTestId("render-edit-action-audit-log")).toBeNull();
-
-    fireEvent.click(getByTestId("kumiko-screen-projection-detail-actions-overflow"));
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-duplicate").textContent,
-    ).toBe("actions.duplicate");
-    expect(
-      getByTestId("kumiko-screen-projection-detail-actions-overflow-item-audit-log").textContent,
-    ).toBe("actions.auditLog");
+    fireEvent.click(view.getByTestId(OVERFLOW));
+    for (const action of inMenu) {
+      expect(view.getByTestId(`${OVERFLOW}-item-${action.id}`).textContent).toBe(action.label);
+    }
   });
 
   test("an overflow-menu writeHandler cannot be fired a second time while the first write is running", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-            {
-              kind: "writeHandler",
-              id: "archive",
-              label: "actions.archive",
-              handler: "app:write:archive",
-            },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
     let releaseWrite: () => void = () => {};
     const holdWrites = new Promise<void>((resolve) => {
       releaseWrite = resolve;
     });
-    const calls = { writes: [] as unknown[][], queries: 0 };
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      calls,
-      holdWrites,
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+    const view = await mountDetail(
+      [detailScreen({ actions: [edit, duplicate, archiveWrite] }), editScreen()],
+      { holdWrites },
+    );
+    const archiveItem = () => view.getByTestId(`${OVERFLOW}-item-archive`) as HTMLButtonElement;
 
-    const overflow = "kumiko-screen-projection-detail-actions-overflow";
-    fireEvent.click(getByTestId(overflow));
+    fireEvent.click(view.getByTestId(OVERFLOW));
     await act(async () => {
-      fireEvent.click(getByTestId(`${overflow}-item-archive`));
+      fireEvent.click(archiveItem());
     });
-    await waitFor(() => expect(calls.writes.length).toBe(1));
+    await waitFor(() => expect(view.calls.writes.length).toBe(1));
 
-    const archiveItem = getByTestId(`${overflow}-item-archive`) as HTMLButtonElement;
-    expect(archiveItem.disabled).toBe(true);
-    fireEvent.click(archiveItem);
-    expect(calls.writes.length).toBe(1);
+    const busyItem = archiveItem();
+    expect(busyItem.disabled).toBe(true);
+    fireEvent.click(busyItem);
+    expect(view.calls.writes.length).toBe(1);
 
     await act(async () => {
       releaseWrite();
     });
-    await waitFor(() =>
-      expect((getByTestId(`${overflow}-item-archive`) as HTMLButtonElement).disabled).toBe(false),
-    );
+    await waitFor(() => expect(archiveItem().disabled).toBe(false));
   });
 
+  const writeErrorMessage = "archive failed: rent is still active";
+
   test("a danger overflow-menu action still asks for confirmation before firing (fw bedienkonzept A7)", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-            { kind: "navigate", id: "duplicate", label: "actions.duplicate", screen: "rent-edit" },
-            {
-              kind: "writeHandler",
-              id: "archive",
-              label: "actions.archive",
-              handler: "app:write:archive",
-              style: "danger",
-            },
-          ],
-        }),
-        editScreen("rent"),
-      ],
-    };
-    // `as DialogProps | null` widens the assignment so tsc doesn't narrow
-    // the property to the literal `null` type, which turns the later
-    // optional-chained reads below into `never` (compiler quirk).
-    TestDialog.lastProps = null as DialogProps | null;
-    const { getByTestId, queryByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      writeErrorMessage: "archive failed: rent is still active",
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
+    const dangerArchive = { ...archiveWrite, style: "danger" } as const;
+    const view = await mountDetail(
+      [detailScreen({ actions: [edit, duplicate, dangerArchive] }), editScreen()],
+      { writeErrorMessage },
+    );
 
-    fireEvent.click(getByTestId("kumiko-screen-projection-detail-actions-overflow"));
-    fireEvent.click(getByTestId("kumiko-screen-projection-detail-actions-overflow-item-archive"));
+    fireEvent.click(view.getByTestId(OVERFLOW));
+    fireEvent.click(view.getByTestId(`${OVERFLOW}-item-archive`));
 
-    // Danger action must not fire on the menu click alone — it needs the
-    // confirm dialog first, same as a danger row action.
-    expect(queryByTestId("render-edit-action-error")).toBeNull();
-    expect(TestDialog.lastProps?.open).toBe(true);
-    expect(TestDialog.lastProps?.title).toBe("actions.archive");
+    // Danger action must not fire on the menu click alone, same as a danger row action.
+    expect(view.queryByTestId("render-edit-action-error")).toBeNull();
+    expect(openDialogs.at(-1)?.open).toBe(true);
+    expect(openDialogs.at(-1)?.title).toBe("actions.archive");
 
-    await act(async () => {
-      await TestDialog.lastProps?.onConfirm();
-    });
+    await view.confirm();
 
-    const errorBanner = await waitFor(() => getByTestId("render-edit-action-error"));
-    expect(errorBanner.textContent).toBe("archive failed: rent is still active");
+    const errorBanner = await waitFor(() => view.getByTestId("render-edit-action-error"));
+    expect(errorBanner.textContent).toBe(writeErrorMessage);
   });
 
   test("a failed writeHandler action shows its error in the head region, alongside the action button, NOT in Form's own actions/body regions", async () => {
-    const schema: FeatureSchema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        detailScreen({
-          actions: [
-            {
-              kind: "writeHandler",
-              id: "archive",
-              label: "actions.archive",
-              handler: "app:write:archive",
-            },
-          ],
-        }),
-      ],
-    };
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      writeErrorMessage: "archive failed: rent is still active",
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-
-    await act(async () => {
-      fireEvent.click(getByTestId("render-edit-action-archive"));
+    const view = await mountDetail([detailScreen({ actions: [archiveWrite] })], {
+      writeErrorMessage,
     });
 
-    const errorBanner = await waitFor(() => getByTestId("render-edit-action-error"));
-    expect(errorBanner.textContent).toBe("archive failed: rent is still active");
-    // Header actions (and their failure banner) render in the head Card via
-    // `headerRegion` now — not through Form's own actions/body
-    // slots, so both a tab switch and Form's own footer leave them untouched.
+    await view.press("archive");
+
+    const errorBanner = await waitFor(() => view.getByTestId("render-edit-action-error"));
+    expect(errorBanner.textContent).toBe(writeErrorMessage);
+    // Head actions go through `headerRegion`, so a tab switch or Form's footer leaves them alone.
     expect(errorBanner.closest('[data-testid="form-header"]')).not.toBeNull();
     expect(errorBanner.closest('[data-testid="form-body"]')).toBeNull();
     expect(errorBanner.closest('[data-testid="form-actions"]')).toBeNull();
-    expect(
-      getByTestId("render-edit-action-archive").closest('[data-testid="form-header"]'),
-    ).not.toBeNull();
-    expect(
-      getByTestId("render-edit-action-archive").closest('[data-testid="form-actions"]'),
-    ).toBeNull();
+    const button = view.getByTestId("render-edit-action-archive");
+    expect(button.closest('[data-testid="form-header"]')).not.toBeNull();
+    expect(button.closest('[data-testid="form-actions"]')).toBeNull();
   });
 });
 
 describe("projectionDetail writeHandler actions that leave the shown record", () => {
-  const listScreen = {
-    id: "rent-list",
-    type: "entityList",
-    entity: "rent",
-    columns: ["description"],
-  } as unknown as FeatureSchema["screens"][number];
-
-  const overviewScreen = {
-    id: "rent-overview",
-    type: "entityList",
-    entity: "rent",
-    columns: ["description"],
-  } as unknown as FeatureSchema["screens"][number];
+  const listScreen = (id: string) =>
+    ({ id, type: "entityList", entity: "rent", columns: ["description"] }) as unknown as Screen;
 
   const deleteAction = {
     kind: "writeHandler",
@@ -836,113 +499,71 @@ describe("projectionDetail writeHandler actions that leave the shown record", ()
     confirm: "actions.deleteConfirm",
   } as const;
 
-  function schemaWith(
-    actions: ProjectionDetailScreenDefinition["actions"],
-    extra?: Partial<ProjectionDetailScreenDefinition>,
-  ): FeatureSchema {
-    return {
-      featureName: "app",
-      entities: {},
-      screens: [detailScreen({ actions, ...extra }), listScreen, overviewScreen],
-    };
-  }
+  const rentEdit = {
+    id: "rent-edit",
+    type: "entityEdit",
+    entity: "rent",
+    layout: { sections: [{ fields: ["description"] }] },
+  } as unknown as Screen;
 
   async function runAction(
-    schema: FeatureSchema,
-    actionId: string,
-    opts?: { readonly searchParams?: Readonly<Record<string, string>> },
-  ): Promise<{
-    readonly navigated: ScreenTarget[];
-    readonly calls: { readonly writes: unknown[][]; queries: number };
-    readonly queryByText: (text: string) => HTMLElement | null;
-    readonly queriesAfterLoad: number;
-  }> {
-    TestDialog.lastProps = null as DialogProps | null;
-    const navigated: ScreenTarget[] = [];
-    const calls = { writes: [] as unknown[][], queries: 0 };
-    const { getByTestId, queryByText } = renderDetail({
-      primarySchema: schema,
-      features: [schema],
-      userRoles: [],
-      onNavigate: (target) => navigated.push(target),
-      calls,
-      ...(opts?.searchParams !== undefined && { searchParams: opts.searchParams }),
-    });
-    await waitFor(() => expect(queryByText("Loading…")).toBeNull());
-    const queriesAfterLoad = calls.queries;
-    await act(async () => {
-      fireEvent.click(getByTestId(`render-edit-action-${actionId}`));
-    });
-    if (TestDialog.lastProps?.open === true) {
-      await act(async () => {
-        await TestDialog.lastProps?.onConfirm();
-      });
-    }
-    await waitFor(() => expect(calls.writes.length).toBe(1));
-    return { navigated, calls, queryByText, queriesAfterLoad };
+    action: Action,
+    options: MountOptions & { listScreenId?: string; extraScreens?: Screen[] } = {},
+  ) {
+    const { listScreenId, extraScreens = [], ...mount } = options;
+    const view = await mountDetail(
+      [
+        detailScreen({ actions: [action], ...(listScreenId !== undefined && { listScreenId }) }),
+        listScreen("rent-list"),
+        listScreen("rent-overview"),
+        ...extraScreens,
+      ],
+      mount,
+    );
+    const queriesAfterLoad = view.calls.queries;
+    await view.press(action.id);
+    if (openDialogs.length > 0) await view.confirm();
+    await waitFor(() => expect(view.calls.writes.length).toBe(1));
+    return { ...view, queriesAfterLoad };
   }
 
-  test("a confirmed delete of the shown record navigates to listScreenId instead of showing record-not-found", async () => {
-    const schema = schemaWith([deleteAction], { listScreenId: "rent-list" });
-    const { navigated, queryByText } = await runAction(schema, "delete");
+  test.each<[string, Action, Parameters<typeof runAction>[1], string]>([
+    [
+      "a confirmed delete navigates to listScreenId instead of showing record-not-found",
+      deleteAction,
+      { listScreenId: "rent-list" },
+      "rent-list",
+    ],
+    [
+      "a delete with a valid returnTo goes back there instead of the list",
+      deleteAction,
+      { listScreenId: "rent-list", searchParams: { returnTo: "rent-overview" } },
+      "rent-overview",
+    ],
+    [
+      "a delete never returns onto the deleted record, also when it carries a redirect",
+      { ...deleteAction, redirect: "rent-list" },
+      { extraScreens: [rentEdit], searchParams: { returnTo: "rent-edit/rent-1" } },
+      "rent-list",
+    ],
+  ])("%s", async (_name, action, options, screenId) => {
+    const view = await runAction(action, options);
 
-    await waitFor(() => expect(navigated).toEqual([{ screenId: "rent-list" }]));
-    expect(queryByText("Record rent-1 not found.")).toBeNull();
-  });
-
-  test("a delete with a valid returnTo goes back there instead of the list", async () => {
-    const schema = schemaWith([deleteAction], { listScreenId: "rent-list" });
-    const { navigated } = await runAction(schema, "delete", {
-      searchParams: { returnTo: "rent-overview" },
-    });
-
-    await waitFor(() => expect(navigated).toEqual([{ screenId: "rent-overview" }]));
-  });
-
-  test("a delete never returns onto the deleted record, also when it carries a redirect", async () => {
-    const editScreen = {
-      id: "rent-edit",
-      type: "entityEdit",
-      entity: "rent",
-      layout: { sections: [{ fields: ["description"] }] },
-    } as unknown as FeatureSchema["screens"][number];
-    const base = schemaWith([{ ...deleteAction, redirect: "rent-list" }]);
-    const schema: FeatureSchema = { ...base, screens: [...base.screens, editScreen] };
-    const { navigated } = await runAction(schema, "delete", {
-      searchParams: { returnTo: "rent-edit/rent-1" },
-    });
-
-    await waitFor(() => expect(navigated).toEqual([{ screenId: "rent-list" }]));
+    await waitFor(() => expect(view.navigated).toEqual([{ screenId }]));
+    expect(view.queryByText("Record rent-1 not found.")).toBeNull();
   });
 
   test("an explicit redirect on a non-delete writeHandler navigates there", async () => {
-    const schema = schemaWith([
-      {
-        kind: "writeHandler",
-        id: "archive",
-        label: "actions.archive",
-        handler: "app:write:archive",
-        redirect: "rent-list",
-      },
-    ]);
-    const { navigated, calls, queriesAfterLoad } = await runAction(schema, "archive");
+    const view = await runAction({ ...archiveWrite, redirect: "rent-list" });
 
-    await waitFor(() => expect(navigated).toEqual([{ screenId: "rent-list" }]));
-    expect(calls.queries).toBe(queriesAfterLoad);
+    await waitFor(() => expect(view.navigated).toEqual([{ screenId: "rent-list" }]));
+    expect(view.calls.queries).toBe(view.queriesAfterLoad);
   });
 
   test("a non-delete writeHandler without redirect stays on the record and refetches", async () => {
-    const schema = schemaWith([
-      {
-        kind: "writeHandler",
-        id: "archive",
-        label: "actions.archive",
-        handler: "app:write:archive",
-      },
-    ]);
-    const { navigated, calls, queriesAfterLoad } = await runAction(schema, "archive");
+    const view = await runAction(archiveWrite);
 
-    await waitFor(() => expect(calls.queries).toBeGreaterThan(queriesAfterLoad));
-    expect(navigated).toEqual([]);
+    await waitFor(() => expect(view.calls.queries).toBeGreaterThan(view.queriesAfterLoad));
+    expect(view.navigated).toEqual([]);
   });
 });
