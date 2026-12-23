@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import {
+  listScreen,
+  stubQuery,
+  stubWrite,
+  textEntity,
+  validateBoot,
+} from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import type { RowFieldExtractor } from "../../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // --- action/rowAction drawer-target reachability across the remaining
 //     RowAction call sites: projectionDetail.actions,
@@ -39,12 +39,7 @@ describe("drawer-target reachability at the remaining RowAction call sites", () 
 
   test('entityEdit.actions drawer-target unknown → throw with actionLabel "action"', () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -62,12 +57,7 @@ describe("drawer-target reachability at the remaining RowAction call sites", () 
 
   test("entityEdit header action with a malformed clientAction name → throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -83,18 +73,14 @@ describe("drawer-target reachability at the remaining RowAction call sites", () 
 
   test("entityEdit.actions drawer-target → registered actionForm → no throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.writeHandler(
+        stubWrite("add-note", {
+          schema: z.object({ note: z.string() }),
+          access: { roles: ["Admin"] },
+          data: null,
         }),
       );
-      r.writeHandler({
-        name: "add-note",
-        schema: z.object({ note: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -235,18 +221,8 @@ describe("drawer-target reachability at the remaining RowAction call sites", () 
 
   test("projectionDetail relatedList defaultSort.field sortable → no throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "order-detail",
-        schema: z.object({}),
-        handler: async () => ({ id: "o1" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "order-positions",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("order-detail", { result: { id: "o1" } }));
+      r.queryHandler(stubQuery("order-positions"));
       r.screen({
         id: "order-detail",
         type: "projectionDetail",
@@ -275,37 +251,26 @@ describe("entityList toolbarAction drawer", () => {
   }) {
     const targetId = opts.targetId ?? "restock-form";
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          toolbarActions: [
+            { kind: "drawer", id: "open-drawer", label: "actions.restock", screen: targetId },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: [
-          { kind: "drawer", id: "open-drawer", label: "actions.restock", screen: targetId },
-        ],
-      });
       if (opts.targetType === "entityList") {
-        r.screen({
-          id: targetId,
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+        r.screen(listScreen(targetId, "product", ["name"]));
         return;
       }
       if (opts.targetType === "actionForm") {
-        r.writeHandler({
-          name: "restock",
-          schema: z.object({ qty: z.number() }),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(
+          stubWrite("restock", {
+            schema: z.object({ qty: z.number() }),
+            access: { roles: ["Admin"] },
+            data: null,
+          }),
+        );
         r.screen({
           id: targetId,
           type: "actionForm",
@@ -337,29 +302,23 @@ describe("entityList toolbarAction drawer", () => {
 
   test("drawer-target → actionForm in ANOTHER feature → throw (drawer resolves same-feature only)", () => {
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          toolbarActions: [
+            { kind: "drawer", id: "open-drawer", label: "actions.restock", screen: "restock-form" },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: [
-          { kind: "drawer", id: "open-drawer", label: "actions.restock", screen: "restock-form" },
-        ],
-      });
     });
     const consumer = defineFeature("app", (r) => {
-      r.writeHandler({
-        name: "restock",
-        schema: z.object({ qty: z.number() }),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(
+        stubWrite("restock", {
+          schema: z.object({ qty: z.number() }),
+          access: { roles: ["Admin"] },
+          data: null,
+        }),
+      );
       r.screen({
         id: "restock-form",
         type: "actionForm",
@@ -381,37 +340,26 @@ describe("entityList rowAction drawer", () => {
   }) {
     const targetId = opts.targetId ?? "restock-form";
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            { kind: "drawer", id: "open-drawer", label: "actions.restock", screen: targetId },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          { kind: "drawer", id: "open-drawer", label: "actions.restock", screen: targetId },
-        ],
-      });
       if (opts.targetType === "entityList") {
-        r.screen({
-          id: targetId,
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+        r.screen(listScreen(targetId, "product", ["name"]));
         return;
       }
       if (opts.targetType === "actionForm") {
-        r.writeHandler({
-          name: "restock",
-          schema: z.object({ qty: z.number() }),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(
+          stubWrite("restock", {
+            schema: z.object({ qty: z.number() }),
+            access: { roles: ["Admin"] },
+            data: null,
+          }),
+        );
         r.screen({
           id: targetId,
           type: "actionForm",
@@ -455,18 +403,14 @@ describe("projectionList rowAction drawer", () => {
   }) {
     const targetId = opts.targetId ?? "restock-form";
     return defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "products",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "restock",
-        schema: z.object({ qty: z.number() }),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.queryHandler(stubQuery("products"));
+      r.writeHandler(
+        stubWrite("restock", {
+          schema: z.object({ qty: z.number() }),
+          access: { roles: ["Admin"] },
+          data: null,
+        }),
+      );
       r.screen({
         id: "product-projection",
         type: "projectionList",

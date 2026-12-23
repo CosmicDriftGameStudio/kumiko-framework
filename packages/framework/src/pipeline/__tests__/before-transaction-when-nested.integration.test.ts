@@ -1,8 +1,8 @@
 // beforeTransactionWhenNested: "skip" over real HTTP: top-level commands run the phase, a nested
 // ctx.dispatch.write runs the handler without it (prepared undefined). Without the option a nested
 // call stays rejected.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, defineWriteHandler } from "../../engine/index.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
@@ -68,15 +68,8 @@ const feature = defineFeature(FEATURE, (r) => {
 });
 
 const admin = createTestUser({ id: 1, tenantId: testTenantId(9511), roles: ["Admin"] });
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], jobs: {} });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature], jobs: {} }));
 
 describe("beforeTransactionWhenNested", () => {
   test("a top-level command runs the phase and the handler sees prepared", async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -10,11 +10,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import type { RowAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { isBulkFormAction } from "../../data-table-bulk-types.ts";
 import type { ListRowViewModel, Translate } from "../../headless/index.ts";
 import { runBulkWrites } from "../../hooks/use-bulk-run.ts";
@@ -61,16 +57,7 @@ const rowActions: readonly RowAction[] = [
 
 const keyAsText: Translate = (key) => key;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [bulkTasksFeature] });
-  await unsafeCreateEntityTable(stack.db, taskEntity, "task");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [bulkTasksFeature] }));
 
 async function createTask(title: string, assigneeId: string): Promise<ListRowViewModel> {
   const created = await stack.http.writeOk<{ id: string }>(

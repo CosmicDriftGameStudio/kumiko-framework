@@ -1,16 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { readBrandingAccentColor, readTenantName } from "../../renderer-mail-html/document-kit.ts";
 import {
   BRANDING_QN,
@@ -80,11 +75,10 @@ const accessorReader = defineFeature("branding-accessor-reader", (r) => {
 });
 
 describe("branding :: legacy managed-pages keys", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    stack = await setupTestStack({
+
+    return {
       features: [createConfigFeature(), createBrandingFeature(), legacyKeyHolder, accessorReader],
       extraContext: ({ registry }) => {
         registryOfStack = registry;
@@ -93,12 +87,7 @@ describe("branding :: legacy managed-pages keys", () => {
           configAccessorFactory: createConfigAccessorFactory(registry, resolver),
         };
       },
-    });
-    await unsafePushTables(stack.db, { configValuesTable });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
+    };
   });
 
   test("a value stored only under the legacy key is returned", async () => {

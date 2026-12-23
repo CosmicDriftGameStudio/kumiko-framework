@@ -1,7 +1,7 @@
 // The scope of a batch command comes from its own type, never from the other commands the client batched with it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { table, text, uuid } from "../../db/dialect.ts";
 import { insertOne, selectMany } from "../../db/query.ts";
@@ -17,8 +17,6 @@ const itemsTable = table("fw4_batchscope_items", {
 
 const admin = TestUsers.admin;
 const other = TestUsers.otherTenant;
-
-let stack: TestStack;
 
 function peekHandler() {
   return defineWriteHandler({
@@ -44,15 +42,12 @@ const systemFeature = defineFeature("bscopesys", (r) => {
 const PEEK = "bscope:write:peek";
 const SYSTEM_PEEK = "bscopesys:write:peek";
 
+const stack = setupTestStackForSuite(() => ({ features: [tenantFeature, systemFeature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [tenantFeature, systemFeature] });
   await unsafePushTables(stack.unscopedDb, { items: itemsTable });
   await insertOne(stack.db, itemsTable, { tenantId: admin.tenantId, label: "own" });
   await insertOne(stack.db, itemsTable, { tenantId: other.tenantId, label: "foreign" });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function labelsPerCommand(types: readonly string[]): Promise<unknown[]> {

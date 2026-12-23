@@ -1,7 +1,7 @@
 // The forget nulls blind indexes in its own transaction, but the key lives until the eraser runs:
 // a write inside that window recomputes the index. The eraser must null it again after the erase.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -12,13 +12,9 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  drainEventConsumers,
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { drainEventConsumers, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { SUBJECT_KEY_ERASER_CONSUMER_NAME } from "../constants.ts";
 import { createCryptoShreddingFeature } from "../feature.ts";
 
@@ -51,15 +47,9 @@ const dpoUser = {
   roles: ["DataProtectionOfficer"],
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCryptoShreddingFeature(), probeFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCryptoShreddingFeature(), probeFeature],
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack, ["read_forget_bidx_window_tickets"]);

@@ -3,13 +3,8 @@
 // handler (no open transaction). The member-resolution phase is pinned in
 // member-resolution-read-only.test.ts, which needs no HTTP stack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -123,17 +118,9 @@ const denyFeature = defineFeature(FEATURE, (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [denyFeature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [denyFeature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noteTable, eventsTable]);

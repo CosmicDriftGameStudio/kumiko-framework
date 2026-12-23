@@ -9,10 +9,7 @@ import {
   type Registry,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { validateDocumentIngestProviderWiring } from "../boot-checks.ts";
 import { DOCUMENT_INGEST_REQUESTED_EVENT_QN } from "../events.ts";
 import { createDocumentIngestFoundationFeature } from "../feature.ts";
@@ -197,10 +194,7 @@ describe("validateBoot — proves the feature actually registers the bootCheck",
 
     expect(() =>
       validateBoot([
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createDocumentIngestFoundationFeature(),
         providerA,
         providerAConsumer,

@@ -14,7 +14,7 @@
 // captured at batch-read time, so the job's own update — issued a moment
 // later with that now-stale version — is guaranteed to hit version_conflict.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -36,12 +36,10 @@ import {
   createEnvMasterKeyProvider,
   type EnvelopeCipher,
 } from "@cosmicdrift/kumiko-framework/secrets";
-import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createMutableMasterKeyProvider,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../feature.ts";
 import { reencryptJob } from "../handlers/reencrypt.job.ts";
 import { createConfigResolver } from "../resolver.ts";
@@ -79,8 +77,6 @@ const rotFeature = defineFeature("kek-rot-race", (r) => {
 const executor = createEventStoreExecutor(configValuesTable, configValueEntity, {
   entityName: "config-value",
 });
-
-let stack: TestStack;
 
 type ConfigRow = {
   id: string;
@@ -194,18 +190,14 @@ function racyJobCtx(
   } as unknown as Parameters<typeof reencryptJob>[1]; // @cast-boundary test-seam — job only reads db/registry/masterKeyProvider/configEncryption/log/_escapeHatchAuditSink
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), rotFeature],
-    masterKeyProvider: mutableProvider,
-    extraContext: { configResolver: resolver, configEncryption: cipher },
-  });
-  await unsafePushTables(stack.db, { configValuesTable });
-  await seedV1Row();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), rotFeature],
+  masterKeyProvider: mutableProvider,
+  extraContext: { configResolver: resolver, configEncryption: cipher },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedV1Row();
 });
 
 describe("config KEK-rotation job — concurrent write race", () => {

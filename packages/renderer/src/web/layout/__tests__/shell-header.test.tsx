@@ -6,6 +6,7 @@ import {
   NavProvider,
   PageHeaderCompactProvider,
 } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import {
   atViewportWidth,
   fireEvent,
@@ -27,14 +28,7 @@ const routedSchema = {
   navs: [{ id: "orders", label: "Orders", screen: "orders", order: 10 }],
 } as FeatureSchema;
 
-const routedNav = {
-  route: { screenId: "orders" },
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const routedNav = createStubNav({ route: { screenId: "orders" } });
 
 describe("ShellHeader", () => {
   test("is 56px (h-14) and does not shrink with the icon rail", () => {

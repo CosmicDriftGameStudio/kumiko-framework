@@ -1,6 +1,6 @@
 // Security integration: workspace role gates + HTTP 403 on platform queries for TenantAdmin.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   access,
   createRegistry,
@@ -9,32 +9,19 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigQueries } from "../../config/web/constants.ts";
 import { createFeatureTogglesFeature } from "../../feature-toggles/feature.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
-import { jobRunLogsTable, jobRunsTable } from "../../jobs/job-run-table.ts";
 import { JobQueries } from "../../jobs/web/constants.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createAdminShellFeature } from "../feature.ts";
 import {
@@ -49,15 +36,12 @@ import {
 } from "../web/constants.ts";
 import { ADMIN_SHELL_METRICS_FEATURES, ADMIN_SHELL_TEST_METRICS } from "./metrics-fixture.ts";
 
-let stack: TestStack;
 let TENANT_ID: TenantId;
 let tenantAdminId: string;
 
 const adminShell = createAdminShellFeature({ metrics: ADMIN_SHELL_TEST_METRICS });
 const features = [
-  createConfigFeature(),
-  createUserFeature(),
-  createTenantFeature(),
+  ...identityFeatures(),
   createAuditFeature(),
   createJobsFeature(),
   ...ADMIN_SHELL_METRICS_FEATURES,
@@ -74,28 +58,10 @@ function regularUser(): SessionUser {
   return { id: tenantAdminId, tenantId: TENANT_ID, roles: ["User"] };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features,
-    extraContext: () => ({ configResolver: createConfigResolver() }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  // globalFeatureStateTable is auto-provisioned by setupTestStack — no
-  // manual push needed (that used to mask a missing r.storeTable()
-  // registration entirely).
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    jobRunsTable,
-    jobRunLogsTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features,
+  extraContext: () => ({ configResolver: createConfigResolver() }),
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [tenantMembershipsTable, eventsTable]);

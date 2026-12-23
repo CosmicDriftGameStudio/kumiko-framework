@@ -6,18 +6,14 @@
 // still ends up permanently dead once the budget is exhausted — the
 // mechanism is a bounded number of extra chances, not unlimited retry.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
+  setupTestStackForSuite,
   sharedWidgetEntity,
   sharedWidgetTable,
   withoutAmbientTemporal,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient } from "../../db/query.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
@@ -60,20 +56,15 @@ const rearmFeature = defineFeature("rearmtest", (r) => {
 
 const admin = TestUsers.admin;
 const qn = "rearmtest:projection:observer";
-let stack: TestStack;
 let tdb: TenantDb;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [rearmFeature],
-    systemHooks: [],
-  });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [rearmFeature],
+  systemHooks: [],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 
 afterEach(async () => {
@@ -233,7 +224,6 @@ describe("bounded dead-consumer re-arm", () => {
       observability: recordingProvider,
     });
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
       const recTdb = createTenantDb({ db: recStack.db, tenantId: admin.tenantId });
 
       poisonNames.add("poison-metric");

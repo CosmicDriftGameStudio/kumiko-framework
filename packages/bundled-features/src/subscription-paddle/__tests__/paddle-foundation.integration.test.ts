@@ -3,22 +3,20 @@
 // plugin's `send` seam (egress blocks private hosts); everything on our side of
 // it is the real stack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   paymentAggregateId,
   subscriptionAggregateId,
@@ -34,18 +32,9 @@ import {
   SubscriptionFoundationHandlers,
   SubscriptionStatuses,
 } from "../../billing-foundation/web/constants.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { PADDLE_INIT_SCRIPT } from "../checkout-page.ts";
 import { PADDLE_CHECKOUT_PATH } from "../constants.ts";
 import { createSubscriptionPaddleFeature } from "../feature.ts";
@@ -129,9 +118,7 @@ const catalog: BillingPlanCatalog = {
 
 const sysAdmin = createTestUser({ id: 9100, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
   const masterKeyProvider = createEnvMasterKeyProvider({
@@ -140,13 +127,11 @@ beforeAll(async () => {
       KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
     },
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature({ baseUrl: "https://app.example.com", catalog }),
       // No clientToken fallback on purpose: the page must read it from config.
       createSubscriptionPaddleFeature({
@@ -165,18 +150,15 @@ beforeAll(async () => {
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
     extraRoutes: [createSubscriptionWebhookRoute()],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenant_secrets: tenantSecretsTable });
+  };
+});
+
+beforeAll(async () => {
   await stack.http.writeOk(
     "config:write:set",
     { key: BILLING_LIVE_CONFIG_QN, value: true, scope: "system" },
     sysAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(() => {

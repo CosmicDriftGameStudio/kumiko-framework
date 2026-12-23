@@ -3,19 +3,14 @@
 // standalone probe feature registering the same qualified config key the
 // real bundled `tenant` feature uses — decoupled from that feature's
 // entities/handlers, but exercising the identical runtime path.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { access, createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 
 const tenantFeature = defineFeature("tenant", (r) => {
   r.requires({ features: ["config"] });
@@ -61,22 +56,16 @@ const probeFeature = defineFeature("probe", (r) => {
 const rolledBackTenantId = testTenantId(77);
 
 describe("buildHandlerContext ctx.tz resolution", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    stack = await setupTestStack({
+
+    return {
       features: [createConfigFeature(), tenantFeature, probeFeature],
       extraContext: ({ registry }) => ({
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafePushTables(stack.db, { configValuesTable });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
+    };
   });
 
   test("defaults to UTC when no tenant config value is set and SessionUser has no timezone", async () => {

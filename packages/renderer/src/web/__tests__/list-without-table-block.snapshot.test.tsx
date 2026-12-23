@@ -16,13 +16,13 @@ import {
   type LiveEventSubscriber,
   LiveEventsProvider,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   RelatedListSection,
   RenderList,
   TokensProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { defaultTokens } from "../tokens.ts";
 import { atViewportWidth, createMockDispatcher, render } from "./test-utils.tsx";
@@ -107,14 +107,7 @@ const dispatcher = createMockDispatcher({
   batch: async () => ({ isSuccess: true, results: [] }),
 });
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 const liveEvents: LiveEventSubscriber = () => () => {};
 const tokens = {
   tokens: defaultTokens,

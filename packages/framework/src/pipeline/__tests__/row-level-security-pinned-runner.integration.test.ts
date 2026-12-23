@@ -1,7 +1,7 @@
 // A tenant-mode TenantDb must not inherit the scope a caller pinned onto its runner.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { table, text, uuid } from "../../db/dialect.ts";
 import { insertOne, selectMany } from "../../db/query.ts";
 import {
@@ -25,17 +25,12 @@ const admin = TestUsers.admin;
 const other = TestUsers.otherTenant;
 const labelsOf = (rows: readonly { label: string }[]) => rows.map((row) => row.label).sort();
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [defineFeature("pinned", () => {})] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [defineFeature("pinned", () => {})] });
   await unsafePushTables(stack.unscopedDb, { items: itemsTable });
   await insertOne(stack.db, itemsTable, { tenantId: admin.tenantId, label: "own" });
   await insertOne(stack.db, itemsTable, { tenantId: other.tenantId, label: "foreign" });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("createTenantDb over a pre-scoped runner", () => {

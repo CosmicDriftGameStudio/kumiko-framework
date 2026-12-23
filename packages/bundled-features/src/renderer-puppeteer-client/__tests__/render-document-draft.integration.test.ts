@@ -3,34 +3,20 @@
 // prints through this package directly.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
-  createConfigFeature,
   createConfigResolver,
 } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
 import {
   createDocumentDraftFeature,
   DocumentDraftHandlers,
   DocumentDraftQueries,
 } from "@cosmicdrift/kumiko-bundled-features/document-draft";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
-import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
   createTemplateResolverFeature,
   TemplateResolverHandlers,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import {
-  createTenantFeature,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   buildEntityTable,
@@ -44,13 +30,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTenantDb, resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { renderedPdfEntity, renderedPdfsTable } from "../entity";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { renderedPdfsTable } from "../entity";
 import { createRendererPuppeteerClientFeature } from "../feature";
 
 const SERVICE_TOKEN = "draft-test-service-token";
@@ -111,16 +93,10 @@ beforeAll(async () => {
   const resolver = createConfigResolver();
   stack = await setupTestStack({
     features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
+      ...identityFeatures(),
+      ...userDataRightsFeatures(),
       createFilesFeature(),
       leaseHostFeature,
-      createConfigFeature(),
-      createTenantFeature(),
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererPuppeteerClientFeature(),
@@ -134,10 +110,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafeCreateEntityTable(stack.db, renderedPdfEntity, "rendered-pdf");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 
   const system = (payload: Record<string, unknown>) =>
     stack.http.writeOk(

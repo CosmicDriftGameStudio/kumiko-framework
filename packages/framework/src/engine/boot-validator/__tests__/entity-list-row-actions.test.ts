@@ -1,22 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import {
+  listScreen,
+  stubQuery,
+  stubWrite,
+  textEntity,
+  validateBoot,
+} from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createDerivedField, createEntity, createTextField } from "../../factories.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
 describe("clientAction row actions", () => {
   function orderQuery(r: Parameters<Parameters<typeof defineFeature>[1]>[0]): void {
-    r.queryHandler({
-      name: "orders",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("orders"));
   }
 
   function listWithClientAction(action: string) {
@@ -49,12 +45,7 @@ describe("clientAction row actions", () => {
 
   test("projectionDetail header action is checked too", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "order-detail",
-        schema: z.object({}),
-        handler: async () => ({ id: "o1" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("order-detail", { result: { id: "o1" } }));
       r.screen({
         id: "order-detail",
         type: "projectionDetail",
@@ -72,26 +63,19 @@ describe("clientAction row actions", () => {
 describe("entityList rowAction rowClick", () => {
   function makeFeature(rowClickCount: number) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: Array.from({ length: rowClickCount }, (_, i) => ({
+            kind: "navigate" as const,
+            id: `open-${i}`,
+            label: "actions.edit",
+            screen: "product-editor",
+            rowClick: true,
+          })),
         }),
       );
-      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: Array.from({ length: rowClickCount }, (_, i) => ({
-          kind: "navigate" as const,
-          id: `open-${i}`,
-          label: "actions.edit",
-          screen: "product-editor",
-          rowClick: true,
-        })),
-      });
     });
   }
 
@@ -109,26 +93,14 @@ describe("entityList rowAction rowClick", () => {
 describe("entityList rowAction kind=writeHandler handler-QN", () => {
   function makeFeature(handlerQn: string, register: boolean) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [{ id: "delete", label: "actions.delete", handler: handlerQn }],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [{ id: "delete", label: "actions.delete", handler: handlerQn }],
-      });
       if (register) {
-        r.writeHandler({
-          name: "delete",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("delete", { access: { roles: ["Admin"] }, data: null }));
       }
     });
   }
@@ -152,32 +124,20 @@ describe("entityList rowAction kind=writeHandler handler-QN", () => {
 describe("entityList rowAction payload pick", () => {
   function makeFeature(pick: readonly string[]) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              id: "archive",
+              label: "actions.archive",
+              handler: "shop:write:archive",
+              payload: { pick: [...pick] },
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            id: "archive",
-            label: "actions.archive",
-            handler: "shop:write:archive",
-            payload: { pick: [...pick] },
-          },
-        ],
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
     });
   }
 
@@ -225,28 +185,21 @@ describe("entityList rowAction row-meta allowlist", () => {
           },
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            id: "archive",
-            label: "actions.archive",
-            handler: "shop:write:archive",
-            ...(opts.pick ? { payload: { pick: [...opts.pick] } } : {}),
-            ...(opts.map ? { payload: { map: { ...opts.map } } } : {}),
-            ...(opts.visibleField ? { visible: { field: opts.visibleField, eq: true } } : {}),
-          },
-        ],
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              id: "archive",
+              label: "actions.archive",
+              handler: "shop:write:archive",
+              ...(opts.pick ? { payload: { pick: [...opts.pick] } } : {}),
+              ...(opts.map ? { payload: { map: { ...opts.map } } } : {}),
+              ...(opts.visibleField ? { visible: { field: opts.visibleField, eq: true } } : {}),
+            },
+          ],
+        }),
+      );
+      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
     });
   }
 
@@ -314,28 +267,21 @@ describe("entityList rowAction row-meta allowlist", () => {
 describe("entityList rowAction inMenu", () => {
   function makeFeature(action: Record<string, unknown>) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "open",
+              label: "actions.edit",
+              screen: "product-editor",
+              ...action,
+            },
+          ] as never,
         }),
       );
-      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open",
-            label: "actions.edit",
-            screen: "product-editor",
-            ...action,
-          },
-        ] as never,
-      });
     });
   }
 
@@ -351,33 +297,27 @@ describe("entityList rowAction inMenu", () => {
 describe("entityList drawer rowAction headingFields", () => {
   function makeFeature(headingFields: readonly string[]) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.writeHandler(
+        stubWrite("note", {
+          schema: z.object({ note: z.string() }),
+          access: { roles: ["Admin"] },
+          data: null,
         }),
       );
-      r.writeHandler({
-        name: "note",
-        schema: z.object({ note: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "drawer",
-            id: "note",
-            label: "actions.note",
-            screen: "product-note",
-            headingFields,
-          },
-        ],
-      });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "drawer",
+              id: "note",
+              label: "actions.note",
+              screen: "product-note",
+              headingFields,
+            },
+          ],
+        }),
+      );
       r.screen({
         id: "product-note",
         type: "actionForm",
@@ -402,28 +342,21 @@ describe("entityList drawer rowAction headingFields", () => {
 describe("entityList rowAction inMenu true", () => {
   function makeFeature(action: Record<string, unknown>) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "open",
+              label: "actions.edit",
+              screen: "product-editor",
+              ...action,
+            },
+          ] as never,
         }),
       );
-      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open",
-            label: "actions.edit",
-            screen: "product-editor",
-            ...action,
-          },
-        ] as never,
-      });
     });
   }
 

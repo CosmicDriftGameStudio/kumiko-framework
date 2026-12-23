@@ -4,13 +4,9 @@
 // "high", or the executor gate refuses before any DB write. Real HTTP calls +
 // setupTestStack — never createTestDispatcher.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { resolveAgentExposure } from "@cosmicdrift/kumiko-types/agent-exposure";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -177,17 +173,7 @@ function errorReason(details: unknown): string | undefined {
   return typeof details.reason === "string" ? details.reason : undefined;
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [gateFeature] });
-  await unsafeCreateEntityTable(stack.db, defaultedPromptEntity, "defaultedprompt");
-  await unsafeCreateEntityTable(stack.db, ruleEntity, "rule");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [gateFeature] }));
 
 afterEach(async () => {
   await resetEventStore(stack, [

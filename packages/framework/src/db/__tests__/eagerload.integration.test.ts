@@ -7,6 +7,7 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   seedRows,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
@@ -578,15 +579,8 @@ describe("eager-loaded refs over HTTP: compound fields have the detail shape", (
     r.crud(inquiryEntity, crudAccess);
   });
   const admin = TestUsers.admin;
-  let httpStack: TestStack;
 
-  beforeAll(async () => {
-    httpStack = await setupTestStack({ features: [feature] });
-  });
-
-  afterAll(async () => {
-    await httpStack.cleanup();
-  });
+  const httpStack = setupTestStackForSuite(() => ({ features: [feature] }));
 
   test("money and located timestamp in _refs equal the referenced detail, an unreadable money field is absent", async () => {
     const { id: vehicleId } = await httpStack.http.writeOk<{ id: string }>(

@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createRegistry,
   defineFeature,
@@ -8,25 +8,14 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedNotificationTemplates } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers } from "../web/qualified-names.ts";
-
-let stack: TestStack;
-let db: DbConnection;
 
 function mailerFeature(bodyDe: string) {
   return defineFeature("mailer", (r) => {
@@ -53,23 +42,14 @@ function mailerFeature(bodyDe: string) {
 
 const bodyV1 = '<p>Hallo <span data-variable="name"></span></p>';
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailerFeature(bodyV1),
-    ],
-  });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    mailerFeature(bodyV1),
+  ],
+}));
 const platformAdmin = createTestUser({
   id: 90,
   roles: ["SystemAdmin"],
@@ -79,7 +59,7 @@ const platformAdmin = createTestUser({
 const SLUG = "mailer:notify:welcome-mail";
 
 function readRow(locale: string) {
-  return fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+  return fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,
     slug: SLUG,
     kind: "mail",
@@ -89,7 +69,7 @@ function readRow(locale: string) {
 
 describe("seedNotificationTemplates", () => {
   test("seeds one system mail row per locale with meta and html", async () => {
-    await seedNotificationTemplates(db, stack.registry);
+    await seedNotificationTemplates(stack.db, stack.registry);
     const de = await readRow("de");
     expect(de).toMatchObject({ contentFormat: "html", scope: "system", status: "active" });
     expect(de?.content).toContain('data-variable="name"');
@@ -101,9 +81,9 @@ describe("seedNotificationTemplates", () => {
 
   test("a second run writes no new event", async () => {
     const row = await readRow("de");
-    const before = await selectMany(db, eventsTable, { aggregateId: String(row?.id) });
-    await seedNotificationTemplates(db, stack.registry);
-    const after = await selectMany(db, eventsTable, { aggregateId: String(row?.id) });
+    const before = await selectMany(stack.db, eventsTable, { aggregateId: String(row?.id) });
+    await seedNotificationTemplates(stack.db, stack.registry);
+    const after = await selectMany(stack.db, eventsTable, { aggregateId: String(row?.id) });
     expect(after).toHaveLength(before.length);
   });
 
@@ -117,7 +97,7 @@ describe("seedNotificationTemplates", () => {
     expect((await readRow("de"))?.status).toBe("archived");
     const versionBefore = (await readRow("de"))?.version;
 
-    await seedNotificationTemplates(db, stack.registry);
+    await seedNotificationTemplates(stack.db, stack.registry);
 
     expect(await readRow("de")).toMatchObject({ status: "archived", version: versionBefore });
   });
@@ -129,7 +109,7 @@ describe("seedNotificationTemplates", () => {
       createRendererMailHtmlFeature(),
       mailerFeature('<p>Servus <span data-variable="name"></span></p>'),
     ]);
-    await seedNotificationTemplates(db, changed);
+    await seedNotificationTemplates(stack.db, changed);
     expect(await readRow("de")).toMatchObject({ status: "archived" });
     expect((await readRow("de"))?.content).toContain("Servus");
   });
@@ -161,7 +141,7 @@ describe("seedNotificationTemplates", () => {
       createRendererMailHtmlFeature(),
       mailerFeature('<p>Moin <span data-variable="name"></span></p>'),
     ]);
-    await seedNotificationTemplates(db, changed);
+    await seedNotificationTemplates(stack.db, changed);
 
     expect(await readRow("de")).toMatchObject({ draft: null, status: "active" });
     expect((await readRow("de"))?.content).toContain("Moin");
@@ -169,7 +149,7 @@ describe("seedNotificationTemplates", () => {
 
   test("templates without the template-resolver feature fail loudly", async () => {
     const withoutResolver = createRegistry([mailerFeature(bodyV1)]);
-    await expect(seedNotificationTemplates(db, withoutResolver)).rejects.toThrow(
+    await expect(seedNotificationTemplates(stack.db, withoutResolver)).rejects.toThrow(
       /template-resolver/,
     );
   });
@@ -180,14 +160,14 @@ describe("seedNotificationTemplates", () => {
       createRendererFoundationFeature(),
       mailerFeature(bodyV1),
     ]);
-    await expect(seedNotificationTemplates(db, withoutMailRenderer)).rejects.toThrow(
+    await expect(seedNotificationTemplates(stack.db, withoutMailRenderer)).rejects.toThrow(
       /renderer plugin for kind "mail"/,
     );
   });
 
   test("a registry without mail templates is a no-op", async () => {
     await expect(
-      seedNotificationTemplates(db, createRegistry([createTemplateResolverFeature()])),
+      seedNotificationTemplates(stack.db, createRegistry([createTemplateResolverFeature()])),
     ).resolves.toBeUndefined();
   });
 });

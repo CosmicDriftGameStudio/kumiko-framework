@@ -24,44 +24,32 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   buildChannelContext,
   createDeliveryFeature,
   createDeliveryTestContext,
   deliveryAttemptsTable,
-  notificationPreferencesTable,
   withSystemDbFor,
 } from "../../delivery/index.ts";
 import { createDeliveryNotifyFactory } from "../../delivery/notify-factory.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../../sessions/testing.ts";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  TenantQueries,
-  tenantInvitationEntity,
-} from "../../tenant/index.ts";
+import { TenantHandlers, TenantQueries } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
-import { pushDeviceEntity } from "../entity.ts";
 import { pushDeviceTable } from "../executor.ts";
 import { createChannelPushFeature } from "../feature.ts";
 import { createPushChannel } from "../push-channel.ts";
@@ -171,9 +159,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
@@ -221,16 +207,6 @@ beforeAll(async () => {
   mintSession = sessionCreator;
   h = makeSessionHelpers(stack, TENANT, mintSession);
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, pushDeviceEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   for (const id of [TENANT, testTenantId(2), testTenantId(3)]) {
     await seedTenant(stack.db, { id, key: `t-${id}`, name: "Tenant" });
   }

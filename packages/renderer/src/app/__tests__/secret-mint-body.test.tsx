@@ -34,7 +34,7 @@ import {
   type SectionProps,
   type TextProps,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider, type NavTarget } from "../nav.tsx";
@@ -224,16 +224,7 @@ function renderMintScreen(
       fallbackBundles={[shellHeader?.translations ?? {}, kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={dispatcher}>
-        <NavProvider
-          value={{
-            route: { screenId: qn },
-            navigate,
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: qn }, navigate })}>
           <PrimitivesProvider value={primitives}>
             {shellHeader !== undefined ? (
               <PageHeaderSlotAvailableProvider value={true}>

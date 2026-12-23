@@ -2,38 +2,17 @@
 // not read yields nothing (same as an unknown field), a row-dependent read rule restricts only the
 // rows it hides, and ciphertext/secret fields and unsuitable types are refused.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
-import {
-  type AggResult,
-  aggFeature,
-  CREATE_ORDER,
-  customerEntity,
-  LIST_ORDERS,
-  orderEntity,
-} from "./list-aggregate-fixture.ts";
+import { type AggResult, aggFeature, CREATE_ORDER, LIST_ORDERS } from "./list-aggregate-fixture.ts";
 
 describe("list aggregate field access", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
   const user = TestUsers.user;
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [aggFeature] });
-    await unsafeCreateEntityTable(stack.db, customerEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [aggFeature] }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "agg_orders", "agg_customers"]);

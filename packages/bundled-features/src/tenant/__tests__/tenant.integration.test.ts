@@ -1,33 +1,22 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { access } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   rolesOf,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessor, createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers, ConfigQueries } from "../../config/web/constants.ts";
 import { createTenantFeature } from "../feature.ts";
 import { tenantInvitationEntity } from "../invitation-table.ts";
 import { tenantMembershipEntity } from "../membership-table.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 // --- Setup ---
-
-let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -37,24 +26,15 @@ const configFeature = createConfigFeature();
 const tenantFeature = createTenantFeature();
 const testEncryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [configFeature, tenantFeature],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, { configValuesTable });
+  };
 });
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 // --- Scenario 1: SystemAdmin erstellt Tenant ---
 
 describe("scenario 1: tenant.create", () => {
@@ -242,7 +222,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:smtp-host")).toBe("smtp.acme.com");
   });
@@ -268,7 +248,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:smtp-pass")).toBe("super-secret-pw");
 
@@ -287,7 +267,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:max-users")).toBe(50);
   });
@@ -321,7 +301,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:company-name")).toBe("ACME GmbH");
   });
@@ -337,7 +317,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:locale")).toBe("fr");
 
@@ -355,7 +335,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:timezone")).toBe("Europe/Berlin");
   });
@@ -366,7 +346,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:price-model")).toBe("basic");
 

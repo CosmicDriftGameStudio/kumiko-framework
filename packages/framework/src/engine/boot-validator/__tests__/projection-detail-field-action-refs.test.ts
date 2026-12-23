@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 
@@ -15,12 +16,7 @@ function bootWithFieldAction(action: object): void {
       access: OPEN,
       outputSchema: z.object({ title: z.string() }),
     });
-    r.writeHandler({
-      name: "rename",
-      schema: z.object({ id: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN,
-    });
+    r.writeHandler(stubWrite("rename", { schema: z.object({ id: z.string() }) }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",

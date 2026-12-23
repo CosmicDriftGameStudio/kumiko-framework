@@ -9,7 +9,7 @@
 // `failed` (not thrown — chunked-entity-migration.ts routes migrateRow
 // throws through onRowError) rather than `migrated`.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -31,12 +31,10 @@ import {
   createEnvMasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createMutableMasterKeyProvider,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../feature.ts";
 import { reencryptJob } from "../handlers/reencrypt.job.ts";
 import { createConfigResolver } from "../resolver.ts";
@@ -73,8 +71,6 @@ const tenantCheckFeature = defineFeature("tenant-check-rot", (r) => {
 const executor = createEventStoreExecutor(configValuesTable, configValueEntity, {
   entityName: "config-value",
 });
-
-let stack: TestStack;
 
 async function seedRow(tenantId: string, plaintext: string): Promise<void> {
   const envelope = await cipher.encrypt(JSON.stringify(plaintext), { tenantId });
@@ -144,19 +140,15 @@ function jobCtx(captured: CapturedLog): Parameters<typeof reencryptJob>[1] {
   } as unknown as Parameters<typeof reencryptJob>[1]; // @cast-boundary test-seam — job only reads db/registry/masterKeyProvider/configEncryption/log
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), tenantCheckFeature],
+  masterKeyProvider: mutableProvider,
+  extraContext: { configResolver: resolver, configEncryption: cipher },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), tenantCheckFeature],
-    masterKeyProvider: mutableProvider,
-    extraContext: { configResolver: resolver, configEncryption: cipher },
-  });
-  await unsafePushTables(stack.db, { configValuesTable });
   await seedRow(TENANT_A, "tenant-a-secret");
   await seedRow(TENANT_B, "tenant-b-secret");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("config KEK-rotation job — multi-tenant scan + write checks", () => {

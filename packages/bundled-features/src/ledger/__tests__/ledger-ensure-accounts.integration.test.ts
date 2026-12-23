@@ -1,30 +1,13 @@
 // Full-stack integration for ledger:write:ensure-accounts (idempotent chart setup).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createLedgerFeature } from "../feature.ts";
 import { LedgerHandlers, LedgerQueries } from "../web/constants.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createLedgerFeature()] });
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createLedgerFeature()] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

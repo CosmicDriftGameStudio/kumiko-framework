@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createUserFeature } from "../feature.ts";
 
@@ -17,7 +17,7 @@ import { createUserFeature } from "../feature.ts";
 // saves via "<f>:write:<entity>:{create,update}".
 
 describe("user + tenant SystemAdmin admin screens", () => {
-  const features = [createConfigFeature(), createUserFeature(), createTenantFeature()];
+  const features = identityFeatures();
 
   test("the assembled feature set boot-validates", () => {
     expect(() => validateBoot(features)).not.toThrow();

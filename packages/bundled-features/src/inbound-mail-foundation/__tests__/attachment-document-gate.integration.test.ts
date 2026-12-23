@@ -17,7 +17,6 @@ import {
   resetPiiSubjectKmsForTests,
   seedRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
@@ -59,7 +58,6 @@ let env: MailTestStack;
 beforeAll(async () => {
   patchFileInstanceofForBunTest();
   env = await setupMailStack({ withFiles: true, extraFeatures: [documentFeature] });
-  await unsafeCreateEntityTable(env.stack.db, documentEntity, "document");
 });
 
 afterAll(async () => {

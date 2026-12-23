@@ -1,12 +1,7 @@
 // Soft-delete cleanup runs through the real job runner with ctx.db as a
 // tenant-filtered TenantDb: a run purges only its own tenant's expired rows.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -61,23 +56,13 @@ const feature = defineFeature("sdcjob", (r) => {
 const ITEM_PROJECTION = "sdcjob:projection:item-entity";
 const GLOBAL_ITEM_PROJECTION = "sdcjob:projection:global-item-entity";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [feature],
-    jobs: {
-      consumerLane: "worker",
-      getActiveTenantIds: async () => [TestUsers.admin.tenantId],
-    },
-  });
-  await unsafeCreateEntityTable(stack.db, itemEntity, "item");
-  await unsafeCreateEntityTable(stack.db, globalItemEntity, "globalItem");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  jobs: {
+    consumerLane: "worker",
+    getActiveTenantIds: async () => [TestUsers.admin.tenantId],
+  },
+}));
 
 async function ageDeletedAt(tableName: string, id: string, days: number): Promise<void> {
   // kumiko-lint-ignore raw-sql test fixture ages deletedAt past the default grace period

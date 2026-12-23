@@ -5,7 +5,7 @@
 // always take the app transport. A provider that reads a tenant secret must get that
 // tenant's secret, inline and in jobs.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -23,19 +23,13 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   createTestEnvelopeCipher,
   runInRowLevelSecurityScope,
+  setupTestStackForSuite,
   tenantRowLevelSecurityScope,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createPlainFallbackEmailFeature } from "../../delivery/__tests__/plain-email-channel.ts";
 import { collectChannels, createDeliveryService } from "../../delivery/delivery-service.ts";
@@ -56,10 +50,7 @@ import {
 } from "../../mail-transport-inmemory/index.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createInMemoryTransport } from "../types.ts";
 
 const appTransport = createInMemoryTransport();
@@ -131,7 +122,6 @@ function adminOf(tenantId: TenantId, id: number) {
   return createTestUser({ id, tenantId, roles: ["TenantAdmin"] });
 }
 
-let stack: TestStack;
 let deliveryService: DeliveryService;
 let accessorFactory: ReturnType<typeof createConfigAccessorFactory>;
 let secrets: SecretsContext;
@@ -144,7 +134,7 @@ function configFor(tenantId: TenantId) {
   });
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
   const masterKeyProvider = createEnvMasterKeyProvider({
     env: {
@@ -152,7 +142,8 @@ beforeAll(async () => {
       KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
     },
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -180,14 +171,10 @@ beforeAll(async () => {
       deliveryService = ctx.deliveryService;
       return { ...ctx, secrets, configResolver: resolver, configAccessorFactory: accessorFactory };
     },
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
+  };
+});
 
+beforeAll(async () => {
   for (const [tenantId, userId] of [
     [tenantA, 1],
     [tenantB, 2],
@@ -218,10 +205,6 @@ beforeAll(async () => {
       admin,
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // Inline sends read tenant secrets through the raw pool, so outside a dispatch they need a scope.

@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { NavNode } from "../../headless/index.ts";
 import { DispatcherProvider } from "../../index.ts";
 import type { DataTableRowAction } from "../../primitives.tsx";
+import { createStubNav } from "../../testing.ts";
 import { cleanup, createMockDispatcher, render, screen } from "../../web/__tests__/test-utils.tsx";
 import type { NativeSystemControls, SystemMenuAction } from "../system-controls.ts";
 
@@ -192,16 +193,7 @@ describe("start page", () => {
     const navigate = mock((_target: unknown) => {});
     render(
       <GapBoardContext value={createGapBoard()}>
-        <NavProvider
-          value={{
-            route: undefined,
-            navigate,
-            replace: noop,
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: noop,
-          }}
-        >
+        <NavProvider value={createStubNav({ navigate, replace: noop, setSearchParams: noop })}>
           <DispatcherProvider dispatcher={createMockDispatcher({})}>
             <HomeList nodes={NAV} features={[]} homeDashboard={undefined} />
           </DispatcherProvider>

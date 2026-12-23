@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { extractText, getDocumentProxy } from "unpdf";
 import {
   collectRendererPlugins,
@@ -12,21 +12,13 @@ import { createRendererPdfFeature } from "../feature.ts";
 
 const TENANT = "11111111-1111-4111-8111-111111111111" as TenantId;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererPdfFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererPdfFeature(),
+  ],
+}));
 
 describe("renderer-pdf :: mounted next to renderer-foundation", () => {
   test("the plugin serves document-pdf and renders through the real registry", async () => {

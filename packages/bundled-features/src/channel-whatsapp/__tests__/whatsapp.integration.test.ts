@@ -10,22 +10,10 @@ import { HostResolutionError } from "@cosmicdrift/kumiko-framework/http";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { whatsappMessageAggregateId, whatsappStatusAggregateId } from "../aggregate-id.ts";
 import { WHATSAPP_SECRET_KEYS, type WhatsappStatusKind } from "../constants.ts";
 import {
@@ -127,11 +115,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createChannelWhatsappFeature(clientOptions),
     ],
     extraRoutes: [...createWhatsappWebhookRoutes()],
@@ -140,12 +125,6 @@ beforeAll(async () => {
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
   });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   secretsContext = createSecretsContext({
     db: stack.db,
     masterKeyProvider,

@@ -1,7 +1,7 @@
 // The `access` option replaces the default roles on the signed-in handlers: an app that never
 // hands out TenantMember mounts the feature with its own role.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
   createFilesFeature,
@@ -10,34 +10,13 @@ import {
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { PDFDocument } from "pdf-lib";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  configValuesTable,
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
-import { renderedPdfEntity } from "../../renderer-puppeteer-client/entity.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import {
-  createTemplateResolverFeature,
-  templateResourceEntity,
-} from "../../template-resolver/index.ts";
-import { createTenantFeature, tenantEntity, tenantMembershipsTable } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
+import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
 import { createSignatureFeature } from "../feature.ts";
 import { SignatureHandlers, SignatureQueries } from "../web/constants.ts";
 import { leaseHostFeature, seedLease } from "./lease-host.ts";
@@ -47,26 +26,20 @@ const CUSTOM_ROLE_USER = createTestUser({ id: 1, tenantId: TENANT, roles: ["Cust
 const MEMBER_USER = createTestUser({ id: 2, tenantId: TENANT, roles: ["TenantMember"] });
 
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
 const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
+      ...identityFeatures(),
+      ...userDataRightsFeatures(),
       createFilesFeature(),
       leaseHostFeature,
-      createConfigFeature(),
-      createTenantFeature(),
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererPuppeteerClientFeature(),
@@ -84,15 +57,7 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafeCreateEntityTable(stack.db, renderedPdfEntity, "rendered-pdf");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function seedDocument(): Promise<string> {

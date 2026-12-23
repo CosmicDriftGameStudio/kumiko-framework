@@ -28,7 +28,7 @@ import {
   type DataTableRowAction,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -152,16 +152,7 @@ function renderListScreen(state: StubState): void {
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={stubDispatcher(state)}>
-        <NavProvider
-          value={{
-            route: { screenId: "units:unit-list" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "units:unit-list" } })}>
           <PrimitivesProvider value={capturingPrimitives(state)}>
             <KumikoScreen schema={buildSchema()} qn="units:screen:unit-list" />
           </PrimitivesProvider>
@@ -287,16 +278,7 @@ function renderToolbarListScreen(state: StubState): void {
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={stubDispatcher(state)}>
-        <NavProvider
-          value={{
-            route: { screenId: "units:unit-list" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "units:unit-list" } })}>
           <PrimitivesProvider value={toolbarTestPrimitives}>
             <KumikoScreen schema={buildToolbarSchema()} qn="units:screen:unit-list" />
           </PrimitivesProvider>
@@ -359,16 +341,7 @@ function renderProjectionListScreen(state: StubState): void {
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={stubDispatcher(state)}>
-        <NavProvider
-          value={{
-            route: { screenId: "units:unit-projection-list" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "units:unit-projection-list" } })}>
           <PrimitivesProvider value={capturingPrimitives(state)}>
             <KumikoScreen
               schema={buildProjectionListSchema()}

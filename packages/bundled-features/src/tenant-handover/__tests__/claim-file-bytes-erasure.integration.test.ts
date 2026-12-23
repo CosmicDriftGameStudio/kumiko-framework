@@ -27,11 +27,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createDataRetentionFeature } from "../../data-retention/feature.ts";
 import { signTenantHandoverGrant } from "../grant.ts";
 import { createTenantHandoverFeature } from "../index.ts";
@@ -85,7 +81,6 @@ beforeAll(async () => {
     files: { storageProvider: provider },
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [DEST_TENANT] },
   });
-  await unsafeCreateEntityTable(stack.db, carEntity, "car");
 });
 
 afterAll(async () => {

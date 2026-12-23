@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { PrimitivesProvider } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createStubNav, createStubPrimitives } from "../../testing.ts";
 import { createMockDispatcher, type MockQueryHandler } from "../../web/__tests__/test-utils.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
@@ -60,16 +60,7 @@ describe("configEdit reads at the scope it edits", () => {
             query,
           })}
         >
-          <NavProvider
-            value={{
-              route: { screenId: "demo:settings" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
+          <NavProvider value={createStubNav({ route: { screenId: "demo:settings" } })}>
             <PrimitivesProvider value={primitives}>
               <KumikoScreen schema={schema} qn="demo:screen:settings" />
             </PrimitivesProvider>

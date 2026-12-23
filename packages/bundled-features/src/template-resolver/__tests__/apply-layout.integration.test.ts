@@ -1,24 +1,12 @@
 // apply-layout, publish-templates, the PDF layout usage list and the empty company data hint
 // run through the real write pipeline; nothing is mocked.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { DEFAULT_PDF_LAYOUT_SLUG_CONFIG_KEY } from "../web/constants.ts";
 import {
   TemplateResolverErrors,
@@ -58,8 +46,6 @@ const LAYOUT_HTML =
 
 const admin = createTestUser({ id: 1, roles: ["TenantAdmin"], tenantId: testTenantId(1) });
 const plainUser = createTestUser({ id: 2, roles: ["User"], tenantId: testTenantId(1) });
-
-let stack: TestStack;
 
 const documentPayload = (slug: string, extra: Record<string, unknown> = {}) => ({
   slug,
@@ -109,20 +95,15 @@ const draftMetaOf = async (slug: string) =>
     )
   ).meta;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+  ],
+  extraContext: () => ({ configResolver: createConfigResolver() }),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-    ],
-    extraContext: () => ({ configResolver: createConfigResolver() }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   for (const slug of [LAYOUT, OTHER_LAYOUT, NAMESPACED_LAYOUT]) {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
@@ -142,10 +123,6 @@ beforeAll(async () => {
       admin,
     );
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: apply-layout", () => {

@@ -21,26 +21,13 @@ import {
 import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   createInboundMailFoundationFeature,
@@ -49,11 +36,7 @@ import {
   type InboundMailRoleOptions,
   type InboundMailSupervisorDeps,
   inboundCredentialSecretKey,
-  ingestFailureEntity,
-  quarantineEntity,
   type RawInboundMessage,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../index.ts";
 import type { DispatchWrite } from "../supervisor-ingest.ts";
 
@@ -155,13 +138,6 @@ export async function setupMailStack(options: {
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
   });
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, syncCursorEntity);
-  await unsafeCreateEntityTable(stack.db, seenMessageEntity);
-  await unsafeCreateEntityTable(stack.db, quarantineEntity);
-  await unsafeCreateEntityTable(stack.db, ingestFailureEntity);
   const kms = breakableKms(new InMemoryKmsAdapter());
   configurePiiSubjectKms(kms.kms);
   // The test's own handle on the same store, for credentials written outside a request.

@@ -5,17 +5,16 @@ import {
   defineFeature,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { identityFeatures, tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createCapOverviewFeature } from "../../cap-overview/feature.ts";
 import type { CapSpec } from "../../cap-overview/types.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createAdminShellFeature } from "../feature.ts";
@@ -27,9 +26,7 @@ import {
 import { ADMIN_SHELL_METRICS_FEATURES, ADMIN_SHELL_TEST_METRICS } from "./metrics-fixture.ts";
 
 const features = [
-  createConfigFeature(),
-  createUserFeature(),
-  createTenantFeature(),
+  ...identityFeatures(),
   createAuditFeature(),
   createJobsFeature(),
   ...ADMIN_SHELL_METRICS_FEATURES,
@@ -122,9 +119,7 @@ describe("admin-shell boot + workspace composition", () => {
       includeTierAdmin: false,
     });
     const registry = createRegistry([
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuditFeature(),
       createJobsFeature(),
       ...ADMIN_SHELL_METRICS_FEATURES,
@@ -149,9 +144,7 @@ describe("admin-shell boot + workspace composition", () => {
       includeTierAdmin: false,
     });
     const registry = createRegistry([
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuditFeature(),
       createJobsFeature(),
       ...ADMIN_SHELL_METRICS_FEATURES,
@@ -187,15 +180,12 @@ describe("admin-shell boot + workspace composition", () => {
       includeCapOverview: true,
     });
     const registry = createRegistry([
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
       createAuditFeature(),
       createJobsFeature(),
       ...ADMIN_SHELL_METRICS_FEATURES,
       createTierEngineFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature(),
       createCapOverviewFeature({ caps: [testCap] }),
       withCapOverview,
@@ -266,9 +256,7 @@ const documentDesignerStandIn = defineFeature("document-designer", (r) => {
 describe("admin-shell document-designer navs are collected", () => {
   const withDesigner = createAdminShellFeature({ metrics: ADMIN_SHELL_TEST_METRICS });
   const baseFeatures = [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuditFeature(),
     createJobsFeature(),
     ...ADMIN_SHELL_METRICS_FEATURES,
@@ -306,9 +294,7 @@ describe("admin-shell with app-owned workspaces", () => {
       r.workspace({ id: "host", label: "test.workspace.host", collectAdminArea: "tenant" });
     });
     const appFeatures = [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuditFeature(),
       createJobsFeature(),
       ...ADMIN_SHELL_METRICS_FEATURES,
@@ -326,9 +312,7 @@ describe("admin-shell with app-owned workspaces", () => {
 describe("admin-shell includeTenantOverview", () => {
   const tenantWorkspace = `${ADMIN_SHELL_FEATURE}:workspace:${DEFAULT_TENANT_WORKSPACE_ID}`;
   const baseFeatures = [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuditFeature(),
     createJobsFeature(),
     ...ADMIN_SHELL_METRICS_FEATURES,
@@ -363,9 +347,7 @@ describe("admin-shell includeTenantOverview", () => {
 describe("admin-shell overview wiring", () => {
   test("requires metrics and metrics-system", () => {
     const withoutMetrics = [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuditFeature(),
       createJobsFeature(),
       createTierEngineFeature(),
@@ -394,9 +376,7 @@ describe("admin-shell overview wiring", () => {
 describe("admin-shell places the token navs", () => {
   const tenantWorkspace = `${ADMIN_SHELL_FEATURE}:workspace:${DEFAULT_TENANT_WORKSPACE_ID}`;
   const withTokens = [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createAuditFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),

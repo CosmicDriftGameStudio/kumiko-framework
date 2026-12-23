@@ -1,15 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { listScreen, stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 function detailWithSection(extra: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
@@ -30,12 +24,7 @@ function detailWithSection(extra: Record<string, unknown>) {
         nextCursor: z.string().nullable(),
       }),
     });
-    r.writeHandler({
-      name: "go",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: null }),
-      access: { roles: ["Admin"] },
-    });
+    r.writeHandler(stubWrite("go", { access: { roles: ["Admin"] }, data: null }));
     r.screen({
       id: "item-detail",
       type: "projectionDetail",
@@ -151,32 +140,20 @@ describe("rowAction active", () => {
 
   function entityListWithActive(field: string) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              id: "archive",
+              label: "actions.archive",
+              handler: "shop:write:archive",
+              active: { when: { field, eq: "x" } },
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            id: "archive",
-            label: "actions.archive",
-            handler: "shop:write:archive",
-            active: { when: { field, eq: "x" } },
-          },
-        ],
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
     });
   }
 

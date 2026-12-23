@@ -4,24 +4,13 @@
 // real HTTP against the real dispatcher + registry (never
 // createTestDispatcher, per project rule).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { subscriptionsProjectionTable } from "../projection.ts";
@@ -69,36 +58,19 @@ const mockProviderFeature = defineFeature("test-mock-webhook-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: "redelivering", ...redeliveringPlugin });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature(),
-      mockProviderFeature,
-    ],
-    extraRoutes: [
-      createSubscriptionWebhookRoute(),
-      createSubscriptionWebhookRoute({
-        path: AFTER_DISPATCH_PATH,
-        afterDispatch: async (dispatched, _tenantId, _deps, event) => {
-          afterDispatchCalls.push(event.providerEventId);
-          return dispatched;
-        },
-      }),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...tenantLifecycleFeatures(), createBillingFoundationFeature(), mockProviderFeature],
+  extraRoutes: [
+    createSubscriptionWebhookRoute(),
+    createSubscriptionWebhookRoute({
+      path: AFTER_DISPATCH_PATH,
+      afterDispatch: async (dispatched, _tenantId, _deps, event) => {
+        afterDispatchCalls.push(event.providerEventId);
+        return dispatched;
+      },
+    }),
+  ],
+}));
 
 function buildEvent(overrides: Partial<SubscriptionEvent> = {}): SubscriptionEvent {
   return {

@@ -1,6 +1,6 @@
 // The invitation entity keeps rows for 1y after creation; this proves the sweep leaves a
 // fresh row alone, hard-deletes an old one and erases the key of its encrypted email.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -9,13 +9,11 @@ import {
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -27,80 +25,55 @@ import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/feature.ts";
+import { createDataRetentionFeature } from "../../data-retention/feature.ts";
 import { runRetentionCleanup } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
-import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantInvitationsTable } from "../invitation-table.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant } from "../seeding.ts";
 
 const emailTransport = createInMemoryTransport();
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 let tenantId: TenantId;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature({ inviteScreen: true }),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/invite/accept" },
-      }),
-      createDataRetentionFeature(),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature({ inviteScreen: true }),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      },
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/invite/accept" },
+    }),
+    createDataRetentionFeature(),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    invite: {
+      acceptHandler: AuthHandlers.inviteAccept,
+      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
     },
-  });
-  for (const entity of [
-    userEntity,
-    tenantEntity,
-    tenantInvitationEntity,
-    userSessionEntity,
-    tenantRetentionOverrideEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
-  await seedAuthMailTemplates(stack);
-});
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

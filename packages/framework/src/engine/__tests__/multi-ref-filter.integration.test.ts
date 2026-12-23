@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
@@ -32,20 +28,14 @@ const meetingsFeature = defineFeature("meetings", (r) => {
 });
 
 describe("multiple reference list filter — jsonb containment", () => {
-  let stack: TestStack;
+  const stack = setupTestStackForSuite(() => ({ features: [meetingsFeature] }));
 
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [meetingsFeature] });
-    await unsafeCreateEntityTable(stack.db, protocolEntity);
     const create = (title: string, attendeeIds: string[]) =>
       stack.http.write(CREATE_QN, { title, attendeeIds }, TestUsers.admin);
     await create("Kickoff", [ATTENDEE_A, ATTENDEE_B]);
     await create("Review", [ATTENDEE_B]);
     await create("Solo", []);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   async function titlesFor(filter: object): Promise<string[]> {

@@ -25,7 +25,7 @@ import {
   type DataTableRowAction,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
@@ -106,16 +106,7 @@ function renderScreen(
       <DispatcherProvider dispatcher={stubDispatcher([{ id: "row-1", name: "Alice" }])}>
         <AppFeaturesProvider features={[schema]}>
           <UserRolesProvider roles={userRoles}>
-            <NavProvider
-              value={{
-                route: undefined,
-                navigate: navigateSpy,
-                replace: () => {},
-                hrefFor: () => "",
-                searchParams: {},
-                setSearchParams: () => {},
-              }}
-            >
+            <NavProvider value={createStubNav({ navigate: navigateSpy })}>
               <PrimitivesProvider value={testPrimitives}>
                 <KumikoScreen schema={schema} qn={qn} />
               </PrimitivesProvider>

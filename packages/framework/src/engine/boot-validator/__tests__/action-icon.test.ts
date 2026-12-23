@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -103,12 +104,12 @@ describe("text-only buttons (footer form, field value)", () => {
         access: OPEN,
         outputSchema: z.object({ title: z.string() }),
       });
-      r.writeHandler({
-        name: "custom",
-        schema: z.object({ id: z.string(), memo: z.string().optional() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN,
-      });
+      r.writeHandler(
+        stubWrite("custom", {
+          schema: z.object({ id: z.string(), memo: z.string().optional() }),
+          access: OPEN,
+        }),
+      );
       r.screen({
         id: "order-detail",
         type: "projectionDetail",

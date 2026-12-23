@@ -7,9 +7,8 @@
 // own "pipeline abandon / destroyFailed" describe block, which sidesteps that
 // handler's user/auth/sessions feature requirements entirely.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEventStoreExecutor,
   createTenantDataDestroyDb,
@@ -39,27 +38,14 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { runTenantDestructionSweep } from "../../tenant-lifecycle/run-tenant-destroy.ts";
 import { seedDestroyingTenant } from "../../tenant-lifecycle/testing.ts";
 import { fileRefStorageDestroyHook, fileRefTenantDestroyHook } from "../hooks.ts";
@@ -72,48 +58,26 @@ const SWEEP_JOB = "files-tenant-data:job:sweep-orphaned-derivatives";
 const fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
-
-let stack: TestStack;
-let db: DbConnection;
 let provider: InMemoryFileProvider;
 
 const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createFilesFeature(),
-      createFilesTenantDataFeature(),
-    ],
+  return {
+    features: [...tenantLifecycleFeatures(), createFilesFeature(), createFilesTenantDataFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     files: { storageProvider: provider },
-  });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(db, fileRefEntity);
-  await unsafePushTables(db, { configValuesTable });
+  };
 });
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 beforeEach(async () => {
   stack.events.reset();
   provider.clear();
-  await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
+  await resetTestTables(stack.db, [tenantTable, tenantComplianceProfileTable]);
   await withEsMaintenance(
     stack.db,
     async (tx) => await tx.unsafe?.(`TRUNCATE kumiko_events, file_refs RESTART IDENTITY CASCADE`),
@@ -132,7 +96,7 @@ async function seedTenant(user: typeof tenantA): Promise<void> {
 async function seedFileRef(tenantId: TenantId, storageKey: string) {
   const user = createSystemUser(tenantId);
   const tdb = createTenantDb({
-    db,
+    db: stack.db,
     tenantId,
     mode: "system",
     reason: "test inspects file rows of the destroyed tenant from outside its scope",
@@ -150,7 +114,7 @@ async function seedFileRef(tenantId: TenantId, storageKey: string) {
 // tenantId moves, the storageKey — and the bytes behind it — do not.
 async function handOverFileRef(fileRefId: EntityId, toTenantId: TenantId): Promise<void> {
   await updateRows(
-    db,
+    stack.db,
     fileRefsTable,
     { tenantId: toTenantId },
     { id: String(fileRefId) },
@@ -173,7 +137,7 @@ async function driveDestructionToCompletion(
       now: farFuture,
       ...(fileProviderResolver ? { fileProviderResolver } : {}),
     });
-    const rows = await selectMany(db, tenantTable, { id: tenantId });
+    const rows = await selectMany(stack.db, tenantTable, { id: tenantId });
     status = String(rows[0]?.["status"]);
     if (status === "destroyed" || status === "destroyFailed") break;
   }
@@ -276,7 +240,7 @@ describe("files-tenant-data :: tenant destroy", () => {
     // Row purge (EXT_TENANT_DATA "app-data" stage) — hard-purged via forget(),
     // not just soft-deleted, so a plain selectMany with no isDeleted filter
     // already proves it (a soft-delete would still show the row).
-    const rowsA = await selectMany(db, fileRefsTable, { tenantId: tenantA.tenantId });
+    const rowsA = await selectMany(stack.db, fileRefsTable, { tenantId: tenantA.tenantId });
     expect(rowsA).toHaveLength(0);
 
     // Storage wipe (EXT_STORAGE_PROVIDER "files" stage) — every key under the
@@ -287,13 +251,13 @@ describe("files-tenant-data :: tenant destroy", () => {
     expect(await provider.exists(exportKeyA)).toBe(false);
 
     // Tenant B's fileRef row and storage key are completely untouched.
-    const rowsB = await selectMany(db, fileRefsTable, { tenantId: tenantB.tenantId });
+    const rowsB = await selectMany(stack.db, fileRefsTable, { tenantId: tenantB.tenantId });
     expect(rowsB).toHaveLength(1);
     expect(await provider.exists(originalKeyB)).toBe(true);
 
     // The forgotten row's aggregate carries a `.forgotten` event — proves
     // this went through the executor (rebuild-safe), not a raw deleteMany.
-    const events = await loadAggregate(db, String(fileRefIdA), tenantA.tenantId);
+    const events = await loadAggregate(stack.db, String(fileRefIdA), tenantA.tenantId);
     expect(events.some((e) => e.type === "fileRef.forgotten")).toBe(true);
   });
 
@@ -315,7 +279,7 @@ describe("files-tenant-data :: tenant destroy", () => {
     const finalStatus = await driveDestructionToCompletion(tenantA.tenantId);
     expect(finalStatus).toBe("destroyed");
 
-    const rowsA = await selectMany(db, fileRefsTable, { tenantId: tenantA.tenantId });
+    const rowsA = await selectMany(stack.db, fileRefsTable, { tenantId: tenantA.tenantId });
     expect(rowsA).toHaveLength(0);
     // No resolver was passed — the binary was never asked to be deleted, but
     // that must degrade gracefully (not fail-closed), same as the per-user
@@ -351,7 +315,7 @@ describe("files-tenant-data :: tenant destroy", () => {
       );
       expect(finalStatus).toBe("destroyed");
 
-      const rowsB = await selectMany(db, fileRefsTable, { tenantId: tenantB.tenantId });
+      const rowsB = await selectMany(stack.db, fileRefsTable, { tenantId: tenantB.tenantId });
       expect(rowsB).toHaveLength(0);
       expect(await provider.exists(handedOverKey)).toBe(false);
     });
@@ -430,7 +394,7 @@ describe("files-tenant-data :: tenant destroy", () => {
 
       // A's own app-data stage never even sees these rows — by the time it ran,
       // the handover had already moved them to B.
-      const rowsB = await selectMany(db, fileRefsTable, { tenantId: tenantB.tenantId });
+      const rowsB = await selectMany(stack.db, fileRefsTable, { tenantId: tenantB.tenantId });
       expect(rowsB).toHaveLength(2);
 
       // The silent-data-loss case the whole handover design exists to
@@ -458,7 +422,7 @@ describe("files-tenant-data :: destroy hooks respect deadlineAt", () => {
     await seedFileRef(tenantA.tenantId, `${tenantA.tenantId}/second.bin`);
 
     const hookCtx = (deadlineAt: number) => ({
-      db: createTenantDataDestroyDb({ db, tenantId: tenantA.tenantId }),
+      db: createTenantDataDestroyDb({ db: stack.db, tenantId: tenantA.tenantId }),
       registry: stack.registry,
       tenantId: tenantA.tenantId,
       deadlineAt,
@@ -467,11 +431,15 @@ describe("files-tenant-data :: destroy hooks respect deadlineAt", () => {
 
     const expired = await fileRefTenantDestroyHook(hookCtx(0));
     expect(expired).toEqual({ done: false, processed: 2 });
-    expect(await selectMany(db, fileRefsTable, { tenantId: tenantA.tenantId })).toHaveLength(0);
+    expect(await selectMany(stack.db, fileRefsTable, { tenantId: tenantA.tenantId })).toHaveLength(
+      0,
+    );
 
     const finished = await fileRefTenantDestroyHook(hookCtx(farFutureDeadline));
     expect(finished).toEqual({ done: true, processed: 0 });
-    expect(await selectMany(db, fileRefsTable, { tenantId: tenantA.tenantId })).toHaveLength(0);
+    expect(await selectMany(stack.db, fileRefsTable, { tenantId: tenantA.tenantId })).toHaveLength(
+      0,
+    );
   });
 
   test("fileRefStorageDestroyHook still deletes one chunk at an expired deadline, reports done:false, and finishes on the next tick", async () => {

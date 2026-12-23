@@ -4,7 +4,7 @@
 // in the confirmation mail. Real HTTP through setupTestStack; the providers are
 // stubs that record what they were asked.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
@@ -12,40 +12,26 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import {
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverApi } from "../../template-resolver/api.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
-import { templateResourceEntity, templateResourcesTable } from "../../template-resolver/table.ts";
+import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { consentTextVersion } from "../consumer-protection/consent-text.ts";
 import {
@@ -230,52 +216,36 @@ const inAppFeature = defineFeature("test-mock-multi-in-app", (r) => {
 
 const emailTransport = createInMemoryTransport();
 const configResolver = createConfigResolver();
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog,
-        consumerProtection,
-      }),
-      hostedFeature,
-      inAppFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createUserFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    extraRoutes: [createSubscriptionWebhookRoute()],
-    jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("multi-provider") },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, notificationPreferenceEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+    createBillingFoundationFeature({
+      baseUrl: "https://app.example.com",
+      catalog,
+      consumerProtection,
+    }),
+    hostedFeature,
+    inAppFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  extraRoutes: [createSubscriptionWebhookRoute()],
+  jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("multi-provider") },
+}));
 
 beforeEach(async () => {
   calls.checkouts.length = 0;

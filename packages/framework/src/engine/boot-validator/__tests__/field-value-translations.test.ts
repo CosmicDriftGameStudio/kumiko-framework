@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { listScreen } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEmbeddedListField,
@@ -27,12 +28,7 @@ function shopWith(translationKeys: readonly string[]) {
         },
       }),
     );
-    r.screen({
-      id: "order-list",
-      type: "entityList",
-      entity: "order",
-      columns: ["title", "status"],
-    });
+    r.screen(listScreen("order-list", "order", ["title", "status"]));
     r.screen({
       id: "order-edit",
       type: "entityEdit",

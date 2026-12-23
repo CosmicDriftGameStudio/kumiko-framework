@@ -8,11 +8,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readSseFrames, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { AnonymousAccessConfig } from "../api/auth-middleware.ts";
 import { AUTH_COOKIE_BASE } from "../api/session-cookies.ts";
@@ -118,8 +114,6 @@ describe("anonymous access — single-tenant default", () => {
       features: [shopFeature],
       anonymousAccess: { defaultTenantId: TENANT_ID },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -308,8 +302,6 @@ describe("anonymous access — header-supplied tenant", () => {
         tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
       },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -423,8 +415,6 @@ describe("anonymous access — revoked session cookie", () => {
         sessionChecker: async (sid) => (sid === REVOKED_SID ? "revoked" : "live"),
       },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -533,8 +523,6 @@ describe("anonymous access — resolverTrust: authoritative", () => {
         tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
       },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -613,8 +601,6 @@ describe("anonymous access — resolverTrust: authoritative, resolver returns nu
         tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
       },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -668,8 +654,6 @@ describe("anonymous access — /api/schema without a session, authoritative reso
         },
       },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -723,8 +707,6 @@ describe("anonymous access — resolverTrust: fallback-only", () => {
         tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
       },
     });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());
@@ -773,8 +755,6 @@ describe("anonymous access — disabled by default", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [shopFeature] });
-    await unsafeCreateEntityTable(stack.db, productEntity);
-    await unsafeCreateEntityTable(stack.db, orderEntity);
   });
 
   afterAll(() => stack.cleanup());

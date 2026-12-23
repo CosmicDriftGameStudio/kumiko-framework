@@ -4,18 +4,14 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRow, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { COLLECTED_MAIL_NOTIFICATION, DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 
 type LogRow = {
   readonly id: string;
@@ -50,11 +46,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
     extraContext: () => ({ configResolver: resolver }),
-  });
-  await unsafePushTables(stack.db, {
-    deliveryAttemptsTable,
-    notificationPreferencesTable,
-    configValuesTable,
   });
   await seedRow(
     stack.db,

@@ -3,7 +3,8 @@ import type { ReactElement } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { AppFeaturesProvider, DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import { AppFeaturesProvider, DispatcherProvider, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -52,14 +53,7 @@ function node(id: string, label: string): NavNode {
 }
 const nodes = [node("print", "Print"), node("native-print", "Native print")];
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 function startPage(webOnly: ReadonlySet<string>, sidebar: boolean): ReactElement {
   return (

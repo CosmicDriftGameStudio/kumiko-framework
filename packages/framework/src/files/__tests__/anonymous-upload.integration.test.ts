@@ -1,12 +1,12 @@
 // Anonymous visitors uploading into a field with anonymousUpload: what is accepted, how the body
 // is capped, how often, and which 401 a visitor without a session sees. Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { AUTH_COOKIE_BASE } from "../../api/session-cookies.ts";
 import { selectMany } from "../../db/query.ts";
@@ -45,18 +45,15 @@ const optInFeature = defineFeature("optin", (r) => {
   });
 });
 
-let stack: TestStack;
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), optInFeature],
     files: { storageProvider: createInMemoryFileProvider() },
     anonymousAccess: { defaultTenantId: testTenantId(1) },
     trustedProxyHops: 1,
-  });
-});
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 beforeEach(async () => {
   await stack.redis.flushNamespace();

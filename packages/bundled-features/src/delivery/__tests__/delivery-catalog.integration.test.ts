@@ -2,16 +2,7 @@
 // queued job sends: kind decides what overrides an opt-out, channels not in the entry are skipped,
 // "off" needs a setting, and time, membership, deletion and preferences are checked a second time.
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setSystemTime,
-  test,
-} from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createSystemDbView, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -27,34 +18,23 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   createTestEnvelopeCipher,
   deleteRows,
+  setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { inAppChannel } from "../../channel-in-app/in-app-channel.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
+import { USER_STATUS, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import {
-  deliveryAttemptsTable,
-  notificationAddressOptOutsTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { upsertPreference } from "../upsert-preference.ts";
@@ -141,7 +121,6 @@ const runner: NotifyJobDispatcher = {
   },
 };
 
-let stack: TestStack;
 let service: DeliveryService;
 const killed = new Set<string>();
 let counter = 0;
@@ -181,39 +160,21 @@ function jobContext(
   } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      probeChannels,
-      catalogFeature,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
-        addressCipher: cipher,
-        isChannelKilled: async (_tenant, channel) => killed.has(channel),
-      });
-      service = scopedForTest(ctx.deliveryService);
-      return ctx;
-    },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationAddressOptOutsTable,
-    inAppMessagesTable,
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), createDeliveryFeature(), probeChannels, catalogFeature],
+  extraContext: (deps) => {
+    const ctx = createDeliveryTestContext(deps, {
+      jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
+      addressCipher: cipher,
+      isChannelKilled: async (_tenant, channel) => killed.has(channel),
+    });
+    service = scopedForTest(ctx.deliveryService);
+    return ctx;
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { inAppMessagesTable });
 });
 
 beforeEach(() => {

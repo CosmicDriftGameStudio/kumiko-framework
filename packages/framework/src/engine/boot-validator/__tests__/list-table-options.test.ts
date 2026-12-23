@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityListExpandableRow, ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { listScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const rowsSchema = z.object({
@@ -28,12 +22,7 @@ function featureWith(
   sectionExtras: Record<string, unknown> = {},
 ) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "item",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("item", ["name"]));
     r.queryHandler({
       name: "item:rows",
       schema: z.object({
@@ -317,12 +306,7 @@ describe("validateBoot — list table block", () => {
       table: { columnPicker: true },
     } as unknown as EntityListExpandableRow;
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"]));
       r.queryHandler({
         name: "item:rows",
         schema: z.object({
@@ -334,13 +318,7 @@ describe("validateBoot — list table block", () => {
         access: OPEN_TO_ALL,
         outputSchema: rowsSchema,
       });
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        expandableRow,
-      });
+      r.screen(listScreen("item-list", "item", ["name"], { expandableRow }));
     });
     expect(() => validateBoot([feature])).toThrow(
       /expandableRow.*supports only table\.grouping, not table\.columnPicker/,

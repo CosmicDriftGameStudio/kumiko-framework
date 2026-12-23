@@ -1,7 +1,8 @@
 // A custom query handler that does not follow the entity:verb naming declares resultEntity to get
 // the entity's field read rules and writeOnly mask applied to its result. Real HTTP + setupTestStack.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -44,15 +45,7 @@ const feature = defineFeature("qre", (r) => {
 
 type OverviewRow = Record<string, unknown>;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["qre_notes"]);

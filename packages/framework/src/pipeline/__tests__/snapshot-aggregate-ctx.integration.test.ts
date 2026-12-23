@@ -2,8 +2,9 @@
 // snapshot short-circuits the replay, later events are folded on top, and
 // the stored snapshot never leaks across tenants.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { append, loadAggregate as loadAggregateRaw } from "../../event-store/index.ts";
@@ -109,18 +110,11 @@ const snapshotFeature = defineFeature("snaptest", (r) => {
 
 type StateResult = { state: CounterState; version: number; snapshotHit: boolean };
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const otherTenantAdmin = TestUsers.otherTenant;
 const counterId = "00000000-0000-4000-8000-0000000000c1";
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [snapshotFeature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [snapshotFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack);

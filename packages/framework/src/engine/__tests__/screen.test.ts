@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { createTenantConfig } from "../config-helpers.ts";
@@ -8,21 +7,11 @@ import { defineEntityListHandler } from "../entity-handlers.ts";
 import { createDerivedField, createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { listScreen, stubQuery, stubWrite, textEntity, validateBoot } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
 function productEntity() {
-  return createEntity({
-    name: "product",
-    table: "products",
-    fields: {
-      name: createTextField({ personal: false, reason: "test_fixture" }),
-      sku: createTextField({ personal: false, reason: "test_fixture" }),
-    },
-  });
+  return textEntity("product", ["name", "sku"], "products");
 }
 
 function derivedProductEntity() {
@@ -45,12 +34,7 @@ describe("r.screen() — registration", () => {
   test("stores an entityList screen on the FeatureDefinition", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "sku"],
-      });
+      r.screen(listScreen("product-list", "product", ["name", "sku"]));
     });
     expect(feature.screens["product-list"]).toBeDefined();
     expect(feature.screens["product-list"]?.type).toBe("entityList");
@@ -255,12 +239,7 @@ describe("r.screen() — registration", () => {
   test("validateBoot boots a projectionDetail extension section without contributesToFormSubmit (self-persisting)", () => {
     const features = [
       defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -331,18 +310,8 @@ describe("r.screen() — registration", () => {
   test("validateBoot accepts a relatedList rowClick with a detailFor screen in another feature", () => {
     const features = [
       defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "foo:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
+        r.queryHandler(stubQuery("foo:list"));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -361,13 +330,7 @@ describe("r.screen() — registration", () => {
         });
       }),
       defineFeature("billing", (r) => {
-        r.entity(
-          createEntity({
-            name: "invoice",
-            table: "invoices",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("invoice", ["name"], "invoices"));
         r.screen({
           id: "invoice-detail",
           type: "custom",
@@ -403,18 +366,8 @@ describe("r.screen() — registration", () => {
   test("validateBoot accepts a valid relatedList section without rowClick", () => {
     const features = [
       defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "foo:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
+        r.queryHandler(stubQuery("foo:list"));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -434,18 +387,8 @@ describe("r.screen() — registration", () => {
     test("rejects searchable: true when the bound query's schema has no search parameter", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({}),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(stubQuery("foo:list"));
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -470,18 +413,10 @@ describe("r.screen() — registration", () => {
     test("accepts searchable: true when the bound query's schema accepts search", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ search: z.string().optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(
+            stubQuery("foo:list", { schema: z.object({ search: z.string().optional() }) }),
+          );
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -506,18 +441,8 @@ describe("r.screen() — registration", () => {
     test("rejects facets when the bound query's schema has no filters parameter", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({}),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(stubQuery("foo:list"));
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -549,18 +474,12 @@ describe("r.screen() — registration", () => {
     test("rejects a facet whose field is not a declared column", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ filters: z.array(z.object({})).optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(
+            stubQuery("foo:list", {
+              schema: z.object({ filters: z.array(z.object({})).optional() }),
+            }),
+          );
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -594,18 +513,12 @@ describe("r.screen() — registration", () => {
     test("accepts valid facets when the bound query's schema accepts filters", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ filters: z.array(z.object({})).optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(
+            stubQuery("foo:list", {
+              schema: z.object({ filters: z.array(z.object({})).optional() }),
+            }),
+          );
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -639,18 +552,10 @@ describe("r.screen() — registration", () => {
     test("rejects parentFilter combined with parentParam on the same section", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ filter: z.unknown().optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(
+            stubQuery("foo:list", { schema: z.object({ filter: z.unknown().optional() }) }),
+          );
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -676,18 +581,8 @@ describe("r.screen() — registration", () => {
     test("rejects parentFilter when the bound query's schema has no filter parameter", () => {
       const features = [
         defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({}),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
+          r.queryHandler(stubQuery("foo:list"));
           r.screen({
             id: "x",
             type: "projectionDetail",
@@ -712,11 +607,7 @@ describe("r.screen() — registration", () => {
     });
 
     test("rejects parentFilter.field that is not a declared field on the entity behind the query", () => {
-      const orderEntity = createEntity({
-        name: "order",
-        table: "orders",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      });
+      const orderEntity = textEntity("order", ["name"], "orders");
       const features = [
         defineFeature("app", (r) => {
           r.entity(orderEntity);
@@ -741,12 +632,7 @@ describe("r.screen() — registration", () => {
               ],
             },
           });
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
         }),
       ];
       expect(() => validateBoot(features)).toThrow(
@@ -755,14 +641,7 @@ describe("r.screen() — registration", () => {
     });
 
     test("accepts a valid parentFilter whose field is a real entity field and the query accepts filter", () => {
-      const orderEntity = createEntity({
-        name: "order",
-        table: "orders",
-        fields: {
-          name: createTextField({ personal: false, reason: "test_fixture" }),
-          orderId: createTextField({ personal: false, reason: "test_fixture" }),
-        },
-      });
+      const orderEntity = textEntity("order", ["name", "orderId"], "orders");
       const features = [
         defineFeature("app", (r) => {
           r.entity(orderEntity);
@@ -787,12 +666,7 @@ describe("r.screen() — registration", () => {
               ],
             },
           });
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
+          r.queryHandler(stubQuery("foo:detail", { result: {} }));
         }),
       ];
       expect(() => validateBoot(features)).not.toThrow();
@@ -851,12 +725,7 @@ describe("r.screen() — registration", () => {
     const features = [
       defineFeature("shop", (r) => {
         registerStubQueryHandler(r, "foo:list");
-        r.writeHandler({
-          name: "restock",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("restock", { access: { roles: ["Admin"] }, data: null }));
         r.screen({
           id: "restock",
           type: "actionForm",
@@ -906,24 +775,9 @@ describe("r.screen() — registration", () => {
   test("validateBoot accepts a relatedList rowAction bound to a registered write-handler (fw editable-detail-screens)", () => {
     const features = [
       defineFeature("app", (r) => {
-        r.writeHandler({
-          name: "sync",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "foo:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
+        r.queryHandler(stubQuery("foo:list"));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -955,13 +809,7 @@ describe("r.screen() — registration", () => {
   test("validateBoot rejects a relatedList section with both rowClick and a rowActions rowClick:true entry (fw editable-detail-screens)", () => {
     const features = [
       defineFeature("billing", (r) => {
-        r.entity(
-          createEntity({
-            name: "invoice",
-            table: "invoices",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("invoice", ["name"], "invoices"));
         r.screen({
           id: "invoice-detail",
           type: "custom",
@@ -1138,18 +986,8 @@ describe("r.screen() — registration", () => {
   test("validateBoot accepts a valid projectionDetail writeForm section (fw editable-detail-screens)", () => {
     const features = [
       defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.writeHandler({
-          name: "save",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
+        r.writeHandler(stubWrite("save", { access: { roles: ["Admin"] }, data: null }));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -1183,18 +1021,8 @@ describe("r.screen() — registration", () => {
         // Screens always require their own "screen:<id>.title" key — supplied
         // here so the throw below isolates the one key this test is about.
         r.translations({ keys: { "screen:x.title": { en: "X" } } });
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.writeHandler({
-          name: "save",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
+        r.writeHandler(stubWrite("save", { access: { roles: ["Admin"] }, data: null }));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -1228,18 +1056,8 @@ describe("r.screen() — registration", () => {
             "app:entity:__write-form-section__:field:name": { en: "Name" },
           },
         });
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.writeHandler({
-          name: "save",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(stubQuery("foo:detail", { result: {} }));
+        r.writeHandler(stubWrite("save", { access: { roles: ["Admin"] }, data: null }));
         r.screen({
           id: "x",
           type: "projectionDetail",
@@ -1323,12 +1141,7 @@ describe("r.screen() — registration", () => {
   test("validateBoot rejects a writeForm section on actionForm (fw editable-detail-screens)", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.writeHandler({
-          name: "restock",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("restock", { access: { roles: ["Admin"] }, data: null }));
         r.screen({
           id: "restock",
           type: "actionForm",
@@ -1396,12 +1209,7 @@ describe("r.screen() — registration", () => {
     expect(() =>
       defineFeature("shop", (r) => {
         r.entity(productEntity());
-        r.screen({
-          id: "product-list",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+        r.screen(listScreen("product-list", "product", ["name"]));
         r.screen({
           id: "product-list",
           type: "entityEdit",
@@ -1416,12 +1224,7 @@ describe("r.screen() — registration", () => {
     expect(() =>
       defineFeature("shop", (r) => {
         r.entity(productEntity());
-        r.screen({
-          id: "productList",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+        r.screen(listScreen("productList", "product", ["name"]));
       }),
     ).toThrow(/kebab-case/);
   });
@@ -1430,12 +1233,7 @@ describe("r.screen() — registration", () => {
     expect(() =>
       defineFeature("shop", (r) => {
         r.entity(productEntity());
-        r.screen({
-          id: "product-list",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+        r.screen(listScreen("product-list", "product", ["name"]));
       }),
     ).not.toThrow();
   });
@@ -1445,12 +1243,7 @@ describe("createRegistry — screen indexing", () => {
   test("indexes screens by qualified name", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-list", "product", ["name"]));
     });
     const registry = createRegistry([feature]);
     expect(registry.getAllScreens().size).toBe(1);
@@ -1465,12 +1258,7 @@ describe("createRegistry — screen indexing", () => {
   test("getScreenFeature maps a screen back to its owning feature", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-list", "product", ["name"]));
     });
     const registry = createRegistry([feature]);
     expect(registry.getScreenFeature("shop:screen:product-list")).toBe("shop");
@@ -1480,12 +1268,7 @@ describe("createRegistry — screen indexing", () => {
   test("same screen id from two features qualifies to different names", () => {
     const shop = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("list", "product", ["name"]));
     });
     const warehouse = defineFeature("warehouse", (r) => {
       r.entity({ ...productEntity(), name: "item", table: "items" });
@@ -1500,12 +1283,7 @@ describe("createRegistry — screen indexing", () => {
   test("getScreensByEntity groups entity-bound screens", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-list", "product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -1530,20 +1308,10 @@ describe("createRegistry — screen indexing", () => {
   test("getScreensByEntity aggregates screens on the same entity from two different features", () => {
     const shop = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-list", "product", ["name"]));
     });
     const reporting = defineFeature("reporting", (r) => {
-      r.screen({
-        id: "product-stats",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-stats", "product", ["name"]));
     });
     const registry = createRegistry([shop, reporting]);
     const byProduct = registry.getScreensByEntity("product");
@@ -1556,12 +1324,7 @@ describe("createRegistry — screen indexing", () => {
   test("getScreen / getScreensByEntity return stored screens with qualified id", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-list", "product", ["name"]));
     });
     const registry = createRegistry([feature]);
     // Input-side (unregistered FeatureDefinition) keeps the short form.
@@ -1580,12 +1343,7 @@ describe("validateBoot — screen validation", () => {
   test("entityList with unknown entity fails boot", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "ghost",
-        columns: ["name"],
-      });
+      r.screen(listScreen("list", "ghost", ["name"]));
     });
     expect(() => validateBoot([feature])).toThrow(/references entity "ghost"/);
   });
@@ -1605,12 +1363,7 @@ describe("validateBoot — screen validation", () => {
   test("entityList with unknown field (string form) fails boot", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "mistake"],
-      });
+      r.screen(listScreen("list", "product", ["name", "mistake"]));
     });
     expect(() => validateBoot([feature])).toThrow(/field "mistake"/);
   });
@@ -1618,12 +1371,7 @@ describe("validateBoot — screen validation", () => {
   test("entityList with unknown field (object form) fails boot", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: [{ field: "nonexistent" }],
-      });
+      r.screen(listScreen("list", "product", [{ field: "nonexistent" }]));
     });
     expect(() => validateBoot([feature])).toThrow(/field "nonexistent"/);
   });
@@ -1631,12 +1379,7 @@ describe("validateBoot — screen validation", () => {
   test("entityList with a derived-field column boots (derived is a valid column)", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(derivedProductEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "summary"],
-      });
+      r.screen(listScreen("list", "product", ["name", "summary"]));
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });
@@ -1644,13 +1387,11 @@ describe("validateBoot — screen validation", () => {
   test("entityList defaultSort on a derived field fails boot (server sort can't apply)", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(derivedProductEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "summary"],
-        defaultSort: { field: "summary", dir: "asc" },
-      });
+      r.screen(
+        listScreen("list", "product", ["name", "summary"], {
+          defaultSort: { field: "summary", dir: "asc" },
+        }),
+      );
     });
     expect(() => validateBoot([feature])).toThrow(/defaultSort references unknown field "summary"/);
   });

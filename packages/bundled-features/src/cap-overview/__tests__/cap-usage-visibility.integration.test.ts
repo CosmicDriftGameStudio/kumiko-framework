@@ -2,26 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import {
-  createTierEngineFeature,
-  TierEngineHandlers,
-  tierAssignmentEntity,
-} from "../../tier-engine/index.ts";
+import { createTierEngineFeature, TierEngineHandlers } from "../../tier-engine/index.ts";
 import { type CreateCapOverviewOptions, createCapOverviewFeature } from "../feature.ts";
 import type { CapSpec } from "../types.ts";
 import { CapOverviewQueries } from "../web/constants.ts";
@@ -39,18 +24,12 @@ const widgetCap: CapSpec = {
 async function startStack(options: Pick<CreateCapOverviewOptions, "usageVisibleTo">) {
   const stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature(),
       createTierEngineFeature(),
       createCapOverviewFeature({ caps: [widgetCap], ...options }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   await seedTenant(stack.db, { id: TENANT, key: `cap-visibility-${TENANT}`, name: "Visibility" });
   const owner = createTestUser({

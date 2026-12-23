@@ -6,7 +6,6 @@ import { defineFeature, FILE_PROVIDER_CONFIG_KEY } from "@cosmicdrift/kumiko-fra
 import {
   createFilesFeature,
   createInMemoryFileProvider,
-  fileRefsTable,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
@@ -14,6 +13,7 @@ import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -21,15 +21,12 @@ import {
   setupTestStack,
   type TestDb,
   type TestStack,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeclaredKeysFeature } from "../../secrets/__tests__/declared-keys-feature.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
 import { createFileFoundationFeature } from "../feature.ts";
 
 const admin = createTestUser({ id: 31, roles: ["TenantAdmin", "SystemAdmin"] });
@@ -109,7 +106,6 @@ describe("file provider cache across instances", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(pod.db, { configValuesTable, fileRefsTable });
     return pod;
   }
 
@@ -148,15 +144,15 @@ describe("file provider cache across instances", () => {
 describe("file provider cache on secret writes", () => {
   const counting = createCountingProvider("provider-secret");
   const declared = createDeclaredKeysFeature();
-  let stack: TestStack;
 
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     patchFileInstanceofForBunTest();
     const resolver = createConfigResolver({
       appOverrides: new Map([[FILE_PROVIDER_CONFIG_KEY, "provider-secret"]]),
     });
     const masterKeyProvider = masterKeys();
-    stack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createFilesFeature(),
@@ -170,15 +166,8 @@ describe("file provider cache on secret writes", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
         secrets: createSecretsContext({ db, masterKeyProvider, registry }),
       }),
-    });
-    await unsafePushTables(stack.db, {
-      configValuesTable,
-      fileRefsTable,
-      tenant_secrets: tenantSecretsTable,
-    });
+    };
   });
-
-  afterAll(async () => stack?.cleanup());
 
   test("secrets:write:set drops the cached provider so the next upload rebuilds it", async () => {
     await upload(stack);

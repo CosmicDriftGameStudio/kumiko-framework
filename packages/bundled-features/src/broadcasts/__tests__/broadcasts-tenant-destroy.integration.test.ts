@@ -6,7 +6,6 @@ import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { updateTenantViaEventStore } from "../../tenant/testing.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
@@ -37,7 +36,6 @@ let reviewer: Operator;
 beforeAll(async () => {
   send = await setupSendStack({
     features: [createComplianceProfilesFeature(), createTenantLifecycleFeature()],
-    tables: { tenantComplianceProfileTable },
   });
   author = await seedOperator(send.stack, "Anna Betrieb");
   reviewer = await seedOperator(send.stack, "Ben Betrieb");

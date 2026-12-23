@@ -7,6 +7,7 @@ import type {
 import userEvent from "@testing-library/user-event";
 import type { FeatureSchema, NavTarget } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { clickSubmitOnceEnabled, schema } from "./_kumiko-screen-helpers.tsx";
 import { fireEvent, makeDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
@@ -46,16 +47,12 @@ async function submitDrawer(redirect: ActionFormScreenDefinition["redirect"]): P
     screens: [hostList, noteForm(redirect), detailScreen],
   };
   const navigateCalls: NavTarget[] = [];
-  const nav = {
+  const nav = createStubNav({
     route: { screenId: "task-list" },
     navigate: (target: NavTarget) => {
       navigateCalls.push(target);
     },
-    replace: () => undefined,
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => undefined,
-  };
+  });
   const dispatcher = makeDispatcher({
     query: async () => ({
       isSuccess: true,

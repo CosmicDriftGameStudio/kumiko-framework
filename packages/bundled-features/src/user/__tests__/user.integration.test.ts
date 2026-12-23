@@ -1,43 +1,28 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
-import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  expectErrorIncludes,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature, tenantEntity, tenantMembershipsTable } from "../../tenant/index.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../feature.ts";
-import { userEntity, userTable } from "../schema/user.ts";
+import { userTable } from "../schema/user.ts";
 import { softDeleteUserViaEventStore } from "../testing.ts";
 import { UserErrors, UserHandlers, UserQueries } from "../web/constants.ts";
-
-let stack: TestStack;
 
 const systemAdmin = TestUsers.systemAdmin;
 const userFeature = createUserFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [userFeature, createConfigFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  // Not part of userFeature — list.query.ts cross-feature-joins these to
-  // derive the `tenants` column, so the tables must exist for that test.
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [userFeature, createConfigFeature(), createTenantFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, eventsTable]);

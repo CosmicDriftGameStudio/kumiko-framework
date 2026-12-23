@@ -14,7 +14,7 @@ import { type ListUrlStateApi, useListUrlState } from "../../hooks/use-list-url-
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createStubNav, createStubPrimitives } from "../../testing.ts";
 import { RenderList } from "../render-list.tsx";
 import { composeEmptyState } from "../render-list-toolbar.tsx";
 
@@ -108,22 +108,21 @@ function renderEmptyList(handlers: {
 function ListHarness({ rows }: { readonly rows: readonly { id: string; status: string }[] }) {
   const [params, setParams] = useState<Record<string, string>>({});
   const nav = useMemo<NavApi>(
-    () => ({
-      route: undefined,
-      navigate: mock(),
-      replace: mock(),
-      hrefFor: () => "",
-      searchParams: params,
-      setSearchParams: (updates) =>
-        setParams((prev) => {
-          const next = { ...prev };
-          for (const [k, v] of Object.entries(updates)) {
-            if (v === null) delete next[k];
-            else next[k] = v;
-          }
-          return next;
-        }),
-    }),
+    () =>
+      createStubNav({
+        navigate: mock(),
+        replace: mock(),
+        searchParams: params,
+        setSearchParams: (updates) =>
+          setParams((prev) => {
+            const next = { ...prev };
+            for (const [k, v] of Object.entries(updates)) {
+              if (v === null) delete next[k];
+              else next[k] = v;
+            }
+            return next;
+          }),
+      }),
     [params],
   );
   return withProviders(<ListBody rows={rows} />, nav);
@@ -221,14 +220,7 @@ function UrlStateProbe({ capture }: { readonly capture: (state: ListUrlStateApi)
 describe("projectionFilterStateProps", () => {
   test("wires the empty state's Show all to the URL state's showAllFilters, reset to clearFilters", () => {
     const captures: ListUrlStateApi[] = [];
-    const nav: NavApi = {
-      route: undefined,
-      navigate: mock(),
-      replace: mock(),
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: mock(),
-    };
+    const nav = createStubNav({ navigate: mock(), replace: mock(), setSearchParams: mock() });
     render(withProviders(<UrlStateProbe capture={(state) => captures.push(state)} />, nav));
     const captured = captures[0];
     if (captured === undefined) throw new Error("probe did not render");

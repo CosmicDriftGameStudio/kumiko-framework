@@ -1,13 +1,8 @@
 // Contexts without an open transaction (stream/top-level query handlers, perCommand handlers) send
 // ctx.dispatch.write through their own top-level command, and their ctx.db / event-store writes throw.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -375,20 +370,12 @@ const feature = defineFeature(FEATURE, (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = createTestUser({ id: 1, tenantId: testTenantId(9502), roles: ["Admin"] });
 const plainUser = createTestUser({ id: 3, tenantId: testTenantId(9502), roles: ["User"] });
 const systemAdmin = createTestUser({ id: 4, tenantId: testTenantId(9502), roles: ["SystemAdmin"] });
 const otherAdmin = createTestUser({ id: 2, tenantId: testTenantId(9502), roles: ["Admin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noteTable, eventsTable]);

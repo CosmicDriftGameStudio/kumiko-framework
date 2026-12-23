@@ -1,21 +1,13 @@
 // A membership counts only while its tenant row says the tenant is enabled and active; a tenant row
 // that cannot be read is no proof of an active tenant.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
+import { setupTestStackForSuite, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { activeMemberTenantIds } from "../active-memberships.ts";
-import { createTenantFeature } from "../feature.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 
 const activeTenant = testTenantId(41);
@@ -23,19 +15,9 @@ const disabledTenant = testTenantId(42);
 const destroyingTenant = testTenantId(43);
 const orphanTenant = testTenantId(44);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: identityFeatures(),
+}));
 
 describe("activeMemberTenantIds", () => {
   test("keeps only memberships whose tenant row is enabled and active", async () => {

@@ -1,23 +1,12 @@
 // A provider that cannot set quantities is a permanent condition: the reconcile run ends green with
 // applied false, so the job's retries are not spent on it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createSystemUser, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { SubscriptionProviderPlugin } from "../types.ts";
 import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "../web/constants.ts";
@@ -39,33 +28,20 @@ const mockProviderFeature = defineFeature("test-mock-unsupported-provider", (r) 
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({
-        baseUrl: "https://example.com",
-        desiredQuantities: async (ctx) => {
-          hookCalls.push(ctx.user.tenantId);
-          return [{ priceId: "price_seat", quantity: 4 }];
-        },
-      }),
-      mockProviderFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createBillingFoundationFeature({
+      baseUrl: "https://example.com",
+      desiredQuantities: async (ctx) => {
+        hookCalls.push(ctx.user.tenantId);
+        return [{ priceId: "price_seat", quantity: 4 }];
+      },
+    }),
+    mockProviderFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 describe("reconcile-quantities with a provider that cannot set quantities", () => {
   test("answers applied false without throwing, in the handler and in the daily job", async () => {

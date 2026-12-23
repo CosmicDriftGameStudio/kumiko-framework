@@ -2,7 +2,7 @@
 // and tenant, what the owner sees of the team, and that a write never leaves the person's own
 // memberships.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -10,39 +10,23 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   NotificationSettingsResult,
   SetPreferenceResult,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createChannelPushFeature, createInMemoryPushTransport } from "../../channel-push/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createJobsFeature } from "../../jobs/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import {
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { notificationPreferencesTable } from "../tables.ts";
 import { upsertPreference } from "../upsert-preference.ts";
 import type { TeamNotificationSettingsResult } from "../web/settings-types.ts";
 
@@ -210,38 +194,26 @@ const probe = defineFeature("ovw", (r) => {
   });
 });
 
-let stack: TestStack;
 let counter = 0;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: createInMemoryTransport(),
+      resolveEmail: async () => null,
+    }),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createJobsFeature(),
+    createChannelPushFeature({ transport: createInMemoryPushTransport() }),
+    probe,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createChannelEmailFeature({
-        transport: createInMemoryTransport(),
-        resolveEmail: async () => null,
-      }),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createJobsFeature(),
-      createChannelPushFeature({ transport: createInMemoryPushTransport() }),
-      probe,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    inAppMessagesTable,
-  });
   for (const [id, key, name] of [
     [tenantA, "berger", "Hausverwaltung Berger"],
     [tenantB, "nord", "WEG-Verwaltung Nord"],
@@ -254,10 +226,6 @@ beforeAll(async () => {
   ] as const) {
     await seedTenant(stack.db, { id, key, name });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function person(displayName: string, memberOf: readonly TenantId[], roles = ["Member"]) {

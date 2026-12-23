@@ -1,16 +1,11 @@
 // A calendar cap over the hard limit answers 429 cap_exceeded with the period end
 // as resetAt and a matching Retry-After header, over the real HTTP stack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createEntityExecutor, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
@@ -70,16 +65,9 @@ const probeFeature = defineFeature("probe", (r) => {
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), probeFeature] });
-  await unsafeCreateEntityTable(stack.db, capCounterEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), probeFeature],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [capCounterTable, eventsTable]);

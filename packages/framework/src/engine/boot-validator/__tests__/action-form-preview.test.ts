@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
@@ -23,12 +18,11 @@ function featureWithPreview(preview: unknown) {
       }),
       access: OPEN_TO_ALL,
     });
-    r.writeHandler({
-      name: "item:set-status",
-      schema: z.object({ status: z.string(), note: z.string().optional() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(
+      stubWrite("item:set-status", {
+        schema: z.object({ status: z.string(), note: z.string().optional() }),
+      }),
+    );
     r.screen({
       id: "set-status",
       type: "actionForm",
@@ -283,12 +277,11 @@ describe("actionForm preview display and placement", () => {
 describe("actionForm fieldLabels byField", () => {
   function featureWithLabelRef(byField: string) {
     return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "item:set-status",
-        schema: z.object({ kind: z.string(), host: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(
+        stubWrite("item:set-status", {
+          schema: z.object({ kind: z.string(), host: z.string() }),
+        }),
+      );
       r.screen({
         id: "set-host",
         type: "actionForm",
@@ -316,12 +309,11 @@ describe("actionForm fieldLabels byField", () => {
 describe("actionForm fieldLabels byField keys and texts", () => {
   function featureWithRef(ref: { keys: Record<string, string>; otherwise: string }) {
     return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "item:set-status",
-        schema: z.object({ kind: z.string(), host: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(
+        stubWrite("item:set-status", {
+          schema: z.object({ kind: z.string(), host: z.string() }),
+        }),
+      );
       r.screen({
         id: "set-host",
         type: "actionForm",
@@ -454,12 +446,11 @@ describe("actionForm typeToConfirm", () => {
     layoutFields: readonly unknown[] = ["status", "count", "confirmName"],
   ) {
     return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "item:set-status",
-        schema: z.object({ status: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(
+        stubWrite("item:set-status", {
+          schema: z.object({ status: z.string() }),
+        }),
+      );
       r.screen({
         id: "set-status",
         type: "actionForm",

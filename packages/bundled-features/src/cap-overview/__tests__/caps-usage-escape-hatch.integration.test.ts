@@ -7,26 +7,11 @@ import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { asRawClient, toPostgresArrayLiteral } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import {
-  createTierEngineFeature,
-  TierEngineHandlers,
-  tierAssignmentEntity,
-} from "../../tier-engine/index.ts";
+import { createTierEngineFeature, TierEngineHandlers } from "../../tier-engine/index.ts";
 import { createCapOverviewFeature } from "../feature.ts";
 import type { CapSpec } from "../types.ts";
 import { CapOverviewQueries, capFieldName } from "../web/constants.ts";
@@ -72,19 +57,13 @@ let db: DbConnection;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature(),
       createTierEngineFeature(),
       createCapOverviewFeature({ caps: [rawSqlSumCap, rawSqlSumBatchCap] }),
     ],
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 
   await asRawClient(db).unsafe(`

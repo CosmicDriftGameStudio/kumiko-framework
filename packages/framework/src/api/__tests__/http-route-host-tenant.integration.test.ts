@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
 
@@ -15,27 +15,19 @@ const probeFeature = defineFeature("http-route-host-tenant", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [probeFeature],
-    anonymousAccess: {
-      tenantResolver: (c) => {
-        const host = c.req.header("host");
-        if (host === "a.test") return TENANT_A;
-        if (host === "gone.test") return TENANT_GONE;
-        return null;
-      },
-      resolverTrust: "authoritative",
-      tenantExists: (id) => id === TENANT_A,
+const stack = setupTestStackForSuite(() => ({
+  features: [probeFeature],
+  anonymousAccess: {
+    tenantResolver: (c) => {
+      const host = c.req.header("host");
+      if (host === "a.test") return TENANT_A;
+      if (host === "gone.test") return TENANT_GONE;
+      return null;
     },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+    resolverTrust: "authoritative",
+    tenantExists: (id) => id === TENANT_A,
+  },
+}));
 
 async function hostTenantOf(headers: Record<string, string>): Promise<string | null> {
   const res = await stack.app.request("/probe/host-tenant", { headers });

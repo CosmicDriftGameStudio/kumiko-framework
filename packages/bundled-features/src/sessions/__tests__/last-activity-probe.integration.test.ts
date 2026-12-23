@@ -10,10 +10,8 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createSessionsFeature } from "../feature.ts";
 import { LAST_ACTIVITY_PROBE_SECRET_ENV } from "../handlers/last-activity-probe.route.ts";
 import { userSessionTable } from "../schema/user-session.ts";
@@ -28,9 +26,7 @@ const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
 
 function features(probeSecret?: string) {
   return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createSessionsFeature(
       probeSecret === undefined ? {} : { lastActivityProbeSecret: probeSecret },

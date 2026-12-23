@@ -1,15 +1,10 @@
 // layout.sectionStyle and the section width only take effect on projectionDetail; configEdit
 // and actionForm must reject them at boot instead of ignoring them.
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { createTenantConfig } from "../../config-helpers.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 function configEditWith(layout: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
@@ -27,12 +22,7 @@ function configEditWith(layout: Record<string, unknown>) {
 
 function actionFormWith(layout: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.writeHandler({
-      name: "item:set-status",
-      schema: z.object({ status: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.writeHandler(stubWrite("item:set-status", { schema: z.object({ status: z.string() }) }));
     r.screen({
       id: "set-status",
       type: "actionForm",

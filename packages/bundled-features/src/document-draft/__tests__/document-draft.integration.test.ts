@@ -22,30 +22,15 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
-import { renderedPdfEntity } from "../../renderer-puppeteer-client/entity.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import {
   createTemplateResolverFeature,
   TemplateResolverHandlers,
 } from "../../template-resolver/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import { ungatedDocumentDraftExecutor } from "../entity.ts";
 import { createDocumentDraftFeature } from "../feature.ts";
 import { forgetDocumentDraftsOfSubject } from "../user-data.ts";
@@ -244,16 +229,10 @@ beforeAll(async () => {
   const resolver = createConfigResolver();
   stack = await setupTestStack({
     features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
+      ...identityFeatures(),
+      ...userDataRightsFeatures(),
       createFilesFeature(),
       leaseHostFeature,
-      createConfigFeature(),
-      createTenantFeature(),
       createTemplateResolverFeature({
         tenantEditable: [
           { kind: "document-pdf", slug: BASE, access: { roles: ["TenantAdmin"] }, variants: true },
@@ -274,8 +253,6 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
   });
-
-  await unsafeCreateEntityTable(stack.db, renderedPdfEntity, "rendered-pdf");
 
   SUBJECT = await seedLease("team-a");
   FORGET_SUBJECT = await seedLease("team-a");

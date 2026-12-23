@@ -11,11 +11,7 @@
 // one option, no handler-name collisions to work around.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -137,8 +133,6 @@ const escapeHatchAuditEvents: EscapeHatchUseEvent[] = [];
 
 beforeAll(async () => {
   noneStack = await setupTestStack({ features: [buildFeature("none")], dbName });
-  await unsafeCreateEntityTable(noneStack.db, thingEntity, "thing");
-  await unsafeCreateEntityTable(noneStack.db, globalThingEntity, "globalthing");
   // Second and third connections to the SAME database — persistentDb:true
   // means their cleanup() only closes the pool; noneStack (created without
   // that flag) owns the actual DROP DATABASE and must clean up last.

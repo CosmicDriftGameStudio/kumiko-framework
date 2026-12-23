@@ -1,38 +1,30 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import {
+  editScreen,
+  listScreen,
+  stubQuery,
+  textEntity,
+  validateBoot,
+} from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("entityList rowAction kind=navigate", () => {
   function makeFeature(targetScreen: string, withTarget: boolean) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "edit",
+              label: "actions.edit",
+              screen: targetScreen,
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "edit",
-            label: "actions.edit",
-            screen: targetScreen,
-          },
-        ],
-      });
       if (withTarget) {
         r.screen({
           id: targetScreen,
@@ -58,21 +50,14 @@ describe("entityList rowAction kind=navigate", () => {
     // consumer application's custom editor in another feature. Runtime
     // resolves the bare ID application-wide, so the validator must allow it.
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            { kind: "navigate", id: "edit", label: "actions.edit", screen: "product-editor" },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          { kind: "navigate", id: "edit", label: "actions.edit", screen: "product-editor" },
-        ],
-      });
     });
     const consumer = defineFeature("app", (r) => {
       r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
@@ -86,35 +71,18 @@ describe("entityList rowAction kind=navigate", () => {
     // open with no entity context at runtime. The validator must catch it
     // at boot instead.
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            { kind: "navigate", id: "edit", label: "actions.edit", screen: "invoice-edit" },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          { kind: "navigate", id: "edit", label: "actions.edit", screen: "invoice-edit" },
-        ],
-      });
     });
     const consumer = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "invoice-edit",
-        type: "entityEdit",
-        entity: "invoice",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
+      r.entity(textEntity("invoice", ["name"]));
+      r.screen(editScreen("invoice-edit", "invoice", ["name"]));
     });
     expect(() => validateBoot([list, consumer])).toThrow(
       /rowAction "edit".*cross-feature to entityEdit screen "invoice-edit".*without an explicit entityId/,
@@ -123,71 +91,39 @@ describe("entityList rowAction kind=navigate", () => {
 
   test("cross-feature navigate to an entityEdit screen WITH entityId → no throw", () => {
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture" }),
-            invoiceId: createTextField({ personal: false, reason: "test_fixture" }),
-          },
+      r.entity(textEntity("product", ["name", "invoiceId"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "edit",
+              label: "actions.edit",
+              screen: "invoice-edit",
+              entityId: "invoiceId",
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "edit",
-            label: "actions.edit",
-            screen: "invoice-edit",
-            entityId: "invoiceId",
-          },
-        ],
-      });
     });
     const consumer = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "invoice-edit",
-        type: "entityEdit",
-        entity: "invoice",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
+      r.entity(textEntity("invoice", ["name"]));
+      r.screen(editScreen("invoice-edit", "invoice", ["name"]));
     });
     expect(() => validateBoot([list, consumer])).not.toThrow();
   });
 
   test("same-feature navigate to entityEdit WITHOUT entityId → no throw (same-feature fallback applies)", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            { kind: "navigate", id: "edit", label: "actions.edit", screen: "product-edit" },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          { kind: "navigate", id: "edit", label: "actions.edit", screen: "product-edit" },
-        ],
-      });
-      r.screen({
-        id: "product-edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
+      r.screen(editScreen("product-edit", "product", ["name"]));
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });
@@ -196,19 +132,12 @@ describe("entityList rowAction kind=navigate", () => {
 describe("entityList rowAction kind=navigate entity-target", () => {
   test("entity-target resolving via detailFor → no throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [{ kind: "navigate", id: "view", label: "actions.view", entity: "product" }],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [{ kind: "navigate", id: "view", label: "actions.view", entity: "product" }],
-      });
       r.screen({
         id: "product-detail",
         type: "custom",
@@ -221,19 +150,12 @@ describe("entityList rowAction kind=navigate entity-target", () => {
 
   test("entity-target with no detailFor screen anywhere → throws with a clear message", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [{ kind: "navigate", id: "view", label: "actions.view", entity: "product" }],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [{ kind: "navigate", id: "view", label: "actions.view", entity: "product" }],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /rowAction "view" navigate-target entity "product" has no screen declaring detailFor: "product"/,
@@ -242,27 +164,20 @@ describe("entityList rowAction kind=navigate entity-target", () => {
 
   test("both screen and entity set → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "view",
+              label: "actions.view",
+              screen: "product-detail",
+              entity: "product",
+            } as never,
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "view",
-            label: "actions.view",
-            screen: "product-detail",
-            entity: "product",
-          } as never,
-        ],
-      });
       r.screen({
         id: "product-detail",
         type: "custom",
@@ -277,19 +192,12 @@ describe("entityList rowAction kind=navigate entity-target", () => {
 
   test("neither screen nor entity set → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [{ kind: "navigate", id: "view", label: "actions.view" } as never],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [{ kind: "navigate", id: "view", label: "actions.view" } as never],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /rowAction "view" sets neither "screen" nor "entity"/,
@@ -301,19 +209,12 @@ describe("entityList rowAction kind=navigate entity-target", () => {
     // detailFor resolution — the owning feature's list navigates to a
     // detail screen a consumer app registers for the entity.
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [{ kind: "navigate", id: "view", label: "actions.view", entity: "product" }],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [{ kind: "navigate", id: "view", label: "actions.view", entity: "product" }],
-      });
     });
     const consumer = defineFeature("app", (r) => {
       r.screen({
@@ -333,34 +234,16 @@ describe("entityList rowAction kind=navigate entity-target", () => {
     // row["id"]), so the same-feature-fallback gap that check guards
     // against doesn't exist here.
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [{ kind: "navigate", id: "edit", label: "actions.edit", entity: "invoice" }],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [{ kind: "navigate", id: "edit", label: "actions.edit", entity: "invoice" }],
-      });
     });
     const consumer = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "invoice-edit",
-        type: "entityEdit",
-        entity: "invoice",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-        detailFor: "invoice",
-      });
+      r.entity(textEntity("invoice", ["name"]));
+      r.screen(editScreen("invoice-edit", "invoice", ["name"], { detailFor: "invoice" }));
     });
     expect(() => validateBoot([list, consumer])).not.toThrow();
   });
@@ -370,18 +253,8 @@ describe("entityList rowAction kind=navigate entity-target", () => {
     // guaranteed "id" field, unlike entityList rows — an entity-target
     // there must name the field to read the id from.
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "products",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("product", ["name"]));
+      r.queryHandler(stubQuery("products"));
       r.screen({
         id: "product-projection",
         type: "projectionList",
@@ -403,18 +276,8 @@ describe("entityList rowAction kind=navigate entity-target", () => {
 
   test("projectionList rowAction entity-target with explicit entityId → no throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "products",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("product", ["name"]));
+      r.queryHandler(stubQuery("products"));
       r.screen({
         id: "product-projection",
         type: "projectionList",
@@ -443,12 +306,7 @@ describe("entityList rowAction kind=navigate entity-target", () => {
   test("projectionDetail action entity-target without explicit entityId → Throw", () => {
     const feature = defineFeature("shop", (r) => {
       registerStubQueryHandler(r, "order-detail");
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "order-detail",
         type: "projectionDetail",

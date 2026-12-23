@@ -1,25 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { stubQuery, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEmbeddedListField, createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("reference field", () => {
   test("reference to an existing Entity → no throw", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "customer",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("customer", ["name"]));
         registerStubQueryHandler(r, "customer:list");
         r.entity(
           createEntity({
@@ -55,12 +44,7 @@ describe("reference field", () => {
   test("reference labelField on unknown Field → Throw", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "customer",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("customer", ["name"]));
         r.entity(
           createEntity({
             name: "order",
@@ -79,12 +63,7 @@ describe("reference field", () => {
   test("reference labelField=id is always valid (PK)", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "customer",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("customer", ["name"]));
         registerStubQueryHandler(r, "customer:list");
         r.entity(
           createEntity({
@@ -120,12 +99,7 @@ describe("reference field", () => {
   test("reference with multiple: true → no throw", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "tag",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("tag", ["name"]));
         registerStubQueryHandler(r, "tag:list");
         r.entity(
           createEntity({
@@ -150,12 +124,7 @@ describe("reference field", () => {
   test("cross-feature reference (feature:entity) → no throw", () => {
     const features = [
       defineFeature("users", (r) => {
-        r.entity(
-          createEntity({
-            name: "user",
-            fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("user", ["email"]));
         registerStubQueryHandler(r, "user:list");
       }),
       defineFeature("shop", (r) => {
@@ -175,12 +144,7 @@ describe("reference field", () => {
   test("cross-feature reference without a list-handler → throws", () => {
     const features = [
       defineFeature("users", (r) => {
-        r.entity(
-          createEntity({
-            name: "user",
-            fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("user", ["email"]));
         // No stub list handler is registered intentionally; its absence is the condition under
         // test.
       }),
@@ -221,12 +185,7 @@ describe("reference field", () => {
   test("cross-feature reference to an unknown entity → throws with feature context", () => {
     const features = [
       defineFeature("users", (r) => {
-        r.entity(
-          createEntity({
-            name: "user",
-            fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("user", ["email"]));
       }),
       defineFeature("shop", (r) => {
         r.entity(
@@ -247,12 +206,7 @@ describe("reference field", () => {
   test("cross-feature labelField on unknown Field → Throw", () => {
     const features = [
       defineFeature("users", (r) => {
-        r.entity(
-          createEntity({
-            name: "user",
-            fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("user", ["email"]));
       }),
       defineFeature("shop", (r) => {
         r.entity(
@@ -303,12 +257,7 @@ describe("embedded-list reference sub-field", () => {
   test("reference sub-field with a valid target + registered list-handler → no throw", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("product", ["name"]));
         registerStubQueryHandler(r, "product:list");
         r.entity(
           createEntity({
@@ -328,12 +277,7 @@ describe("embedded-list reference sub-field", () => {
   test("reference sub-field with a valid target but no registered list-handler → Throw", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("product", ["name"]));
         // No stub list handler is registered intentionally; its absence is the condition under
         // test.
         r.entity(
@@ -356,19 +300,9 @@ describe("embedded-list reference sub-field", () => {
   test("reference optionsQuery naming a registered handler → no throw", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "customer",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("customer", ["name"]));
         registerStubQueryHandler(r, "customer:list");
-        r.queryHandler({
-          name: "customer:options",
-          schema: z.object({}),
-          handler: async () => ({ rows: [] }) as never,
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(stubQuery("customer:options", { result: { rows: [] } }));
         r.entity(
           createEntity({
             name: "order",
@@ -389,12 +323,7 @@ describe("embedded-list reference sub-field", () => {
   test("reference optionsQuery on an unregistered handler → throws", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "customer",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("customer", ["name"]));
         registerStubQueryHandler(r, "customer:list");
         r.entity(
           createEntity({
@@ -418,12 +347,7 @@ describe("embedded-list reference sub-field", () => {
   test("empty optionsQuery → throws", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "customer",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("customer", ["name"]));
         registerStubQueryHandler(r, "customer:list");
         r.entity(
           createEntity({
@@ -441,12 +365,7 @@ describe("embedded-list reference sub-field", () => {
   test("reference sub-field optionsQuery on an unregistered handler → throws with parent.child path", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("product", ["name"]));
         registerStubQueryHandler(r, "product:list");
         r.entity(
           createEntity({
@@ -472,12 +391,7 @@ describe("embedded-list reference sub-field", () => {
   test("reference sub-field labelField referencing an unknown field → Throw with the parent.child field path", () => {
     const features = [
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("product", ["name"]));
         registerStubQueryHandler(r, "product:list");
         r.entity(
           createEntity({

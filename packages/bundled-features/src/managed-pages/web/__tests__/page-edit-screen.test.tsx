@@ -16,7 +16,7 @@ import {
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { Dispatcher } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -110,14 +110,10 @@ function mountEdit(
     >
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "page-edit", ...(entityId !== null && { entityId }) },
-            navigate: () => {},
             replace,
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <PrimitivesProvider value={defaultPrimitives}>
             <UserRolesProvider roles={["TenantAdmin"]}>

@@ -1,11 +1,11 @@
 // purgeFileRef removes original, derivatives and row in one call, and degrades to a soft delete
 // that the soft-delete cleanup finishes when the bytes cannot be removed.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
 import { createSystemUser } from "../../engine/index.ts";
@@ -39,19 +39,15 @@ const provider: InMemoryFileProvider = {
   },
 };
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature()],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {

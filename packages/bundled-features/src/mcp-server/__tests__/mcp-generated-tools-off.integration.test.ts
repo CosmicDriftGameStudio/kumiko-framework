@@ -1,6 +1,6 @@
 // generatedTools: false over the real route: tools/list shows only the allowlisted query and a
 // generated tool called by name answers like a tool that never existed.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -12,34 +12,23 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { MCP_MANIFEST_URI } from "../constants.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
@@ -86,7 +75,6 @@ const shop = defineFeature("shop", (r) => {
   });
 });
 
-let stack: TestStack;
 let token: string;
 
 type RpcJson = {
@@ -103,14 +91,13 @@ async function rpc(body: unknown): Promise<RpcJson> {
   return (await res.json()) as RpcJson;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const effectiveFeatures = () => FEATURES;
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
@@ -146,11 +133,10 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(120, 60_000),
     },
-  });
-  for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity, orderEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
+  };
+});
+
+beforeAll(async () => {
   const { userId } = await makeSessionHelpers(stack, TENANT).seedUser("gto@a.test", "pw");
   const actor: SessionUser = {
     id: userId,
@@ -164,10 +150,6 @@ beforeAll(async () => {
     actor,
   );
   token = created.token;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("generatedTools off", () => {

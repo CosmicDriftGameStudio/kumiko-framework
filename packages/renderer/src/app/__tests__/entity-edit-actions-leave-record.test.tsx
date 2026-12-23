@@ -22,11 +22,11 @@ import {
   type FormProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi, ScreenTarget } from "../nav.tsx";
+import type { ScreenTarget } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 afterEach(cleanup);
@@ -192,7 +192,7 @@ async function runAction(
   const navigated: ScreenTarget[] = [];
   const navigateSearchParams: (Readonly<Record<string, string>> | undefined)[] = [];
   const calls: Calls = { writes: 0, detailQueries: 0, listQueries: 0 };
-  const navApi: NavApi = {
+  const navApi = createStubNav({
     route: { screenId: "app:screen:rent-edit" },
     navigate: (target, options) => {
       if ("screenId" in target) {
@@ -200,11 +200,8 @@ async function runAction(
         navigateSearchParams.push(options?.searchParams);
       }
     },
-    replace: () => {},
-    hrefFor: () => "",
     searchParams,
-    setSearchParams: () => {},
-  };
+  });
   const { getByTestId } = render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en-US" })}

@@ -2,12 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { defineFeature } from "../define-feature.ts";
 import { defineWriteHandler } from "../define-handler.ts";
 import { defineEntityCreateHandler, defineEntityDeleteHandler } from "../entity-handlers.ts";
-import { createEntity, createTextField } from "../factories.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
-const taskEntity = createEntity({
-  name: "task",
-  fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-});
+const taskEntity = textEntity("task", ["title"]);
 const access = { roles: ["Admin"] };
 
 describe("entity write handlers leave the transaction phase slots unset", () => {

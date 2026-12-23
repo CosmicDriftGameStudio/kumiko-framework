@@ -7,8 +7,9 @@ import type {
   RowAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { act, createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const footerScreen: ProjectionDetailScreenDefinition = {
@@ -62,14 +63,7 @@ function renderTab(
       return { isSuccess: true, data: null };
     },
   });
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: { tab },
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ searchParams: { tab } });
   render(
     <NavProvider value={navApi}>
       <DispatcherProvider dispatcher={dispatcher}>
@@ -178,14 +172,7 @@ function renderDetail(
       return write(type);
     },
   });
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: { tab },
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ searchParams: { tab } });
   render(
     <NavProvider value={navApi}>
       <DispatcherProvider dispatcher={dispatcher}>

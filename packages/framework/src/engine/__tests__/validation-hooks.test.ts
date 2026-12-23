@@ -1,18 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { createEntity, createRegistry, createTextField, defineFeature } from "../index.ts";
+import { createRegistry, defineFeature } from "../index.ts";
 import type { ValidationError } from "../validation.ts";
 import { runValidation } from "../validation.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 describe("validation hooks", () => {
   test("r.hook registers validation hook", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("user", ["email"], "Users"));
       r.hook({
         type: "validation",
         target: "user:create",

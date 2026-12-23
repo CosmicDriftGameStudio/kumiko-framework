@@ -7,7 +7,7 @@
 // bodies are built from the real edit view model's hints and the real
 // renderer/web form-data builder.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createEntity,
@@ -38,12 +38,8 @@ import { buildFileUploadFormData } from "@cosmicdrift/kumiko-renderer/web";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/index.ts";
@@ -197,11 +193,10 @@ function fieldHints(
   return field;
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFileFoundationFeature(),
@@ -210,12 +205,7 @@ beforeAll(async () => {
       gadgetFeature,
     ],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-  await unsafeCreateEntityTable(stack.db, gadgetEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {

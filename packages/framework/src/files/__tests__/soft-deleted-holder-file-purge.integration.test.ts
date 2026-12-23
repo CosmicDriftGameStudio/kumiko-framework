@@ -1,14 +1,14 @@
 // A soft-deleted row still holds its file (a restore must find it). The per-tenant soft-delete
 // cleanup removes bytes and fileRef together with the last holder, and moves the fileRef to a
 // surviving holder otherwise.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
   updateRowViaEventStore,
   withEnvForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { buildEntityTable } from "../../db/index.ts";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -60,21 +60,17 @@ const failingProvider = {
     return provider.delete(key);
   },
 };
-let stack: TestStack;
 
 withEnvForSuite({ [SEED_MODE_ENV]: "1" });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), docFeature],
     files: { storageProvider: failingProvider },
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [admin.tenantId] },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {

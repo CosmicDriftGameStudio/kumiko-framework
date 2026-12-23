@@ -4,38 +4,27 @@
 // tenant-settings:config:currency through that query. Real HTTP via
 // setupTestStack (never createTestDispatcher).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
 } from "@cosmicdrift/kumiko-bundled-features/config";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { TenantSettingsConfig } from "../constants.ts";
 import { createTenantSettingsFeature } from "../feature.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [createConfigFeature(), createTenantSettingsFeature({ defaultCurrency: "GBP" })],
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("tenant-settings currency — read access", () => {

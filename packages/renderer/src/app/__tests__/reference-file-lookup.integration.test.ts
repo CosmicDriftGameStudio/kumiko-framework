@@ -1,7 +1,7 @@
 // A reference column links the target's file only from the lookup rows, so the lookup
 // query itself must withhold the file from a caller without field read access and from
 // another tenant. Real stack, real HTTP calls.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   createEntity,
   createFileField,
@@ -17,12 +17,8 @@ import { referencedFileFieldOf } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { REFERENCE_LIST_LOOKUP_LIMIT } from "../../hooks/reference-limits.ts";
 import {
   referenceFileIdsOf,
@@ -53,7 +49,6 @@ const receiptFeature = defineFeature("ref-file", (r) => {
 const { queryQn: receiptListQn, labelKey } = referenceLookupSource("ref-file", "receipt", "title");
 const fileField = referencedFileFieldOf(receiptEntity);
 
-let stack: TestStack;
 let receiptId: string;
 let scanFileId: string;
 
@@ -74,13 +69,16 @@ async function uploadPdf(as: SessionUser): Promise<string> {
   return uploaded.id;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), receiptFeature],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-  await unsafeCreateEntityTable(stack.db, receiptEntity, "receipt");
+  };
+});
+
+beforeAll(async () => {
   scanFileId = await uploadPdf(TestUsers.admin);
   const created = await stack.http.writeOk<{ id: string }>(
     "ref-file:write:receipt:create",
@@ -88,10 +86,6 @@ beforeAll(async () => {
     TestUsers.admin,
   );
   receiptId = created.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function lookupAs(as: SessionUser) {

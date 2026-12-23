@@ -1,7 +1,7 @@
 // A hardDeleted parent takes the note bodies hanging on it along: note bodies are keyed per note, so
 // the parent's own key never reaches them. Notes of a global parent sit in the tenant that wrote them.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -26,21 +26,15 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
-  noteEntryEntity,
   noteEntryExecutor,
-  noteMentionEntity,
 } from "../../notes-history/index.ts";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 const scopedEntity = createEntity({
@@ -68,29 +62,20 @@ const fixtureFeature = defineFeature("notes-retention-fixtures", (r) => {
 
 const writer = createTestUser({ id: 1, roles: ["TenantMember", "SystemAdmin"] });
 
-let stack: TestStack;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createDataRetentionFeature(),
-      createNotesHistoryFeature({
-        parents: ["notes-retention-scoped-doc", "notes-retention-global-doc"],
-      }),
-      fixtureFeature,
-    ],
-  });
-  for (const entity of [tenantRetentionOverrideEntity, scopedEntity, globalEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity, "note-entry");
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity, "note-mention");
-  now = getTemporal().Now.instant();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createDataRetentionFeature(),
+    createNotesHistoryFeature({
+      parents: ["notes-retention-scoped-doc", "notes-retention-global-doc"],
+    }),
+    fixtureFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  now = getTemporal().Now.instant();
 });
 
 beforeEach(async () => {

@@ -7,7 +7,6 @@ import {
   setupTestStack,
   type TestRedis,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createRedisSseBroker } from "../../api/redis-sse-broker.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -31,7 +30,6 @@ let testRedis: TestRedis;
 beforeAll(async () => {
   testRedis = await createTestRedis();
   stack = await setupTestStack({ features: [feature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
 });
 
 afterAll(async () => {

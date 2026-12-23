@@ -2,13 +2,8 @@
 // read-only, tenant-unfiltered (incl. the events table), audited per report window and metered per call, never inside an
 // agent tool call. Real HTTP + setupTestStack; the agent cases use the scope dispatchToolCall sets.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { runAsAgentToolCallEntry } from "../../api/request-context.ts";
@@ -208,7 +203,6 @@ const foreignAdmin = createTestUser({ id: 2, tenantId: foreignTenant, roles: ["A
 
 const auditEvents: EscapeHatchUseEvent[] = [];
 const metricEvents: MetricEvent[] = [];
-let stack: TestStack;
 const recordingProvider: ObservabilityProvider = {
   name: "recording",
   meter: new RecordingMeter((e) => metricEvents.push(e)),
@@ -216,24 +210,15 @@ const recordingProvider: ObservabilityProvider = {
   shutdown: async () => {},
 };
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [probeFeature, systemProbeFeature, globalCatalogFeature],
-    observability: recordingProvider,
-    extraContext: {
-      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-        auditEvents.push(event);
-      },
+const stack = setupTestStackForSuite(() => ({
+  features: [probeFeature, systemProbeFeature, globalCatalogFeature],
+  observability: recordingProvider,
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      auditEvents.push(event);
     },
-  });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, catalogEntity, "catalog");
-  await unsafeCreateEntityTable(stack.db, ledgerEntity, "ledger");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noteTable, catalogTable, ledgerTable, eventsTable]);

@@ -4,7 +4,7 @@
 // under the extract's own record key at rest, a plaintext round-trip through the executor, and
 // shredding when that record key is erased (what the forget paths do).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   configurePiiSubjectKms,
@@ -21,19 +21,16 @@ import {
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
 import { documentExtractEntity, documentExtractsTable } from "../entity.ts";
 import { eraseDocumentExtractKey } from "../executor.ts";
 import { readIngestPages, writeIngestPages } from "../pages.ts";
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
 const tenantId = testTenantId(1);
@@ -48,13 +45,10 @@ const pages = [
   { pageNumber: 2, text: "IBAN DE02120300000000202051" },
 ];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createConfigFeature()] });
-  await unsafeCreateEntityTable(stack.db, documentExtractEntity);
-});
+const stack = setupTestStackForSuite(() => ({ features: [createConfigFeature()] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, documentExtractEntity);
 });
 
 beforeEach(async () => {

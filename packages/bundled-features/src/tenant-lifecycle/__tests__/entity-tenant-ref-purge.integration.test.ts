@@ -2,7 +2,7 @@
 // tenant forgets the row and erases its record key, so neither the row nor its event history keeps
 // readable personal data. Rows of other tenants and rows the owner's retention may still hold stay.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configurePiiSubjectKms,
@@ -30,26 +30,19 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import {
   createDataRetentionFeature,
   tenantRetentionOverrideEntity,
   tenantRetentionOverrideTable,
 } from "../../data-retention/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN } from "../constants.ts";
-import { createTenantLifecycleFeature } from "../feature.ts";
 import { purgeEntityRowsReferencingTenant } from "../purge-entity-rows-referencing-tenant.ts";
 import {
   driveDestructionToCompletion,
@@ -126,35 +119,19 @@ const probeFeature = defineFeature("etr-probe", (r) => {
   r.entity(searchDealerEntity);
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createDataRetentionFeature(),
-      createTenantLifecycleFeature(),
-      probeFeature,
-    ],
+
+  return {
+    features: [...tenantLifecycleFeatures(), createDataRetentionFeature(), probeFeature],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
     jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, importedDealerEntity);
-  await unsafeCreateEntityTable(stack.db, trashDealerEntity);
-  await unsafeCreateEntityTable(stack.db, periodDealerEntity);
-  await unsafeCreateEntityTable(stack.db, ghostDealerEntity);
-  await unsafeCreateEntityTable(stack.db, searchDealerEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

@@ -13,9 +13,7 @@
 //     host hook nulls the owner) and lets the host delete-hook remove whole
 //     rows on strategy "delete".
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
@@ -33,27 +31,20 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { runForgetCleanup } from "../../user-data-rights/run-forget-cleanup.ts";
 import { runUserExport } from "../../user-data-rights/run-user-export.ts";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 import { wireCustomFieldsUserDataRightsFor } from "../wire-user-data-rights.ts";
@@ -144,27 +135,18 @@ const customFieldsFeature = createCustomFieldsFeature();
 const admin = createTestUser({ id: 1, roles: ["TenantAdmin"] });
 const TENANT = admin.tenantId;
 
-let stack: TestStack;
 let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      customFieldsFeature,
-      createUserDataRightsFeature(),
-      propertyFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    ...userDataRightsFeatures(),
+    customFieldsFeature,
+    propertyFeature,
+  ],
+}));
 
+beforeAll(async () => {
   // runForgetCleanup + runUserExport iterate the user's memberships, and the
   // stack mounts no tenant feature that would create the table.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
@@ -174,10 +156,6 @@ beforeAll(async () => {
     tenantRetentionOverrideEntity,
     { entityName: "tenant-retention-override" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

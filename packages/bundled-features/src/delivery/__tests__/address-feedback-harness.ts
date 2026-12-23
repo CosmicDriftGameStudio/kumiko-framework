@@ -5,32 +5,16 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryHoldsTable,
-  deliveryQuietHoursEntity,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelContext, ChannelResult, DeliveryService } from "../types.ts";
 import {
@@ -163,17 +147,6 @@ export async function setupFeedbackHarness(): Promise<FeedbackHarness> {
       service = scopedForTest(ctx.deliveryService);
       return ctx;
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, deliveryQuietHoursEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    deliveryHoldsTable,
   });
   if (service === undefined) throw new Error("delivery service was not built");
   const boundService = service;

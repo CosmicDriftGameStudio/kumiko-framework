@@ -9,14 +9,13 @@
 // error on the skip counter, advances the cursor, and keeps delivering. The
 // consumer stays "idle".
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, sharedWidgetTable } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  sharedWidgetTable,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -69,23 +68,18 @@ const z2Feature = defineFeature("errmode", (r) => {
 
 // --- Stack ---
 
-let stack: TestStack;
 let tdb: TenantDb;
 const admin = TestUsers.admin;
 const strictQn = "errmode:projection:strict";
 const lenientQn = "errmode:projection:lenient";
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [z2Feature],
-    systemHooks: [],
-  });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [z2Feature],
+  systemHooks: [],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 
 afterEach(async () => {

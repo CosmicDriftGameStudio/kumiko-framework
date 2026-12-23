@@ -11,9 +11,7 @@ import {
   cardMetaLines,
   normalizeListColumn,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { FIELD_APPROVAL_LIST_SCREEN_ID } from "../constants.ts";
 import { createFieldApprovalFeature } from "../feature.ts";
 import { FIELD_APPROVAL_I18N } from "../i18n.ts";
@@ -38,12 +36,7 @@ const hostFeature = defineFeature("fa-host", (r) => {
   );
 });
 
-const baseFeatures = [
-  createConfigFeature(),
-  createTenantFeature(),
-  createUserFeature(),
-  hostFeature,
-];
+const baseFeatures = [...identityFeatures(), hostFeature];
 
 describe("field-approval list screen", () => {
   test("boot-validates with the approval list and its nav entry", () => {

@@ -7,12 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
@@ -21,23 +16,11 @@ import {
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import type { EmailTransport } from "../../channel-email/types.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import {
-  deliveryAbsencesTable,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
 import { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import {
@@ -100,18 +83,6 @@ export async function setupCollectedMailStack(options: {
       configFor = tenantConfigFor;
       return { ...ctx, configResolver, configAccessorFactory };
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    deliveryAbsencesTable,
-    inAppMessagesTable,
   });
   await seedAuthMailTemplates(stack);
   if (service === undefined || configFor === undefined) {

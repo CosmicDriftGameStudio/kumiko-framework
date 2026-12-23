@@ -6,13 +6,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import { createRegistry, hasAccess } from "@cosmicdrift/kumiko-framework/engine";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { ImapHandlers } from "../../inbound-provider-imap/constants.ts";
 import { createInboundProviderImapFeature } from "../../inbound-provider-imap/feature.ts";
 import { createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { InboundMailFoundationHandlers } from "../constants.ts";
 import { createInboundMailFoundationFeature } from "../feature.ts";
@@ -23,11 +20,8 @@ const APP_ROLES = { userRoles: ["PropertyManager"], adminRoles: ["Admin"] } as c
 describe("system-dispatched mail handlers", () => {
   test("accept a system user although the app roles leave SystemAdmin out", () => {
     const registry = createRegistry([
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createInboundMailFoundationFeature(APP_ROLES),
       createUserFeature(),
       createInboundProviderImapFeature(APP_ROLES),

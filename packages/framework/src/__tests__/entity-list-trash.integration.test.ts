@@ -1,12 +1,8 @@
 // An entityList with `trash` boots on a softDelete entity and the requests the
 // trash view makes (list with onlyDeleted, restore verb) bring a deleted row back.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature } from "../engine/index.ts";
 import type { SessionUser } from "../engine/types/index.ts";
@@ -41,16 +37,7 @@ const trashScreenFeature = defineFeature("trashscreen", (r) => {
 
 const admin: SessionUser = { ...TestUsers.admin, tenantId: testTenantId(1) };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [trashScreenFeature] });
-  await unsafeCreateEntityTable(stack.db, gadgetEntity, "gadget");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [trashScreenFeature] }));
 
 type ListResult = { rows: Array<Record<string, unknown>>; retentionDays?: number };
 const titles = (result: ListResult): unknown[] => result.rows.map((row) => row["title"]);

@@ -10,13 +10,9 @@
 //      a three-hop causal chain (order.placed → order.confirmed → order.shipped).
 //   5. ctx.events.load reads the triggering stream's full history.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -111,17 +107,9 @@ const mmhFeature = defineFeature("mmh", (r) => {
 
 // --- Stack ---
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [mmhFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, orderEntity, "mmh-order");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [mmhFeature], systemHooks: [] }));
 
 afterEach(async () => {
   confirmLoadCounts.length = 0;

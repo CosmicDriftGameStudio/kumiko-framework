@@ -1,26 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ConfigKeyDefinition } from "@cosmicdrift/kumiko-types/config";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { createSystemConfig, createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
-const OPEN_ACCESS = {
-  openToAll: { reason: "test handler callable by any signed-in test user" },
-} as const;
+import { stubQuery, stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 const catalog = defineFeature("catalog", (r) => {
-  r.queryHandler({
-    name: "model-options",
-    schema: z.object({}),
-    handler: async () => ({ rows: [] }),
-    access: OPEN_ACCESS,
-  });
+  r.queryHandler(stubQuery("model-options", { result: { rows: [] } }));
 });
 
 function featureWithConfigKey(key: ConfigKeyDefinition) {
@@ -82,12 +67,7 @@ describe("validateBoot — select optionsQuery on config keys", () => {
 
 function featureWithActionForm(fields: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.writeHandler({
-      name: "restock",
-      schema: { _type: "stub" } as never,
-      handler: async () => ({ isSuccess: true, data: {} }) as never,
-      access: OPEN_ACCESS,
-    });
+    r.writeHandler(stubWrite("restock", { schema: { _type: "stub" } as never }));
     r.screen({
       id: "restock",
       type: "actionForm",
@@ -295,18 +275,8 @@ describe("validateBoot — multiSelect optionsQuery on form fields", () => {
 
 function featureWithWriteForm(fieldDefs: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "thing",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: OPEN_ACCESS,
-    });
-    r.writeHandler({
-      name: "save",
-      schema: { _type: "stub" } as never,
-      handler: async () => ({ isSuccess: true, data: {} }) as never,
-      access: OPEN_ACCESS,
-    });
+    r.queryHandler(stubQuery("thing", { result: { rows: [] } }));
+    r.writeHandler(stubWrite("save", { schema: { _type: "stub" } as never }));
     r.screen({
       id: "detail",
       type: "projectionDetail",
@@ -513,12 +483,7 @@ describe("validateBoot — multiSelect optionsAvailabilityQuery", () => {
 
   const roleForm = (optionsAvailabilityQuery: string) =>
     defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "set-roles",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: {} }),
-        access: OPEN_ACCESS,
-      });
+      r.writeHandler(stubWrite("set-roles"));
       r.screen({
         id: "roles-form",
         type: "actionForm",

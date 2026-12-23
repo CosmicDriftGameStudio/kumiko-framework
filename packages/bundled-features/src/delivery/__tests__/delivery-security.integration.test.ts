@@ -1,30 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { access, createRegistry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { rolesOf, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { rolesOf, seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { DELIVERY_LOG_SCREEN_ID, DeliveryHandlers, DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
-  });
-  await unsafePushTables(stack.db, { deliveryAttemptsTable, notificationPreferencesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
+}));
 
 describe("delivery access matrix", () => {
   test("delivery log handler and screen share access.admin", () => {

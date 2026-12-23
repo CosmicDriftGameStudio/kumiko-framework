@@ -1,14 +1,9 @@
 // fromParent: child rows inherit read and write access from the parent row under the parent's
 // own access map, over a site -> room -> fixture chain.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import {
   createEntity,
@@ -104,18 +99,7 @@ function mkManager(n: number, team: string): SessionUser {
   });
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [teamsFeature, facilitiesFeature] });
-  await unsafeCreateEntityTable(stack.db, siteEntity, "site");
-  await unsafeCreateEntityTable(stack.db, roomEntity, "room");
-  await unsafeCreateEntityTable(stack.db, fixtureEntity, "fixture");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [teamsFeature, facilitiesFeature] }));
 
 type Written = { id: string; data: { version: number } };
 type ListResult = { rows: Array<Record<string, unknown>> };

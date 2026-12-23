@@ -5,6 +5,7 @@ import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
 import type { FeatureDefinition } from "../types/feature.ts";
+import { stubQuery, stubWrite, textEntity } from "./boot-fixtures.ts";
 
 // Hand-built FeatureDefinition that bypasses defineFeature() — the latter
 // initializes every slot (entities, entityHooks, …) to an empty map. A
@@ -219,24 +220,16 @@ describe("double-qualified handler names", () => {
   test("a query handler whose short name is already fully-qualified throws at definition", () => {
     expect(() =>
       defineFeature("registry-test-ai-orch", (r) => {
-        r.queryHandler({
-          name: "registry-test-ai-orch:query:duplicate-candidates",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(
+          stubQuery("registry-test-ai-orch:query:duplicate-candidates", { result: {} }),
+        );
       }),
     ).toThrow(/double-qualification/);
   });
 
   test("createRegistry allows a sub-structured short name whose entity prefix merely resembles the feature name", () => {
     const feature = defineFeature("registry-test-invoices", (r) => {
-      r.queryHandler({
-        name: "invoice:mark-paid",
-        schema: z.object({}),
-        handler: async () => ({}),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("invoice:mark-paid", { result: {} }));
     });
 
     expect(() => createRegistry([feature])).not.toThrow();
@@ -327,19 +320,8 @@ describe("extensionSelector boot-validation", () => {
     });
     const consumer = defineFeature("money-horse", (r) => {
       r.requires({ features: ["cap-ext"] });
-      r.entity(
-        createEntity({
-          name: "credit",
-          table: "Credits",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.writeHandler({
-        name: "doSomething",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("credit", ["name"], "Credits"));
+      r.writeHandler(stubWrite("doSomething"));
       r.applyExtension({ name: "credit-cap", entity: "credit" });
     });
     expect(() => createRegistry([ext, consumer])).toThrow(

@@ -3,8 +3,8 @@
 // Real HTTP calls + setupTestStack — never createTestDispatcher. Modelled exactly on
 // escape-hatch.integration.test.ts.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { executeRawQuery } from "../../db/queries/raw-sql.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -64,20 +64,13 @@ const unsafeRawFeature = defineFeature("unsafe-raw-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 const user = createTestUser({
   id: 92,
   tenantId: "11111111-0000-4000-8000-000000000092",
   roles: ["User"],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [unsafeRawFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [unsafeRawFeature] }));
 
 describe("write/query handler escapeHatch gates ctx.db.unsafeRaw()", () => {
   test("write WITH escapeHatch: unsafeRaw succeeds", async () => {

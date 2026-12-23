@@ -3,7 +3,7 @@
 // transaction only creates fileRef rows and links them, and the phase's release removes the
 // binaries when the transaction does not commit. Real stack, real HTTP calls.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   createEventStoreExecutor,
@@ -31,15 +31,11 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -247,11 +243,10 @@ const switchFeature = defineFeature(SWITCH_FIXTURE, (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
@@ -259,12 +254,7 @@ beforeAll(async () => {
       switchFeature,
     ],
     files: { storageProvider: provider },
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {

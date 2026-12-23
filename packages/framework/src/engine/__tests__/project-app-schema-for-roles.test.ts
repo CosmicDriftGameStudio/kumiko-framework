@@ -30,6 +30,7 @@ import { access, createSystemConfig, createTenantConfig } from "../config-helper
 import { defineFeature } from "../define-feature.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
 const SECRET_SCREEN_ID = "zz-secret-audit";
 const ADMIN_ONLY = { roles: ["Admin"] } as const;
@@ -48,14 +49,12 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
       name: "record",
       fields: { label: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
     });
-    r.screen({
-      id: SECRET_SCREEN_ID,
-      type: "entityList",
-      entity: "record",
-      columns: ["label"],
-      detailFor: "record",
-      access: ADMIN_ONLY,
-    });
+    r.screen(
+      listScreen(SECRET_SCREEN_ID, "record", ["label"], {
+        detailFor: "record",
+        access: ADMIN_ONLY,
+      }),
+    );
   });
 
   // "host-secret-form" is the drawer-action target below: RowActionDrawer/
@@ -102,43 +101,43 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
       access: ADMIN_ONLY,
     });
 
-    r.screen({
-      id: "list",
-      type: "entityList",
-      entity: "hostRecord",
-      columns: ["label"],
-      createScreen: "host-secret-form",
-      rowActions: [
-        { kind: "navigate", id: "open-secret", label: "Open", screen: SECRET_SCREEN_ID },
-        { kind: "navigate", id: "open-secret-by-entity", label: "Open2", entity: "record" },
-        { kind: "drawer", id: "open-secret-drawer", label: "Drawer", screen: "host-secret-form" },
-      ],
-      toolbarActions: [
-        { kind: "navigate", id: "open-secret-tb", label: "Open", screen: SECRET_SCREEN_ID },
-        {
-          kind: "drawer",
-          id: "open-secret-drawer-tb",
-          label: "DrawerTB",
-          screen: "host-secret-form",
-        },
-      ],
-      expandableRow: {
-        kind: "relatedList",
-        title: "Expanded",
-        query: "host:query:record:related",
-        columns: ["label"],
-        rowClick: { entity: "record" },
-        actions: [{ kind: "navigate", id: "ex-actions", label: "Ex", screen: SECRET_SCREEN_ID }],
-        rowActions: [{ kind: "navigate", id: "ex-row", label: "ExRow", screen: SECRET_SCREEN_ID }],
-        toolbarActions: [
-          { kind: "navigate", id: "ex-tb", label: "ExTb", screen: SECRET_SCREEN_ID },
+    r.screen(
+      listScreen("list", "hostRecord", ["label"], {
+        createScreen: "host-secret-form",
+        rowActions: [
+          { kind: "navigate", id: "open-secret", label: "Open", screen: SECRET_SCREEN_ID },
+          { kind: "navigate", id: "open-secret-by-entity", label: "Open2", entity: "record" },
+          { kind: "drawer", id: "open-secret-drawer", label: "Drawer", screen: "host-secret-form" },
         ],
-        emptyState: {
-          title: "none",
-          action: { kind: "navigate", id: "ex-empty", label: "Empty", screen: SECRET_SCREEN_ID },
+        toolbarActions: [
+          { kind: "navigate", id: "open-secret-tb", label: "Open", screen: SECRET_SCREEN_ID },
+          {
+            kind: "drawer",
+            id: "open-secret-drawer-tb",
+            label: "DrawerTB",
+            screen: "host-secret-form",
+          },
+        ],
+        expandableRow: {
+          kind: "relatedList",
+          title: "Expanded",
+          query: "host:query:record:related",
+          columns: ["label"],
+          rowClick: { entity: "record" },
+          actions: [{ kind: "navigate", id: "ex-actions", label: "Ex", screen: SECRET_SCREEN_ID }],
+          rowActions: [
+            { kind: "navigate", id: "ex-row", label: "ExRow", screen: SECRET_SCREEN_ID },
+          ],
+          toolbarActions: [
+            { kind: "navigate", id: "ex-tb", label: "ExTb", screen: SECRET_SCREEN_ID },
+          ],
+          emptyState: {
+            title: "none",
+            action: { kind: "navigate", id: "ex-empty", label: "Empty", screen: SECRET_SCREEN_ID },
+          },
         },
-      },
-    });
+      }),
+    );
     r.screen({
       id: "edit",
       type: "entityEdit",
@@ -481,13 +480,7 @@ describe("projectAppSchemaForRoles — no mutation", () => {
         name: "widget",
         fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
       });
-      r.screen({
-        id: "secret",
-        type: "entityList",
-        entity: "widget",
-        columns: ["name"],
-        access: ADMIN_ONLY,
-      });
+      r.screen(listScreen("secret", "widget", ["name"], { access: ADMIN_ONLY }));
       r.screen({ id: "list", type: "entityList", entity: "widget", columns: ["name"] });
       r.nav({ id: "secret", label: "Secret", screen: "secret" });
       r.nav({ id: "list", label: "List", screen: "list" });
@@ -562,13 +555,7 @@ describe("projectAppSchemaForRoles — nav pruning", () => {
         screen: "child-screen",
         access: ADMIN_ONLY,
       });
-      r.screen({
-        id: "child-screen",
-        type: "entityList",
-        entity: "widget",
-        columns: ["name"],
-        access: ADMIN_ONLY,
-      });
+      r.screen(listScreen("child-screen", "widget", ["name"], { access: ADMIN_ONLY }));
     });
     const app = buildAppSchema(createRegistry([feature]));
 
@@ -596,13 +583,7 @@ describe("projectAppSchemaForRoles — nav pruning", () => {
         screen: "leaf-screen",
         access: ADMIN_ONLY,
       });
-      r.screen({
-        id: "leaf-screen",
-        type: "entityList",
-        entity: "widget",
-        columns: ["name"],
-        access: ADMIN_ONLY,
-      });
+      r.screen(listScreen("leaf-screen", "widget", ["name"], { access: ADMIN_ONLY }));
     });
     const app = buildAppSchema(createRegistry([feature]));
 
@@ -619,13 +600,7 @@ describe("projectAppSchemaForRoles — workspace pruning", () => {
         name: "widget",
         fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
       });
-      r.screen({
-        id: "admin-home",
-        type: "entityList",
-        entity: "widget",
-        columns: ["name"],
-        access: ADMIN_ONLY,
-      });
+      r.screen(listScreen("admin-home", "widget", ["name"], { access: ADMIN_ONLY }));
       r.screen({ id: "user-home", type: "entityList", entity: "widget", columns: ["name"] });
       r.nav({ id: "admin-home", label: "Admin Home", screen: "admin-home" });
       r.nav({ id: "user-home", label: "User Home", screen: "user-home" });
@@ -670,13 +645,7 @@ describe("projectAppSchemaForRoles — entityEdit action placement", () => {
         fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
       });
       r.screen({ id: "open", type: "entityList", entity: "widget", columns: ["name"] });
-      r.screen({
-        id: "admin-only",
-        type: "entityList",
-        entity: "widget",
-        columns: ["name"],
-        access: ADMIN_ONLY,
-      });
+      r.screen(listScreen("admin-only", "widget", ["name"], { access: ADMIN_ONLY }));
       r.screen({
         id: "edit",
         type: "entityEdit",
@@ -711,13 +680,7 @@ describe("projectAppSchemaForRoles - qualified screen references", () => {
       fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
     });
     r.screen({ id: "my-apps", type: "entityList", entity: "app", columns: ["name"] });
-    r.screen({
-      id: "admin-apps",
-      type: "entityList",
-      entity: "app",
-      columns: ["name"],
-      access: ADMIN_ONLY,
-    });
+    r.screen(listScreen("admin-apps", "app", ["name"], { access: ADMIN_ONLY }));
   });
   const detailFeature = defineFeature("studio", (r) => {
     r.screen({
@@ -804,21 +767,19 @@ describe("projectAppSchemaForRoles — optional navigate row action", () => {
           label: { type: "text", allowPlaintext: "test fixture value, not personal data" },
         },
       });
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "item",
-        columns: ["label"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "log",
-            label: "Log",
-            screen: "absent:screen:log",
-            optional: true,
-          },
-        ],
-      });
+      r.screen(
+        listScreen("list", "item", ["label"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "log",
+              label: "Log",
+              screen: "absent:screen:log",
+              optional: true,
+            },
+          ],
+        }),
+      );
     });
     const projected = projectAppSchemaForRoles(buildAppSchema(createRegistry([host])), ["User"]);
     const list = findFeature(projected, "host").screens.find((s) => s.id === "list");

@@ -4,13 +4,9 @@
 // table carries that column; { unsafeAllTenants: true } opts out but needs a
 // grant — r.systemScope() or a declared escapeHatch on the handler.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import type { ProjectionTable } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
@@ -205,7 +201,6 @@ const qpSystemFeature = defineFeature("qp-system", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const otherTenantAdmin = {
   ...admin,
@@ -225,18 +220,11 @@ function recordingSink(events: EscapeHatchUseEvent[]) {
 
 const escapeHatchEvents: EscapeHatchUseEvent[] = [];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [qpFeature, qpSystemFeature],
-    systemHooks: [],
-    extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchEvents) },
-  });
-  await unsafeCreateEntityTable(stack.db, widgetEntity, "qp-widget");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [qpFeature, qpSystemFeature],
+  systemHooks: [],
+  extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchEvents) },
+}));
 
 afterEach(async () => {
   escapeHatchEvents.length = 0;

@@ -1,16 +1,7 @@
 // The team default for email: who may set it, which messages it can cover, how it combines with a
 // person's own choice (a locked default is a floor, never a ceiling), and what the send job does with it.
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setSystemTime,
-  test,
-} from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   createSystemDbView,
   createTenantDataDestroyDb,
@@ -27,32 +18,20 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
 import { notificationPolicyTenantDestroyHook } from "../policy-tenant-destroy.ts";
-import {
-  deliveryAttemptsTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable, notificationPoliciesTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
@@ -143,7 +122,6 @@ const runner: NotifyJobDispatcher = {
   },
 };
 
-let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 
@@ -179,38 +157,20 @@ function jobContext(delays: number[]): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      probeChannels,
-      catalogFeature,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
-        addressCipher: cipher,
-      });
-      service = scopedForTest(ctx.deliveryService);
-      return ctx;
-    },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    inAppMessagesTable,
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), createDeliveryFeature(), probeChannels, catalogFeature],
+  extraContext: (deps) => {
+    const ctx = createDeliveryTestContext(deps, {
+      jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
+      addressCipher: cipher,
+    });
+    service = scopedForTest(ctx.deliveryService);
+    return ctx;
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { inAppMessagesTable });
 });
 
 beforeEach(() => {

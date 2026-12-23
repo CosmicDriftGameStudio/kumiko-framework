@@ -11,10 +11,10 @@ import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
   DispatcherProvider,
   kumikoDefaultTranslations,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -81,14 +81,7 @@ const dashboard: DashboardScreenDefinition = {
   ],
 };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 type Network = {
   answer: QueryResult<unknown>;

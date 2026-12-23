@@ -1,21 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createChannelPushFeature } from "../feature.ts";
 import { createInMemoryPushTransport } from "../types.ts";
 
-const base = [
-  createConfigFeature(),
-  createUserFeature(),
-  createTenantFeature(),
-  createDeliveryFeature(),
-];
+const base = [...identityFeatures(), createDeliveryFeature()];
 
 describe("channel-push boot validation", () => {
   test("device mode boots with sessions and jobs", () => {

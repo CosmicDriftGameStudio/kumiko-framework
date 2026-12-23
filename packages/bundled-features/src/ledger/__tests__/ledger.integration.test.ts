@@ -9,37 +9,25 @@
 //     always holds, unlike the balance-sheet equation (which needs period close)
 //   - multi-tenant isolation: each tenant has its own books
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateDeterministicId } from "@cosmicdrift/kumiko-framework/utils";
-import { expectError, expectSuccess, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
+  expectError,
+  expectSuccess,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createLedgerFeature } from "../feature.ts";
 import type { Posting } from "../schemas.ts";
 import { type AccountType, LedgerHandlers, LedgerQueries } from "../web/constants.ts";
 
 const ledgerFeature = createLedgerFeature();
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [ledgerFeature] });
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [ledgerFeature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

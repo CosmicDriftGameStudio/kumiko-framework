@@ -18,44 +18,28 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { softDeleteUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
-
 const systemAdmin = TestUsers.systemAdmin;
 const encryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-    ],
+  return {
+    features: [...identityFeatures(), createAuthEmailPasswordFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
       membershipQuery: "tenant:query:memberships",
@@ -65,15 +49,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {
@@ -537,20 +513,13 @@ describe("scenario 7: multi-membership tenant resolution", () => {
 // --- Scenario 7b: Login rate-limit / brute-force protection ---
 
 describe("scenario 7b: login rate limiting", () => {
-  let rlStack: TestStack;
-
-  beforeAll(async () => {
+  const rlStack = setupTestStackForSuite(async () => {
     const encryption = createTestEnvelopeCipher(encryptionKey);
     const resolver = createConfigResolver({ cipher: encryption });
     const { createInMemoryLoginRateLimiter } = await import("@cosmicdrift/kumiko-framework/api");
 
-    rlStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-      ],
+    return {
+      features: [...identityFeatures(), createAuthEmailPasswordFeature()],
       extraContext: { configResolver: resolver, configEncryption: encryption },
       authConfig: {
         membershipQuery: "tenant:query:memberships",
@@ -562,11 +531,10 @@ describe("scenario 7b: login rate limiting", () => {
         // Tight limit so the test finishes fast: 3 attempts per small window
         loginRateLimit: createInMemoryLoginRateLimiter(3, 60_000),
       },
-    });
-    await unsafeCreateEntityTable(rlStack.db, userEntity);
-    await unsafeCreateEntityTable(rlStack.db, tenantEntity);
-    await unsafePushTables(rlStack.db, { configValuesTable, tenantMembershipsTable });
+    };
+  });
 
+  beforeAll(async () => {
     // Seed one real user
     const hash = await hashPassword("right-password");
     const created = await rlStack.http.writeOk<{ id: string }>(
@@ -579,10 +547,6 @@ describe("scenario 7b: login rate limiting", () => {
       tenantId: "00000000-0000-4000-8000-000000000001",
       roles: ["User"],
     });
-  });
-
-  afterAll(async () => {
-    await rlStack.cleanup();
   });
 
   test("repeated failed logins get 429 after threshold", async () => {

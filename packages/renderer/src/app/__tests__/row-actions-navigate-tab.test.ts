@@ -3,6 +3,7 @@ import type {
   RelatedListToolbarAction,
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { createStubNav } from "../../testing.ts";
 import type { NavApi, NavTarget } from "../nav.tsx";
 import { RETURN_TO_PARAM, type ReturnHost } from "../return-to.tsx";
 import { buildRecordActions, runProjectionRowNavigate } from "../row-actions.ts";
@@ -15,14 +16,11 @@ function recordingNav(hrefFor: (target: NavTarget) => string = () => ""): {
 } {
   const navigateCalls: NavTarget[] = [];
   const setSearchParamsCalls: Array<Readonly<Record<string, string | null>>> = [];
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => navigateCalls.push(target),
-    replace: () => {},
     hrefFor,
-    searchParams: {},
     setSearchParams: (updates) => setSearchParamsCalls.push(updates),
-  };
+  });
   return { nav, navigateCalls, setSearchParamsCalls };
 }
 

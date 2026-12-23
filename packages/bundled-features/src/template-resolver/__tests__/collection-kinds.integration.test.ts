@@ -4,31 +4,20 @@
 // reach the AI prompts, and neither must show up on the anonymous path that
 // serves the public legal pages.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { createAnonymousUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedTextBlock } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import {
   collectionHandlerName,
   collectionQueryName,
   TemplateResolverHandlers,
   TemplateResolverQueries,
 } from "../web/qualified-names.ts";
-
-let stack: TestStack;
-let db: DbConnection;
 
 const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"] });
 const plainUser = createTestUser({ id: 3 });
@@ -64,14 +53,12 @@ const feature = createTemplateResolverFeature({
   ],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
+beforeAll(async () => {
   // A text-block and a snippet on the same tenant with the same slug — proves
   // the collection selects the row rather than decorating the payload.
-  await seedTextBlock(db, {
+  await seedTextBlock(stack.db, {
     tenantId: agent.tenantId,
     slug: "welcome",
     locale: "de",
@@ -89,10 +76,6 @@ beforeAll(async () => {
     },
     agent,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("collection access :: declared roles, not hardcoded admin", () => {
@@ -227,7 +210,7 @@ describe("collection isolation :: same slug, different collection", () => {
       agent,
     );
 
-    const row = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
       tenantId: agent.tenantId,
       slug: "invoice",
       kind: "document-pdf",

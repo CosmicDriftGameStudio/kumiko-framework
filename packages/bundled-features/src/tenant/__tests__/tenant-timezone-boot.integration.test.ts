@@ -7,15 +7,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../feature.ts";
 
 const probeFeature = defineFeature("tz-probe", (r) => {
@@ -53,7 +48,6 @@ describe("ctx.tz.tenant against the real tenant feature", () => {
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
     });
-    await unsafePushTables(stack.db, { configValuesTable });
   });
 
   afterAll(async () => {
@@ -107,7 +101,6 @@ describe("tenant:config:timezone dispatch cache", () => {
         };
       },
     });
-    await unsafePushTables(stack.db, { configValuesTable });
   });
 
   afterAll(async () => {

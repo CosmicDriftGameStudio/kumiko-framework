@@ -24,16 +24,8 @@ import {
   updateRows,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   emitWatchError,
   failNextFetchWith,
@@ -43,9 +35,6 @@ import {
   seedInboundMessage,
 } from "../../inbound-provider-inmemory/feature.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   createInboundMailFoundationFeature,
   createInboundMailSupervisor,
@@ -55,12 +44,8 @@ import {
   InboundMailFoundationHandlers,
   InboundRateLimitError,
   inboundMessagesProjectionTable,
-  ingestFailureEntity,
   mailAccountsProjectionTable,
-  quarantineEntity,
   type RawInboundMessage,
-  seenMessageEntity,
-  syncCursorEntity,
   syncCursorTable,
 } from "../index.ts";
 import { INBOUND_RAW_MIME_MAX_BYTES } from "../normalize-inbound-message.ts";
@@ -71,21 +56,12 @@ let db: DbConnection;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createInboundMailFoundationFeature(),
       createInboundProviderInMemoryFeature(),
     ],
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, syncCursorEntity);
-  await unsafeCreateEntityTable(db, seenMessageEntity);
-  await unsafeCreateEntityTable(db, quarantineEntity);
-  await unsafeCreateEntityTable(db, ingestFailureEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

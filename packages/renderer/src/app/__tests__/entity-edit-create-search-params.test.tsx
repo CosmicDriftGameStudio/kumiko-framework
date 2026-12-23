@@ -17,7 +17,7 @@ import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { type InputProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { type NavApi, NavProvider, type NavTarget, useNavigateWithInitialValues } from "../nav.tsx";
@@ -106,14 +106,7 @@ function buildSchema(urlPrefillFields: readonly string[] | undefined): FeatureSc
 }
 
 function staticNav(searchParams: Record<string, string>): NavApi {
-  return {
-    route: { screenId: "housing:unit-edit" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams,
-    setSearchParams: () => {},
-  };
+  return createStubNav({ route: { screenId: "housing:unit-edit" }, searchParams });
 }
 
 function renderWithNav(nav: NavApi, schema: FeatureSchema): void {
@@ -199,18 +192,15 @@ function HandoffApp({
   readonly initialValues: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const [screenId, setScreenId] = useState("home");
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { screenId },
     navigate: (target: NavTarget) => {
       if ("screenId" in target) setScreenId(target.screenId);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
     setSearchParams: () => {
       throw new Error("the handoff must not write the query string");
     },
-  };
+  });
   return (
     <LocaleProvider resolver={createStaticLocaleResolver({ locale: "de-DE" })}>
       <DispatcherProvider dispatcher={stubDispatcher()}>

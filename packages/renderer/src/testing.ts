@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { NavApi } from "./app/nav.tsx";
 import {
   type BatchResult,
   type Command,
@@ -166,6 +167,19 @@ const STUB_PRIMITIVES = {
   PromoPanel: renderNothing,
   EmptyState: renderNothing,
 } satisfies CorePrimitives;
+
+/** A NavApi that stays on no route and ignores every call; pass what the test looks at. */
+export function createStubNav(overrides: Partial<NavApi> = {}): NavApi {
+  return {
+    route: undefined,
+    navigate: () => {},
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+    ...overrides,
+  };
+}
 
 export function createStubPrimitives(overrides: Partial<CorePrimitives> = {}): CorePrimitives {
   return { ...STUB_PRIMITIVES, ...overrides };

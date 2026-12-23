@@ -7,12 +7,9 @@
 // section of pipeline-handler.integration.test.ts and
 // escape-hatch-audit.integration.test.ts.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { table, text, uuid } from "../../db/dialect.ts";
@@ -148,20 +145,20 @@ const admin = TestUsers.admin;
 const otherTenant = TestUsers.otherTenant;
 
 describe("r.step.read.findOne/findMany tenant-filtering", () => {
-  let stack: TestStack;
   const events: EscapeHatchUseEvent[] = [];
   let adminRowId: string;
   let otherTenantRowId: string;
 
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [readStepsTenantFilterFeature],
-      extraContext: {
-        _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-          events.push(event);
-        },
+  const stack = setupTestStackForSuite(() => ({
+    features: [readStepsTenantFilterFeature],
+    extraContext: {
+      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+        events.push(event);
       },
-    });
+    },
+  }));
+
+  beforeAll(async () => {
     await unsafePushTables(stack.db, { fw2914_read_filter_items: readFilterTable });
 
     const adminRow = await insertOne<{ id: string }>(stack.db, readFilterTable, {
@@ -174,10 +171,6 @@ describe("r.step.read.findOne/findMany tenant-filtering", () => {
     });
     adminRowId = adminRow!.id;
     otherTenantRowId = otherRow!.id;
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("read.findMany returns only the caller's own tenant rows", async () => {

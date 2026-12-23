@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelEmailFeature } from "../../channel-email/feature.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
@@ -19,7 +19,7 @@ import {
   createMailTransportInMemoryFeature,
   getInbox,
 } from "../../mail-transport-inmemory/index.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { ReadinessQueries, ReadinessWrites } from "../constants.ts";
 import { setupReadinessStack } from "./readiness-test-stack.ts";
 
@@ -61,7 +61,6 @@ beforeAll(async () => {
       }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

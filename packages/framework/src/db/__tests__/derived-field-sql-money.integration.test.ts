@@ -1,13 +1,8 @@
 // A SQL derived money field (`related` + `first` on a money field) reads amount and currency
 // together and lands on the row in the shape a stored money field has, so the same renderer draws it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createDateField,
   createDerivedField,
@@ -84,18 +79,15 @@ const P4 = uid(4);
 type Page = { readonly rows: readonly Record<string, unknown>[] };
 
 describe("SQL derived money field", () => {
-  let stack: TestStack;
   const list = (payload: Record<string, unknown>, user: SessionUser = admin): Promise<Page> =>
     stack.http.queryOk<Page>(LIST, payload, user);
   const ids = (page: Page): unknown[] => page.rows.map((row) => row["id"]);
   const rowOf = (page: Page, id: string): Record<string, unknown> | undefined =>
     page.rows.find((row) => row["id"] === id);
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [feature] });
-    await unsafeCreateEntityTable(stack.db, rentEntity, "dsqm-rent");
-    await unsafeCreateEntityTable(stack.db, propertyEntity, "dsqm-property");
+  const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
+  beforeAll(async () => {
     const tenantId = admin.tenantId;
     await seedRows(
       stack.db,
@@ -120,10 +112,6 @@ describe("SQL derived money field", () => {
       ].map((row) => ({ secretRent: 777, secretRentCurrency: "EUR", ...row })),
       { projectionOnly: "fixture plants a projection row without its event" },
     );
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("amount and currency arrive in the shape of a stored money field", async () => {

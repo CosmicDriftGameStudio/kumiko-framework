@@ -14,14 +14,13 @@ import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { type TestStack, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectedMailJob } from "../collected-mail.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { deliverySendJob } from "../jobs.ts";
-import { deliveryAbsencesTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 import {
   type CollectedMailStack,
@@ -111,7 +110,6 @@ beforeAll(async () => {
     queued,
     delivery: { addressCipher: cipher },
   }));
-  await unsafePushTables(stack.db, { deliveryAbsencesTable });
   await seedTenant(stack.db, { id: tenantId, key: "acme-words", name: "Acme" });
 });
 

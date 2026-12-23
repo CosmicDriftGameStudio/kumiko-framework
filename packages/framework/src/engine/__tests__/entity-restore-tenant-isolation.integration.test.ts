@@ -10,11 +10,7 @@
 // handler without `escapeHatch`, one with `escapeHatch: { reason }`.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
@@ -71,7 +67,6 @@ let escapeHatchStack: TestStack;
 
 beforeAll(async () => {
   tenantScopedStack = await setupTestStack({ features: [buildFeature(false)], dbName });
-  await unsafeCreateEntityTable(tenantScopedStack.db, thingEntity, "thing");
   escapeHatchStack = await setupTestStack({
     features: [buildFeature(true)],
     dbName,

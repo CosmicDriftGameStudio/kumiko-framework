@@ -7,6 +7,7 @@ import { createRegistry } from "../registry.ts";
 import type { AccessRule } from "../types/handlers.ts";
 import type { NavDefinition } from "../types/nav.ts";
 import type { ScreenDefinition, SecretsEditScreenDefinition } from "../types/screen.ts";
+import { stubWrite } from "./boot-fixtures.ts";
 
 // Mirrors the real "secrets" bundled feature just enough to exercise the
 // generator: a single writeHandler "set" is all buildConfigFeatureSchema
@@ -15,12 +16,13 @@ import type { ScreenDefinition, SecretsEditScreenDefinition } from "../types/scr
 // irrelevant to derivation and stay out of this test.
 function secretsFeature(roles: readonly string[] = ["TenantAdmin", "Admin", "SystemAdmin"]) {
   return defineFeature("secrets", (r) => {
-    r.writeHandler({
-      name: "set",
-      schema: z.object({ key: z.string(), value: z.string() }),
-      handler: async () => ({ isSuccess: true, data: null }),
-      access: { roles: [...roles] },
-    });
+    r.writeHandler(
+      stubWrite("set", {
+        schema: z.object({ key: z.string(), value: z.string() }),
+        access: { roles: [...roles] },
+        data: null,
+      }),
+    );
   });
 }
 
@@ -167,12 +169,13 @@ describe("buildConfigFeatureSchema — secrets derivation", () => {
   test("audience nav union keeps a granted openToAll's own reason, not the generic ALL_ROLE reason", () => {
     const customReason = "billing key rotation is safe for any signed-in tenant member";
     const secretsOpenToAll = defineFeature("secrets", (r) => {
-      r.writeHandler({
-        name: "set",
-        schema: z.object({ key: z.string(), value: z.string() }),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: customReason } },
-      });
+      r.writeHandler(
+        stubWrite("set", {
+          schema: z.object({ key: z.string(), value: z.string() }),
+          access: { openToAll: { reason: customReason } },
+          data: null,
+        }),
+      );
     });
     const billing = defineFeature("billing", (r) => {
       r.config({
@@ -189,12 +192,13 @@ describe("buildConfigFeatureSchema — secrets derivation", () => {
 
   test("audience nav union ignores a malformed openToAll — falls back to the role union", () => {
     const secretsMalformedOpenToAll = defineFeature("secrets", (r) => {
-      r.writeHandler({
-        name: "set",
-        schema: z.object({ key: z.string(), value: z.string() }),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: {} } as unknown as AccessRule,
-      });
+      r.writeHandler(
+        stubWrite("set", {
+          schema: z.object({ key: z.string(), value: z.string() }),
+          access: { openToAll: {} } as unknown as AccessRule,
+          data: null,
+        }),
+      );
     });
     const billing = defineFeature("billing", (r) => {
       r.config({

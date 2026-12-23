@@ -11,7 +11,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { lookup } from "node:dns/promises";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
@@ -25,17 +24,11 @@ import {
   createTestEnvelopeCipher,
   type MutableMasterKeyProvider,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
@@ -48,13 +41,8 @@ import {
   SMTP_PASSWORD,
   setSmtpMailHostLookup,
 } from "../../mail-transport-smtp/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import {
   createMailFoundationFeature,
   createTransportForTenant,
@@ -112,7 +100,6 @@ const testProbeFeature = defineFeature("mail-test", (r) => {
 // --- Setup ---
 
 let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 let providerRef: MutableMasterKeyProvider;
 
@@ -173,10 +160,6 @@ beforeAll(async () => {
       secrets: createSecretsContext({ db, masterKeyProvider: providerRef, registry: registry }),
     }),
   });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, { configValuesTable, tenant_secrets: tenantSecretsTable });
 });
 
 afterAll(async () => {

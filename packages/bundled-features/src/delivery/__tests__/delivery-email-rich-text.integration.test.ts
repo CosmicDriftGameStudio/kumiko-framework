@@ -1,7 +1,7 @@
 // A richText variable reaches the sent mail as sanitized HTML; a text variable
 // carrying the same markup stays escaped.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   defineFeature,
   defineWriteHandler,
@@ -9,12 +9,7 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   authMailRendererFeatures,
@@ -23,10 +18,7 @@ import {
 import { createEmailChannel } from "../../channel-email/email-channel.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -81,28 +73,21 @@ const richTextProbeFeature = defineFeature("email-rich-text-probe", (r) => {
   });
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    ...authMailRendererFeatures(),
+    richTextProbeFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      ...authMailRendererFeatures(),
-      richTextProbeFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function sendNote(data: { note: string; plain: string }) {

@@ -1,12 +1,9 @@
 // A test stack boots with row-level security on by default: every request, job and system-scoped handler
 // below runs as the non-bypass application role, over real HTTP and a real JobRunner.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { table, text, uuid } from "../../db/dialect.ts";
 import { insertOne, selectMany } from "../../db/query.ts";
@@ -103,18 +100,13 @@ const systemFeature = defineFeature("rlssystem", (r) => {
   );
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [tenantFeature, systemFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [tenantFeature, systemFeature],
-    jobs: { consumerLane: "worker" },
-  });
   await unsafePushTables(stack.unscopedDb, { fw4_rls_stack_items: itemsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("test stack with row-level security on", () => {

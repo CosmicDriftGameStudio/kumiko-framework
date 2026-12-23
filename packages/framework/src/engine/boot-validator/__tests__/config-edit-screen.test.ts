@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { createTenantConfig } from "../../config-helpers.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // Form for the bundled config feature. The boot validator checks:
 //   1) fields are non-empty and each has a type discriminator
@@ -219,12 +213,7 @@ describe("configEdit screen", () => {
       return defineFeature("shop", (r) => {
         r.config({ keys: { "site-name": createTenantConfig("text", { default: "" }) } });
         if (registerHandler) {
-          r.writeHandler({
-            name: "probe",
-            schema: z.object({}),
-            handler: async () => ({ isSuccess: true as const, data: null }),
-            access: { roles: ["Admin"] },
-          });
+          r.writeHandler(stubWrite("probe", { access: { roles: ["Admin"] }, data: null }));
         }
         r.screen({
           id: "settings",

@@ -6,16 +6,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createTemplateResolverApi, TemplateNotFoundError } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { OverviewResponse } from "../index.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import {
   collectionHandlerName,
   TemplateResolverHandlers,
@@ -86,7 +82,6 @@ async function stackWith(
       createTemplateResolverFeature({ tenantEditable: tenantEditableTemplates(...editable) }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   const overrideIds: Record<string, string> = {};
   for (const [slug, kind] of DOCUMENTS) {
     await stack.http.writeOk(
@@ -199,7 +194,6 @@ describe("locked template overrides :: no system version to fall back to", () =>
         }),
       ],
     });
-    await unsafeCreateEntityTable(stack.db, templateResourceEntity);
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertTenant,
       document(ORPHAN_SLUG, "document-pdf", `override ${ORPHAN_SLUG}`),
@@ -280,7 +274,6 @@ describe("locked template overrides :: side channels stay closed", () => {
       features: [createTemplateResolverFeature(), lockedUse],
     });
     try {
-      await unsafeCreateEntityTable(stack.db, templateResourceEntity);
       await seedRowViaEventStore(stack.db, templateResourcesTable, {
         tenantId,
         slug: USE_SLUG,
@@ -393,7 +386,6 @@ describe("locked template overrides :: a collection does not open system templat
         }),
       ],
     });
-    await unsafeCreateEntityTable(stack.db, templateResourceEntity);
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
       document(SHADOWED_SLUG, "document-pdf", "system pdf"),
@@ -498,7 +490,6 @@ describe("locked template overrides :: public text-block paths follow the same r
       ],
     });
     try {
-      await unsafeCreateEntityTable(stack.db, templateResourceEntity);
       const block = (blockTenantId: string, slug: string, content: string) =>
         seedRowViaEventStore(stack.db, templateResourcesTable, {
           tenantId: blockTenantId,

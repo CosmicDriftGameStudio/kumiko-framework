@@ -18,6 +18,7 @@ import {
   NavProvider,
 } from "../../../index.ts";
 import { PageHeaderCompactProvider } from "../../../page-header-slot.ts";
+import { createStubNav } from "../../../testing.ts";
 import {
   act,
   createMockDispatcher,
@@ -150,17 +151,13 @@ function mount(
     readonly compact?: boolean;
   } = {},
 ): void {
-  const nav = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target: unknown, options?: unknown) => {
       navigated.push(target);
       navigateOptions.push(options);
     },
-    replace: () => {},
     hrefFor: hrefOf,
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   const tree: ReactNode = (
     <DispatcherProvider dispatcher={dispatcher}>
       <LiveEventsProvider value={live}>
@@ -203,14 +200,7 @@ describe("NotificationBell", () => {
   });
 
   test("a focused screen drops the bell but keeps the app's headerActions", () => {
-    const nav = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: hrefOf,
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ hrefFor: hrefOf });
     renderWithSidebar(
       <DispatcherProvider dispatcher={makeDispatcher({ queries: [], writes: [] }, { count: 3 })}>
         <LiveEventsProvider value={makeLive().subscriber}>

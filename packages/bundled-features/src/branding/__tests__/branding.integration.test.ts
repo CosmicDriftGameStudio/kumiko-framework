@@ -1,14 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   BRANDING_QN,
   BRANDING_TOKENS_QUERY_QN,
@@ -25,22 +19,16 @@ const adminB = createTestUser({ id: 21, roles: ["TenantAdmin"], tenantId: TENANT
 type Tokens = { title: string; accentColor: string; customCss?: string };
 
 describe("branding :: standalone (no managed-pages)", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
+  const stack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    stack = await setupTestStack({
+
+    return {
       features: [createConfigFeature(), createBrandingFeature()],
       extraContext: ({ registry }) => ({
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafePushTables(stack.db, { configValuesTable });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
+    };
   });
 
   test("a tenant admin sets title and accent color; the tokens query returns them", async () => {
@@ -86,11 +74,10 @@ describe("branding :: standalone (no managed-pages)", () => {
 
 // The per-tenant gate is simulated through effectiveFeatures: A enables branding-css, B does not.
 describe("branding :: custom CSS gate", () => {
-  let cssStack: TestStack;
-
-  beforeAll(async () => {
+  const cssStack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    cssStack = await setupTestStack({
+
+    return {
       features: [
         createConfigFeature(),
         createBrandingFeature({ allowCustomCss: true }),
@@ -104,12 +91,7 @@ describe("branding :: custom CSS gate", () => {
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafePushTables(cssStack.db, { configValuesTable });
-  });
-
-  afterAll(async () => {
-    await cssStack.cleanup();
+    };
   });
 
   test("toggle on: customCss is part of the tokens", async () => {

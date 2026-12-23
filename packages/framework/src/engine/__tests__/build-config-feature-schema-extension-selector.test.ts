@@ -13,17 +13,19 @@ import { defineFeature } from "../define-feature.ts";
 import { selectablePluginIds } from "../extension-selector-plugins.ts";
 import { createRegistry } from "../registry.ts";
 import type { FeatureDefinition } from "../types/index.ts";
+import { stubWrite } from "./boot-fixtures.ts";
 
 const TENANT_ADMIN_WRITE = access.roles("TenantAdmin", "Admin");
 
 function secretsFeature() {
   return defineFeature("secrets", (r) => {
-    r.writeHandler({
-      name: "set",
-      schema: z.object({ key: z.string(), value: z.string() }),
-      handler: async () => ({ isSuccess: true, data: null }),
-      access: { roles: ["TenantAdmin", "Admin", "SystemAdmin"] },
-    });
+    r.writeHandler(
+      stubWrite("set", {
+        schema: z.object({ key: z.string(), value: z.string() }),
+        access: { roles: ["TenantAdmin", "Admin", "SystemAdmin"] },
+        data: null,
+      }),
+    );
   });
 }
 

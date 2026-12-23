@@ -1,6 +1,6 @@
 // The in-process token API of an app's own authorization server: issue, rekey, revoke and look up
 // `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -8,33 +8,24 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { createAuditFeature } from "../../audit/index.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity } from "../../user/schema/user.ts";
+import { USER_STATUS } from "../../user/schema/user.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { mintPatToken } from "../hash.ts";
-import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
+import { apiTokenTable } from "../schema/api-token.ts";
 import { PatSystemApi } from "../system-api.ts";
 import {
   DEFAULT_MCP_TOKENS_PER_USER,
@@ -103,16 +94,14 @@ const probeFeature = defineFeature("pat-system-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 let sessions: ReturnType<typeof makeSessionHelpers>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] }),
@@ -141,17 +130,11 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(100, 60_000),
     },
-  });
-  sessions = makeSessionHelpers(stack, TENANT);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  sessions = makeSessionHelpers(stack, TENANT);
 });
 
 async function newUser(email: string): Promise<SessionUser> {

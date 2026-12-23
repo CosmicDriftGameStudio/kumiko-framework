@@ -9,7 +9,6 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-
 import {
   computeBlindIndex,
   configureBlindIndexKey,
@@ -22,6 +21,7 @@ import {
   fetchOne,
   insertOne,
   selectMany,
+  tableExists,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -40,25 +40,25 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import {
   SUBJECT_FORGET_DENIED_EVENT_NAME,
@@ -311,20 +311,12 @@ describe("crypto-shredding :: forget-subject purges the derived search index", (
     r.entity({ ...probeEntity, name: "probe" });
   });
 
-  let searchStack: TestStack;
   let searchKms: InMemoryKmsAdapter;
   const admin = TestUsers.admin;
 
-  beforeAll(async () => {
-    searchStack = await setupTestStack({
-      features: [createCryptoShreddingFeature(), probeFeature],
-    });
-    await unsafeCreateEntityTable(searchStack.db, probeEntity, "probe");
-  });
-
-  afterAll(async () => {
-    await searchStack.cleanup();
-  });
+  const searchStack = setupTestStackForSuite(() => ({
+    features: [createCryptoShreddingFeature(), probeFeature],
+  }));
 
   beforeEach(() => {
     searchKms = new InMemoryKmsAdapter();
@@ -468,21 +460,12 @@ describe("crypto-shredding :: forget-subject when the search purge fails", () =>
     r.entity({ ...probeEntity, name: "probe" });
   });
 
-  let failingStack: TestStack;
-
-  beforeAll(async () => {
-    failingStack = await setupTestStack({
-      features: [createCryptoShreddingFeature(), probeFeature],
-      extraContext: {
-        searchAdapter: createMeilisearchAdapter({ url: "http://127.0.0.1:1", apiKey: "unused" }),
-      },
-    });
-    await unsafeCreateEntityTable(failingStack.db, probeEntity, "probe");
-  });
-
-  afterAll(async () => {
-    await failingStack.cleanup();
-  });
+  const failingStack = setupTestStackForSuite(() => ({
+    features: [createCryptoShreddingFeature(), probeFeature],
+    extraContext: {
+      searchAdapter: createMeilisearchAdapter({ url: "http://127.0.0.1:1", apiKey: "unused" }),
+    },
+  }));
 
   let kms: InMemoryKmsAdapter;
 
@@ -551,33 +534,18 @@ describe("crypto-shredding :: forget-subject with a failing search purge leaves 
     r.entity({ ...probeEntity, name: "probe" });
   });
 
-  let doorStack: TestStack;
-
-  beforeAll(async () => {
-    doorStack = await setupTestStack({
-      features: [
-        createCryptoShreddingFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createConfigFeature(),
-        createAuthFoundationFeature(),
-        createPersonalAccessTokensFeature({ scopes: {} }),
-        probeFeature,
-      ],
-      extraContext: {
-        searchAdapter: createMeilisearchAdapter({ url: "http://127.0.0.1:1", apiKey: "unused" }),
-      },
-    });
-    await unsafeCreateEntityTable(doorStack.db, userEntity);
-    await unsafeCreateEntityTable(doorStack.db, apiTokenEntity);
-    await unsafeCreateEntityTable(doorStack.db, tenantInvitationEntity);
-    await unsafeCreateEntityTable(doorStack.db, probeEntity, "probe");
-    await unsafePushTables(doorStack.db, { tenantMembershipsTable });
-  });
-
-  afterAll(async () => {
-    await doorStack.cleanup();
-  });
+  const doorStack = setupTestStackForSuite(() => ({
+    features: [
+      createCryptoShreddingFeature(),
+      ...identityFeatures(),
+      createAuthFoundationFeature(),
+      createPersonalAccessTokensFeature({ scopes: {} }),
+      probeFeature,
+    ],
+    extraContext: {
+      searchAdapter: createMeilisearchAdapter({ url: "http://127.0.0.1:1", apiKey: "unused" }),
+    },
+  }));
 
   beforeEach(() => {
     configurePiiSubjectKms(new InMemoryKmsAdapter());
@@ -676,21 +644,12 @@ describe("crypto-shredding :: forget-subject closes the login door (user feature
     stack = await setupTestStack({
       features: [
         createCryptoShreddingFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createConfigFeature(),
+        ...identityFeatures(),
         createAuthFoundationFeature(),
         createPersonalAccessTokensFeature({ scopes: {} }),
         shareLikeFeature,
       ],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-    // tenant feature's only lookupable entity — the blind-index sweep
-    // touches it; without the table the handler 500s on `read_tenant_invitations`.
-    await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-    await unsafeCreateEntityTable(stack.db, shareLikeEntity, "probe");
-    await unsafePushTables(stack.db, { tenantMembershipsTable });
   });
 
   afterAll(async () => {
@@ -1045,24 +1004,23 @@ describe("crypto-shredding :: forget-subject subjectRowExistsInTenant missing ta
     r.entity(missingTableProbeEntity);
   });
 
-  let missingTableStack: TestStack;
   let missingTableKms: InMemoryKmsAdapter;
 
-  beforeAll(async () => {
-    missingTableStack = await setupTestStack({
-      features: [
-        createCryptoShreddingFeature(),
-        createConfigFeature(),
-        createTenantFeature(),
-        missingTableProbeFeature,
-      ],
-    });
-    await unsafePushTables(missingTableStack.db, { tenantMembershipsTable });
-    // No unsafeCreateEntityTable for missingTableProbeEntity — that's the point.
-  });
+  const missingTableStack = setupTestStackForSuite(() => ({
+    features: [
+      createCryptoShreddingFeature(),
+      createConfigFeature(),
+      createTenantFeature(),
+      missingTableProbeFeature,
+    ],
+    entityTables: false,
+  }));
 
-  afterAll(async () => {
-    await missingTableStack.cleanup();
+  beforeAll(async () => {
+    await unsafePushTables(missingTableStack.db, { tenantMembershipsTable });
+    expect(await tableExists(missingTableStack.db, "read_forget_subject_missing_table_probe")).toBe(
+      false,
+    );
   });
 
   beforeEach(() => {
@@ -1101,23 +1059,16 @@ describe("crypto-shredding :: forget-subject missing table with user feature mou
     r.entity(probeEntity);
   });
 
-  let userStack: TestStack;
+  const userStack = setupTestStackForSuite(() => ({
+    features: [createCryptoShreddingFeature(), ...identityFeatures(), probeFeature],
+    entityTables: false,
+  }));
 
   beforeAll(async () => {
-    userStack = await setupTestStack({
-      features: [
-        createCryptoShreddingFeature(),
-        createConfigFeature(),
-        createTenantFeature(),
-        createUserFeature(),
-        probeFeature,
-      ],
-    });
     await unsafePushTables(userStack.db, { tenantMembershipsTable, userTable });
-  });
-
-  afterAll(async () => {
-    await userStack.cleanup();
+    expect(
+      await tableExists(userStack.db, "read_forget_subject_missing_table_probe_with_user"),
+    ).toBe(false);
   });
 
   beforeEach(() => {
@@ -1147,19 +1098,11 @@ describe("crypto-shredding :: forget-subject missing table with user feature mou
 // probe in reindex-entity.integration.test.ts), including across a search
 // index rebuild.
 describe("crypto-shredding :: forget-subject purges user.email from the search index", () => {
-  let emailSearchStack: TestStack;
   let emailSearchKms: InMemoryKmsAdapter;
 
-  beforeAll(async () => {
-    emailSearchStack = await setupTestStack({
-      features: [createCryptoShreddingFeature(), createUserFeature()],
-    });
-    await unsafeCreateEntityTable(emailSearchStack.db, userEntity);
-  });
-
-  afterAll(async () => {
-    await emailSearchStack.cleanup();
-  });
+  const emailSearchStack = setupTestStackForSuite(() => ({
+    features: [createCryptoShreddingFeature(), createUserFeature()],
+  }));
 
   beforeEach(async () => {
     await resetTestTables(emailSearchStack.db, [userTable, eventsTable]);

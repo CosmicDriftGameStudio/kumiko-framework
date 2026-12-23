@@ -10,9 +10,7 @@
 //   - cross-data matrix (cross-tenant isolation: Tenant A's fileRef forget does
 //     not affect Tenant B's files)
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { describe, expect, test } from "bun:test";
 import { asRawClient, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { variantSuffix } from "@cosmicdrift/kumiko-framework/derivatives";
 import {
@@ -30,19 +28,15 @@ import {
   fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  deleteRowViaEventStore,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import {
   createUserFeature,
   USER_ANONYMIZED_DISPLAY_NAME,
@@ -51,11 +45,8 @@ import {
   userEntity,
   userTable,
 } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../feature.ts";
 import { fileRefDeleteHook, fileRefExportHook, userDeleteHook, userExportHook } from "../index.ts";
-
-let stack: TestStack;
 
 // Fixture: a business entity with file fields covering the three
 // field-annotation shapes fileRefDeleteHook must branch on — explicitly
@@ -120,32 +111,12 @@ const features = [
   createFilesFeature(),
   createFileFoundationFeature(),
   testFileProviderFeature,
-  createDataRetentionFeature(),
-  createComplianceProfilesFeature(),
-  createAuthFoundationFeature(),
-  createSessionsFeature(),
-  createUserDataRightsFeature(),
+  ...userDataRightsFeatures(),
   createUserDataRightsDefaultsFeature(),
   vehicleFeature,
 ];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features });
-
-  // Migrate userEntity through the framework helper because it knows about softDelete and
-  // the automatic tenant_id column; manual CREATE would conflict with
-  // Drizzle-generated queries.
-  await unsafeCreateEntityTable(stack.db, userEntity);
-
-  // file_refs is now the buildEntityTable-driven fileRef entity, including softDelete
-  // columns (is_deleted/deleted_at/deleted_by_id). Push the real entity table instead
-  // of using hand-written CREATE so the hooks' is_deleted filter applies.
-  await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features }));
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";

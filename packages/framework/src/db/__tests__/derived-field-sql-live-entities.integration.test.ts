@@ -1,13 +1,8 @@
 // A query handler that only names an entity in liveEntities returns signals, not rows: it must not
 // let a role read SQL derived values (count/first) over that entity. An own query handler does.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
@@ -96,19 +91,12 @@ type Page = { readonly rows: readonly Record<string, unknown>[] };
 const BOX = "00000000-0000-4000-8000-000000000001";
 
 describe("SQL derived fields and liveEntities", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
   const member = createTestUser({ id: 72, roles: ["TenantMember"] });
 
+  const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [feature] });
-    for (const [entity, name] of [
-      [boxEntity, "dsql-box"],
-      [liveOnlyEntity, "dsql-live-only"],
-      [ownQueryEntity, "dsql-own-query"],
-    ] as const) {
-      await unsafeCreateEntityTable(stack.db, entity, name);
-    }
     const tenantId = admin.tenantId;
     await seedRows(stack.db, buildEntityTable(boxEntity), [{ id: BOX, tenantId, name: "Box" }], {
       projectionOnly: "fixture plants a projection row without its event",
@@ -125,10 +113,6 @@ describe("SQL derived fields and liveEntities", () => {
     await seedRows(stack.db, buildEntityTable(ownQueryEntity), [{ tenantId, boxId: BOX }], {
       projectionOnly: "fixture plants a projection row without its event",
     });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   async function boxRow(user: typeof admin | typeof member): Promise<Record<string, unknown>> {

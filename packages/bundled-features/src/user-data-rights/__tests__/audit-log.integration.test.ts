@@ -1,7 +1,6 @@
 // my-audit-log + invalid-attempt-audit + list-download-attempts.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -9,24 +8,15 @@ import {
   resetTestTables,
   seedRows,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/index.ts";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { listDownloadAttemptsQuery } from "../handlers/list-download-attempts.query.ts";
 import { myAuditLogQuery } from "../handlers/my-audit-log.query.ts";
 import { downloadAttemptEntity, downloadAttemptsTable } from "../schema/download-attempt.ts";
@@ -34,32 +24,17 @@ import { downloadAttemptEntity, downloadAttemptsTable } from "../schema/download
 const MY_AUDIT = "user-data-rights:query:my-audit-log";
 const LIST_ATTEMPTS = "user-data-rights:query:list-download-attempts";
 
-let stack: TestStack;
-
 const tenantA = testTenantId(1);
 const alice = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
 const bob = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
 const admin = createTestUser({ id: 1, tenantId: tenantA, roles: ["Admin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, downloadAttemptEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createUserFeature(), ...userDataRightsFeatures()],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type {
   TemplateResolverApi,
   TemplateResource,
@@ -8,67 +8,54 @@ import {
   createTemplateResolverFeature,
   TEXT_BLOCK_KIND,
   TemplateNotFoundError,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedTextBlock } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { createRegistry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createLegalPagesFeature, runLegalPagesBootCheck } from "../feature.ts";
 import { renderMarkdownToHtml, wrapInLayout } from "../markdown.ts";
-
-let stack: TestStack;
-let db: DbConnection;
 
 const textFeature = createTemplateResolverFeature();
 const legalFeature = createLegalPagesFeature();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // legal-pages requires two wirings:
   //   1. anonymousAccess for the /legal/* routes (which run without JWT)
   //   2. extraContext.templateResolver so the boot check and internal
   //      cross-feature lookup work without direct DB coupling
-  stack = await setupTestStack({
+  return {
     features: [textFeature, legalFeature],
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
     extraContext: ({ db, registry }) => ({
       templateResolver: createTemplateResolverApi(db, registry),
     }),
-  });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
+  };
+});
 
+beforeAll(async () => {
   // Seed legal blocks for SYSTEM_TENANT in DE
-  await seedTextBlock(db, {
+  await seedTextBlock(stack.db, {
     tenantId: SYSTEM_TENANT_ID,
     slug: "imprint",
     locale: "de",
     title: "Impressum",
     content: "## Angaben gemäß § 5 TMG\n\n**Alex Morgan**\n\nMusterstraße 1, Musterstadt",
   });
-  await seedTextBlock(db, {
+  await seedTextBlock(stack.db, {
     tenantId: SYSTEM_TENANT_ID,
     slug: "privacy",
     locale: "de",
     title: "Datenschutzerklärung",
     content: "## 1. Überblick\n\nWir verarbeiten **keine Tracking-Cookies**.",
   });
-  await seedTextBlock(db, {
+  await seedTextBlock(stack.db, {
     tenantId: SYSTEM_TENANT_ID,
     slug: "imprint",
     locale: "en",
     title: "Imprint",
     content: "## Provider\n\n**Alex Morgan**\n\nMusterstadt, Germany",
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("legal-pages :: GET /legal/impressum", () => {
@@ -120,7 +107,7 @@ describe("legal-pages :: edge-cases", () => {
     // seedTextBlock permits body=null as a legitimate stub state.
     // Routes must treat this as "not configured", NOT as a valid empty page
     // (which would falsely present a GDPR-required page as existing).
-    await seedTextBlock(db, {
+    await seedTextBlock(stack.db, {
       tenantId: SYSTEM_TENANT_ID,
       slug: "imprint",
       locale: "fr",
@@ -131,7 +118,7 @@ describe("legal-pages :: edge-cases", () => {
     // de+en), so we do not add one just for this test. Instead, test the
     // behavior through a direct getBlock lookup against an empty
     // privacy-en block (which does not yet exist in the stack setup).
-    await seedTextBlock(db, {
+    await seedTextBlock(stack.db, {
       tenantId: SYSTEM_TENANT_ID,
       slug: "privacy",
       locale: "en",
@@ -147,7 +134,7 @@ describe("legal-pages :: edge-cases", () => {
   test("Markdown body containing <script> is escaped (XSS hardening)", async () => {
     // Server rendering is hardened against untrusted tenant authors:
     // Raw HTML in the Markdown body is escaped as text (not passed through).
-    await seedTextBlock(db, {
+    await seedTextBlock(stack.db, {
       tenantId: SYSTEM_TENANT_ID,
       slug: "imprint",
       locale: "de",
@@ -182,7 +169,7 @@ describe("legal-pages :: cache-control", () => {
 
   test("etag changes once the block was edited", async () => {
     const before = (await stack.app.request("/legal/datenschutz")).headers.get("etag");
-    await seedTextBlock(db, {
+    await seedTextBlock(stack.db, {
       tenantId: SYSTEM_TENANT_ID,
       slug: "privacy",
       locale: "de",
@@ -282,8 +269,6 @@ describe("legal-pages :: SYSTEM_TENANT-routing (production-bug-regression)", () 
       }),
     });
     try {
-      await unsafeCreateEntityTable(hostScopedStack.db, templateResourceEntity);
-
       // Seed the block only in SYSTEM_TENANT — not in otherTenantId
       await seedTextBlock(hostScopedStack.db, {
         tenantId: SYSTEM_TENANT_ID,
@@ -323,7 +308,6 @@ describe("legal-pages :: wrapLayout receives route.slug", () => {
       }),
     });
     try {
-      await unsafeCreateEntityTable(customStack.db, templateResourceEntity);
       await seedTextBlock(customStack.db, {
         tenantId: SYSTEM_TENANT_ID,
         slug: "imprint",
@@ -377,7 +361,6 @@ describe("legal-pages :: configurable routes/requiredBlocks (non-DACH apps)", ()
       }),
     });
     try {
-      await unsafeCreateEntityTable(esStack.db, templateResourceEntity);
       await seedTextBlock(esStack.db, {
         tenantId: SYSTEM_TENANT_ID,
         slug: "imprint",
@@ -425,7 +408,6 @@ describe("legal-pages :: configurable routes/requiredBlocks (non-DACH apps)", ()
       }),
     });
     try {
-      await unsafeCreateEntityTable(headingStack.db, templateResourceEntity);
       await seedTextBlock(headingStack.db, {
         tenantId: SYSTEM_TENANT_ID,
         slug: "terms",
@@ -711,7 +693,6 @@ describe("legal-pages :: trailing-slash redirect", () => {
       }),
     });
     try {
-      await unsafeCreateEntityTable(slashStack.db, templateResourceEntity);
       const res = await slashStack.app.request("/legal/terms?a=b");
       expect(res.status).toBe(301);
       expect(res.headers.get("location")).toBe("/legal/terms/?a=b");

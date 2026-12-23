@@ -4,13 +4,13 @@
 // test on createDerivativesContext alone can't catch a forgotten wiring
 // point — this is that test.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import * as z from "zod";
 import { defineFeature, EXT_DERIVATIVE_RENDERER } from "../../engine/index.ts";
@@ -92,23 +92,19 @@ const derivativesTestFeature = defineFeature("derivativestest", (r) => {
   });
 });
 
-let stack: TestStack;
 const tenantId = testTenantId(1);
 const user = createTestUser({ id: 1, tenantId, roles: ["Admin"] });
 const otherTenantId = testTenantId(2);
 const otherTenantUser = createTestUser({ id: 10, tenantId: otherTenantId, roles: ["Admin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), derivativesTestFeature],
     files: { storageProvider: createInMemoryFileProvider() },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function uploadFile(

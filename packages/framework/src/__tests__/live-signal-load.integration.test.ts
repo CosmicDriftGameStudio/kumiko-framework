@@ -2,13 +2,8 @@
 // Every count waits for a sentinel frame that is written after the measured
 // writes, so a frame still in flight cannot be missed.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -96,8 +91,6 @@ type SseConnection = {
   readonly close: () => Promise<void>;
 };
 
-let stack: TestStack;
-
 function eventsOf(raw: string): string[] {
   return raw
     .split("\n\n")
@@ -168,13 +161,7 @@ async function updateRow(id: string, version: number, title: string): Promise<vo
   );
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [loadFeature] });
-  await unsafeCreateEntityTable(stack.db, rowEntity);
-  await unsafeCreateEntityTable(stack.db, sentinelEntity);
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({ features: [loadFeature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [rowTable, sentinelTable, eventsTable]);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import type { TimelineScreenDefinition } from "../../types/screen.ts";
@@ -13,12 +13,7 @@ function makeFeature(
   extra: Partial<Pick<TimelineScreenDefinition, "panels" | "actions" | "actionsRecordQuery">> = {},
 ) {
   return defineFeature("plan", (r) => {
-    r.queryHandler({
-      name: "seasons",
-      schema: z.object({}),
-      access: { roles: ["User"] },
-      handler: async () => ({ rows: [] }),
-    });
+    r.queryHandler(stubQuery("seasons", { access: { roles: ["User"] }, result: { rows: [] } }));
     r.screen({
       id: "schedule",
       type: "timeline",

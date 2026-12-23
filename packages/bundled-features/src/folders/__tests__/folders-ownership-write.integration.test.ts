@@ -2,7 +2,7 @@
 // clear-folder, not only the framework's generic paths. The rule below lets a user write only
 // assignments whose host entityId is their own user id.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createEntity,
   createEntityExecutor,
@@ -11,14 +11,8 @@ import {
   from,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { folderAssignmentEntity, folderEntity } from "../entity.ts";
 import { createFoldersFeature } from "../feature.ts";
 import { FoldersHandlers, FoldersQueries } from "../web/constants.ts";
 
@@ -50,7 +44,6 @@ const hostFixturesFeature = defineFeature("folders-ow-test-fixtures", (r) => {
 const owner = createTestUser({ id: 80, roles: ["TenantMember"] });
 const stranger = createTestUser({ id: 81, roles: ["TenantMember"] });
 
-let stack: TestStack;
 let folderId: string;
 
 type AssignmentRow = { entityId: string };
@@ -66,20 +59,18 @@ async function assignmentCount(): Promise<number> {
 
 const assignment = () => ({ folderId, entityType: "project", entityId: owner.id });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createFoldersFeature({
+      parents: ["project"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      ownership: { write: { TenantMember: from("user:id", "entityId") } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createFoldersFeature({
-        parents: ["project"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        ownership: { write: { TenantMember: from("user:id", "entityId") } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
   await stack.http.writeOk(
     "folders-ow-test-fixtures:write:project:seed",
     { id: owner.id, name: "own" },
@@ -91,10 +82,6 @@ beforeAll(async () => {
     owner,
   );
   folderId = folder.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // clear-folder is idempotent, so every test starts without an assignment.

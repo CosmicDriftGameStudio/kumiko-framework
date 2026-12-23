@@ -1,13 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import {
   type LegalContentBlock,
@@ -15,32 +10,16 @@ import {
   seedLegalContentFromJson,
   seedSystemTemplate,
 } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TEXT_BLOCK_KIND } from "../web/constants.ts";
 
 // Pins seedLegalContentFromJson: seeds into SYSTEM_TENANT_ID by default and
 // re-seeds with ifExists:"update" so a changed template body lands on an
 // already-seeded block (legal-drift guard — the load-bearing behaviour).
-
-let stack: TestStack;
-let db: DbConnection;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createTemplateResolverFeature()] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createTemplateResolverFeature()] }));
 
 function read(slug: string, locale: string) {
-  return fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+  return fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,
     slug,
     kind: TEXT_BLOCK_KIND,
@@ -49,7 +28,7 @@ function read(slug: string, locale: string) {
 }
 
 function readSystemTemplate(slug: string, locale: string, kind: SeedSystemTemplateOptions["kind"]) {
-  return fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+  return fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,
     slug,
     kind,
@@ -63,7 +42,7 @@ describe("seedLegalContentFromJson", () => {
       { slug: "imprint", locale: "de", title: "Impressum", content: "Alex Morgan" },
       { slug: "imprint", locale: "en", title: "Imprint", content: "Alex Morgan" },
     ];
-    await seedLegalContentFromJson(db, blocks);
+    await seedLegalContentFromJson(stack.db, blocks);
 
     const de = (await read("imprint", "de")) as TemplateResourceRow & {
       insertedById: string;
@@ -78,7 +57,7 @@ describe("seedLegalContentFromJson", () => {
     const v1: LegalContentBlock[] = [
       { slug: "privacy", locale: "de", title: "Datenschutz", content: "v1" },
     ];
-    await seedLegalContentFromJson(db, v1);
+    await seedLegalContentFromJson(stack.db, v1);
     expect(await read("privacy", "de")).toMatchObject({ content: "v1" });
 
     const v2: LegalContentBlock[] = [
@@ -89,24 +68,24 @@ describe("seedLegalContentFromJson", () => {
         content: "v2 + Sub-Processor-Tabelle",
       },
     ];
-    await seedLegalContentFromJson(db, v2);
+    await seedLegalContentFromJson(stack.db, v2);
     const row = (await read("privacy", "de")) as TemplateResourceRow & { modifiedById: string };
     expect(row).toMatchObject({ content: "v2 + Sub-Processor-Tabelle" });
     expect(row.modifiedById).toBe(SYSTEM_USER_ID);
   });
 
   test("re-seed of a healthy row (existing events) keeps id and appends, does not delete+recreate", async () => {
-    await seedLegalContentFromJson(db, [
+    await seedLegalContentFromJson(stack.db, [
       { slug: "healthy-block", locale: "de", title: "Titel", content: "v1" },
     ]);
     const before = await read("healthy-block", "de");
     expect(before).not.toBeNull();
-    const eventsBefore = await selectMany<{ readonly type: string }>(db, eventsTable, {
+    const eventsBefore = await selectMany<{ readonly type: string }>(stack.db, eventsTable, {
       aggregateId: String(before!.id),
     });
     expect(eventsBefore.map((e) => e.type)).toEqual(["template-resource.created"]);
 
-    await seedLegalContentFromJson(db, [
+    await seedLegalContentFromJson(stack.db, [
       { slug: "healthy-block", locale: "de", title: "Titel", content: "v2" },
     ]);
 
@@ -115,7 +94,7 @@ describe("seedLegalContentFromJson", () => {
     expect(after!.id).toBe(before!.id);
     expect(after).toMatchObject({ content: "v2" });
 
-    const eventsAfter = await selectMany<{ readonly type: string }>(db, eventsTable, {
+    const eventsAfter = await selectMany<{ readonly type: string }>(stack.db, eventsTable, {
       aggregateId: String(before!.id),
     });
     expect(eventsAfter.filter((e) => e.type === "template-resource.created")).toHaveLength(1);
@@ -125,7 +104,7 @@ describe("seedLegalContentFromJson", () => {
 
   test("orphan projection (row without events) is recreated on ifExists:update", async () => {
     await seedRow(
-      db,
+      stack.db,
       templateResourcesTable,
       {
         tenantId: SYSTEM_TENANT_ID,
@@ -142,9 +121,11 @@ describe("seedLegalContentFromJson", () => {
     );
     const before = await read("orphan-privacy", "de");
     expect(before).not.toBeNull();
-    expect(await selectMany(db, eventsTable, { aggregateId: String(before!.id) })).toEqual([]);
+    expect(await selectMany(stack.db, eventsTable, { aggregateId: String(before!.id) })).toEqual(
+      [],
+    );
 
-    await seedLegalContentFromJson(db, [
+    await seedLegalContentFromJson(stack.db, [
       {
         slug: "orphan-privacy",
         locale: "de",
@@ -154,7 +135,7 @@ describe("seedLegalContentFromJson", () => {
     ]);
     const after = await read("orphan-privacy", "de");
     expect(after).toMatchObject({ content: "new from template", title: "DS" });
-    const events = await selectMany<{ readonly type: string }>(db, eventsTable, {
+    const events = await selectMany<{ readonly type: string }>(stack.db, eventsTable, {
       aggregateId: String(after!.id),
     });
     expect(events.length).toBeGreaterThan(0);
@@ -171,7 +152,7 @@ describe("seedLegalContentFromJson", () => {
       ifExists: "update",
     };
     await seedRow(
-      db,
+      stack.db,
       templateResourcesTable,
       {
         tenantId: SYSTEM_TENANT_ID,
@@ -187,12 +168,14 @@ describe("seedLegalContentFromJson", () => {
     );
     const before = await readSystemTemplate(opts.slug, opts.locale, opts.kind);
     expect(before).not.toBeNull();
-    expect(await selectMany(db, eventsTable, { aggregateId: String(before!.id) })).toEqual([]);
+    expect(await selectMany(stack.db, eventsTable, { aggregateId: String(before!.id) })).toEqual(
+      [],
+    );
 
-    await seedSystemTemplate(db, { ...opts, content: "new from template" });
+    await seedSystemTemplate(stack.db, { ...opts, content: "new from template" });
     const after = await readSystemTemplate(opts.slug, opts.locale, opts.kind);
     expect(after).toMatchObject({ content: "new from template" });
-    const events2 = await selectMany<{ readonly type: string }>(db, eventsTable, {
+    const events2 = await selectMany<{ readonly type: string }>(stack.db, eventsTable, {
       aggregateId: String(after!.id),
     });
     expect(events2.length).toBeGreaterThan(0);
@@ -203,19 +186,19 @@ describe("seedLegalContentFromJson", () => {
     const blocks: LegalContentBlock[] = [
       { slug: "terms", locale: "de", title: "AGB", content: "stable" },
     ];
-    await seedLegalContentFromJson(db, blocks);
+    await seedLegalContentFromJson(stack.db, blocks);
     const before = (await read("terms", "de")) as TemplateResourceRow & {
       modifiedAt: unknown;
     };
     expect(before).not.toBeNull();
 
-    await seedLegalContentFromJson(db, blocks);
+    await seedLegalContentFromJson(stack.db, blocks);
     const after = (await read("terms", "de")) as TemplateResourceRow & { modifiedAt: unknown };
     expect(after.version).toBe(before.version);
     expect(after.content).toBe("stable");
     expect(after.modifiedAt).toEqual(before.modifiedAt);
 
-    const events = await selectMany<{ readonly type: string }>(db, eventsTable, {
+    const events = await selectMany<{ readonly type: string }>(stack.db, eventsTable, {
       aggregateId: String(before.id),
     });
     expect(events.map((e) => e.type)).toEqual(["template-resource.created"]);

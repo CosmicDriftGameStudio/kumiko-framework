@@ -14,11 +14,11 @@ import {
   type FeatureSchema,
   KumikoScreen,
   kumikoDefaultTranslations,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
 import { InsideDrawerProvider } from "../../inside-drawer.ts";
+import { createStubNav } from "../../testing.ts";
 import { cleanup, createMockDispatcher, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -66,14 +66,7 @@ const schema: FeatureSchema = {
   screens: [editForm, detail],
 };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 const FAILED: QueryResult<unknown> = {
   isSuccess: false,

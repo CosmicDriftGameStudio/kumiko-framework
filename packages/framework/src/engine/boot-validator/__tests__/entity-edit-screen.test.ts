@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { listScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEmbeddedField,
@@ -13,10 +13,6 @@ import {
   createTextField,
 } from "../../factories.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
 // An extension section delegates rendering to a feature-provided
 // PlatformComponent resolved by name on the client. Without a react/native
 // marker, the slot would render empty at runtime, so boot must fail instead.
@@ -24,12 +20,7 @@ function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
 describe("entityEdit extension section", () => {
   function makeFeature(component: unknown) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -65,15 +56,7 @@ describe("entityEdit wizard mode", () => {
     mode?: "single" | "wizard",
   ) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture" }),
-            sku: createTextField({ personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
+      r.entity(textEntity("product", ["name", "sku"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -132,22 +115,9 @@ describe("entityEdit redirect", () => {
     listScreens: readonly string[] = [],
   ) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture" }),
-            sku: createTextField({ personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
+      r.entity(textEntity("product", ["name", "sku"]));
       for (const list of listScreens) {
-        r.screen({
-          id: list,
-          type: "entityList",
-          entity: "product",
-          columns: [{ field: "name" }],
-        });
+        r.screen(listScreen(list, "product", [{ field: "name" }]));
       }
       r.screen({
         id: "product-edit",

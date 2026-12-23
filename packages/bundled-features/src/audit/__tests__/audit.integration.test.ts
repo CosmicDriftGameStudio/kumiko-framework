@@ -2,7 +2,7 @@
 // log IS the audit trail; this suite proves the query handler exposes the
 // right slices of it (tenant-isolated, filtered, paginated, content-intact).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createEntity,
   createTextField,
@@ -16,16 +16,13 @@ import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/ev
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { buildDateRangePayload, resolveDateRangeFacets } from "@cosmicdrift/kumiko-renderer";
-import { withEnv, withoutAmbientTemporal } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
+  setupTestStackForSuite,
+  withEnv,
+  withoutAmbientTemporal,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_LOG_SCREEN_ID, AuditQueries } from "../web/constants.ts";
 
@@ -46,8 +43,6 @@ const widgetFeature = defineFeature("widgets", (r) => {
   r.writeHandler(defineEntityDeleteHandler("widget", widgetEntity, widgetAccess));
 });
 
-let stack: TestStack;
-
 const admin = TestUsers.systemAdmin;
 const regularUser: SessionUser = createTestUser({
   id: 7,
@@ -60,22 +55,9 @@ const otherTenantAdmin: SessionUser = createTestUser({
   roles: ["Admin"],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      widgetFeature,
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createAuditFeature(),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [widgetFeature, ...identityFeatures(), createAuditFeature()],
+}));
 
 beforeEach(async () => {
   // Fresh event log per test — the audit query reads the events table

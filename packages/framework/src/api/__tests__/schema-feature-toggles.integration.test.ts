@@ -2,8 +2,8 @@
 // tenant has switched off (r.toggleable) — their handlers all answer 403
 // feature_disabled, so the nav entry would lead nowhere.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createEntity, defineFeature } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
 import { createTestUser } from "../../seeding/seed-users.ts";
@@ -70,30 +70,22 @@ type SchemaBody = {
   workspaces?: Array<{ definition: { id: string }; navMembers: string[] }>;
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [coreFeature, addonFeature],
-    effectiveFeatures: Object.assign(
-      (tenantId: TenantId): ReadonlySet<string> => {
-        const all = new Set<string>(stack.registry.features.keys());
-        if (tenantId !== TENANT_WITH_ADDON) all.delete(ADDON_FEATURE);
-        return all;
-      },
-      {
-        trialGate: (tenantId: TenantId, featureName: string): Promise<boolean> =>
-          tenantId === TENANT_WITH_FAILING_GATE
-            ? Promise.reject(new Error("trial store unavailable"))
-            : Promise.resolve(tenantId === TENANT_IN_TRIAL && featureName === ADDON_FEATURE),
-      },
-    ),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [coreFeature, addonFeature],
+  effectiveFeatures: Object.assign(
+    (tenantId: TenantId): ReadonlySet<string> => {
+      const all = new Set<string>(stack.registry.features.keys());
+      if (tenantId !== TENANT_WITH_ADDON) all.delete(ADDON_FEATURE);
+      return all;
+    },
+    {
+      trialGate: (tenantId: TenantId, featureName: string): Promise<boolean> =>
+        tenantId === TENANT_WITH_FAILING_GATE
+          ? Promise.reject(new Error("trial store unavailable"))
+          : Promise.resolve(tenantId === TENANT_IN_TRIAL && featureName === ADDON_FEATURE),
+    },
+  ),
+}));
 
 async function fetchSchema(tenantId: TenantId): Promise<{ body: SchemaBody; etag: string }> {
   const token = await stack.jwt.sign(createTestUser({ tenantId, roles: ["User"] }));

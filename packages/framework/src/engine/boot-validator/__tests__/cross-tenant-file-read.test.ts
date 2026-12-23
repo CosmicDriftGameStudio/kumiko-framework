@@ -3,6 +3,7 @@ import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import * as z from "zod";
 import { buildEntityTable } from "../../../db/table-builder.ts";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
@@ -38,12 +39,9 @@ function featureDeclaring(
         crossTenantFileRead: { query, reason },
       }),
     );
-    r.queryHandler({
-      name: "request:visible-to-me",
-      schema: z.object({ id: z.string() }),
-      handler: async () => null,
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(
+      stubQuery("request:visible-to-me", { schema: z.object({ id: z.string() }), result: null }),
+    );
   });
 }
 
@@ -128,12 +126,12 @@ describe("validateCrossTenantFileRead on a read-model entity", () => {
         entity,
         apply: { "requests:event:request-received": async () => {} },
       });
-      r.queryHandler({
-        name: "request-view:visible-to-me",
-        schema: z.object({ id: z.string() }),
-        handler: async () => null,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("request-view:visible-to-me", {
+          schema: z.object({ id: z.string() }),
+          result: null,
+        }),
+      );
     });
   }
 
@@ -228,12 +226,12 @@ describe("validateCrossTenantFileRead on a projection entity the file check neve
     register: (r: Parameters<Parameters<typeof defineFeature>[1]>[0]) => void,
   ) {
     return defineFeature("requests", (r) => {
-      r.queryHandler({
-        name: "request-digest:visible-to-me",
-        schema: z.object({ id: z.string() }),
-        handler: async () => null,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("request-digest:visible-to-me", {
+          schema: z.object({ id: z.string() }),
+          result: null,
+        }),
+      );
       register(r);
     });
   }

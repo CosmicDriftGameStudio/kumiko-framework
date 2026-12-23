@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import * as z from "zod";
+import { listScreen, stubWrite, textEntity } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
+import { createEntity } from "../../factories.ts";
 import { BootValidationError, type BootViolation } from "../boot-rule.ts";
 import { validateNavBootSubset } from "../index.ts";
 
@@ -79,13 +79,7 @@ describe("validateBoot collects violations", () => {
     });
     const consumer = defineFeature("money-horse", (r) => {
       r.requires({ features: ["cap-ext"] });
-      r.entity(
-        createEntity({
-          name: "credit",
-          table: "Credits",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("credit", ["name"], "Credits"));
       r.applyExtension({ name: "credit-cap", entity: "credit" });
     });
     const violations = violationsOf(() => validateBoot([ext, consumer]));
@@ -127,33 +121,21 @@ describe("validateBoot collects violations", () => {
 
   test("a wiring violation suppresses validateScreens for the same feature only", () => {
     const wired = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["nonexistent"], {
+          rowActions: [
+            {
+              kind: "writeHandler",
+              id: "sync",
+              label: "actions.sync",
+              handler: "shop:write:sync",
+              payload: Object.assign(() => ({}), { pick: ["name"] }),
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["nonexistent"],
-        rowActions: [
-          {
-            kind: "writeHandler",
-            id: "sync",
-            label: "actions.sync",
-            handler: "shop:write:sync",
-            payload: Object.assign(() => ({}), { pick: ["name"] }),
-          },
-        ],
-      });
-      r.writeHandler({
-        name: "sync",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
     });
     const violations = violationsOf(() => validateBoot([wired]));
     const checks = violations.filter((v) => v.feature === "shop").map((v) => v.check);

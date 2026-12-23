@@ -2,11 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { access, type FeatureDefinition, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createTierEngineFeature } from "../../tier-engine/index.ts";
 import { DEFAULT_CAP_USAGE_ROLES } from "../access.ts";
 import { createCapOverviewFeature } from "../feature.ts";
@@ -27,10 +24,7 @@ const testCap: CapSpec = {
 describe("cap-overview boot", () => {
   test("boots cleanly with a minimal cap set", () => {
     const features = [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createTierEngineFeature(),
       createBillingFoundationFeature(),
       createCapOverviewFeature({ caps: [testCap] }),
@@ -40,10 +34,7 @@ describe("cap-overview boot", () => {
 
   test("boots cleanly with the tier facet enabled (facets + filters schema wiring)", () => {
     const features = [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createTierEngineFeature(),
       createBillingFoundationFeature(),
       createCapOverviewFeature({ caps: [testCap], tiers: ["free", "pro"] }),
@@ -59,10 +50,7 @@ describe("cap-overview boot", () => {
       operator: { features: [], caps: {} },
     };
     const featuresWith = (capOverview: FeatureDefinition) => [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createTierEngineFeature({
         tierMap,
         defaultTier: "free",
@@ -171,10 +159,7 @@ describe("cap-overview boot", () => {
   // produces the target's own `filter.id`.
   test("row-click deep-links into platform-tenant-caps with a params extractor matching its filter id", () => {
     const features = [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createTierEngineFeature(),
       createBillingFoundationFeature(),
       createCapOverviewFeature({ caps: [testCap] }),

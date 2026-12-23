@@ -4,7 +4,7 @@
 // binds it to the signup token server-side; signup-confirm redeems that
 // binding into the freshly provisioned tenant. Spec is this test itself.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
@@ -23,26 +23,17 @@ import {
 import { fileRefEntity } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { signTenantHandoverGrant } from "../../tenant-handover/grant.ts";
 import { createTenantHandoverFeature } from "../../tenant-handover/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthHandlers } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -101,8 +92,6 @@ const runCrud = createEventStoreExecutor(runTable, runEntity, { entityName: "run
 const photoCrud = createEventStoreExecutor(photoTable, photoEntity, { entityName: "photo" });
 const noteCrud = createEventStoreExecutor(noteTable, noteEntity, { entityName: "note" });
 
-let stack: TestStack;
-
 const SOURCE_TENANT = testTenantId(3);
 let nextUserId = 1;
 
@@ -112,59 +101,43 @@ function firstDeviceUser(tenantN: number) {
 
 const emailTransport = createInMemoryTransport();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-      }),
-      createTenantHandoverFeature({ grantSecret: GRANT_SECRET }),
-      handoverFixturesFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
-      // Pins that a claimed handover grant reaches the resolver's `handover`
-      // arg — the offlot-style rule this mirrors routes a claimed run to a
-      // dedicated landing page, everything else to the generic profile.
-      postAuthLanding: ({ handover }) =>
-        handover !== undefined ? `/a/run/${encodeURIComponent(handover.id)}` : "/a/profile",
+    createAuthEmailPasswordFeature({
+      signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
+    }),
+    createTenantHandoverFeature({ grantSecret: GRANT_SECRET }),
+    handoverFixturesFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    signup: {
+      requestHandler: AuthHandlers.signupRequest,
+      confirmHandler: AuthHandlers.signupConfirm,
     },
-  });
+    // Pins that a claimed handover grant reaches the resolver's `handover`
+    // arg — the offlot-style rule this mirrors routes a claimed run to a
+    // dedicated landing page, everything else to the generic profile.
+    postAuthLanding: ({ handover }) =>
+      handover !== undefined ? `/a/run/${encodeURIComponent(handover.id)}` : "/a/profile",
+  },
+}));
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, runEntity, "run");
-  await unsafeCreateEntityTable(stack.db, photoEntity, "photo");
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
+beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, fileRefEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

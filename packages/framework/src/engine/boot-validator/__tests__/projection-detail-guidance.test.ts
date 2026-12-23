@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -27,12 +28,7 @@ function detailFeature(screen: Record<string, unknown>, outputFields = ALL_FIELD
       access: OPEN_TO_ALL,
       outputSchema: z.object(Object.fromEntries(outputFields.map((f) => [f, z.string()]))),
     });
-    r.writeHandler({
-      name: "archive",
-      schema: z.object({ id: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(stubWrite("archive", { schema: z.object({ id: z.string() }) }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -95,12 +91,7 @@ describe("projectionDetail record guidance blocks", () => {
 
   test("rowClick on a steps action is screen/header-action-row-click", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "order:detail",
-        schema: z.object({}),
-        handler: async () => ({}),
-        access: OPEN_TO_ALL,
-      });
+      r.queryHandler(stubQuery("order:detail", { result: {} }));
       r.screen({ id: "order-edit", type: "custom", renderer: { react: "stub" } });
       r.screen({
         id: "order-detail",

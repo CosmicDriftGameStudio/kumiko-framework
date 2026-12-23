@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashOpaqueTokenSync } from "@cosmicdrift/kumiko-framework/crypto";
 import { fetchOne, insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
@@ -11,13 +11,11 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature, maxRowsOfToolCall } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -25,33 +23,21 @@ import { createTokenAudit, notifyAdminsOfTokenAbuse, type TokenAudit } from "../
 import { AuditQueries, MCP_ROW_BUDGET_PER_DAY_KEY } from "../../audit/web/constants.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/index.ts";
+import { createConfigAccessorFactory } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import {
-  createTenantLifecycleFeature,
-  TenantLifecycleHandlers,
-} from "../../tenant-lifecycle/index.ts";
+import { TenantLifecycleHandlers } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
 } from "../../tenant-lifecycle/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
-import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
+import { apiTokenTable } from "../schema/api-token.ts";
 import { touchTokenLastUsed } from "../touch-last-used.ts";
 import { MCP_TOKEN_MAX_DAYS_KEY, PatHandlers, PatQueries } from "../web/constants.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
@@ -94,7 +80,6 @@ const ALWAYS_ON = [
   "tenant-lifecycle",
 ];
 
-let stack: TestStack;
 let audit: TokenAudit;
 // Redis keeps the throttle counters across runs; unique ids keep a rerun from inheriting them.
 const runId = Math.random().toString(36).slice(2, 10);
@@ -104,21 +89,19 @@ const helpers = new Map<TenantId, ReturnType<typeof makeSessionHelpers>>();
 const disabledTenants = new Set<TenantId>();
 let seq = 0;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthEmailPasswordFeature(),
       createAuditFeature(),
       createPersonalAccessTokensFeature({ scopes: SCOPES, kinds: ["api", "mcp"] }),
       createAgentToolsFeature(),
       createMcpServerFeature(),
       createAuthFoundationFeature(),
-      createTenantLifecycleFeature(),
     ],
     extraContext: ({ registry }) => {
       const configResolver = createConfigResolver({ cipher: encryption });
@@ -146,12 +129,10 @@ beforeAll(async () => {
           raw,
         ),
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
+  };
+});
+
+beforeAll(async () => {
   for (const [i, id] of [T1, T2, T_REQUEST, T_DESTROY, T_TOGGLE, T_MANY].entries()) {
     await stack.http.writeOk(
       TenantHandlers.create,
@@ -165,10 +146,6 @@ beforeAll(async () => {
     redis: stack.redis.redis,
     meter: stack.observability.meter,
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function userIn(tenantId: TenantId, roles: string[] = ["User"]): Promise<SessionUser> {

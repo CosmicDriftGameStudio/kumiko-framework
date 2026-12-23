@@ -1,20 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   getActiveSubProcessors,
   getPlannedSubProcessors,
 } from "@cosmicdrift/kumiko-framework/compliance";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, createRegistry } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { buildAgentManifest } from "../../agent-tools/agent-manifest.ts";
-import { createComplianceProfilesFeature, tenantComplianceProfileEntity } from "../feature.ts";
+import { createComplianceProfilesFeature } from "../feature.ts";
 
 const SET_PROFILE = "compliance-profiles:write:set-profile";
 const FOR_TENANT = "compliance-profiles:query:for-tenant";
@@ -29,23 +24,12 @@ function createIsolatedTenantAdmin(n: number, roles: string[] = ["TenantAdmin"])
   return createTestUser({ id: n, tenantId: testTenantId(n), roles });
 }
 
-let stack: TestStack;
-let db: DbConnection;
-
 const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"] });
 const normalUser = createTestUser({ id: 3, roles: ["Member"] });
 
 const feature = createComplianceProfilesFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("compliance-profiles :: list-profiles", () => {
   test("returns the 3 selectable profiles with region + languages", async () => {
@@ -331,18 +315,10 @@ describe("compliance-profiles :: needs-profile (S1.5 — Onboarding-Banner)", ()
 });
 
 describe("compliance-profiles :: needs-profile with access.systemAdmin narrowing", () => {
-  let narrowedStack: TestStack;
-  let narrowedDb: DbConnection;
-
-  beforeAll(async () => {
+  const narrowedStack = setupTestStackForSuite(() => {
     const narrowedFeature = createComplianceProfilesFeature({ access: access.systemAdmin });
-    narrowedStack = await setupTestStack({ features: [narrowedFeature] });
-    narrowedDb = narrowedStack.db;
-    await unsafeCreateEntityTable(narrowedDb, tenantComplianceProfileEntity);
-  });
 
-  afterAll(async () => {
-    await narrowedStack.cleanup();
+    return { features: [narrowedFeature] };
   });
 
   // TenantAdmin can no longer reach the picker screen (access.systemAdmin

@@ -13,13 +13,8 @@
 // which pins that this is a realistic, boot-valid setup, not just a
 // hand-rolled test handler.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -59,16 +54,7 @@ const rosterFeature = defineFeature("roster", (r) => {
 });
 
 describe("projectionList filter real query narrows real rows", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [rosterFeature] });
-    await unsafeCreateEntityTable(stack.db, memberEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [rosterFeature] }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "pl_filter_members"]);

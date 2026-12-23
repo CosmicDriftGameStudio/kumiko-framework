@@ -18,13 +18,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createNoteEntryEntity, noteMentionEntity } from "../entity.ts";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -170,9 +165,6 @@ beforeAll(async () => {
   guardedStack = await setupTestStack({
     features: [createNotesHistoryFeature({ parents: ["project"] }), fixturesFeature],
   });
-  await unsafeCreateEntityTable(guardedStack.db, guardedProjectEntity);
-  await unsafeCreateEntityTable(guardedStack.db, createNoteEntryEntity(undefined, ["project"]));
-  await unsafeCreateEntityTable(guardedStack.db, noteMentionEntity);
   const guardedProjectTable = buildEntityTable(guardedProjectEntity);
   await seedRowViaEventStore(guardedStack.db, guardedProjectTable, {
     id: PROJECT_A,
@@ -195,19 +187,12 @@ beforeAll(async () => {
       fixturesFeature,
     ],
   });
-  await unsafeCreateEntityTable(openStack.db, guardedProjectEntity);
-  await unsafeCreateEntityTable(
-    openStack.db,
-    createNoteEntryEntity(undefined, ["project", "contact", "ticket", "budget"]),
-  );
-  await unsafeCreateEntityTable(openStack.db, noteMentionEntity);
   await seedRowViaEventStore(openStack.db, guardedProjectTable, {
     id: PROJECT_OPEN,
     tenantId: userA.tenantId,
     teamId: "team-a",
     name: "Project Open",
   });
-  await unsafeCreateEntityTable(openStack.db, budgetEntity);
   await seedRowViaEventStore(openStack.db, buildEntityTable(budgetEntity), {
     id: BUDGET_ID,
     tenantId: userA.tenantId,

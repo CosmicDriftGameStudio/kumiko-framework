@@ -1,7 +1,7 @@
 // A tenant's files can live in its own storage provider. copy-locale of a system template has to
 // read the system files from the system tenant's provider, not from the caller's.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -15,14 +15,10 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -45,11 +41,10 @@ function providerOf(tenantId: string): FileStorageProvider {
   return tenantId === tenantAdmin.tenantId ? tenantProvider : unusedProvider;
 }
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createTemplateResolverFeature({
@@ -60,12 +55,7 @@ beforeAll(async () => {
     extraContext: (deps) => ({
       _fileProviderResolver: withUploadLedger(async (tenantId) => providerOf(tenantId), deps.db),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function uploadPngAsSystemAdmin(): Promise<string> {

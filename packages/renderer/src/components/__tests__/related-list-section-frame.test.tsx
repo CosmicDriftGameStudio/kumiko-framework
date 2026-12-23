@@ -13,7 +13,7 @@ import {
   PrimitivesProvider,
   type SectionProps,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { RelatedListSection } from "../related-list-section.tsx";
 
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
@@ -59,14 +59,7 @@ function stubDispatcher(): { dispatcher: Dispatcher } {
 }
 
 function stubNav(): { nav: NavApi } {
-  const nav: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "#",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const nav = createStubNav({ hrefFor: () => "#" });
   return { nav };
 }
 

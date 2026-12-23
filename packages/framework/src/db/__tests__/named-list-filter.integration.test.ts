@@ -1,10 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/define-feature.ts";
 import { createEntity, createTextField } from "../../engine/factories.ts";
 import { eventsTable } from "../../event-store/index.ts";
@@ -57,17 +52,9 @@ type ListResult = {
 type AggregateResult = { readonly groups: readonly { readonly count: number }[] };
 
 describe("named list filters", () => {
-  let stack: TestStack;
   const ids: Record<string, string> = {};
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [ticketFeature] });
-    await unsafeCreateEntityTable(stack.db, ticketEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [ticketFeature] }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "nlf_tickets"]);

@@ -3,6 +3,7 @@ import * as z from "zod";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 
 const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
@@ -44,12 +45,7 @@ function gatedFeature(
       access: OPEN,
       outputSchema: z.object({ enabled: z.boolean() }),
     });
-    r.queryHandler({
-      name: "items:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN,
-    });
+    r.queryHandler(stubQuery("items:list"));
     r.screen({
       id: "upgrade",
       type: "projectionList",

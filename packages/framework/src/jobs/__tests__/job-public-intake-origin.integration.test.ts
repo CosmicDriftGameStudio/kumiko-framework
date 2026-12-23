@@ -1,13 +1,12 @@
 // Every job here is retries:0 so a gated failure surfaces on the first attempt.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue } from "bullmq";
 import * as z from "zod";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
@@ -394,18 +393,11 @@ const dispatchSystemDbFeature = defineFeature("systemjobdispatch", (r) => {
 });
 
 describe("job/event write-origin inheritance", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [secretsFeature, jobsFeature, systemJobFeature, dispatchSystemDbFeature],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-      jobs: { consumerLane: "worker", queueNamePrefix: QUEUE_NAME_PREFIX },
-    });
-    await unsafeCreateEntityTable(stack.db, secretEntity, "secret");
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({
+    features: [secretsFeature, jobsFeature, systemJobFeature, dispatchSystemDbFeature],
+    anonymousAccess: { defaultTenantId: TENANT_ID },
+    jobs: { consumerLane: "worker", queueNamePrefix: QUEUE_NAME_PREFIX },
+  }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [secretTable, eventsTable]);

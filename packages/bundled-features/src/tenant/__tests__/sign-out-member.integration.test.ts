@@ -1,71 +1,52 @@
 // signOutMember ends a member's sessions in the caller's session tenant and nothing else: the membership,
 // the member's sessions in another tenant and their access tokens stay. Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { expectErrorIncludes, resetTestTables, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  expectErrorIncludes,
+  resetTestTables,
+  seedRow,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers, PatQueries } from "../../personal-access-tokens/web/constants.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
+import { tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
 const PASSWORD = "pw-sign-out-1234"; // gitleaks:allow fake login password for the seeded test user
 
-let stack: TestStack;
 let TENANT_A: TenantId;
 let TENANT_B: TenantId;
 let admin: SessionUser;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createAuditFeature(),
-      createPersonalAccessTokensFeature({
-        scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
-      }),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createAuditFeature(),
+    createPersonalAccessTokensFeature({
+      scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
+    }),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [
@@ -301,23 +282,9 @@ describe("signOutMember", () => {
 });
 
 describe("signOutMember without the sessions feature", () => {
-  let bareStack: TestStack;
-
-  beforeAll(async () => {
-    bareStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthFoundationFeature(),
-        createAuditFeature(),
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await bareStack.cleanup();
-  });
+  const bareStack = setupTestStackForSuite(() => ({
+    features: [...identityFeatures(), createAuthFoundationFeature(), createAuditFeature()],
+  }));
 
   test("fails with 422 sessions_not_mounted and writes no audit event", async () => {
     const tenantId = crypto.randomUUID() as TenantId;
