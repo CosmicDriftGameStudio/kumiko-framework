@@ -568,7 +568,7 @@ export type ToolbarAction = ListHeaderAction &
 
 /** A relatedList toolbar sits inside a record, so it can also read that parent record. `params` replace the implicit
  *  `{ [parentParam]: parentId }` prefill on navigate and win over the static `payload` on writeHandler; without a
- *  parent record the action stays hidden. exportCsv is only here so a plain ToolbarAction stays assignable. */
+ *  parent record a writeHandler or drawer with `params` stays hidden. exportCsv is only here so a plain ToolbarAction stays assignable. */
 export type RelatedListToolbarAction = ToolbarAction & {
   /** Conditional visibility, evaluated against the relatedList's parent record. */
   readonly visible?: FieldCondition;
