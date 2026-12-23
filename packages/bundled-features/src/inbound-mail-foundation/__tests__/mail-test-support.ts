@@ -33,10 +33,6 @@ import {
   createInboundMailFoundationFeature,
   createInboundMailSupervisor,
   InboundMailFoundationHandlers,
-  type InboundMailRoleOptions,
-  type InboundMailSupervisorDeps,
-  inboundCredentialSecretKey,
-  type RawInboundMessage,
 } from "../index.ts";
 import type { DispatchWrite } from "../supervisor-ingest.ts";
 
@@ -44,8 +40,6 @@ export type MailTestStack = {
   readonly stack: TestStack;
   /** Present when the stack was set up with file storage. */
   readonly files: InMemoryFileProvider | null;
-  /** Secrets store of the stack: disconnect removes the credential, reactivate requires one. */
-  readonly secrets: ReturnType<typeof createSecretsContext>;
   /** Makes every file write throw (true), only writes of matching bytes (predicate) or none (false). */
   readonly setFileStorageDown: (down: boolean | ((data: Uint8Array) => boolean)) => void;
   /** Makes every key lookup and creation of the PII key store throw, like a KMS outage. */
@@ -107,8 +101,6 @@ function breakableKms(adapter: InMemoryKmsAdapter) {
 export async function setupMailStack(options: {
   readonly withFiles: boolean;
   readonly extraFeatures?: readonly FeatureDefinition[];
-  /** Role options of the foundation, for apps that name their own roles. */
-  readonly roles?: InboundMailRoleOptions;
   /** Wires the job runner, for tests whose extra feature subscribes to an event with r.job. */
   readonly jobs?: { readonly consumerLane: "worker"; readonly queueNamePrefix?: string };
 }): Promise<MailTestStack> {
@@ -128,7 +120,7 @@ export async function setupMailStack(options: {
       createTenantFeature(),
       createComplianceProfilesFeature(),
       createTenantLifecycleFeature(),
-      createInboundMailFoundationFeature(options.roles),
+      createInboundMailFoundationFeature(),
       createInboundProviderInMemoryFeature(),
       ...(options.extraFeatures ?? []),
     ],
@@ -140,44 +132,12 @@ export async function setupMailStack(options: {
   });
   const kms = breakableKms(new InMemoryKmsAdapter());
   configurePiiSubjectKms(kms.kms);
-  // The test's own handle on the same store, for credentials written outside a request.
-  const secrets = createSecretsContext({
-    db: stack.db,
-    masterKeyProvider,
-    registry: stack.registry,
-  });
   return {
     stack,
     files,
-    secrets,
     setFileStorageDown: (down) => breakable?.setDown(down),
     setKmsDown: kms.setDown,
   };
-}
-
-/** Stores a credential for the account, as connect and reconnect do through the IMAP provider. */
-export async function storeAccountCredential(
-  env: MailTestStack,
-  tenantId: string,
-  accountId: string,
-  updatedBy: string,
-): Promise<void> {
-  await env.secrets.set(tenantId, inboundCredentialSecretKey(accountId), "credential", {
-    updatedBy,
-  });
-}
-
-/** Status, error and watch state are system-only: this is how the supervisor writes them. */
-export function updateAccountAsSystem(
-  stack: TestStack,
-  tenantId: string,
-  payload: Record<string, unknown>,
-) {
-  return stack.dispatcher.write(
-    InboundMailFoundationHandlers.updateAccount,
-    payload,
-    createSystemUser(tenantId as TenantId, [ROLES.SystemAdmin]),
-  );
 }
 
 export function adminFor(tenantNumber: number) {
@@ -190,24 +150,7 @@ export function adminFor(tenantNumber: number) {
 
 export type MailTestAdmin = ReturnType<typeof adminFor>;
 
-export function rawMsg(
-  overrides: Partial<RawInboundMessage> & { providerMessageId: string },
-): RawInboundMessage {
-  return {
-    messageIdHeader: `${overrides.providerMessageId}@example.com`,
-    providerThreadId: null,
-    references: [],
-    from: "sender@example.com",
-    to: ["inbox@tenant.example"],
-    cc: [],
-    subject: `Subject ${overrides.providerMessageId}`,
-    snippet: "snippet",
-    receivedAtIso: "2026-07-15T10:00:00Z",
-    rawMime: null,
-    scope: "inbox",
-    ...overrides,
-  };
-}
+export { rawMsg } from "./mail-stage.ts";
 
 export async function connectInMemoryAccount(
   stack: TestStack,
@@ -245,13 +188,10 @@ export function createMailSupervisor(
   stack: TestStack,
   extra: {
     readonly log?: (line: string) => void;
-    readonly accountPollDeadlineMs?: number;
-    readonly maxMessagesPerPoll?: number;
     /** Clock of the failure-count bucket; tests advance it to simulate poll intervals. */
     readonly now?: () => Temporal.Instant;
     /** Wraps the supervisor's own writes, e.g. to make ingest fail. */
     readonly wrapWrite?: (write: DispatchWrite) => DispatchWrite;
-    readonly storeBody?: InboundMailSupervisorDeps["storeBody"];
   } = {},
 ) {
   const dispatchWrite: DispatchWrite = ({ handlerQn, payload, tenantId }) =>

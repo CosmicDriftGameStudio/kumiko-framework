@@ -1,617 +1,450 @@
-// Watch-supervisor integration — drives createInboundMailSupervisor against
-// a real setupTestStack + inbound-provider-inmemory (fetch/watch/error
-// injection). Proves poll ingest, IDLE watch push, auth_error quarantine,
-// and cursor-invalid resync — not existence checks.
+// The supervisor's life cycle around a mailbox: polling, the live watch and its catch-up poll, the
+// Redis leases that keep several workers off the same mailbox, and the events that wake a sync.
+// The periodic tick is far away, so a mail arrives only through a poll, watch or wake of the test.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
+import { describe, expect, test } from "bun:test";
 import {
   configuredPiiSubjectKms,
-  configurePiiSubjectKms,
   encryptPiiJsonValueForSubject,
-  InMemoryKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection, EntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createDistributedLock,
   type DistributedLock,
 } from "@cosmicdrift/kumiko-framework/pipeline";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetPiiSubjectKmsForTests,
-  updateRows,
-  waitFor,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { updateRows, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   emitWatchError,
   failNextFetchWith,
   fetchCountOf,
   isWatching,
-  resetInboundInMemory,
-  seedInboundMessage,
-} from "../../inbound-provider-inmemory/feature.ts";
-import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
+} from "../../inbound-provider-inmemory/index.ts";
 import {
-  createInboundMailFoundationFeature,
-  createInboundMailSupervisor,
   InboundAuthError,
+  InboundCredentialNotStoredError,
   InboundCursorInvalidError,
-  InboundMailAccountStatuses,
   InboundMailFoundationHandlers,
   InboundRateLimitError,
-  inboundMessagesProjectionTable,
   mailAccountsProjectionTable,
-  type RawInboundMessage,
-  syncCursorTable,
+  registerMailAccountWakeListener,
 } from "../index.ts";
 import { INBOUND_RAW_MIME_MAX_BYTES } from "../normalize-inbound-message.ts";
+import {
+  isIngest,
+  type MailWrite,
+  mailAdmin,
+  mailbox,
+  mailProviderFeature,
+  mailStackForSuite,
+  type SupervisorOverrides,
+  syncedMailbox,
+} from "./mail-stage.ts";
 
-let stack: TestStack;
-let db: DbConnection;
+const fetches = new Map<string, number>();
+const watches = new Map<string, number>();
+const fetchGates = new Map<string, Promise<void>>();
+const count = (counter: Map<string, number>, accountId: string) =>
+  counter.set(accountId, (counter.get(accountId) ?? 0) + 1);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      ...tenantLifecycleFeatures(),
-      createInboundMailFoundationFeature(),
-      createInboundProviderInMemoryFeature(),
-    ],
-  });
-  db = stack.db;
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
+const probeProvider = mailProviderFeature("probe", {
+  fetch: async (_ctx, { id }) => {
+    count(fetches, id);
+    await fetchGates.get(id);
+    return { messages: [], nextCursor: { offset: 0 }, hasMore: false };
+  },
+  watch: async (_ctx, { id }) => {
+    count(watches, id);
+    return async () => {};
+  },
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
-});
-
-beforeEach(() => {
-  resetInboundInMemory();
-});
-
-afterEach(() => {
-  resetInboundInMemory();
-});
-
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
-}
-
-function rawMsg(
-  overrides: Partial<RawInboundMessage> & { providerMessageId: string },
-): RawInboundMessage {
-  return {
-    messageIdHeader: `${overrides.providerMessageId}@example.com`,
-    providerThreadId: null,
-    references: [],
-    from: "sender@example.com",
-    to: ["inbox@tenant.example"],
-    cc: [],
-    subject: `Subject ${overrides.providerMessageId}`,
-    snippet: "snippet",
-    receivedAtIso: "2026-07-15T10:00:00Z",
-    rawMime: null,
-    scope: "inbox",
-    ...overrides,
-  };
-}
-
-async function connectSharedAccount(admin: ReturnType<typeof adminFor>): Promise<string> {
-  const result = (await stack.http.writeOk(
-    InboundMailFoundationHandlers.connectAccount,
-    {
-      provider: "inmemory",
-      authMethod: "password",
-      displayName: "Team-Inbox",
-      address: "inbox@tenant.example",
-      scope: "shared",
-    },
-    admin,
-  )) as { accountId: string };
-  return result.accountId;
-}
-
-type SupervisorOptions = Parameters<typeof createInboundMailSupervisor>[0];
-type Supervisor = ReturnType<typeof createInboundMailSupervisor>;
-
-const systemWrite: SupervisorOptions["dispatchWrite"] = ({ handlerQn, payload, tenantId }) =>
-  stack.dispatcher.write(
-    handlerQn,
-    payload,
-    createSystemUser(tenantId as TenantId, [ROLES.SystemAdmin]),
-  );
-
-// The periodic tick is far away, so only explicit pollOnce / watch push ingest.
-function supervisorWith(overrides: Partial<SupervisorOptions> = {}): Supervisor {
-  return createInboundMailSupervisor({
-    lock: createDistributedLock(stack.redis.redis, "test-watch-lease:"),
-    providerCtx: { registry: stack.registry },
-    db: stack.unscopedDb,
-    dispatchWrite: systemWrite,
-    pollIntervalMs: 60_000,
-    ...overrides,
-  });
-}
-
-const createSupervisor = (overrides: Partial<SupervisorOptions> = {}) =>
-  supervisorWith({ watchBackoffInitialMs: 50, watchBackoffMaxMs: 200, ...overrides });
-
-async function thenStop(supervisors: readonly Supervisor[], body: () => Promise<void>) {
-  try {
-    await body();
-  } finally {
-    for (const supervisor of supervisors) await supervisor.stop();
-  }
-}
+const mail = mailStackForSuite({ features: [probeProvider] });
 
 const waitForWatching = (accountId: string, watching = true) =>
-  waitFor(() => {
-    expect(isWatching(accountId)).toBe(watching);
-  });
+  waitFor(() => expect(isWatching(accountId)).toBe(watching));
 
-const messagesOf = (accountId: string) =>
-  selectMany(db, inboundMessagesProjectionTable, { accountId });
-const messageIdsOf = async (accountId: string) =>
-  (await messagesOf(accountId)).map((r) => r["messageIdHeader"]).sort();
-const accountRows = (id: string) => selectMany(db, mailAccountsProjectionTable, { id });
+/** A connected mailbox whose watch is live in a started supervisor. */
+async function watchedMailbox(overrides?: SupervisorOverrides) {
+  const admin = mailAdmin();
+  const accountId = await mail.connect(admin);
+  const supervisor = mail.supervisor(overrides);
+  await supervisor.start();
+  await waitForWatching(accountId);
+  return { admin, accountId, supervisor };
+}
 
-const seed = (
-  accountId: string,
-  providerMessageId: string,
-  extra: Partial<RawInboundMessage> = {},
-) => seedInboundMessage(accountId, rawMsg({ providerMessageId, ...extra }));
-
-describe("watch-supervisor — poll reconciliation", () => {
-  test("pollOnce fetches seeded messages and persists them via ingest-message", async () => {
-    const accountId = await connectSharedAccount(adminFor(4101));
-    await seed(accountId, "poll-uid-1");
-    await seed(accountId, "poll-uid-2");
-
-    await createSupervisor().pollOnce();
-
-    expect(await messageIdsOf(accountId)).toEqual([
-      "poll-uid-1@example.com",
-      "poll-uid-2@example.com",
-    ]);
-  });
-
-  test("second pollOnce is idempotent: one row per providerMessageId", async () => {
-    const accountId = await connectSharedAccount(adminFor(4102));
-    await seed(accountId, "poll-dedup-1");
-
-    const supervisor = createSupervisor();
-    await supervisor.pollOnce();
-    await supervisor.pollOnce();
-
-    expect(await messagesOf(accountId)).toHaveLength(1);
-  });
+/** A lock on which every key is free, except for what `acquire` decides. */
+const lockWith = (acquire: (key: string) => string | null | undefined): DistributedLock => ({
+  acquire: async (key) => {
+    const token = acquire(key);
+    return token === undefined ? `free-${key}` : token;
+  },
+  renew: async () => true,
+  release: async () => true,
 });
 
-describe("watch-supervisor — undecryptable account", () => {
-  test.each<[string, number, number, number | string, string, string]>([
+describe("poll", () => {
+  test("imports every mail once and keeps the cursor in the tenant of the mailbox", async () => {
+    const admin = mailAdmin();
+    const accountId = await mail.connect(admin);
+    await mail.seed(accountId, "poll-1");
+    await mail.seed(accountId, "poll-2");
+    const supervisor = mail.supervisor();
+    await supervisor.pollOnce();
+    await supervisor.pollOnce();
+    expect(await mail.mailboxOf(accountId)).toEqual(syncedMailbox("poll-1", "poll-2"));
+    const [cursor] = await mail.rowsOf(accountId).cursors();
+    expect(cursor?.["tenantId"]).toBe(admin.tenantId);
+  });
+
+  test.each([
     // A JSON-typed ciphertext decrypts to a number, not text.
-    ["whose address does not decrypt to text", 4131, 4132, 42, "address", "healthy-1"],
-    // Valid envelope bound to another field: decrypting it as "address" fails the AAD check.
-    [
-      "whose ciphertext fails to decrypt",
-      4141,
-      4142,
-      "broken@example.com",
-      "displayName",
-      "healthy-2",
-    ],
+    ["does not decrypt to text", 42, "address"],
+    // A valid envelope of another field fails the check of what it is bound to.
+    ["fails to decrypt", "broken@example.com", "displayName"],
   ])(
-    "an account %s is logged and skipped; others still poll",
-    async (_name, brokenTenant, healthyTenant, value, field, messageId) => {
-      const brokenAccountId = await connectSharedAccount(adminFor(brokenTenant));
-      const healthyAccountId = await connectSharedAccount(adminFor(healthyTenant));
+    "an account whose address %s is logged and skipped, others still poll",
+    async (_name, value, field) => {
+      const admin = mailAdmin();
+      const brokenId = await mail.connect(admin);
+      const healthyId = await mail.connect(mailAdmin());
       const kms = configuredPiiSubjectKms();
       if (!kms) throw new Error("pii kms not configured");
-      const ciphertext = await encryptPiiJsonValueForSubject(
+      const address = await encryptPiiJsonValueForSubject(
         kms,
-        { kind: "tenant", tenantId: testTenantId(brokenTenant) },
+        { kind: "tenant", tenantId: admin.tenantId },
         value,
         { requestId: "watch-supervisor-test" },
         field,
       );
       await updateRows(
-        db,
+        mail.stack.db,
         mailAccountsProjectionTable,
-        { address: ciphertext },
-        { id: brokenAccountId },
+        { address },
+        { id: brokenId },
         {
           projectionOnly:
             "corrupts the address ciphertext on the projection to exercise the skip path",
         },
       );
-      await seed(healthyAccountId, messageId);
+      await mail.seed(healthyId, "healthy");
       const lines: string[] = [];
-
-      await supervisorWith({ log: (line) => lines.push(line) }).pollOnce();
-
-      expect(await messagesOf(healthyAccountId)).toHaveLength(1);
-      expect(lines.some((line) => line.includes(brokenAccountId))).toBe(true);
+      await mail.supervisor({ log: (line) => lines.push(line) }).pollOnce();
+      expect(await mail.mailboxOf(healthyId)).toEqual(syncedMailbox("healthy"));
+      expect(lines.join()).toContain(brokenId);
     },
   );
-});
 
-describe("watch-supervisor — IDLE watch path", () => {
-  test("start() arms watch; seedInboundMessage pushes and ingest lands a row", async () => {
-    const accountId = await connectSharedAccount(adminFor(4103));
-    const supervisor = createSupervisor();
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      await waitForWatching(accountId);
-
-      await seed(accountId, "watch-uid-1", { subject: "via watch" });
-
-      await waitFor(async () => {
-        expect(await messagesOf(accountId)).toHaveLength(1);
-      });
-      expect(await messageIdsOf(accountId)).toEqual(["watch-uid-1@example.com"]);
-    });
-    expect(isWatching(accountId)).toBe(false);
-  });
-});
-
-describe("watch-supervisor — error semantics", () => {
-  test.each<[string, number, Error, string]>([
-    [
-      "InboundAuthError on fetch marks the account auth_error",
-      4104,
-      new InboundAuthError("credentials rejected"),
-      InboundMailAccountStatuses.authError,
-    ],
-    [
-      "InboundRateLimitError on fetch keeps the account active for the next tick",
-      4107,
-      new InboundRateLimitError("slow down", 30_000),
-      InboundMailAccountStatuses.active,
-    ],
-  ])("%s", async (_name, tenant, error, status) => {
-    const accountId = await connectSharedAccount(adminFor(tenant));
-    failNextFetchWith(accountId, error);
-
-    await createSupervisor().pollOnce();
-
-    const accounts = await accountRows(accountId);
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]?.["status"]).toBe(status);
+  test.each([
+    ["rejected credentials stop the mailbox", new InboundAuthError("rejected"), "auth_error"],
+    ["a rate limit leaves it active", new InboundRateLimitError("slow down", 30_000), "active"],
+  ])("%s", async (_name, failure, status) => {
+    const accountId = await mail.connect(mailAdmin());
+    failNextFetchWith(accountId, failure);
+    await mail.supervisor().pollOnce();
+    expect((await mail.accountRow(accountId))["status"]).toBe(status);
   });
 
-  test("InboundAuthError on live watch stops the watcher and marks auth_error", async () => {
-    const accountId = await connectSharedAccount(adminFor(4106));
-    const supervisor = createSupervisor();
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      await waitFor(async () => {
-        expect(isWatching(accountId)).toBe(true);
-        expect((await accountRows(accountId))[0]?.["watchState"]).toBe("watching");
-      });
-
-      emitWatchError(accountId, new InboundAuthError("token revoked"));
-
-      await waitFor(async () => {
-        expect(isWatching(accountId)).toBe(false);
-        const [account] = await accountRows(accountId);
-        expect(account?.["status"]).toBe(InboundMailAccountStatuses.authError);
-      });
-    });
-  });
-
-  test("poll persists the sync cursor with the account's tenantId", async () => {
-    const admin = adminFor(4121);
-    const accountId = await connectSharedAccount(admin);
-    await seed(accountId, "cursor-persist-1");
-
-    await createSupervisor().pollOnce();
-
-    const cursors = await selectMany(db, syncCursorTable as EntityTableMeta, { accountId });
-    expect(cursors).toHaveLength(1);
-    expect(cursors[0]?.["tenantId"]).toBe(admin.tenantId);
-  });
-
-  test("InboundCursorInvalidError resets the cursor; a later poll still ingests", async () => {
-    const accountId = await connectSharedAccount(adminFor(4105));
-    await seed(accountId, "cursor-ok-1");
-
-    const supervisor = createSupervisor();
+  test("an invalid cursor is reset: the mailbox stays active and gets no mail twice", async () => {
+    const accountId = await mail.connect(mailAdmin());
+    const supervisor = mail.supervisor();
+    await mail.seed(accountId, "cursor-1");
     await supervisor.pollOnce();
-    expect(await messagesOf(accountId)).toHaveLength(1);
-
     failNextFetchWith(accountId, new InboundCursorInvalidError("uidValidity changed"));
     await supervisor.pollOnce();
-
-    // Cursor invalid is no auth failure: the account stays active.
-    expect((await accountRows(accountId))[0]?.["status"]).toBe(InboundMailAccountStatuses.active);
-
-    await seed(accountId, "cursor-ok-2");
+    expect(await mail.mailboxOf(accountId)).toMatchObject({
+      status: "active",
+      messages: ["cursor-1"],
+    });
+    await mail.seed(accountId, "cursor-2");
     await supervisor.pollOnce();
-
-    expect(await messageIdsOf(accountId)).toEqual([
-      "cursor-ok-1@example.com",
-      "cursor-ok-2@example.com",
-    ]);
-  });
-});
-
-describe("watch-supervisor — watch restart + ingest resilience", () => {
-  test("transient watch error schedules backoff restart and re-arms watch", async () => {
-    const accountId = await connectSharedAccount(adminFor(4108));
-    const supervisor = createSupervisor();
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      await waitForWatching(accountId);
-
-      emitWatchError(accountId, new Error("socket dropped"));
-      // No assertion in between: emitWatchError itself flips isWatching to false (test
-      // helper bookkeeping), and `backoff:` is not reliably observable before the re-arm.
-      await waitForWatching(accountId);
-
-      const [account] = await accountRows(accountId);
-      expect(account?.["status"]).toBe(InboundMailAccountStatuses.active);
-      expect(String(account?.["watchState"])).toMatch(/^(watching|backoff:)/);
-    });
+    expect(await mail.mailboxOf(accountId)).toEqual(syncedMailbox("cursor-1", "cursor-2"));
   });
 
-  test("watch-ingest failure is logged; poll reconciliation still ingests", async () => {
-    const accountId = await connectSharedAccount(adminFor(4109));
-    let ingestCalls = 0;
-    const supervisor = createSupervisor({
-      dispatchWrite: (args) => {
-        if (args.handlerQn === InboundMailFoundationHandlers.ingestMessage) {
-          ingestCalls += 1;
-          if (ingestCalls === 1) {
-            return Promise.resolve({ isSuccess: false, error: { code: "simulated" } });
-          }
-        }
-        return systemWrite(args);
-      },
-    });
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      await waitForWatching(accountId);
-      // Else the catch-up poll after watch start races the seeded mail and pollOnce joins it.
-      await supervisor.syncAccountNow(accountId);
-
-      await seed(accountId, "watch-ingest-fail-1", { subject: "via watch" });
-      await supervisor.pollOnce();
-
-      expect(await messageIdsOf(accountId)).toContain("watch-ingest-fail-1@example.com");
-    });
-  });
-
-  test.each<[string, number, string, Uint8Array, string[]]>([
-    [
-      "persists raw MIME references on poll ingest",
-      4110,
-      "body-store-1",
-      new TextEncoder().encode("raw-mime-bytes"),
-      ["body-store-1"],
-    ],
-    [
-      "is not called for an original that normalization drops as too large",
-      4113,
-      "body-store-too-large",
-      new Uint8Array(INBOUND_RAW_MIME_MAX_BYTES + 1),
-      [],
-    ],
-  ])("storeBody hook %s", async (_name, tenant, messageId, rawMime, expected) => {
-    const accountId = await connectSharedAccount(adminFor(tenant));
+  test("the app's storeBody hook gets every original except one that is too large", async () => {
+    const accountId = await mail.connect(mailAdmin());
+    await mail.seed(accountId, "fits", { rawMime: new TextEncoder().encode("raw-mime-bytes") });
+    const rawMime = new Uint8Array(INBOUND_RAW_MIME_MAX_BYTES + 1);
+    await mail.seed(accountId, "too-large", { rawMime });
     const stored: string[] = [];
-    const supervisor = supervisorWith({
-      storeBody: async (_account, msg) => {
-        stored.push(msg.providerMessageId);
-        return `body-ref:${msg.providerMessageId}`;
+    const supervisor = mail.supervisor({
+      storeBody: async (_account, { providerMessageId }) => {
+        stored.push(providerMessageId);
+        return `body-ref:${providerMessageId}`;
       },
     });
-    await seed(accountId, messageId, { rawMime });
     await supervisor.pollOnce();
-    expect(stored).toEqual(expected);
-  });
-
-  test("disconnecting an account tears down its watcher on the next pollOnce", async () => {
-    const admin = adminFor(4111);
-    const accountId = await connectSharedAccount(admin);
-    const supervisor = createSupervisor();
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      await waitForWatching(accountId);
-
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.disconnectAccount,
-        { accountId, reason: "test" },
-        admin,
-      );
-      await supervisor.pollOnce();
-
-      expect(isWatching(accountId)).toBe(false);
-    });
-  });
-
-  test("start() is idempotent — second start keeps the watcher armed", async () => {
-    const accountId = await connectSharedAccount(adminFor(4112));
-    const supervisor = createSupervisor();
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      await waitForWatching(accountId);
-      await supervisor.start();
-      expect(isWatching(accountId)).toBe(true);
-    });
+    expect(stored).toEqual(["fits"]);
   });
 });
 
-describe("watch-supervisor — multi-worker watch coordination", () => {
-  // Counts only watch-path ingests: every worker polls every account, which would
-  // inflate the count regardless of who holds the watch lease.
-  function watchCountingWorker(lock: DistributedLock, watchLeaseTtlSeconds: number) {
-    let count = 0;
-    const supervisor = supervisorWith({
+describe("watch", () => {
+  test("a pushed mail is imported at once, stop ends the watch", async () => {
+    const { accountId, supervisor } = await watchedMailbox();
+    await mail.seed(accountId, "pushed", { subject: "via watch" });
+    await waitFor(async () => {
+      expect((await mail.mailboxOf(accountId)).messages).toEqual(["pushed"]);
+    });
+    await supervisor.stop();
+    expect(isWatching(accountId)).toBe(false);
+  });
+
+  test("a second start keeps the watch, a disconnect ends it on the next poll", async () => {
+    const { admin, accountId, supervisor } = await watchedMailbox();
+    await supervisor.start();
+    expect(isWatching(accountId)).toBe(true);
+    const { disconnectAccount } = InboundMailFoundationHandlers;
+    await mail.stack.http.writeOk(disconnectAccount, { accountId, reason: "test" }, admin);
+    await supervisor.pollOnce();
+    expect(isWatching(accountId)).toBe(false);
+  });
+
+  test("rejected credentials end the watch and stop the mailbox", async () => {
+    const { accountId } = await watchedMailbox();
+    await waitFor(async () => {
+      expect((await mail.accountRow(accountId))["watchState"]).toBe("watching");
+    });
+    emitWatchError(accountId, new InboundAuthError("token revoked"));
+    await waitFor(async () => {
+      expect(isWatching(accountId)).toBe(false);
+      expect((await mail.accountRow(accountId))["status"]).toBe("auth_error");
+    });
+  });
+
+  test("a dropped connection is watched again, the mailbox stays active", async () => {
+    const { accountId } = await watchedMailbox();
+    // The control itself ends the watch, so watching again means the supervisor re-armed it.
+    emitWatchError(accountId, new Error("socket dropped"));
+    await waitForWatching(accountId);
+    const { status, watchState } = await mail.accountRow(accountId);
+    expect(status).toBe("active");
+    expect(String(watchState)).toMatch(/^(watching|backoff:)/);
+  });
+
+  test("a pushed mail whose ingest fails comes in with the next poll", async () => {
+    let ingests = 0;
+    const { accountId, supervisor } = await watchedMailbox({
+      wrapWrite: (write) => async (args) => {
+        if (isIngest(args)) ingests += 1;
+        return isIngest(args) && ingests === 1
+          ? { isSuccess: false, error: { code: "simulated" } }
+          : write(args);
+      },
+    });
+    // Else the catch-up poll after the watch start races the seeded mail.
+    await supervisor.syncAccountNow(accountId);
+    await mail.seed(accountId, "retried");
+    expect((await mail.mailboxOf(accountId)).messages).toEqual([]);
+    await supervisor.pollOnce();
+    expect((await mail.mailboxOf(accountId)).messages).toEqual(["retried"]);
+  });
+
+  test("ticks during a sync start one watch, a catch-up poll follows the sync", async () => {
+    const accountId = await mail.connect(mailAdmin(), { provider: "probe" });
+    const gate = Promise.withResolvers<void>();
+    fetchGates.set(accountId, gate.promise);
+    const supervisor = mail.supervisor();
+    const startup = supervisor.start();
+    const calls = () => [fetches.get(accountId), watches.get(accountId)];
+    try {
+      await waitFor(() => expect(calls()).toEqual([1, undefined]));
+      await supervisor.pollOnce();
+      await supervisor.pollOnce();
+      expect(calls()).toEqual([1, 1]);
+    } finally {
+      gate.resolve();
+      await startup;
+    }
+    await waitFor(() => expect(calls()).toEqual([2, 1]));
+  });
+});
+
+describe("several workers", () => {
+  // Only pushed mails count: every worker polls every mailbox, whoever holds the watch lease.
+  const isPushed = (args: MailWrite) =>
+    isIngest(args) && (args.payload as { providerCursor?: string }).providerCursor === "watch";
+
+  /** A watches the mailbox; B is not started yet. */
+  const twoWorkers = async (watchLeaseTtlSeconds: number) => {
+    const leasePrefix = `test-watch-lease-${crypto.randomUUID()}:`;
+    const lock = createDistributedLock(mail.stack.redis.redis, leasePrefix);
+    const pushed = { a: 0, b: 0 };
+    const workerOf = (name: "a" | "b"): SupervisorOverrides => ({
       lock,
       watchLeaseTtlSeconds,
-      dispatchWrite: (args) => {
-        if (args.handlerQn === InboundMailFoundationHandlers.ingestMessage) {
-          const cursor = (args.payload as { providerCursor?: string }).providerCursor;
-          if (cursor === "watch") count += 1;
-        }
-        return systemWrite(args);
+      wrapWrite: (write) => (args) => {
+        if (isPushed(args)) pushed[name] += 1;
+        return write(args);
       },
     });
-    return { supervisor, watchIngestCount: () => count };
-  }
-
-  // A holds the lease; B is started too (it polls) but must not claim it.
-  async function twoWorkers(tenant: number, leasePrefix: string, ttlSeconds: number) {
-    const accountId = await connectSharedAccount(adminFor(tenant));
-    const lock = createDistributedLock(stack.redis.redis, leasePrefix);
-    const a = watchCountingWorker(lock, ttlSeconds);
-    const b = watchCountingWorker(lock, ttlSeconds);
-    return { accountId, lock, a, b, both: [a.supervisor, b.supervisor] };
-  }
-
-  test("only one supervisor holds the watch lease; the peer takes over after stop()", async () => {
-    const { accountId, a, b, both } = await twoWorkers(4200, "test-watch-lease:", 5);
-    await thenStop(both, async () => {
-      await a.supervisor.start();
-      await waitForWatching(accountId);
-      await b.supervisor.start();
-
-      await seed(accountId, "mw-1");
-      await waitFor(() => {
-        expect(a.watchIngestCount()).toBe(1);
-      });
-      expect(b.watchIngestCount()).toBe(0);
-
-      await a.supervisor.stop();
-      expect(isWatching(accountId)).toBe(false);
-
-      await b.supervisor.pollOnce();
-      await waitForWatching(accountId);
-
-      await seed(accountId, "mw-2");
-      await waitFor(() => {
-        expect(b.watchIngestCount()).toBe(1);
-      });
-      expect(a.watchIngestCount()).toBe(1);
-    });
-  });
-
-  test("the holder renews its lease past the TTL — the peer still can't claim it", async () => {
-    const leasePrefix = "test-watch-lease-renew:";
-    const { accountId, lock, a, b, both } = await twoWorkers(4201, leasePrefix, 1);
-    await thenStop(both, async () => {
-      await a.supervisor.start();
-      await waitForWatching(accountId);
-
-      // Each heartbeat renew resets the PTTL upward. Three resets span more than the
-      // 1s TTL, so a dead heartbeat would let the key expire before the count is reached.
-      let previousPttlMs = -1;
-      let observedRenewals = 0;
-      await waitFor(
-        async () => {
-          const pttlMs = await stack.redis.redis.pttl(`${leasePrefix}${accountId}`);
-          if (previousPttlMs >= 0 && pttlMs > previousPttlMs) observedRenewals++;
-          previousPttlMs = pttlMs;
-          expect(observedRenewals).toBeGreaterThanOrEqual(3);
-        },
-        { delays: Array.from({ length: 80 }, () => 50) },
-      );
-
-      // Direct probe: the lease itself is still held, B's behaviour only infers it.
-      expect(await lock.acquire(accountId, { ttlSeconds: 1 })).toBeNull();
-
-      await b.supervisor.start();
-      expect(isWatching(accountId)).toBe(true);
-
-      await seed(accountId, "mw-renew-1");
-      await waitFor(() => {
-        expect(a.watchIngestCount()).toBe(1);
-      });
-      expect(b.watchIngestCount()).toBe(0);
-    });
-  });
-
-  test("losing the lease (renew fails) tears down the watcher and lets the peer take over", async () => {
-    const leasePrefix = "test-watch-lease-lost:";
-    const { accountId, a, b, both } = await twoWorkers(4202, leasePrefix, 1);
-    await thenStop(both, async () => {
-      await a.supervisor.start();
-      await waitForWatching(accountId);
-      // Priming B's `running` state here mirrors the "peer takes over" test above.
-      await b.supervisor.start();
-
-      // The lease vanishes behind A's back (TTL lapse, operator flush): A's next
-      // renew (every ttl/3) sees a token mismatch and must tear down its IDLE connection.
-      await stack.redis.redis.del(`${leasePrefix}${accountId}`);
-      await waitForWatching(accountId, false);
-
-      await b.supervisor.pollOnce();
-      await waitForWatching(accountId);
-
-      await seed(accountId, "mw-lost-1");
-      await waitFor(() => {
-        expect(b.watchIngestCount()).toBe(1);
-      });
-      expect(a.watchIngestCount()).toBe(0);
-    });
-  });
-});
-
-describe("watch-supervisor — poll lease", () => {
-  test("two workers poll a mailbox once per tick, an explicit poll and a restart still poll", async () => {
-    const accountId = await connectSharedAccount(adminFor(4251));
-    const redisLock = createDistributedLock(stack.redis.redis, "test-poll-lease:");
-    const lock: DistributedLock = {
-      // No watch lease for this mailbox: a watcher's catch-up fetch would blur the poll count.
-      acquire: async (key, options) => (key === accountId ? null : redisLock.acquire(key, options)),
-      release: (key, token) => redisLock.release(key, token),
-      renew: (key, token, ttlSeconds) => redisLock.renew(key, token, ttlSeconds),
+    const { accountId, supervisor: a } = await watchedMailbox(workerOf("a"));
+    const b = mail.supervisor(workerOf("b"));
+    const push = async (id: string, expected: typeof pushed) => {
+      await mail.seed(accountId, id);
+      await waitFor(() => expect(pushed).toEqual(expected));
     };
-    const supervisorA = supervisorWith({ lock });
-    const supervisorB = supervisorWith({ lock });
-    const supervisorC = supervisorWith({ lock });
+    return { accountId, lock, leaseKey: `${leasePrefix}${accountId}`, a, b, push };
+  };
 
-    await thenStop([supervisorA, supervisorB, supervisorC], async () => {
-      await supervisorA.start();
-      expect(fetchCountOf(accountId)).toBe(1);
+  test("one of them watches a mailbox, the other takes over after its stop", async () => {
+    const { accountId, a, b, push } = await twoWorkers(5);
+    await b.start();
+    await push("from-a", { a: 1, b: 0 });
+    await a.stop();
+    expect(isWatching(accountId)).toBe(false);
+    await b.pollOnce();
+    await waitForWatching(accountId);
+    await push("from-b", { a: 1, b: 1 });
+  });
 
-      await supervisorB.start();
-      expect(fetchCountOf(accountId)).toBe(1);
+  test("the watching worker renews its lease, so the other cannot claim it", async () => {
+    const { accountId, lock, leaseKey, b, push } = await twoWorkers(1);
+    // Every renewal lifts the remaining time. Three of them span more than the lease of one
+    // second, so without renewals the key would expire before the count is reached.
+    let previous = -1;
+    let renewals = 0;
+    await waitFor(
+      async () => {
+        const remaining = await mail.stack.redis.redis.pttl(leaseKey);
+        if (previous >= 0 && remaining > previous) renewals += 1;
+        previous = remaining;
+        expect(renewals).toBeGreaterThanOrEqual(3);
+      },
+      { delays: Array.from({ length: 80 }, () => 50) },
+    );
+    expect(await lock.acquire(accountId, { ttlSeconds: 1 })).toBeNull();
+    await b.start();
+    expect(isWatching(accountId)).toBe(true);
+    await push("renewed", { a: 1, b: 0 });
+  });
 
-      await supervisorB.pollOnce();
-      expect(fetchCountOf(accountId)).toBe(2);
+  test("a worker that lost its lease stops watching, the other takes over", async () => {
+    const { accountId, leaseKey, b, push } = await twoWorkers(1);
+    await b.start();
+    await mail.stack.redis.redis.del(leaseKey);
+    await waitForWatching(accountId, false);
+    await b.pollOnce();
+    await waitForWatching(accountId);
+    await push("lost", { a: 0, b: 1 });
+  });
 
-      await supervisorA.stop();
-      await supervisorC.start();
-      expect(fetchCountOf(accountId)).toBe(3);
-    });
+  test("a tick polls once for all, an explicit poll and a restart still poll", async () => {
+    const accountId = await mail.connect(mailAdmin());
+    const redisLock = createDistributedLock(mail.stack.redis.redis, "test-poll-lease:");
+    const lock: DistributedLock = {
+      // No watch for this mailbox: its catch-up fetch would blur the count.
+      acquire: async (key, options) => (key === accountId ? null : redisLock.acquire(key, options)),
+      release: redisLock.release,
+      renew: redisLock.renew,
+    };
+    const [first, second, restarted] = [{ lock }, { lock }, { lock }].map(mail.supervisor);
+    await first?.start();
+    expect(fetchCountOf(accountId)).toBe(1);
+    await second?.start();
+    expect(fetchCountOf(accountId)).toBe(1);
+    await second?.pollOnce();
+    expect(fetchCountOf(accountId)).toBe(2);
+    await first?.stop();
+    await restarted?.start();
+    expect(fetchCountOf(accountId)).toBe(3);
   });
 
   test("a lock outage still polls", async () => {
-    const accountId = await connectSharedAccount(adminFor(4252));
-    const lock: DistributedLock = {
-      acquire: async (key) => {
-        if (key === accountId) return null;
-        if (key === `${accountId}:poll`) throw new Error("redis unavailable");
-        return `foreign-${key}`;
-      },
-      release: async () => true,
-      renew: async () => true,
-    };
-    const supervisor = supervisorWith({ lock });
-
-    await thenStop([supervisor], async () => {
-      await supervisor.start();
-      expect(fetchCountOf(accountId)).toBe(1);
+    const accountId = await mail.connect(mailAdmin());
+    const lock = lockWith((key) => {
+      if (key === `${accountId}:poll`) throw new Error("redis unavailable");
+      return key === accountId ? null : undefined;
     });
+    await mail.supervisor({ lock }).start();
+    expect(fetchCountOf(accountId)).toBe(1);
+  });
+
+  test("a lock that throws once delays the watch to the next tick, on one lease", async () => {
+    const accountId = await mail.connect(mailAdmin(), { provider: "probe" });
+    let acquires = 0;
+    const lock = lockWith((key) => {
+      if (key !== accountId) return undefined;
+      acquires += 1;
+      if (acquires === 1) throw new Error("redis unavailable");
+      return `token-${acquires}`;
+    });
+    const supervisor = mail.supervisor({ lock });
+    await supervisor.start();
+    expect(watches.get(accountId)).toBeUndefined();
+    await supervisor.pollOnce();
+    await supervisor.pollOnce();
+    expect(watches.get(accountId)).toBe(1);
+    const acquiresUntilWatch = acquires;
+    expect(acquiresUntilWatch).toBeGreaterThanOrEqual(2);
+    await supervisor.pollOnce();
+    expect(acquires).toBe(acquiresUntilWatch);
+  });
+});
+
+describe("wake", () => {
+  const drain = () => mail.stack.eventDispatcher?.runOnce();
+  const waitForImport = (accountId: string, ...messages: readonly string[]) =>
+    waitFor(async () => {
+      await drain();
+      expect((await mail.mailboxOf(accountId)).messages).toEqual(messages);
+    });
+
+  test("connecting a mailbox syncs it without a poll", async () => {
+    await mail.supervisor().start();
+    const accountId = await mail.connect(mailAdmin());
+    await mail.seed(accountId, "connected", { text: "hi" });
+    await waitForImport(accountId, "connected");
+  });
+
+  test("reactivating a mailbox syncs the mail that arrived meanwhile", async () => {
+    const admin = mailAdmin();
+    await mail.supervisor().start();
+    const accountId = await mail.connect(admin);
+    await mail.disconnect(admin, accountId);
+    await mail.seed(accountId, "meanwhile", { text: "later" });
+    await drain();
+    expect((await mail.mailboxOf(accountId)).messages).toEqual([]);
+
+    await mail.storeCredential(admin, accountId);
+    expect((await mail.reactivate(admin, accountId)).status).toBe(200);
+    await waitForImport(accountId, "meanwhile");
+  });
+
+  test("a woken sync without a credential sets no status, a regular poll does", async () => {
+    const accountId = await mail.connect(mailAdmin());
+    const supervisor = mail.supervisor();
+    failNextFetchWith(accountId, new InboundCredentialNotStoredError("no refresh token stored"));
+    await supervisor.syncAccountNow(accountId);
+    expect(await mail.mailboxOf(accountId)).toEqual(mailbox());
+    failNextFetchWith(accountId, new InboundCredentialNotStoredError("no refresh token stored"));
+    await supervisor.pollOnce();
+    expect((await mail.accountRow(accountId))["status"]).toBe("auth_error");
+  });
+
+  test("the supervisor's own bookkeeping wakes nothing, an admin's edit does", async () => {
+    const admin = mailAdmin();
+    const wakes: string[] = [];
+    const unregister = registerMailAccountWakeListener((_tenantId, id) => {
+      wakes.push(id);
+    });
+    try {
+      const accountId = await mail.connect(admin);
+      const wakesOfAccount = () => wakes.filter((id) => id === accountId).length;
+      const waitForWakes = (expected: number) =>
+        waitFor(async () => {
+          await drain();
+          expect(wakesOfAccount()).toBe(expected);
+        });
+      await waitForWakes(1);
+      const watchState = "watching";
+      await mail.updateAsSystem(admin, { accountId, watchState, reason: "watch_supervisor" });
+      const { updateAccount } = InboundMailFoundationHandlers;
+      await mail.stack.http.writeOk(updateAccount, { accountId, displayName: "Renamed" }, admin);
+      await waitForWakes(2);
+      // Both events are consumed once the dispatcher is idle.
+      await waitFor(async () => expect((await drain())?.processed).toBe(0));
+      expect(wakesOfAccount()).toBe(2);
+    } finally {
+      unregister();
+    }
   });
 });

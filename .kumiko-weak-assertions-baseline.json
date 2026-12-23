@@ -12,7 +12,6 @@
     "packages/bundled-features/src/file-foundation/__tests__/feature.test.ts": 1,
     "packages/bundled-features/src/file-provider-s3/__tests__/feature.test.ts": 1,
     "packages/bundled-features/src/form-draft/__tests__/feature-optional-config.integration.test.ts": 1,
-    "packages/bundled-features/src/inbound-mail-foundation/__tests__/watch-supervisor-hanging-account.integration.test.ts": 1,
     "packages/bundled-features/src/jobs/__tests__/projection-rebuild-job.integration.test.ts": 1,
     "packages/bundled-features/src/mail-foundation/__tests__/feature.test.ts": 1,
     "packages/bundled-features/src/mail-transport-smtp/__tests__/feature.test.ts": 1,
