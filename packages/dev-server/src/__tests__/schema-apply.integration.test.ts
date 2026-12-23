@@ -1,14 +1,9 @@
-// Production behavior of `kumiko schema apply` (`runSchemaApply`): the
-// migrate-initContainer runs this against a fresh CNPG database. The risky
-// new part compared with the former per-app boilerplate is the greenfield
-// bootstrap: infrastructure tables (event store + pipeline state) MUST be
-// created idempotently before app migrations; otherwise an empty database
-// fails with `relation "kumiko_events" does not exist`. This test exercises
-// the real path against an empty database and the idempotent re-run.
+// How a database gets its tables: `kumiko schema apply` on deploy, a plain reboot in development.
+// An empty database needs the infrastructure tables (event store, pipeline state) before the
+// first app migration; otherwise it fails with `relation "kumiko_events" does not exist`.
 
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   asRawClient,
@@ -28,165 +23,183 @@ import {
   createTextField,
   defineApply,
   defineFeature,
-  type ProjectionDefinition,
+  type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { dropDatabaseIfExists } from "@cosmicdrift/kumiko-framework/internal/stack-support";
+import { createLogger, setProcessLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { testDatabaseUrl, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestDb,
-  type TestDb,
+  pushEntityProjectionTables,
+  setupTestStack,
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { runSchemaApply } from "../schema-apply.ts";
+import { devServers } from "./dev-server-stage.ts";
 
-let testDb: TestDb;
-let conn: { readonly db: DbConnection; readonly close: () => Promise<void> };
-let appCwd: string;
-let migDir: string;
-const savedDbUrl = process.env["DATABASE_URL"];
+const databaseUrl = (name: string) => testDatabaseUrl().replace(/\/[^/]+$/, `/${name}`);
+const field = { personal: false, reason: "test_fixture", required: true } as const;
 
-const APPLY = { features: [], includeBundled: false } as const;
-
-beforeAll(async () => {
-  const base = process.env["TEST_DATABASE_URL"];
-  if (!base) throw new Error("TEST_DATABASE_URL required for schema-apply integration test");
-
-  testDb = await createTestDb();
-  const testUrl = base.replace(/\/[^/]+$/, `/${testDb.dbName}`);
-  process.env["DATABASE_URL"] = testUrl;
-  conn = createDbConnection({ url: testUrl });
-
-  // Force a greenfield database: createTestDb already creates kumiko_events, so
-  // drop it to ensure runSchemaApply actually executes the infrastructure bootstrap.
-  const raw = asRawClient(conn.db);
-  await raw.unsafe(`DROP TABLE IF EXISTS "kumiko_events" CASCADE`);
-  await raw.unsafe(`DROP TABLE IF EXISTS "kumiko_event_consumers" CASCADE`);
-  await raw.unsafe(`DROP TABLE IF EXISTS "kumiko_projections" CASCADE`);
-  await raw.unsafe(`DROP TABLE IF EXISTS "_kumiko_migrations" CASCADE`);
-
-  appCwd = mkdtempSync(join(tmpdir(), "kumiko-schema-apply-"));
-  migDir = join(appCwd, "kumiko", "migrations");
-  mkdirSync(migDir, { recursive: true });
-  writeFileSync(
-    join(migDir, "0001_init.sql"),
-    `CREATE TABLE "read_thing" ("id" text PRIMARY KEY);`,
-  );
-});
-
-afterAll(async () => {
-  await conn?.close();
-  await testDb?.cleanup();
-  if (appCwd) rmSync(appCwd, { recursive: true, force: true });
-  if (savedDbUrl === undefined) delete process.env["DATABASE_URL"];
-  else process.env["DATABASE_URL"] = savedDbUrl;
-});
+async function tablesIn(db: DbConnection, ...names: readonly string[]): Promise<string[]> {
+  const found = await Promise.all(names.map((name) => tableExists(db, `public.${name}`)));
+  return names.filter((_name, index) => found[index]);
+}
 
 describe("runSchemaApply", () => {
-  test("Greenfield: empty DB → infrastructure tables + app migration applied → 0", async () => {
-    expect(await runSchemaApply({ ...APPLY, appCwd })).toBe(0);
+  const { folder, stopLater } = devServers(afterAll);
+  const INFRASTRUCTURE = ["kumiko_events", "kumiko_event_consumers", "kumiko_projections"];
+  let db: DbConnection;
+  let url: string;
+  let appCwd: string;
 
-    expect(await tableExists(conn.db, "public.kumiko_events")).toBe(true);
-    expect(await tableExists(conn.db, "public.kumiko_event_consumers")).toBe(true);
-    expect(await tableExists(conn.db, "public.kumiko_projections")).toBe(true);
-    expect(await tableExists(conn.db, "public.read_thing")).toBe(true);
+  beforeAll(async () => {
+    const testDb = await createTestDb();
+    stopLater({ stop: () => testDb.cleanup() });
+    url = databaseUrl(testDb.dbName);
+    const connection = createDbConnection({ url });
+    stopLater({ stop: () => connection.close() });
+    db = connection.db;
+    // createTestDb brings the infrastructure tables; a new production database has none.
+    for (const name of [...INFRASTRUCTURE, "_kumiko_migrations"]) {
+      await asRawClient(db).unsafe(`DROP TABLE IF EXISTS "${name}" CASCADE`);
+    }
+    appCwd = folder({
+      "kumiko/migrations/0001_init.sql": `CREATE TABLE "read_thing" ("id" text PRIMARY KEY);`,
+    });
   });
 
-  test("Re-run on an existing DB is idempotent → 0 (infrastructure no-op, migrations skipped)", async () => {
-    expect(await runSchemaApply({ ...APPLY, appCwd })).toBe(0);
-    expect(await tableExists(conn.db, "public.read_thing")).toBe(true);
+  /** A migration that also asks for a rebuild of these tables. */
+  function addMigration(name: string, sql: string, tables: readonly string[]): void {
+    const path = join(appCwd, "kumiko", "migrations", name);
+    writeFileSync(`${path}.sql`, sql);
+    writeFileSync(`${path}.rebuild.json`, JSON.stringify({ version: 1, tables }));
+  }
+
+  /** Exit code of `kumiko schema apply` and what it logs. */
+  async function apply(features: readonly FeatureDefinition[] = []) {
+    const lines: string[] = [];
+    setProcessLogger(createLogger({ destination: { write: (line) => void lines.push(line) } }));
+    try {
+      const exitCode = await withEnv({ DATABASE_URL: url }, () =>
+        runSchemaApply({ features, includeBundled: false, appCwd }),
+      );
+      return { exitCode, log: lines.join("\n") };
+    } finally {
+      setProcessLogger(null);
+    }
+  }
+
+  test("an empty database gets infrastructure and app tables, a second run changes nothing", async () => {
+    const all = [...INFRASTRUCTURE, "read_thing"];
+    expect(await tablesIn(db, ...all)).toEqual([]);
+    expect(await apply()).toMatchObject({ exitCode: 0 });
+    expect(await tablesIn(db, ...all)).toEqual(all);
+
+    expect(await apply()).toMatchObject({ exitCode: 0 });
+    expect(await tablesIn(db, ...all)).toEqual(all);
   });
 
-  test("rebuild marker for an unregistered table → no crash, 0, but warn loudly (522/3)", async () => {
-    writeFileSync(
-      join(migDir, "0002_more.sql"),
-      `CREATE TABLE "read_more" ("id" text PRIMARY KEY);`,
-    );
-    writeFileSync(
-      join(migDir, "0002_more.rebuild.json"),
-      JSON.stringify({ version: 1, tables: ["read_more"] }),
-    );
-
-    // runPendingRebuilds (not the old local helper) owns this warning now —
-    // it logs via createFallbackLogger(...).error(...), not console.warn.
-    const error = spyOn(console, "error").mockImplementation(() => {});
-    expect(await runSchemaApply({ ...APPLY, appCwd })).toBe(0);
-    expect(await tableExists(conn.db, "public.read_more")).toBe(true);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("read_more"), expect.anything());
-    error.mockRestore();
+  test("a rebuild of a table no feature registers is only reported", async () => {
+    addMigration("0002_more", `CREATE TABLE "read_more" ("id" text PRIMARY KEY);`, ["read_more"]);
+    const { exitCode, log } = await apply();
+    expect(exitCode).toBe(0);
+    expect(log).toMatch(/^\{"level":50,.*read_more/m); // 50 is "error"
+    expect(await tablesIn(db, "read_more")).toEqual(["read_more"]);
   });
 
-  test("failed projection rebuild stays queued and is retried on a later apply with zero new migrations", async () => {
-    // Isolate from any pending-rebuild rows the earlier tests in this file left.
-    await asRawClient(conn.db).unsafe(`DROP TABLE IF EXISTS kumiko_pending_rebuilds`);
-
-    const groupId = "00000000-0000-4000-8000-0000000000b1";
-    let failApply = true;
-
-    const failItemEntity = createEntity({
+  test("a failed rebuild exits with 1 and is retried without a new migration", async () => {
+    // The rebuild that the test above left in the queue is not part of this case.
+    await asRawClient(db).unsafe(`DROP TABLE IF EXISTS kumiko_pending_rebuilds`);
+    const itemEntity = createEntity({
       name: "apply-fail-item",
       table: "read_apply_fail_items",
-      fields: {
-        groupId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-        name: createTextField({ personal: false, reason: "test_fixture", required: true }),
-      },
+      fields: { groupId: createTextField(field) },
     });
-    const failItemTable = buildEntityTable(failItemEntity);
-    const failCountsTable = pgTable("read_apply_fail_counts", {
+    const countsTable = pgTable("read_apply_fail_counts", {
       groupId: uuid("group_id").primaryKey(),
       tenantId: uuid("tenant_id").notNull(),
       itemCount: integer("item_count").notNull().default(0),
     });
-    const failCountsProjection: ProjectionDefinition = {
-      name: "apply-fail-counts",
-      source: "apply-fail-item",
-      table: failCountsTable,
-      apply: {
-        "apply-fail-item.created": defineApply<{ groupId: string }>(async (event, tx) => {
-          if (failApply) throw new Error("simulated rebuild failure (test)");
-          await asRawClient(tx).unsafe(
-            `INSERT INTO "read_apply_fail_counts" (group_id, tenant_id, item_count) VALUES ($1::uuid, $2::uuid, 1)
-             ON CONFLICT (group_id) DO UPDATE SET item_count = read_apply_fail_counts.item_count + 1`,
-            [event.payload.groupId, event.tenantId],
-          );
-        }),
-      },
-    };
+    let rebuildFails = true;
     const feature = defineFeature("applyfailtest", (r) => {
-      r.entity(failItemEntity);
-      r.projection(failCountsProjection);
+      r.entity(itemEntity);
+      r.projection({
+        name: "apply-fail-counts",
+        source: "apply-fail-item",
+        table: countsTable,
+        apply: {
+          "apply-fail-item.created": defineApply<{ groupId: string }>(async (event, tx) => {
+            if (rebuildFails) throw new Error("simulated rebuild failure (test)");
+            await asRawClient(tx).unsafe(
+              `INSERT INTO "read_apply_fail_counts" (group_id, tenant_id, item_count)
+               VALUES ($1::uuid, $2::uuid, 1) ON CONFLICT (group_id)
+               DO UPDATE SET item_count = read_apply_fail_counts.item_count + 1`,
+              [event.payload.groupId, event.tenantId],
+            );
+          }),
+        },
+      });
     });
-
-    await unsafeCreateEntityTable(conn.db, failItemEntity, "apply-fail-item");
-    await unsafePushTables(conn.db, { readApplyFailCounts: failCountsTable });
-
-    const tdb = createTenantDb({ db: conn.db, tenantId: TestUsers.admin.tenantId });
-    const executor = createEventStoreExecutor(failItemTable, failItemEntity, {
+    await unsafeCreateEntityTable(db, itemEntity, "apply-fail-item");
+    await unsafePushTables(db, { readApplyFailCounts: countsTable });
+    const groupId = "00000000-0000-4000-8000-0000000000b1";
+    await createEventStoreExecutor(buildEntityTable(itemEntity), itemEntity, {
       entityName: "apply-fail-item",
-    });
-    await executor.create({ groupId, name: "x" }, TestUsers.admin, tdb);
-
-    writeFileSync(join(migDir, "0003_touch_fail_counts.sql"), "SELECT 1;\n");
-    writeFileSync(
-      join(migDir, "0003_touch_fail_counts.rebuild.json"),
-      JSON.stringify({ version: 1, tables: ["read_apply_fail_counts"] }),
+    }).create(
+      { groupId },
+      TestUsers.admin,
+      createTenantDb({ db, tenantId: TestUsers.admin.tenantId }),
     );
+    const counted = async () =>
+      (await selectMany(db, countsTable, { groupId })).map((row) => row["itemCount"]);
 
-    const error = spyOn(console, "error").mockImplementation(() => {});
-    const firstRun = await runSchemaApply({ features: [feature], includeBundled: false, appCwd });
-    error.mockRestore();
-    // Fail-loud: a failed rebuild must surface as a non-zero exit, not a
-    // silent 0 — the migration itself is now tracked applied, so without a
-    // persisted queue this table's rebuild would never be retried again.
-    expect(firstRun).toBe(1);
-    const [rowAfterFail] = await selectMany(conn.db, failCountsTable, { groupId });
-    expect(rowAfterFail).toBeUndefined();
+    // The migration counts as applied from here on: only the exit code and the queue keep the
+    // failed rebuild from getting lost.
+    addMigration("0003_touch_fail_counts", "SELECT 1;\n", ["read_apply_fail_counts"]);
+    expect(await apply([feature])).toMatchObject({ exitCode: 1 });
+    expect(await counted()).toEqual([]);
 
-    // Second apply: no new migrations (0003 is already tracked), yet the
-    // queued table must still be retried from kumiko_pending_rebuilds.
-    failApply = false;
-    const secondRun = await runSchemaApply({ features: [feature], includeBundled: false, appCwd });
-    expect(secondRun).toBe(0);
-    const [rowAfterRetry] = await selectMany(conn.db, failCountsTable, { groupId });
-    expect(rowAfterRetry?.["itemCount"]).toBe(1);
+    rebuildFails = false;
+    expect(await apply([feature])).toMatchObject({ exitCode: 0 });
+    expect(await counted()).toEqual([1]);
+  });
+});
+
+// `bun dev` with KUMIKO_DEV_DB_NAME: after an edit the process reboots on the same database. A new
+// entity must get its table without `kumiko schema apply`, an existing one must not be created twice.
+describe("a reboot on a persistent dev database", () => {
+  const entityFeature = (name: string) =>
+    defineFeature(`reboot-${name}`, (r) => {
+      r.entity(
+        createEntity({ name, table: `reboot_${name}`, fields: { title: createTextField(field) } }),
+      );
+    });
+  const before = [entityFeature("thing")];
+  const after = [...before, entityFeature("note")];
+
+  test("creates only the tables of added entities", async () => {
+    const dbName = `kumiko_reboot_${generateId().slice(-8)}`;
+    try {
+      const boots: [FeatureDefinition[], string[]][] = [
+        [before, ["reboot_thing"]],
+        [after, ["reboot_thing", "reboot_note"]],
+        [after, ["reboot_thing", "reboot_note"]],
+      ];
+      for (const [features, expectedTables] of boots) {
+        const stack = await setupTestStack({ features, dbName, persistentDb: true });
+        try {
+          await pushEntityProjectionTables(stack, stack.registry);
+          expect(await tablesIn(stack.db, "reboot_thing", "reboot_note")).toEqual(expectedTables);
+        } finally {
+          await stack.cleanup();
+        }
+      }
+    } finally {
+      const admin = createDbConnection({ url: databaseUrl("postgres"), maxConnections: 1 });
+      await dropDatabaseIfExists(admin.db, dbName).finally(() => admin.close());
+    }
   });
 });

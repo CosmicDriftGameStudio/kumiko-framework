@@ -1,168 +1,218 @@
-// The origin-guard config (allowedOrigins / unsafeSkipOriginCheck) is forwarded
-// from runDevApp's auth options through to the server exactly like runProdApp.
-// The guard fires during server build — AFTER the ephemeral test DB is up — so
-// this is an integration test (needs TEST_DATABASE_URL), mirroring the run-prod-app
-// forwarding pair. Without it a typo or wrong spread-key on the dev path would
-// silently drop the fail-closed guard and dev/prod would diverge.
+// runDevApp takes the same boot options as runProdApp: each one must change what the booted
+// server mounts, answers or refuses.
 
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
+  createConfigFeature,
+  createConfigResolver,
+} from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
   DELIVERY_UNSUBSCRIBE_PATH,
   signUnsubscribeToken,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
 import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
   requireTemplateResolver,
-  TEXT_BLOCK_KIND,
   type TemplateResolverApi,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import type { AnonymousExtraRoute } from "@cosmicdrift/kumiko-framework/api";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import {
   configuredBlindIndexKey,
   configuredPiiSubjectKms,
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   createEntity,
+  createTenantConfig,
   createTextField,
   defineFeature,
-  defineQueryHandler,
-  type TenantId,
+  type SessionUser,
+  SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import { createInMemorySearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
+  outcomeOf,
   resetBlindIndexKeyForTests,
+  resetEntityFieldEncryptionCacheForTests,
   resetPiiSubjectKmsForTests,
+  userOfNewTenant,
+  withEnvForEachTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as jose from "jose";
 import * as z from "zod";
 import { composeRendererStack } from "../compose-stacks.ts";
 import type { KumikoServerHandle } from "../create-kumiko-server.ts";
-import { runDevApp } from "../run-dev-app.ts";
+import { createDemoTasksFeature } from "../scaffold-demo-tasks.ts";
+import { consoleOutput, devServers, get, probeFeature } from "./dev-server-stage.ts";
 
-function validFeature() {
-  return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-  });
-}
+const { runDev, stopNow } = devServers();
 
-const ADMIN = {
-  email: "origin-guard@example.eu",
-  password: "test-pw-strong-1234",
-  displayName: "Admin",
-  memberships: [],
+afterEach(() => {
+  resetPiiSubjectKmsForTests();
+  resetBlindIndexKeyForTests();
+  resetEntityFieldEncryptionCacheForTests();
+});
+
+const openQuery = {
+  schema: z.object({}),
+  access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
 };
 
-let handle: KumikoServerHandle | undefined;
-const savedJwtSecret = process.env["JWT_SECRET"];
-
-beforeEach(() => {
-  process.env["JWT_SECRET"] = "test-rundev-secret-32-chars-min!!!!";
+const gadgetFeature = defineFeature("gadget", (r) => {
+  r.systemScope();
+  r.toggleable({ default: true });
+  r.queryHandler({ name: "ping", ...openQuery, handler: async () => ({ pong: true }) });
 });
 
-afterEach(async () => {
-  await handle?.stop();
-  handle = undefined;
-  if (savedJwtSecret === undefined) delete process.env["JWT_SECRET"];
-  else process.env["JWT_SECRET"] = savedJwtSecret;
-});
-
-describe("runDevApp — auth.mail fail-fast on missing JWT_SECRET", () => {
-  test("options.auth set but JWT_SECRET missing → throws, no dev-fallback", async () => {
-    // beforeEach sets JWT_SECRET unconditionally for every OTHER test in this
-    // file — none of them ever exercise the missing-secret path, so it's
-    // unclear whether the fail-closed guard (requireEnv, not the old dev-
-    // fallback) actually fires or was silently dropped. Pass a custom
-    // envSource without JWT_SECRET instead of touching process.env.
-    const { JWT_SECRET: _drop, ...envWithoutJwtSecret } = process.env;
-    await expect(
-      runDevApp({
-        features: [validFeature()],
-        auth: { admin: ADMIN, cookieDomain: "example.eu", allowedOrigins: ["https://example.eu"] },
-        envSource: envWithoutJwtSecret,
-      }),
-    ).rejects.toThrow(/JWT_SECRET/);
-  });
-});
-
-describe("runDevApp — auth allowedOrigins forwarding", () => {
-  test("cookieDomain without allowedOrigins fails closed — guard is wired through runDevApp", async () => {
-    await expect(
-      runDevApp({
-        features: [validFeature()],
-        auth: { admin: ADMIN, cookieDomain: "example.eu" },
-      }),
-    ).rejects.toThrow(/allowedOrigins is empty/);
-  });
-
-  test("cookieDomain + allowedOrigins clears the guard — allowlist reaches the server", async () => {
-    // Without the forwarding fix this would ALSO throw /allowedOrigins is empty/.
-    handle = await runDevApp({
-      features: [validFeature(), ...composeRendererStack()],
-      // Port 0 → OS-assigned ephemeral port, no fixed-port collision in CI.
-      port: 0,
-      auth: {
-        admin: ADMIN,
-        cookieDomain: "example.eu",
-        allowedOrigins: ["https://app.example.eu"],
+const encryptedFeature = defineFeature("dev-master-key-probe", (r) => {
+  r.entity(
+    createEntity({
+      name: "note",
+      table: "dev_master_key_probe_note",
+      fields: {
+        body: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
       },
-    });
-    // A booted handle that did not throw on the origin guard IS the forwarding
-    // proof — the allowlist reached the server build.
-    expect(handle).toBeDefined();
-  });
+    }),
+  );
+});
 
-  test("cookieDomain + unsafeSkipOriginCheck clears the guard without an allowlist", async () => {
-    // The escape hatch must also forward: cookieDomain alone fails closed
-    // (first test), but unsafeSkipOriginCheck=true bypasses it. A dropped/
-    // mis-spread key would let the guard fire → /allowedOrigins is empty/.
-    handle = await runDevApp({
-      features: [validFeature(), ...composeRendererStack()],
-      port: 0,
-      auth: {
-        admin: ADMIN,
-        cookieDomain: "example.eu",
-        unsafeSkipOriginCheck: true,
-      },
-    });
-    expect(handle).toBeDefined();
+const PAGE_SIZE = "devcfg:config:page-size";
+const pageSizeFeature = defineFeature("devcfg", (r) => {
+  r.requires({ features: ["config"] });
+  const rights = { read: access.all, write: access.all };
+  r.config({
+    keys: {
+      pageSize: createTenantConfig("number", { env: "DEVCFG_PAGE_SIZE", default: 10, ...rights }),
+    },
+  });
+  r.queryHandler({
+    name: "read-page-size",
+    ...openQuery,
+    handler: async (_query, ctx) => ({ pageSize: await ctx.config?.(PAGE_SIZE) }),
   });
 });
 
-describe("runDevApp — masterKey satisfies the encrypted-field boot gate", () => {
-  function encryptedFeature() {
-    return defineFeature("dev-master-key-probe", (r) => {
-      r.entity(
-        createEntity({
-          name: "note",
-          table: "dev_master_key_probe_note",
-          fields: {
-            body: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
-          },
+const admin = {
+  email: "seed-admin@example.eu",
+  password: "test password, not a real one 1",
+  displayName: "Seed Admin",
+  memberships: [
+    {
+      tenantId: testTenantId(42),
+      tenantKey: "seed-admin",
+      tenantName: "Seed Admin",
+      roles: ["TenantAdmin"],
+    },
+  ],
+};
+const authFeatures = [probeFeature, ...composeRendererStack()];
+const cookieDomain = "example.eu";
+
+async function loginOf({ stack }: KumikoServerHandle): Promise<jose.JWTPayload> {
+  const { email, password } = admin;
+  const login = await stack.http.raw("POST", "/api/auth/login", { email, password });
+  expect(login.status).toBe(200);
+  return jose.decodeJwt((await login.json()).token);
+}
+
+describe("runDevApp refuses to boot", () => {
+  const meili = { MEILI_URL: "http://127.0.0.1:1", MEILI_MASTER_KEY: "test-key" };
+  const removedOption = { port: 0, effectiveFeatures: () => new Set<string>() };
+  type Boot = NonNullable<Parameters<typeof runDev>[0]>;
+
+  test.each<[string, Boot, RegExp]>([
+    [
+      "auth without JWT_SECRET, no development fallback",
+      {
+        auth: { admin, cookieDomain, allowedOrigins: ["https://example.eu"] },
+        env: { JWT_SECRET: undefined },
+      },
+      /JWT_SECRET/,
+    ],
+    [
+      "a cookieDomain without allowedOrigins",
+      { features: authFeatures, auth: { admin, cookieDomain } },
+      /allowedOrigins is empty/,
+    ],
+    [
+      "an encrypted field without a master key",
+      {
+        features: [encryptedFeature],
+        env: { KUMIKO_SECRETS_MASTER_KEY_V1: undefined },
+        validateBootOptions: { env: {} },
+      },
+      /no usable master key/,
+    ],
+    [
+      'kmsMode "required" without the KMS variables',
+      { kmsMode: "required", env: { KUMIKO_PLATFORM_KEK_BASE64: undefined } },
+      /kmsMode "required"/,
+    ],
+    ["the removed effectiveFeatures option", removedOption, /featureToggles: true/],
+    [
+      "billing without the tier engine, naming the missing feature",
+      { billing: { stripe: { priceToTier: {} }, defaultTier: "free" } },
+      /createTierEngineFeature/,
+    ],
+    [
+      "a missing variable of envSchema",
+      {
+        envSchema: composeEnvSchema({
+          features: [],
+          extend: z.object({ DEV_BOOT_OPTIONS_REQUIRED: z.string() }),
         }),
-      );
-    });
-  }
-
-  afterEach(() => {
-    configureEntityFieldEncryption(undefined);
+      },
+      /DEV_BOOT_OPTIONS_REQUIRED/,
+    ],
+    [
+      "search meili-env without its variables",
+      {
+        search: { provider: "meili-env" },
+        env: { MEILI_URL: undefined, MEILI_MASTER_KEY: undefined },
+      },
+      /missing: MEILI_URL, MEILI_MASTER_KEY/,
+    ],
+    [
+      "search next to an own searchAdapter",
+      {
+        search: { provider: "meili-env" },
+        extraContext: { searchAdapter: createInMemorySearchAdapter() },
+        env: meili,
+      },
+      /\[runDevApp\] the search option and extraContext.searchAdapter/,
+    ],
+    [
+      "an override of an unknown config key",
+      {
+        features: [createConfigFeature(), pageSizeFeature, ...authFeatures],
+        auth: { admin },
+        appOverrides: { "devcfg:config:nope": 1 },
+      },
+      /unknown config key/i,
+    ],
+  ])("%s", async (_name, options, message) => {
+    await expect(runDev(options)).rejects.toThrow(message);
   });
 
-  test("an app-supplied provider boots without any env KEK", async () => {
-    handle = await runDevApp({
-      features: [encryptedFeature()],
-      port: 0,
-      envSource: { ...process.env, KUMIKO_SECRETS_MASTER_KEY_V1: undefined },
+  test("but takes the search adapter when its variables are set", async () => {
+    const { stack } = await runDev({ search: { provider: "meili-env" }, env: meili });
+    expect(stack.context.searchAdapter).toMatchObject({ search: expect.any(Function) });
+    expect(stack.context.searchAdapter).not.toBe(stack.search);
+  });
+
+  test("but takes a master key provider of the app for encrypted fields", async () => {
+    const { stack } = await runDev({
+      features: [encryptedFeature],
+      env: { KUMIKO_SECRETS_MASTER_KEY_V1: undefined },
       validateBootOptions: { env: {} },
       masterKey: createEnvMasterKeyProvider({
         env: {
@@ -171,285 +221,276 @@ describe("runDevApp — masterKey satisfies the encrypted-field boot gate", () =
         },
       }),
     });
-    expect(handle).toBeDefined();
-  });
-
-  test("no provider and no env KEK still fails the gate", async () => {
-    await expect(
-      runDevApp({
-        features: [encryptedFeature()],
-        port: 0,
-        envSource: { ...process.env, KUMIKO_SECRETS_MASTER_KEY_V1: undefined },
-        validateBootOptions: { env: {} },
-      }),
-    ).rejects.toThrow(/no usable master key/);
+    expect([...stack.registry.features.keys()]).toEqual(["dev-master-key-probe"]);
   });
 });
 
-describe("runDevApp — trustedProxyHops env fallback (KUMIKO_TRUSTED_PROXY_HOPS)", () => {
-  const clientIpRoute: AnonymousExtraRoute = {
-    method: "GET",
-    path: "/client-ip-probe",
-    entry: "anonymous",
-    handler: async (c, deps) => c.json({ clientIp: deps.clientIp }),
-  };
-
-  test("no trustedProxyHops option, env var set → env value reaches the server's client-ip resolver", async () => {
-    handle = await runDevApp({
-      features: [validFeature()],
-      port: 0,
-      extraRoutes: [clientIpRoute],
-      envSource: { ...process.env, KUMIKO_TRUSTED_PROXY_HOPS: "1" },
+describe("runDevApp with auth", () => {
+  test.each([
+    ["allowedOrigins", { allowedOrigins: ["https://app.example.eu"] }, "403 origin_not_allowed"],
+    ["unsafeSkipOriginCheck", { unsafeSkipOriginCheck: true }, "200"],
+  ])("%s decides whether a foreign origin gets in", async (_name, originRule, foreignOutcome) => {
+    const server = await runDev({
+      features: [gadgetFeature, ...authFeatures],
+      auth: { admin, cookieDomain, ...originRule },
     });
-    const res = await handle.fetch(
-      new Request("http://test/client-ip-probe", {
-        headers: { "x-forwarded-for": "203.0.113.10" },
-      }),
-    );
-    expect(await res.json()).toEqual({ clientIp: "203.0.113.10" });
+    const token = await server.stack.jwt.sign(TestUsers.user);
+    const askFrom = async (origin: string) =>
+      outcomeOf(
+        await get(server, "/api/query", {
+          method: "POST",
+          headers: {
+            origin,
+            "content-type": "application/json",
+            cookie: `kumiko_auth=${token}; kumiko_csrf=csrf`,
+            "x-csrf-token": "csrf",
+          },
+          body: JSON.stringify({ type: "gadget:query:ping", payload: {} }),
+        }),
+      );
+    expect(await askFrom("https://app.example.eu")).toBe("200");
+    expect(await askFrom("https://tenant.example.eu")).toBe(foreignOutcome);
   });
 
-  test("explicit trustedProxyHops option wins over the env var", async () => {
-    handle = await runDevApp({
-      features: [validFeature()],
-      port: 0,
-      trustedProxyHops: 0,
-      extraRoutes: [clientIpRoute],
-      envSource: { ...process.env, KUMIKO_TRUSTED_PROXY_HOPS: "1" },
+  // runProdApp aborts here; dev only warns.
+  test("without the sessions feature it warns and still boots", async () => {
+    const warnings = await consoleOutput("warn", async () => {
+      const server = await runDev({ features: authFeatures, auth: { admin } });
+      expect((await loginOf(server)).jti).toBeUndefined();
     });
-    const res = await handle.fetch(
-      new Request("http://test/client-ip-probe", {
-        headers: { "x-forwarded-for": "203.0.113.10" },
-      }),
-    );
-    expect(await res.json()).toEqual({ clientIp: "unknown" });
-  });
-});
-
-describe("runDevApp — extraContext merge order: app values win over boot defaults (707/1)", () => {
-  test("a caller-supplied extraContext.templateResolver wins over the auto-wired boot default", async () => {
-    // runDevApp's extraContext factory does `{ ...boot, ...base }` — boot's
-    // auto-wired templateResolver must lose to a caller-supplied override, exactly
-    // the "app values win" parity claim this PR made against runProdApp. Every
-    // OTHER test in this file only checks that runDevApp boots without
-    // throwing; none dispatch a request that actually reads the merged value.
-    const sentinel: TemplateResolverApi = {
-      findExact: async () => ({
-        id: "sentinel",
-        version: 1,
-        tenantId: TestUsers.systemAdmin.tenantId,
-        slug: "sentinel",
-        kind: TEXT_BLOCK_KIND,
-        locale: "en",
-        title: "from caller extraContext",
-        folder: null,
-        content: "",
-        contentFormat: "markdown",
-        variableSchema: {},
-        meta: null,
-        linkedResources: {},
-        scope: "system",
-        parentTemplateId: null,
-        status: "active",
-        modifiedAt: null,
-      }),
-      resolveTemplate: async () => {
-        throw new Error("not used in this test");
-      },
-      resolveLayout: async () => {
-        throw new Error("not used in this test");
-      },
-    };
-    const readBlockQuery = defineQueryHandler({
-      name: "read-block",
-      schema: z.object({}),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      handler: async (_query, ctx) => {
-        const api = requireTemplateResolver(ctx, "textcheck:query:read-block");
-        return api.findExact({
-          tenantId: TestUsers.systemAdmin.tenantId,
-          slug: "x",
-          kind: TEXT_BLOCK_KIND,
-          locale: "en",
-        });
-      },
-    });
-    const textcheckFeature = defineFeature("textcheck", (r) => {
-      r.queryHandler(readBlockQuery);
-    });
-
-    handle = await runDevApp({
-      features: [validFeature(), textcheckFeature],
-      port: 0,
-      extraContext: { templateResolver: sentinel },
-    });
-
-    const res = await handle.stack.http.queryOk<{ title: string } | null>(
-      "textcheck:query:read-block",
-      {},
-      TestUsers.systemAdmin,
-    );
-
-    expect(res?.title).toBe("from caller extraContext");
-  });
-});
-
-// runDevApp had no equivalent of runProdApp's session boot gate:
-// a forgotten sessions mount left session-list silently empty instead of
-// saying anything. Unlike prod, dev warns rather than aborts —
-// mirrors assertPiiBootInvariants' dev/prod split.
-describe("runDevApp — session boot gate", () => {
-  const ADMIN = {
-    email: "session-gate-dev@example.eu",
-    password: "test-pw-strong-1234",
-    displayName: "Admin",
-    memberships: [
-      {
-        tenantId: "00000000-0000-4000-8000-000000000002" as TenantId,
-        tenantKey: "session-gate-dev",
-        tenantName: "Session Gate Dev",
-        roles: ["Admin"],
-      },
-    ],
-  };
-
-  test("auth mounted, sessions feature missing → warns but still boots (dev doesn't abort)", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      handle = await runDevApp({
-        features: [validFeature(), ...composeRendererStack()],
-        port: 0,
-        auth: { admin: ADMIN },
-      });
-      expect(handle).toBeDefined();
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("sessionStore"));
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("[runDevApp]"));
-    } finally {
-      warnSpy.mockRestore();
-    }
+    expect(warnings).toContain("sessionStore");
+    expect(warnings).toContain("[runDevApp]");
   });
 
-  test("auth mounted, sessions feature mounted → login actually creates a session (sid on the JWT)", async () => {
-    // The bug this issue reports: a mounted sessions feature whose sessionCreator
-    // never reached the auth config, so login never got a `sid` and
-    // store_user_sessions never got a row — session-list stayed empty with no
-    // error anywhere. A boot that doesn't throw proves nothing about that; only
-    // a real login + decoded JWT does.
-    handle = await runDevApp({
+  test("with the sessions feature a login creates a session", async () => {
+    const server = await runDev({
       features: [
         createAuthFoundationFeature(),
         createPersonalAccessTokensFeature({ scopes: {} }),
         createSessionsFeature(),
         ...composeRendererStack(),
       ],
-      port: 0,
-      auth: { admin: ADMIN },
+      auth: { admin },
     });
+    expect((await loginOf(server)).jti).toBeTypeOf("string");
+  });
 
-    const login = await handle.stack.http.raw("POST", "/api/auth/login", {
-      email: ADMIN.email,
-      password: ADMIN.password,
+  test("a seed acts as the seeded admin, who sees its rows after login", async () => {
+    const seededAs: SessionUser[] = [];
+    const server = await runDev({
+      features: [createDemoTasksFeature(), ...composeRendererStack()],
+      auth: { admin },
+      seeds: [
+        async ({ http }, context) => {
+          if (context.admin === undefined) throw new Error("expected a seeded admin");
+          seededAs.push(context.admin);
+          const task = { title: "Welcome", status: "todo", priority: 1, isUrgent: false };
+          await http.writeOk("tasks:write:task:create", task, context.admin);
+        },
+      ],
     });
-    expect(login.status).toBe(200);
-    const body = (await login.json()) as { token?: string };
-    expect(body.token).toBeTypeOf("string");
-    expect(typeof jose.decodeJwt(body.token!).jti).toBe("string");
+    const { sub: id } = await loginOf(server);
+    expect(seededAs).toMatchObject([{ id, tenantId: testTenantId(42) }]);
+
+    const listed = await server.stack.http.queryOk<{ rows: { title: string }[] }>(
+      "tasks:query:task:list",
+      {},
+      createTestUser({ ...seededAs[0] }),
+    );
+    expect(listed.rows.map(({ title }) => title)).toEqual(["Welcome"]);
+  });
+
+  test.each([
+    ["the default of the key", {}, 10],
+    ["the environment variable", { env: { DEVCFG_PAGE_SIZE: "25" } }, 25],
+    [
+      "appOverrides before the environment variable",
+      { env: { DEVCFG_PAGE_SIZE: "25" }, appOverrides: { [PAGE_SIZE]: 50 } },
+      50,
+    ],
+    // A resolver of the app hands its override through as it is.
+    [
+      "the app's own configResolver before the environment variable",
+      {
+        env: { DEVCFG_PAGE_SIZE: "25" },
+        extraContext: {
+          configResolver: createConfigResolver({ appOverrides: new Map([[PAGE_SIZE, "99"]]) }),
+        },
+      },
+      "99",
+    ],
+  ])("ctx.config reads %s", async (_name, options, pageSize) => {
+    const { stack } = await runDev({
+      features: [createConfigFeature(), pageSizeFeature, ...authFeatures],
+      auth: { admin },
+      ...options,
+    });
+    expect(await stack.http.queryOk("devcfg:query:read-page-size", {}, userOfNewTenant())).toEqual({
+      pageSize,
+    });
   });
 });
 
-describe("runDevApp — default PII KMS on an ephemeral DB", () => {
-  const savedDevDbName = process.env["KUMIKO_DEV_DB_NAME"];
-
-  beforeEach(() => {
-    delete process.env["KUMIKO_DEV_DB_NAME"];
-    resetPiiSubjectKmsForTests();
-    resetBlindIndexKeyForTests();
-  });
-
-  afterEach(() => {
-    if (savedDevDbName === undefined) delete process.env["KUMIKO_DEV_DB_NAME"];
-    else process.env["KUMIKO_DEV_DB_NAME"] = savedDevDbName;
-    resetPiiSubjectKmsForTests();
-    resetBlindIndexKeyForTests();
-  });
-
-  test("configures an in-memory KMS and blind-index key while running and unsets them on stop", async () => {
-    handle = await runDevApp({
-      features: [validFeature(), ...composeRendererStack()],
-      port: 0,
-      auth: { admin: ADMIN },
+describe("runDevApp without auth", () => {
+  test("mail and fileStorage mount their providers", async () => {
+    const { stack } = await runDev({
+      features: [
+        createConfigFeature(),
+        createTenantFeature(),
+        createDeliveryFeature(),
+        createFileFoundationFeature(),
+      ],
+      mail: { transport: "inmemory" },
+      fileStorage: { provider: "inmemory" },
     });
-    expect(configuredPiiSubjectKms()).toBeDefined();
-    expect(configuredBlindIndexKey()).toBeDefined();
-
-    await handle.stop();
-    handle = undefined;
-    expect(configuredPiiSubjectKms()).toBeUndefined();
-    expect(configuredBlindIndexKey()).toBeUndefined();
+    const mounted = [...stack.registry.features.keys()];
+    expect(mounted).toContain("channel-email");
+    expect(mounted).toContain("file-provider-inmemory");
   });
 
-  test("kms: false configures nothing", async () => {
-    handle = await runDevApp({
-      features: [validFeature(), ...composeRendererStack()],
-      port: 0,
-      auth: { admin: ADMIN },
-      kms: false,
+  test("seeds.run gets the booted stack and no admin", async () => {
+    const seeded: unknown[] = [];
+    const { stack } = await runDev({
+      seeds: { run: [async (...parts) => void seeded.push(...parts)] },
     });
-    expect(configuredPiiSubjectKms()).toBeUndefined();
-    expect(configuredBlindIndexKey()).toBeUndefined();
+    expect(seeded).toHaveLength(2);
+    expect(seeded[0]).toBe(stack);
+    expect(seeded[1]).toHaveProperty("admin", undefined);
   });
 
-  test("stop leaves a KMS that was configured after boot untouched", async () => {
-    handle = await runDevApp({
-      features: [validFeature(), ...composeRendererStack()],
-      port: 0,
-      auth: { admin: ADMIN },
+  test("demoMode refuses writes and serves its notice", async () => {
+    const server = await runDev({
+      demoMode: { readOnly: true, notice: { text: { en: "Read-only demo" } } },
     });
-    configurePiiSubjectKms(new InMemoryKmsAdapter());
-    const replacement = configuredPiiSubjectKms();
-
-    await handle.stop();
-    handle = undefined;
-    expect(configuredPiiSubjectKms()).toBe(replacement);
+    const write = await get(server, "/api/write", { method: "POST", body: "{}" });
+    expect(await outcomeOf(write)).toBe("403 demo_read_only");
+    expect((await get(server, "/demo-mode")).status).toBe(200);
   });
-});
 
-describe("runDevApp — unsubscribe option mounts the framework unsubscribe routes", () => {
-  const UNSUBSCRIBE_SECRET = "dev-unsubscribe-secret-at-least-32-chars";
+  test("a templateResolver of the app wins over the built-in one", async () => {
+    const onlyItsIdentityMatters = async () => {
+      throw new Error("not called");
+    };
+    const ofTheApp: TemplateResolverApi = {
+      findExact: onlyItsIdentityMatters,
+      resolveTemplate: onlyItsIdentityMatters,
+      resolveLayout: onlyItsIdentityMatters,
+    };
+    const textCheckFeature = defineFeature("textcheck", (r) => {
+      r.queryHandler({
+        name: "whose",
+        ...openQuery,
+        handler: async (_query, ctx) => ({
+          ofTheApp: requireTemplateResolver(ctx, "textcheck:query:whose") === ofTheApp,
+        }),
+      });
+    });
+    const { stack } = await runDev({
+      features: [textCheckFeature],
+      extraContext: { templateResolver: ofTheApp },
+    });
+    expect(await stack.http.queryOk("textcheck:query:whose", {}, TestUsers.user)).toEqual({
+      ofTheApp: true,
+    });
+  });
 
-  async function confirmPageFor(h: KumikoServerHandle): Promise<Response> {
+  test("featureToggles: a feature switched off is off for every tenant", async () => {
+    const { stack } = await runDev({
+      features: [createConfigFeature(), gadgetFeature],
+      featureToggles: true,
+    });
+    const members = [userOfNewTenant(["Member"]), userOfNewTenant(["Member"])];
+    const pings = () =>
+      Promise.all(
+        members.map(async (member) =>
+          outcomeOf(await stack.http.query("gadget:query:ping", {}, member)),
+        ),
+      );
+    expect(await pings()).toEqual(["200", "200"]);
+
+    const systemAdmin = createTestUser({ tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] });
+    const off = { featureName: "gadget", enabled: false };
+    await stack.http.writeOk("feature-toggles:write:set", off, systemAdmin);
+    expect(await pings()).toEqual(["403 feature_disabled", "403 feature_disabled"]);
+  });
+
+  test.each([
+    ["the environment variable", {}, "203.0.113.10"],
+    ["the option before the variable", { trustedProxyHops: 0 }, "unknown"],
+  ])("trusted proxy hops come from %s", async (_name, options, clientIp) => {
+    const server = await runDev({
+      env: { KUMIKO_TRUSTED_PROXY_HOPS: "1" },
+      extraRoutes: [
+        {
+          method: "GET",
+          path: "/client-ip-probe",
+          entry: "anonymous",
+          handler: async (c, deps) => c.json({ clientIp: deps.clientIp }),
+        },
+      ],
+      ...options,
+    });
+    const headers = { "x-forwarded-for": "203.0.113.10" };
+    const response = await get(server, "/client-ip-probe", { headers });
+    expect(await response.json()).toEqual({ clientIp });
+  });
+
+  test("a signed unsubscribe link opens its page only with the unsubscribe option", async () => {
+    const secret = "dev-unsubscribe-secret-at-least-32-chars";
     const token = await signUnsubscribeToken(
       {
         userId: "u-1",
-        tenantId: TestUsers.systemAdmin.tenantId,
+        tenantId: testTenantId(1),
         notificationType: "shop:notify:news",
         channel: "email",
       },
-      UNSUBSCRIBE_SECRET,
+      secret,
     );
-    return h.fetch(
-      new Request(`http://test${DELIVERY_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(token)}`),
-    );
-  }
+    const link = `${DELIVERY_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(token)}`;
+    const env = { APP_BASE_URL: "http://localhost:3000" };
 
-  test("with the option, a signed link opens the confirmation page", async () => {
-    handle = await runDevApp({
-      features: [validFeature()],
-      port: 0,
-      unsubscribe: { secret: UNSUBSCRIBE_SECRET },
-      envSource: { ...process.env, APP_BASE_URL: "http://localhost:3000" },
-    });
-    const res = await confirmPageFor(handle);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain(
+    const offered = await get(await runDev({ unsubscribe: { secret }, env }), link);
+    expect(offered.status).toBe(200);
+    expect(await offered.text()).toContain(
       `<form method="post" action="${DELIVERY_UNSUBSCRIBE_PATH}">`,
     );
+
+    const missing = await get(await runDev(), link);
+    expect(missing.status).not.toBe(200);
+    expect(await missing.text()).not.toContain(`action="${DELIVERY_UNSUBSCRIBE_PATH}"`);
+  });
+});
+
+describe("runDevApp encrypts personal data", () => {
+  // A named dev database outlives the keys, so it would switch the encryption off.
+  withEnvForEachTest({ KUMIKO_DEV_DB_NAME: undefined });
+
+  test("with keys in memory that exist only while it runs", async () => {
+    const server = await runDev();
+    expect(configuredPiiSubjectKms()).toMatchObject({ capabilities: { mode: "local-key" } });
+    expect(configuredBlindIndexKey()).not.toBeUndefined();
+
+    await stopNow(server);
+    expect(configuredPiiSubjectKms()).toBeUndefined();
+    expect(configuredBlindIndexKey()).toBeUndefined();
   });
 
-  test("without the option, the path is not served", async () => {
-    handle = await runDevApp({ features: [validFeature()], port: 0 });
-    const res = await confirmPageFor(handle);
-    expect(res.status).not.toBe(200);
-    expect(await res.text()).not.toContain(`action="${DELIVERY_UNSUBSCRIBE_PATH}"`);
+  test.each([
+    ["kms: false", { kms: false }],
+    ["a plaintext reason", { kmsMode: { plaintextReason: "test: boot options, not crypto" } }],
+  ] as const)("but not with %s", async (_name, options) => {
+    await runDev(options);
+    expect(configuredPiiSubjectKms()).toBeUndefined();
+    expect(configuredBlindIndexKey()).toBeUndefined();
+  });
+
+  test("and leaves keys alone that were set after the boot", async () => {
+    const server = await runDev();
+    const ofTheBoot = configuredPiiSubjectKms();
+    configurePiiSubjectKms(new InMemoryKmsAdapter());
+    const replacement = configuredPiiSubjectKms();
+    expect(replacement).not.toBe(ofTheBoot);
+    await stopNow(server);
+    expect(configuredPiiSubjectKms()).toBe(replacement);
   });
 });

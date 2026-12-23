@@ -1,156 +1,119 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+// writeServerLockfile runs the real `bun install --lockfile-only` for the server bundle.
+
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { writeServerLockfile } from "../write-server-lockfile.ts";
+import { devServers } from "./dev-server-stage.ts";
 
-const REPO_LOCKFILE = resolve(import.meta.dir, "../../../../bun.lock");
+const REPO_LOCKFILE = readFileSync(resolve(import.meta.dir, "../../../../bun.lock"), "utf8");
 const LOCKED_PACKAGE = "escape-string-regexp";
 
-function lockedVersionOf(lockfilePath: string): string | undefined {
+const jsonObject = z.record(z.string(), z.unknown());
+const parseJsonc = (text: string) => jsonObject.parse(Bun.JSONC.parse(text));
+
+function lockedVersionIn(lockfile: string): string | undefined {
   const entry = new RegExp(`"${LOCKED_PACKAGE}": \\["${LOCKED_PACKAGE}@([^"]+)"`);
-  return entry.exec(readFileSync(lockfilePath, "utf8"))?.[1];
-}
-
-function readJsonc(path: string): Record<string, unknown> {
-  return z.record(z.string(), z.unknown()).parse(Bun.JSONC.parse(readFileSync(path, "utf8")));
-}
-
-function frozenLockfileCheck(outDir: string): number {
-  return Bun.spawnSync(
-    [process.execPath, "install", "--production", "--frozen-lockfile", "--lockfile-only"],
-    { cwd: outDir, env: process.env, stdout: "pipe", stderr: "pipe" },
-  ).exitCode;
-}
-
-function restoreEnv(name: string, value: string | undefined): void {
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
+  return entry.exec(lockfile)?.[1];
 }
 
 describe("writeServerLockfile", () => {
-  let appDir = "";
-  let outDir = "";
+  const { folder } = devServers();
+  const repoVersion = lockedVersionIn(REPO_LOCKFILE);
+  const repoOverrides = parseJsonc(REPO_LOCKFILE)["overrides"];
+  let appDir: string;
+  let outDir: string;
 
   beforeEach(() => {
-    appDir = mkdtempSync(join(tmpdir(), "kumiko-server-lock-"));
+    appDir = folder();
     outDir = join(appDir, "dist-server");
-    mkdirSync(outDir, { recursive: true });
+    mkdirSync(outDir);
     // An open range: a fresh resolve picks the newest release, the seed pins the locked one.
+    needPackage(LOCKED_PACKAGE, ">=2.0.0");
+  });
+
+  const needPackage = (name: string, range: string) =>
     writeFileSync(
       join(outDir, "package.json"),
       JSON.stringify({
         name: "server-lock-fixture-runtime",
         private: true,
-        dependencies: { [LOCKED_PACKAGE]: ">=2.0.0" },
+        dependencies: { [name]: range },
       }),
     );
-  });
+  const seedWith = (lockfile: string) => writeFileSync(join(appDir, "bun.lock"), lockfile);
+  const written = (file: string) => readFileSync(join(outDir, file), "utf8");
 
-  afterEach(() => {
-    rmSync(appDir, { recursive: true, force: true });
-  });
+  function expectFrozenInstallAccepts(): void {
+    const { exitCode, stderr } = Bun.spawnSync(
+      [process.execPath, "install", "--production", "--frozen-lockfile", "--lockfile-only"],
+      { cwd: outDir, env: process.env, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(exitCode, stderr.toString()).toBe(0);
+  }
 
   test("seeds from the nearest app bun.lock and keeps its locked versions", async () => {
-    const seedVersion = lockedVersionOf(REPO_LOCKFILE);
-    expect(seedVersion).toBeDefined();
-    copyFileSync(REPO_LOCKFILE, join(appDir, "bun.lock"));
-    const appCwd = join(appDir, "apps", "demo");
-    mkdirSync(appCwd, { recursive: true });
+    expect(repoVersion).toBeDefined();
+    seedWith(REPO_LOCKFILE);
+    const cwd = join(appDir, "apps", "demo");
+    mkdirSync(cwd, { recursive: true });
 
-    const result = await writeServerLockfile({ cwd: appCwd, outDir });
-
-    expect(result).toEqual({
+    expect(await writeServerLockfile({ cwd, outDir })).toEqual({
       mode: "seeded",
       seedLockfile: join(appDir, "bun.lock"),
       lockfile: join(outDir, "bun.lock"),
     });
-    expect(lockedVersionOf(join(outDir, "bun.lock"))).toBe(seedVersion);
-    expect(frozenLockfileCheck(outDir)).toBe(0);
+    expect(lockedVersionIn(written("bun.lock"))).toBe(repoVersion);
+    expectFrozenInstallAccepts();
   });
 
-  test("resolves the server lock without network when the seed lock carries every runtime dependency", async () => {
-    const seedVersion = lockedVersionOf(REPO_LOCKFILE);
-    expect(seedVersion).toBeDefined();
-    copyFileSync(REPO_LOCKFILE, join(appDir, "bun.lock"));
-    const emptyCache = mkdtempSync(join(tmpdir(), "kumiko-empty-bun-cache-"));
-    const saved = {
-      cache: process.env["BUN_INSTALL_CACHE_DIR"],
-      https: process.env["HTTPS_PROXY"],
-      http: process.env["HTTP_PROXY"],
-      noProxy: process.env["NO_PROXY"],
-      noProxyLower: process.env["no_proxy"],
+  test("needs no network when the seed lock carries every runtime dependency", async () => {
+    expect(repoVersion).toBeDefined();
+    expect(repoOverrides).toBeDefined();
+    seedWith(REPO_LOCKFILE);
+    const deadProxy = "http://127.0.0.1:9";
+    const offline = {
+      BUN_INSTALL_CACHE_DIR: folder(),
+      HTTPS_PROXY: deadProxy,
+      HTTP_PROXY: deadProxy,
+      NO_PROXY: "",
+      no_proxy: "",
     };
-    process.env["BUN_INSTALL_CACHE_DIR"] = emptyCache;
-    process.env["HTTPS_PROXY"] = "http://127.0.0.1:9";
-    process.env["HTTP_PROXY"] = "http://127.0.0.1:9";
-    process.env["NO_PROXY"] = "";
-    process.env["no_proxy"] = "";
-    try {
-      const result = await writeServerLockfile({ cwd: appDir, outDir });
-
-      expect(result.mode).toBe("seeded");
-      expect(lockedVersionOf(join(outDir, "bun.lock"))).toBe(seedVersion);
-      expect(frozenLockfileCheck(outDir)).toBe(0);
-      const seedOverrides = readJsonc(REPO_LOCKFILE)["overrides"];
-      expect(seedOverrides).toBeDefined();
-      expect(readJsonc(join(outDir, "package.json"))["overrides"]).toEqual(seedOverrides);
-      expect(readJsonc(join(outDir, "bun.lock"))["overrides"]).toEqual(seedOverrides);
-    } finally {
-      restoreEnv("BUN_INSTALL_CACHE_DIR", saved.cache);
-      restoreEnv("HTTPS_PROXY", saved.https);
-      restoreEnv("HTTP_PROXY", saved.http);
-      restoreEnv("NO_PROXY", saved.noProxy);
-      restoreEnv("no_proxy", saved.noProxyLower);
-      rmSync(emptyCache, { recursive: true, force: true });
-    }
+    await withEnv(offline, async () => {
+      expect(await writeServerLockfile({ cwd: appDir, outDir })).toMatchObject({ mode: "seeded" });
+      expectFrozenInstallAccepts();
+    });
+    expect(lockedVersionIn(written("bun.lock"))).toBe(repoVersion);
+    expect(parseJsonc(written("package.json"))["overrides"]).toEqual(repoOverrides);
+    expect(parseJsonc(written("bun.lock"))["overrides"]).toEqual(repoOverrides);
   });
 
   test("carries a scoped override from the seed lock into the server package", async () => {
-    const seed = readJsonc(REPO_LOCKFILE);
-    const scopedOverride = { [LOCKED_PACKAGE]: { "left-pad": "1.3.0" } };
     const overrides = {
-      ...z.record(z.string(), z.unknown()).parse(seed["overrides"] ?? {}),
-      ...scopedOverride,
+      ...jsonObject.parse(repoOverrides ?? {}),
+      [LOCKED_PACKAGE]: { "left-pad": "1.3.0" },
     };
-    writeFileSync(join(appDir, "bun.lock"), JSON.stringify({ ...seed, overrides }));
+    seedWith(JSON.stringify({ ...parseJsonc(REPO_LOCKFILE), overrides }));
 
-    const result = await writeServerLockfile({ cwd: appDir, outDir });
-
-    expect(result.mode).toBe("seeded");
-    expect(readJsonc(join(outDir, "package.json"))["overrides"]).toEqual(overrides);
-    expect(frozenLockfileCheck(outDir)).toBe(0);
+    expect(await writeServerLockfile({ cwd: appDir, outDir })).toMatchObject({ mode: "seeded" });
+    expect(parseJsonc(written("package.json"))["overrides"]).toEqual(overrides);
+    expectFrozenInstallAccepts();
   });
 
   test("resolves fresh when no bun.lock exists above the app", async () => {
-    const result = await writeServerLockfile({ cwd: appDir, outDir });
-
-    expect(result).toEqual({ mode: "resolved", lockfile: join(outDir, "bun.lock") });
-    expect(existsSync(join(outDir, "bun.lock"))).toBe(true);
+    expect(await writeServerLockfile({ cwd: appDir, outDir })).toEqual({
+      mode: "resolved",
+      lockfile: join(outDir, "bun.lock"),
+    });
     // Proves the open range really moves without a seed, so the seeded case above pins something.
-    expect(lockedVersionOf(join(outDir, "bun.lock"))).not.toBe(lockedVersionOf(REPO_LOCKFILE));
-    expect(frozenLockfileCheck(outDir)).toBe(0);
+    expect(lockedVersionIn(written("bun.lock"))).not.toBe(repoVersion);
+    expectFrozenInstallAccepts();
   });
 
-  test("fails with the install error when the bundle package.json cannot be resolved", async () => {
-    writeFileSync(
-      join(outDir, "package.json"),
-      JSON.stringify({
-        name: "server-lock-fixture-runtime",
-        private: true,
-        dependencies: { "kumiko-nonexistent-package-for-lockfile-test": "^1.0.0" },
-      }),
-    );
-
+  test("fails with the install error when a dependency does not exist", async () => {
+    needPackage("kumiko-nonexistent-package-for-lockfile-test", "^1.0.0");
     await expect(writeServerLockfile({ cwd: appDir, outDir })).rejects.toThrow(
       /bun install --lockfile-only failed/,
     );

@@ -308,10 +308,8 @@ function buildDevExtraContext(
   };
 }
 
-// Exported for the wiring-contract test (config-resolver-default.integration):
-// pins that the dev configResolver-default carries the ENV→app-override bridge
-// and that a caller-supplied configResolver still overrides it. Not re-exported
-// from the package barrel (index.ts lists only runDevApp).
+// Shared with setup-test-stack-from-features: the default configResolver carries the ENV bridge to
+// app overrides, and a caller-supplied configResolver replaces it. Not part of the package barrel.
 export function mergeConfigResolverDefault(
   ctx: CreateKumikoServerOptions["extraContext"],
   registry: Registry,

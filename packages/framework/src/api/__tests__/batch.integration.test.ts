@@ -89,14 +89,15 @@ const feature = defineFeature("batch", (r) => {
     if (name === BREAKS_AFTER_COMMIT) throw new Error("afterCommit_boom");
   });
   afterCommit(async (name) => void hookRuns.behindBreakingHook.push(name));
-  for (const hook of ["A", "B"]) {
+  const slowAfterCommit = (hook: string) =>
     afterCommit(async (name) => {
       if (name !== OVERLAPS_AFTER_COMMIT) return;
       overlap.push(`${hook} starts`);
       await Bun.sleep(80);
       overlap.push(`${hook} ends`);
     });
-  }
+  slowAfterCommit("A");
+  slowAfterCommit("B");
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));

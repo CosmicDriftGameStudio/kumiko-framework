@@ -4,7 +4,7 @@
 // explicitly covered as a silent skip.
 //
 // This is a separate file because the other tests in
-// create-kumiko-server.integration.ts boot a test stack (DB + Redis),
+// create-kumiko-server-assets.integration.test.ts boot a test stack (DB + Redis),
 // which is unnecessary for resolver logic.
 
 import { describe, expect, test } from "bun:test";
