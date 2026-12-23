@@ -1,234 +1,177 @@
-// A file attached to a record of tenant A is readable from tenant B only when its entity declares
-// crossTenantFileRead and the declared query admits that user. Real stack, real HTTP calls.
+// The two ways to a file of another tenant: its entity declares crossTenantFileRead and the
+// declared query admits the user, or a SystemAdmin reads a file of the system tenant.
+
 import { beforeAll, describe, expect, test } from "bun:test";
-import {
-  buildMultipartBody,
-  patchFileInstanceofForBunTest,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import * as z from "zod";
 import {
   createEntity,
   createFileField,
   createImageField,
-  createTextField,
-  defineEntityCreateHandler,
-  defineEntityDetailHandler,
-  defineEntityUpdateHandler,
   defineFeature,
   EXT_DERIVATIVE_RENDERER,
   type SessionUser,
 } from "../../engine/index.ts";
-import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
-import { createFilesFeature, createInMemoryFileProvider } from "../index.ts";
+import { SYSTEM_TENANT_ID } from "../../engine/types/index.ts";
+import { createTestUser } from "../../seeding/seed-users.ts";
+import { filesStage, PDF_TEXT, pdfFile, pngBytes, pngFile, requiredText } from "./files-stage.ts";
 
-const requestEntity = createEntity({
-  name: "request",
-  table: "xt_file_read_requests",
-  fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    photo: createImageField({ variants: { thumb: { maxEdge: 50 } } }),
-  },
-  crossTenantFileRead: {
-    query: "xtfiles:query:request:buyer-view",
-    reason: "traders see the photos of requests shared with them",
-  },
-});
-
-const plainEntity = createEntity({
-  name: "plain",
-  table: "xt_file_read_plains",
-  fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    photo: createFileField(),
-  },
-});
-
-const looseEntity = createEntity({
-  name: "loose",
-  table: "xt_file_read_looses",
-  fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    photo: createFileField(),
-  },
-  crossTenantFileRead: {
-    query: "xtfiles:query:loose:buyer-view",
-    reason: "declared query ignores the id and answers an empty object",
-  },
-});
-
-const ADMIN_ONLY = { access: { roles: ["Admin"] } } as const;
-
-// Only the shared record is visible to a grantee; any other id answers null.
-let sharedRequestId = "";
-
+// The one record the buyer view admits a grantee to; for any other id it answers null.
+let sharedRecordId = "";
 const VARIANT_BYTES = new Uint8Array([7, 7, 7]);
 const stubRenderer: DerivativeRendererPlugin = { render: async () => VARIANT_BYTES };
-const provider = createInMemoryFileProvider();
 
 const xtFeature = defineFeature("xtfiles", (r) => {
-  r.entity(requestEntity);
-  r.entity(plainEntity);
-  r.entity(looseEntity);
-  r.writeHandler(defineEntityCreateHandler("loose", looseEntity, ADMIN_ONLY));
-  r.writeHandler(defineEntityUpdateHandler("loose", looseEntity, ADMIN_ONLY));
-  r.queryHandler(defineEntityDetailHandler("loose", looseEntity, ADMIN_ONLY));
-  r.writeHandler(defineEntityCreateHandler("request", requestEntity, ADMIN_ONLY));
-  r.queryHandler(defineEntityDetailHandler("request", requestEntity, ADMIN_ONLY));
-  r.writeHandler(defineEntityUpdateHandler("request", requestEntity, ADMIN_ONLY));
-  r.writeHandler(defineEntityUpdateHandler("plain", plainEntity, ADMIN_ONLY));
-  r.writeHandler(defineEntityCreateHandler("plain", plainEntity, ADMIN_ONLY));
-  r.queryHandler(defineEntityDetailHandler("plain", plainEntity, ADMIN_ONLY));
+  const adminOnly = {
+    write: { access: { roles: ["Admin"] } },
+    read: { access: { roles: ["Admin"] } },
+  };
+  const request = createEntity({
+    name: "request",
+    table: "xt_file_read_requests",
+    fields: {
+      title: requiredText,
+      photo: createImageField({ variants: { thumb: { maxEdge: 50 } } }),
+    },
+    crossTenantFileRead: {
+      query: "xtfiles:query:request:buyer-view",
+      reason: "traders see the photos of requests shared with them",
+    },
+  });
+  const plain = createEntity({
+    name: "plain",
+    table: "xt_file_read_plains",
+    fields: { title: requiredText, photo: createFileField() },
+  });
+  const loose = createEntity({
+    name: "loose",
+    table: "xt_file_read_looses",
+    fields: { title: requiredText, photo: createFileField() },
+    crossTenantFileRead: {
+      query: "xtfiles:query:loose:buyer-view",
+      reason: "declared query ignores the id and answers an empty object",
+    },
+  });
+  for (const entity of [request, plain, loose]) r.crud(entity, adminOnly);
+  const buyerView = { schema: z.object({ id: z.string() }), access: { roles: ["User"] } };
+  r.queryHandler({
+    ...buyerView,
+    name: "request:buyer-view",
+    handler: async ({ payload }) => (payload.id === sharedRecordId ? { id: sharedRecordId } : null),
+  });
+  r.queryHandler({ ...buyerView, name: "loose:buyer-view", handler: async () => ({}) });
+  r.queryHandler({
+    ...buyerView,
+    name: "plain:buyer-view",
+    handler: async ({ payload }) => ({ id: payload.id }),
+  });
   r.extendsRegistrar(EXT_DERIVATIVE_RENDERER, {});
   r.applyExtension({ name: EXT_DERIVATIVE_RENDERER, entity: "image/png", ...stubRenderer });
-  r.queryHandler({
-    name: "request:buyer-view",
-    schema: z.object({ id: z.string() }),
-    access: { roles: ["User"] },
-    handler: async (event) =>
-      event.payload.id === sharedRequestId ? { id: sharedRequestId } : null,
-  });
-  r.queryHandler({
-    name: "loose:buyer-view",
-    schema: z.object({ id: z.string() }),
-    access: { roles: ["User"] },
-    handler: async () => ({}),
-  });
-  r.queryHandler({
-    name: "plain:buyer-view",
-    schema: z.object({ id: z.string() }),
-    access: { roles: ["User"] },
-    handler: async (event) => ({ id: event.payload.id }),
-  });
 });
 
-const PNG_BYTES = new Uint8Array([
-  0x89,
-  0x50,
-  0x4e,
-  0x47,
-  0x0d,
-  0x0a,
-  0x1a,
-  0x0a,
-  ...Array(12).fill(0),
-]);
-
-const ownerAdmin = createTestUser({ id: 1, tenantId: testTenantId(1), roles: ["Admin"] });
-const grantee = createTestUser({ id: 2, tenantId: testTenantId(2), roles: ["User"] });
-const foreignAdmin = createTestUser({ id: 3, tenantId: testTenantId(2), roles: ["Admin"] });
-
-let sharedFileId = "";
-let unsharedFileId = "";
-let plainFileId = "";
-let looseFileId = "";
-
-async function upload(
-  as: SessionUser,
-  fields: { entityType: string; entityId: string; fieldName: string },
-): Promise<string> {
-  const token = await stack.jwt.sign(as);
-  const formData = new FormData();
-  formData.append("file", new File([Buffer.from(PNG_BYTES)], "photo.png", { type: "image/png" }));
-  for (const [key, value] of Object.entries(fields)) formData.append(key, value);
-  const { body, contentType } = await buildMultipartBody(formData);
-  const res = await stack.app.request("/api/files", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-    body,
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-async function get(path: string, as: SessionUser, method = "GET"): Promise<Response> {
-  const token = await stack.jwt.sign(as);
-  return stack.app.request(`/api${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}` },
-  });
-}
-
-async function attachPhoto(entity: "request" | "plain" | "loose"): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    `xtfiles:write:${entity}:create`,
-    { title: "t" },
-    ownerAdmin,
-  );
-  if (entity === "request" && sharedRequestId === "") sharedRequestId = created.id;
-  return upload(ownerAdmin, { entityType: entity, entityId: created.id, fieldName: "photo" });
-}
-
-const stack = setupTestStackForSuite(() => {
-  patchFileInstanceofForBunTest();
-
-  return {
-    features: [createFilesFeature(), xtFeature],
-    files: { storageProvider: provider },
-  };
-});
-
-beforeAll(async () => {
-  sharedFileId = await attachPhoto("request");
-  unsharedFileId = await attachPhoto("request");
-  plainFileId = await attachPhoto("plain");
-  looseFileId = await attachPhoto("loose");
-});
+const files = filesStage({ features: [xtFeature] });
 
 describe("crossTenantFileRead", () => {
+  const owner = userOfNewTenant(["Admin"]);
+  const grantee = userOfNewTenant(["User"]);
+  const foreignAdmin = colleagueOf(grantee, ["Admin"]);
+  const photos = { shared: "", unshared: "", plain: "", loose: "" };
+
+  async function photoOf(entityType: string): Promise<{ recordId: string; fileId: string }> {
+    const recordId = await files.records("xtfiles", entityType).create(owner, { title: "t" });
+    const target = { entityType, entityId: recordId, fieldName: "photo" };
+    return { recordId, fileId: await files.upload(owner, pngFile(), target) };
+  }
+
+  beforeAll(async () => {
+    const shared = await photoOf("request");
+    sharedRecordId = shared.recordId;
+    photos.shared = shared.fileId;
+    photos.unshared = (await photoOf("request")).fileId;
+    photos.plain = (await photoOf("plain")).fileId;
+    photos.loose = (await photoOf("loose")).fileId;
+  });
+
   test("a user the declared query admits reads download, download-url and meta", async () => {
-    const download = await get(`/files/${sharedFileId}`, grantee);
+    const download = await files.request(grantee, photos.shared);
     expect(download.status).toBe(200);
-    expect(new Uint8Array(await download.arrayBuffer())).toEqual(PNG_BYTES);
-
-    const meta = await get(`/files/${sharedFileId}/meta`, grantee);
+    expect(await download.bytes()).toEqual(pngBytes());
+    const meta = await files.request(grantee, `${photos.shared}/meta`);
     expect(meta.status).toBe(200);
-    expect(((await meta.json()) as { fileName: string }).fileName).toBe("photo.png");
-
-    const batch = await get(`/files/meta?ids=${sharedFileId},${unsharedFileId}`, grantee);
-    expect(((await batch.json()) as { files: { id: string }[] }).files.map((f) => f.id)).toEqual([
-      sharedFileId,
-    ]);
-
-    expect((await get(`/files/${sharedFileId}/download-url`, grantee)).status).toBe(200);
-    expect((await get(`/files/${unsharedFileId}/download-url`, grantee)).status).toBe(404);
+    expect((await meta.json()).fileName).toBe("photo.png");
+    const batch = await files.request(grantee, `meta?ids=${Object.values(photos).join(",")}`);
+    expect((await batch.json()).files).toEqual([expect.objectContaining({ id: photos.shared })]);
+    expect(await files.statuses(`${photos.shared}/download-url`, grantee)).toEqual([200]);
   });
 
-  test("a record the query answers null for stays hidden", async () => {
-    expect((await get(`/files/${unsharedFileId}`, grantee)).status).toBe(404);
-    expect((await get(`/files/${unsharedFileId}/meta`, grantee)).status).toBe(404);
+  test.each([
+    ["the query answers null for the record", "unshared"],
+    ["the query ignores the id and answers an empty object", "loose"],
+    ["the entity declares no such query", "plain"],
+  ] as const)("stays hidden when %s", async (_name, photo) => {
+    const id = photos[photo];
+    for (const path of [id, `${id}/meta`, `${id}/download-url`]) {
+      expect(await files.statuses(path, grantee, owner)).toEqual([404, 200]);
+    }
   });
 
-  test("a query that ignores the id and answers an empty object grants nothing", async () => {
-    expect((await get(`/files/${looseFileId}`, grantee)).status).toBe(404);
-    expect((await get(`/files/${looseFileId}/meta`, grantee)).status).toBe(404);
-  });
-
-  test("a named variant of a foreign file follows the query and lives in the owner tenant", async () => {
-    const granted = await get(`/files/${sharedFileId}/variant/thumb`, grantee);
+  test("a named variant follows the query and is stored in the owner's tenant", async () => {
+    const granted = await files.request(grantee, `${photos.shared}/variant/thumb`);
     expect(granted.status).toBe(200);
-    expect(new Uint8Array(await granted.arrayBuffer())).toEqual(VARIANT_BYTES);
-    const ownerKeys = provider.keys().filter((key) => key.includes(testTenantId(1)));
-    expect(ownerKeys.some((key) => key.includes("thumb") || key.includes("variant"))).toBe(true);
-    expect(provider.keys().some((key) => key.includes(testTenantId(2)))).toBe(false);
+    expect(await granted.bytes()).toEqual(VARIANT_BYTES);
+    expect((await files.stored(owner)).keys).toContainEqual(expect.stringMatching(/thumb|variant/));
+    expect((await files.stored(grantee)).keys).toEqual([]);
 
-    expect((await get(`/files/${sharedFileId}/variant/thumb`, foreignAdmin)).status).toBe(404);
-    expect((await get(`/files/${unsharedFileId}/variant/thumb`, grantee)).status).toBe(404);
-  });
-
-  test("an entity without the declaration stays hidden", async () => {
-    expect((await get(`/files/${plainFileId}`, grantee)).status).toBe(404);
-    expect((await get(`/files/${plainFileId}/meta`, grantee)).status).toBe(404);
+    expect(await files.statuses(`${photos.shared}/variant/thumb`, foreignAdmin)).toEqual([404]);
+    expect(await files.statuses(`${photos.unshared}/variant/thumb`, grantee)).toEqual([404]);
   });
 
   test("an admin of the other tenant without the query grant is refused", async () => {
-    expect((await get(`/files/${sharedFileId}`, foreignAdmin)).status).toBe(404);
-    expect((await get(`/files/${sharedFileId}/meta`, foreignAdmin)).status).toBe(404);
+    expect(await files.statuses(photos.shared, foreignAdmin)).toEqual([404]);
+    expect(await files.statuses(`${photos.shared}/meta`, foreignAdmin)).toEqual([404]);
   });
 
   test("delete from the other tenant is refused and the file survives", async () => {
-    expect((await get(`/files/${sharedFileId}`, grantee, "DELETE")).status).toBe(404);
-    expect((await get(`/files/${sharedFileId}`, ownerAdmin)).status).toBe(200);
+    const response = await files.request(grantee, photos.shared, { method: "DELETE" });
+    expect(response.status).toBe(404);
+    expect(await files.statuses(photos.shared, owner)).toEqual([200]);
+  });
+});
+
+describe("files of the system tenant", () => {
+  const systemOwner = createTestUser({
+    id: 10,
+    tenantId: SYSTEM_TENANT_ID,
+    roles: ["SystemAdmin"],
+  });
+  const systemAdminElsewhere = userOfNewTenant(["SystemAdmin"]);
+  const report = () => pdfFile("report.pdf");
+
+  test("a SystemAdmin in a normal tenant reads one, but cannot delete it", async () => {
+    const id = await files.upload(systemOwner, report());
+
+    const meta = await files.request(systemAdminElsewhere, `${id}/meta`);
+    expect(meta.status).toBe(200);
+    expect((await meta.json()).fileName).toBe("report.pdf");
+    const download = await files.request(systemAdminElsewhere, id);
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe(PDF_TEXT);
+    const deleted = await files.request(systemAdminElsewhere, id, { method: "DELETE" });
+    expect(deleted.status).toBe(404);
+    expect(await files.statuses(id, systemAdminElsewhere)).toEqual([200]);
+  });
+
+  test.each<[string, SessionUser, SessionUser]>([
+    ["a TenantAdmin gets none", systemOwner, userOfNewTenant(["TenantAdmin"])],
+    [
+      "a SystemAdmin gets no file of another normal tenant",
+      userOfNewTenant(["Admin"]),
+      systemAdminElsewhere,
+    ],
+  ])("%s", async (_name, owner, reader) => {
+    const id = await files.upload(owner, report());
+    expect(await files.statuses(id, reader, owner)).toEqual([404, 200]);
+    expect(await files.statuses(`${id}/meta`, reader, owner)).toEqual([404, 200]);
   });
 });
