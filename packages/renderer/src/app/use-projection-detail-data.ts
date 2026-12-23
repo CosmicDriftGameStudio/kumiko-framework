@@ -19,11 +19,10 @@ export function useProjectionDetailData(input: DetailDataInput) {
   const { screen, nav, effectiveEntityId } = input;
   const idParam = screen.idParam ?? "id";
   const isTabsMode = screen.layout.mode === "tabs";
-  const live = screen.live !== false;
   const detailQuery = useQuery<Readonly<Record<string, unknown>>>(
     screen.query,
     effectiveEntityId !== undefined ? { [idParam]: effectiveEntityId } : {},
-    { live },
+    { live: true },
   );
   const record = detailQuery.data;
   // A section hidden by `visibleWhen` drops out of the tab strip and the body alike; until the

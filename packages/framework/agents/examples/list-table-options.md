@@ -15,7 +15,6 @@ the `table` block renders and behaves as before.
 
 - `table.rememberState`: search, sort, page size, facets and date range survive
   leaving and re-entering the list within the browser session.
-- `table.resetAll`: one button resets everything that differs from the defaults.
 - `table.columnPicker`: the view menu lets the user hide and reorder columns;
   `hidden: true` on a column starts it hidden. The hidden `plannedMonth` column is a
   text field with `format: "month"`: it stores `YYYY-MM` and the list shows it as
@@ -26,8 +25,6 @@ the `table` block renders and behaves as before.
   `pinned: "left"` on a column starts it pinned.
 - `table.resizing`: columns can be resized (table-layout fixed); `width` and
   `minWidth` on a column are start values in px.
-- `table.keyboardNavigation`: rows are one tab stop, arrow keys move between rows,
-  Space selects the focused row.
 - `table.export`: an Export button downloads the whole filtered list as an XLSX
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
@@ -550,12 +547,10 @@ describe("list-table-options recipe", () => {
     const screen = createRegistry([feature]).getScreen("task-board:screen:task-list");
     expect(screen?.type === "entityList" ? screen.table : undefined).toEqual({
       rememberState: true,
-      resetAll: true,
       columnPicker: true,
       density: { default: "comfortable", userChoice: true },
       pinning: true,
       resizing: true,
-      keyboardNavigation: true,
       export: { xlsx: true, maxRows: 5000 },
       grouping: { field: "status", collapsedWhen: "done", userChoice: true, fields: ["priority"] },
       totals: [{ field: "estimateHours", kind: "sum" }],
@@ -753,7 +748,7 @@ describe("list-table-options recipe", () => {
 
   test("a misspelled table key is rejected with the allowed keys", () => {
     expect(() => validateBoot([featureWithBlock({ rememberStatee: true })])).toThrow(
-      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, resetAll, columnPicker, density, pinning, resizing, keyboardNavigation, export/,
+      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, columnPicker, density, pinning, resizing, export/,
     );
   });
 
@@ -1284,12 +1279,10 @@ async function planStatusChanges(
 
 const DEFAULT_TASK_TABLE: ListTableOptions = {
   rememberState: true,
-  resetAll: true,
   columnPicker: true,
   density: { default: "comfortable", userChoice: true },
   pinning: true,
   resizing: true,
-  keyboardNavigation: true,
   export: { xlsx: true, maxRows: 5000 },
   grouping: { field: "status", collapsedWhen: "done", userChoice: true, fields: ["priority"] },
   totals: [{ field: "estimateHours", kind: "sum" }],

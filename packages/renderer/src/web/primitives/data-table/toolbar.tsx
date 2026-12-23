@@ -68,7 +68,6 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
     filterFacets: m.filterFacets?.filter((facet) => !isBehindFilter(m, facet)),
     filterValues: m.filterValues,
     onFilterChange: m.onFilterChange,
-    onFilterReset: m.onFilterReset,
     defaultFilterValues: m.defaultFilterValues,
     dateRangeFacets: m.dateRangeFacets,
     onDateRangeChange: m.onDateRangeChange,

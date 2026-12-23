@@ -178,7 +178,7 @@ function buildFormChromeProps<TValues extends FormValues, TCtx>(
     ...(props.hideSectionTitles === true && { chromeless: true }),
     ...(summary !== undefined && { summary }),
     ...(liveNotice !== undefined && { liveNotice }),
-    ...(props.formErrorOnTop === true && { topBanner: renderFormErrorBanner(model) }),
+    topBanner: renderFormErrorBanner(model),
   };
 }
 
@@ -223,7 +223,6 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               {props.belowSections?.(form.snapshot.values)}
               {!model.layout.isScreenForm && renderSidebarSlot(model)}
               {renderAfterFormSlot(model)}
-              {props.formErrorOnTop !== true && renderFormErrorBanner(model)}
               {renderRootIssueBanners(model)}
               {renderExtensionErrorBanner(model)}
               {renderActionErrorBanner(model)}

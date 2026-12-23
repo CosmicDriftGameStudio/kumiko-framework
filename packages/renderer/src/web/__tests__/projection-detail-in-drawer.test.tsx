@@ -480,23 +480,16 @@ describe("field actions in a fields section", () => {
   });
 });
 
-describe("actionForm cancelInDrawer", () => {
-  async function openNote(cancelInDrawer: boolean): Promise<HTMLElement> {
-    const note = { ...positionNote, ...(cancelInDrawer && { cancelInDrawer: true as const }) };
-    mount({ ...schema, screens: [offerList, offerDetail, note] });
+describe("actionForm Cancel in a drawer", () => {
+  async function openNote(): Promise<HTMLElement> {
+    mount({ ...schema, screens: [offerList, offerDetail, positionNote] });
     const detailDrawer = await openDetail();
     await openPositionsTab(detailDrawer);
     return openNoteFromRow(detailDrawer);
   }
 
-  test("without the flag a drawer form has no Cancel button", async () => {
-    const noteDrawer = await openNote(false);
-
-    expect(within(noteDrawer).queryByTestId("render-edit-cancel")).toBeNull();
-  });
-
   test("Cancel closes the pristine drawer, labelled Cancel", async () => {
-    const noteDrawer = await openNote(true);
+    const noteDrawer = await openNote();
     const cancel = within(noteDrawer).getByTestId("render-edit-cancel");
     expect(cancel.textContent).toMatch(/cancel|abbrech/i);
 
@@ -506,7 +499,7 @@ describe("actionForm cancelInDrawer", () => {
   });
 
   test("Cancel asks before discarding unsent input", async () => {
-    const noteDrawer = await openNote(true);
+    const noteDrawer = await openNote();
     await userEvent.setup().type(await inputOf(noteDrawer, "note"), "unsent");
 
     await click(noteDrawer, "render-edit-cancel");

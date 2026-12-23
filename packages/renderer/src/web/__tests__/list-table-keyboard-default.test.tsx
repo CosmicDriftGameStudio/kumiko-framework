@@ -39,14 +39,4 @@ describe("keyboard row navigation default in list screens", () => {
     expect(keyboardRows[0]?.getAttribute("tabindex")).toBe("0");
     expect(keyboardRows[1]?.getAttribute("tabindex")).toBe("-1");
   });
-
-  test("keyboardNavigation: false turns the row tab stop off", () => {
-    const { container } = render(
-      <NavProvider value={nav}>
-        <List table={{ keyboardNavigation: false }} storeKey="kb-off" />
-      </NavProvider>,
-    );
-    expect(container.querySelectorAll("[data-keyboard-row]").length).toBe(0);
-    expect(container.querySelectorAll("tr[tabindex]").length).toBe(0);
-  });
 });

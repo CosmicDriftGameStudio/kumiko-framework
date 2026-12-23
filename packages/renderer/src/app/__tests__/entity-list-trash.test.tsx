@@ -173,17 +173,21 @@ describe("entityList trash", () => {
     await waitFor(() => expect(groupPayloads().at(-1)?.["onlyDeleted"]).toBe(true));
   });
 
-  test("resetting the filters switches the trash view off", async () => {
+  test.each([
+    ["the filters", (table: DataTableProps | undefined) => table?.onFilterReset?.()],
+    ["everything", (table: DataTableProps | undefined) => table?.resetAll?.onReset()],
+  ])("resetting %s switches the trash view off", async (_what, reset) => {
     const captured = render_({});
     await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["archive"]));
     const trashFacet = captured.table?.filterFacets?.find((facet) => facet.chips !== undefined);
     act(() => captured.table?.onFilterChange?.(trashFacet?.field ?? "", ["trash"]));
     await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["restore"]));
 
-    expect(captured.table?.onFilterReset).toBeDefined();
-    act(() => captured.table?.onFilterReset?.());
+    expect(captured.table?.resetAll?.active).toBe(true);
+    act(() => reset(captured.table));
 
     await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["archive"]));
+    expect(captured.table?.resetAll?.active).toBe(false);
     expect(captured.table?.filterValues?.[trashFacet?.field ?? ""] ?? []).toEqual([]);
   });
 });

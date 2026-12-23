@@ -56,7 +56,7 @@ describe("RenderEdit footer actions", () => {
   });
 });
 
-describe("RenderEdit formErrorOnTop", () => {
+describe("RenderEdit form error banner", () => {
   const failingWrite: MockWriteHandler = async () => ({
     isSuccess: false,
     error: {
@@ -68,7 +68,7 @@ describe("RenderEdit formErrorOnTop", () => {
     },
   });
 
-  async function submitAndGetFormHtml(formErrorOnTop: boolean): Promise<string> {
+  async function submitAndGetFormHtml(): Promise<string> {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher({ write: failingWrite })}>
         <RenderEdit
@@ -77,7 +77,6 @@ describe("RenderEdit formErrorOnTop", () => {
           featureName="demo"
           initial={{ title: "t", note: "n" }}
           writeCommand="offer:create"
-          {...(formErrorOnTop && { formErrorOnTop: true })}
         />
       </DispatcherProvider>,
     );
@@ -88,14 +87,9 @@ describe("RenderEdit formErrorOnTop", () => {
     return screen.getByTestId("render-edit-form").innerHTML;
   }
 
-  test("the banner comes before the fields when set", async () => {
-    const html = await submitAndGetFormHtml(true);
+  test("the banner comes before the fields", async () => {
+    const html = await submitAndGetFormHtml();
     expect(html.indexOf("render-edit-form-error")).toBeLessThan(html.indexOf("field-title"));
-  });
-
-  test("the banner stays below the fields by default", async () => {
-    const html = await submitAndGetFormHtml(false);
-    expect(html.indexOf("render-edit-form-error")).toBeGreaterThan(html.indexOf("field-note"));
   });
 });
 

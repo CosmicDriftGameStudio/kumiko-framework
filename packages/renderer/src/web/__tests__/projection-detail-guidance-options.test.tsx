@@ -116,15 +116,6 @@ describe("disabled step action reason", () => {
     const reason = await screen.findByTestId("render-edit-action-pay-disabled-reason");
     expect(reason.textContent).toBe("Confirm the address first");
   });
-
-  test("the legacy disabledReasonVisible flag changes nothing", async () => {
-    renderDetail({
-      ...baseScreen,
-      steps: { field: "todo", actions: [lockedAction], disabledReasonVisible: true },
-    });
-    const reasons = await screen.findAllByTestId("render-edit-action-pay-disabled-reason");
-    expect(reasons).toHaveLength(1);
-  });
 });
 
 describe("stepList subtitle", () => {

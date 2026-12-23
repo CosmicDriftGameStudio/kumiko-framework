@@ -11,12 +11,10 @@ export type ListColumnPin = (typeof LIST_COLUMN_PINS)[number];
 
 export const LIST_TABLE_OPTION_KEYS = [
   "rememberState",
-  "resetAll",
   "columnPicker",
   "density",
   "pinning",
   "resizing",
-  "keyboardNavigation",
   "export",
   "grouping",
   "totals",
@@ -98,20 +96,16 @@ export const DEFAULT_EXPORT_MAX_ROWS = 10000;
 export const MAX_EXPORT_MAX_ROWS = 100000;
 export const LIST_TABLE_DENSITY_KEYS = ["default", "userChoice"] as const;
 
-/** Table behaviour of a list. Without the block a list keeps the default table, with keyboard row navigation on. */
+/** Table behaviour of a list. Without the block a list keeps the default table. */
 export type ListTableOptions = {
   /** Keeps search, sort, page size, facets and date range for the browser session and restores them when the screen is opened without list parameters in the URL. A link with parameters always wins. */
   readonly rememberState?: boolean;
-  /** Replaces the facet reset with one button that resets search, sort, page size, facets and date range, and drops the remembered list parameters (column and density choices stay). */
-  readonly resetAll?: boolean;
   /** Lets the user hide and reorder columns in the view menu. Columns marked `hidden` start hidden. */
   readonly columnPicker?: boolean;
   /** Lets the user pin columns left or right in the view menu; columns may start pinned via `pinned`. Pinned columns stay sticky while scrolling horizontally. No effect in the card layout below `md`. */
   readonly pinning?: boolean;
   /** Switches the table to table-layout fixed; the user drags or uses the arrow keys on the header edge to resize. `width` and `minWidth` on a column are start values; widths are remembered per session. No effect in the card layout. */
   readonly resizing?: boolean;
-  /** Rows become one tab stop; ArrowUp/ArrowDown move, Home/End jump, Enter runs the row click. Space stays reserved for selection. Default on for list screens; `false` turns it off. */
-  readonly keyboardNavigation?: boolean;
   /** Renders the header row smaller (12px) and semibold. */
   readonly compactHeader?: boolean;
   /** "card": from `sm` up the table, summary row and pager sit in one bordered, rounded card (toolbar and description stay above it); below `sm` the cards of the card layout are bordered, rounded cards with a gap. Default: the table runs frameless over the page width. */

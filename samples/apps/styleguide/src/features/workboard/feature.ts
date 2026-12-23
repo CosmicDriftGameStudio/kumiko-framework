@@ -70,7 +70,6 @@ export const workboardFeature = defineFeature("workboard", (r) => {
     facets: { status: { display: "chips" }, priority: {} },
     table: {
       rememberState: true,
-      resetAll: true,
       columnPicker: true,
       density: { default: "comfortable", userChoice: true },
       export: { xlsx: true },
@@ -102,7 +101,6 @@ export const workboardFeature = defineFeature("workboard", (r) => {
       columnPicker: true,
       pinning: true,
       resizing: true,
-      keyboardNavigation: true,
       density: { default: "comfortable", userChoice: true },
     },
     rowActions: [

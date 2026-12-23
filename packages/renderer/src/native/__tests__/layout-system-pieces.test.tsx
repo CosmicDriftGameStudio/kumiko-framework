@@ -16,6 +16,7 @@ const { NativeFillContainer, NativeStickyActionBar } = await import("../layout-c
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { useDrawerOmitsFormCancel } = await import("../../inside-drawer.ts");
 type SystemControls = ComponentProps<typeof SystemControlsContext>["value"];
 
 afterEach(cleanup);
@@ -133,7 +134,22 @@ describe("NativeTabs", () => {
   });
 });
 
+function CancelProbe() {
+  return <span>{useDrawerOmitsFormCancel() ? "ohne Abbrechen" : "mit Abbrechen"}</span>;
+}
+
 describe("NativeDrawer", () => {
+  test("tells the forms inside it to leave out their Cancel button", () => {
+    render(
+      inSheetChrome(
+        <NativeDrawer open onOpenChange={() => {}} title="Details">
+          <CancelProbe />
+        </NativeDrawer>,
+      ),
+    );
+    screen.getByText("ohne Abbrechen");
+  });
+
   test("shows title, subtitle and content while open and closes through onOpenChange", () => {
     const onOpenChange = mock((_open: boolean) => {});
     const { rerender } = render(

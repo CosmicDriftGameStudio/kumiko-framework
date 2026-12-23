@@ -19,7 +19,6 @@ const baseScreen: ProjectionDetailScreenDefinition = {
   idParam: "id",
   steps: { field: "todo" },
   progress: { field: "chains", placement: "beside-steps" },
-  metricsStyle: "tiles",
   metrics: [{ field: "total", label: "Total", subField: "totalNote" }],
   layout: { sections: [{ title: "Order", fields: ["total"] }] },
 };

@@ -1,9 +1,7 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DataTableListNotice } from "../../../data-table-aggregate-types.ts";
-import { selectionDiffersFromDefaults } from "../../../hooks/use-list-url-state.ts";
 import { type DataTableProps, useOptionalTranslation } from "../../../index.ts";
-import { Button as UiButton } from "../../ui/button.tsx";
 import { DateRangeFacetFilter, FacetFilter } from "../facet-filter.tsx";
 import { NumberRangeFacetFilter } from "../number-range-facet.tsx";
 import { ResetAllButton } from "./reset-all-button.tsx";
@@ -14,7 +12,6 @@ type FacetClusterProps = Pick<
   | "filterValues"
   | "defaultFilterValues"
   | "onFilterChange"
-  | "onFilterReset"
   | "dateRangeFacets"
   | "onDateRangeChange"
   | "paramFilters"
@@ -43,22 +40,6 @@ function ListNotice({ notice }: { readonly notice: DataTableListNotice }): React
   );
 }
 
-function FacetResetButton({ onReset }: { readonly onReset: () => void }): ReactNode {
-  const translate = useOptionalTranslation();
-  return (
-    <UiButton
-      variant="ghost"
-      size="sm"
-      className="h-9 px-2"
-      onClick={onReset}
-      data-testid="facet-reset"
-    >
-      {translate?.("kumiko.list.filter.reset") ?? "Reset"}
-      <X />
-    </UiButton>
-  );
-}
-
 type Facet = NonNullable<FacetClusterProps["filterFacets"]>[number];
 
 function hasAllChip(facet: Facet): boolean {
@@ -70,23 +51,6 @@ function isDeselectable(facet: Facet, defaults: FacetClusterProps["defaultFilter
   return (
     facet.chips !== undefined && !hasAllChip(facet) && (defaults?.[facet.field]?.length ?? 0) === 0
   );
-}
-
-// A chip facet without an "All" chip and with a default always has one option chosen; leaving its default is a choice, not an active filter.
-function isMandatoryChoice(
-  facet: Facet,
-  defaults: FacetClusterProps["defaultFilterValues"],
-): boolean {
-  return (
-    facet.chips !== undefined && !hasAllChip(facet) && (defaults?.[facet.field]?.length ?? 0) > 0
-  );
-}
-
-function withoutFields(
-  values: Readonly<Record<string, readonly string[]>>,
-  fields: ReadonlySet<string>,
-): Readonly<Record<string, readonly string[]>> {
-  return Object.fromEntries(Object.entries(values).filter(([field]) => !fields.has(field)));
 }
 
 function ParamFilterChip({
@@ -120,7 +84,6 @@ export function buildFacetCluster({
   filterValues,
   defaultFilterValues,
   onFilterChange,
-  onFilterReset,
   dateRangeFacets,
   onDateRangeChange,
   paramFilters,
@@ -140,19 +103,6 @@ export function buildFacetCluster({
     paramFilters !== undefined && paramFilters.length > 0 && onParamFilterRemove !== undefined;
   const hasRangeFacets =
     rangeFacets !== undefined && rangeFacets.length > 0 && onRangeChange !== undefined;
-  const mandatoryFields = new Set(
-    (filterFacets ?? [])
-      .filter((facet) => isMandatoryChoice(facet, defaultFilterValues))
-      .map((facet) => facet.field),
-  );
-  const hasActiveFilters =
-    filterValues !== undefined &&
-    selectionDiffersFromDefaults(
-      withoutFields(filterValues, mandatoryFields),
-      defaultFilterValues === undefined
-        ? undefined
-        : withoutFields(defaultFilterValues, mandatoryFields),
-    );
   const showsResetAll = resetAll?.active === true;
   if (
     !hasFacets &&
@@ -190,9 +140,6 @@ export function buildFacetCluster({
         rangeFacets.map((facet) => (
           <NumberRangeFacetFilter key={facet.field} facet={facet} onChange={onRangeChange} />
         ))}
-      {resetAll === undefined && hasActiveFilters && onFilterReset !== undefined && (
-        <FacetResetButton onReset={onFilterReset} />
-      )}
       {showsResetAll && <ResetAllButton onReset={resetAll.onReset} />}
       {notice !== undefined && <ListNotice notice={notice} />}
     </div>

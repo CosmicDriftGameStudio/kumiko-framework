@@ -68,11 +68,7 @@ function DrawerFormLayout(props: FormProps): ReactNode {
           flush ? "pt-1 pb-3" : "px-6 py-5",
         )}
       >
-        {flush && topBanner !== undefined ? (
-          <div className="px-6 pt-3 max-sm:px-4">{topBanner}</div>
-        ) : (
-          topBanner
-        )}
+        {flush && topBanner ? <div className="px-6 pt-3 max-sm:px-4">{topBanner}</div> : topBanner}
         <FormSummaryBox summary={summary} testId={testId} />
         {subtitle !== undefined && (
           <p

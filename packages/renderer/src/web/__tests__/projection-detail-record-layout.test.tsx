@@ -162,20 +162,16 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
     expect(part("subtitle").parentElement).not.toBe(part("title").parentElement);
   });
 
-  test("renders the metrics band with fieldLabels-translated labels and query-row values", async () => {
+  test("renders the header metrics as tiles with fieldLabels-translated labels and query-row values", async () => {
     await mount({
       metrics: [balanceMetric, overdueMetric],
       fieldLabels: { balance: balanceMetric.label, overdueDays: overdueMetric.label },
     });
 
-    const label = part("metric-balance-label");
-    const value = part("metric-balance-value");
-    expect(label.textContent).toBe("rentals.detail.metric.balance");
-    expect(value.textContent).toBe("120");
-    expect(part("metric-overdueDays-value").textContent).toBe("3");
-    expect(label.tagName).toBe("DT");
-    expect(value.tagName).toBe("DD");
-    expect(label.closest("dl")).not.toBeNull();
+    expect(part("metric-balance").textContent).toContain("rentals.detail.metric.balance");
+    expect(part("metric-balance").textContent).toContain("120");
+    expect(part("metric-overdueDays").textContent).toContain("3");
+    expect(part("metric-balance").dataset["slot"]).toBe("card");
   });
 
   test.each<[string, string, MetricNavigate, Data, unknown[], SearchUpdates[]]>([
@@ -207,7 +203,7 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
     const nav = recordingNav();
     await mount({ metrics: [{ field: "balance", label, navigate }] }, { data, frame: nav.frame });
 
-    expect(part("metric-balance-label").textContent).toBe(label);
+    expect(part("metric-balance").textContent).toContain(label);
     await clickBalance();
 
     expect(nav.navigated).toEqual(navigated);
@@ -612,10 +608,9 @@ describe("KumikoScreen / projectionDetail — metric tiles render through the Me
   test("goes through the Metric primitive, not naked Text, when one is registered", async () => {
     await mount({ metrics: [balanceMetric] });
 
-    // Only the Metric primitive puts a testid on the tile itself; a naked-Text rendering
-    // labels just the -label/-value nodes.
+    // Only the Metric primitive puts a testid on the tile itself.
     part("metric-balance");
-    expect(part("metric-balance-value").textContent).toBe("120");
+    expect(part("metric-balance").textContent).toContain("120");
   });
 });
 

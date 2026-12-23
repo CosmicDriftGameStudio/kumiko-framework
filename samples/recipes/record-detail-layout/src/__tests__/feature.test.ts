@@ -192,7 +192,6 @@ describe("record-detail-layout showcase — guidance", () => {
     });
     expect(screen.banner?.field).toBe("notice");
     expect(screen.steps?.field).toBe("steps");
-    expect(screen.steps?.disabledReasonVisible).toBe(true);
     const sections = screen.layout.sections;
     expect(sections.find((s) => "tabBadge" in s)?.tabBadge).toBe("order-desk.tab.attach-badge");
     expect(sections.find((s) => s.kind === "stepList")).toMatchObject({

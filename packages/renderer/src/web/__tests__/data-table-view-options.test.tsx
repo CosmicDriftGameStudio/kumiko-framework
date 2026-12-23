@@ -86,17 +86,15 @@ describe("DataTable view options", () => {
     expect(onColumnsChange).toHaveBeenCalledWith([shown("city"), shown("name"), shown("age")]);
   });
 
-  test("resetAll replaces the facet reset", () => {
+  test("resetAll calls its handler from a list with an active facet", () => {
     const onReset = mock();
     const facet = { field: "status", label: "Status", options: [{ value: "open", label: "Open" }] };
     renderTable({
       filterFacets: [facet],
       filterValues: { status: ["open"] },
       onFilterChange: () => {},
-      onFilterReset: () => {},
       resetAll: { active: true, onReset },
     });
-    expect(screen.queryByTestId("facet-reset")).toBeNull();
     fireEvent.click(screen.getByTestId("list-reset-all"));
     expect(onReset).toHaveBeenCalledTimes(1);
   });

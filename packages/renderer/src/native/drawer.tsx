@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text } from "react-native";
+import { DrawerOmitsFormCancelProvider } from "../inside-drawer.ts";
 import type { DrawerProps } from "../primitives-drawer-types.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
@@ -37,7 +38,7 @@ export function NativeDrawer({
     >
       <ScreenTitleContext value={title}>
         {subtitle === undefined ? null : <Text style={styles.subtitle}>{subtitle}</Text>}
-        {children}
+        <DrawerOmitsFormCancelProvider value={true}>{children}</DrawerOmitsFormCancelProvider>
       </ScreenTitleContext>
     </NativeSheet>
   );

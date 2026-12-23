@@ -19,12 +19,10 @@ import { composeFeatures } from "../compose-features.ts";
 const FULL: ListDefaultsOptions = {
   table: {
     rememberState: true,
-    resetAll: true,
     columnPicker: true,
     density: { default: "compact", userChoice: true },
     pinning: true,
     resizing: true,
-    keyboardNavigation: true,
     export: { xlsx: true },
   },
   pinFirstColumn: true,
