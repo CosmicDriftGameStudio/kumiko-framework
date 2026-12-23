@@ -62,6 +62,7 @@ import {
   type DeleteFileBytes,
   decryptStoredPii,
   eraseSubjectData,
+  FileSweepError,
   runInSubTransaction,
 } from "../shared/index.ts";
 import { tenantMembershipsTable } from "../tenant/index.ts";
@@ -403,10 +404,12 @@ async function processUser(run: ForgetRun, userId: string): Promise<ProcessUserR
       txSucceeded = true;
     });
   } catch (e) {
+    // The file purge names its own row, the progress only knows the hooks.
+    const failed = e instanceof FileSweepError ? e : undefined;
     errors.push({
       userId,
-      tenantId: progress.currentTenantId ?? ("" as TenantId),
-      entityName: progress.currentEntityName ?? "<unknown>",
+      tenantId: failed?.tenantId ?? progress.currentTenantId ?? ("" as TenantId),
+      entityName: failed?.entityName ?? progress.currentEntityName ?? "<unknown>",
       message: errorMessageOf(e),
     });
   }

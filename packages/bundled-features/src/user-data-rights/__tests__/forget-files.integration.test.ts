@@ -100,11 +100,19 @@ const COMPLETE = { row: true, bytes: true };
 const GONE = { row: false, bytes: false };
 
 const waysToOwn = [
-  ["uploaded files", (owner: Account) => storedFile(owner), "[user-data-rights-defaults:fileRef]"],
-  ["files of the user's contracts", storedContract, "file_delete_failed while purging files"],
+  [
+    "uploaded files",
+    (owner: Account) => storedFile(owner),
+    { entityName: "fileRef", cause: "[user-data-rights-defaults:fileRef]" },
+  ],
+  [
+    "files of the user's contracts",
+    storedContract,
+    { entityName: "contract", cause: "file_delete_failed while purging files" },
+  ],
 ] as const;
 
-describe.each(waysToOwn)("%s", (_case, storeFor, cause) => {
+describe.each(waysToOwn)("%s", (_case, storeFor, { entityName, cause }) => {
   test("all go; those of others stay, also in the same tenant", async () => {
     const alice = await dueMember();
     const files = [
@@ -128,7 +136,7 @@ describe.each(waysToOwn)("%s", (_case, storeFor, cause) => {
     storageDown = true;
     const { processedUserIds, errors } = await run();
     expect(processedUserIds).toEqual([]);
-    expect(errors).toMatchObject([{ userId: alice.id }]);
+    expect(errors).toMatchObject([{ userId: alice.id, tenantId: alice.tenantId, entityName }]);
     expect(errors[0]?.message).toContain(cause);
     expect(await left([file])).toEqual([COMPLETE]);
     expect(await statusOf(alice)).toBe(USER_STATUS.DeletionRequested);
