@@ -10,4 +10,5 @@ feature: framework
 type: improvement
 title: failField rejects a write on one field
 detail: `failField(path, code, i18nKey, params?)` from `@cosmicdrift/kumiko-framework/errors` returns the same WriteFailure as `writeFailure(new ValidationError({ fields: [{ path, code, i18nKey, params }] }))`. Responses of the converted handlers are unchanged.
+migration: None.
 -->
