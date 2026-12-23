@@ -20,6 +20,7 @@ import {
 } from "../../primitives.tsx";
 import {
   createMockDispatcher,
+  createStubNav,
   createStubPrimitives,
   type MockWriteHandler,
 } from "../../testing.ts";
@@ -90,14 +91,12 @@ function renderWithRows(
       <DispatcherProvider dispatcher={dispatcher}>
         <PrimitivesProvider value={testPrimitives()}>
           <NavProvider
-            value={{
-              route: undefined,
+            value={createStubNav({
               navigate: noop,
               replace: noop,
               hrefFor: () => "#",
-              searchParams: {},
               setSearchParams: noop,
-            }}
+            })}
           >
             <RelatedListSection
               section={section}

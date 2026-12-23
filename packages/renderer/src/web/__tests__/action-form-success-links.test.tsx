@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const CREATE_PAIR = {
@@ -76,14 +77,11 @@ function renderScreen(
   return render(
     <DispatcherProvider dispatcher={dispatcherReturning(result)}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "demo:screen:create-pair" },
           navigate,
-          replace: () => {},
           hrefFor: () => "#",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={schema}
@@ -302,14 +300,10 @@ describe("actionForm resetOnSuccess with load", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "demo:screen:create-pair" },
-            navigate: () => {},
-            replace: () => {},
             hrefFor: () => "#",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={{ ...SCHEMA, screens: [loadingReset] }}

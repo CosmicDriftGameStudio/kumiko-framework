@@ -2,13 +2,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import type { ExtensionSectionProps, FeatureSchema, NavApi } from "../../index.ts";
+import type { ExtensionSectionProps, FeatureSchema } from "../../index.ts";
 import {
   DispatcherProvider,
   ExtensionSectionsProvider,
   KumikoScreen,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -56,14 +57,7 @@ function renderDetail(
   data: Record<string, unknown> = record,
 ): void {
   const query: MockQueryHandler = async () => ({ isSuccess: true, data });
-  const nav: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams,
-    setSearchParams: () => {},
-  };
+  const nav = createStubNav({ searchParams });
   const schema: FeatureSchema = { featureName: "shop", entities: {}, screens: [definition] };
   render(
     <NavProvider value={nav}>

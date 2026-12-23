@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import type { Dispatcher, QueryResult } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -115,14 +116,10 @@ describe("multiSelect optionsAvailabilityQuery", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "demo:screen:set-roles" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
             searchParams: { roles: "User,TenantAdmin" },
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={schemaFor("checkboxes", { prefilled: true })}

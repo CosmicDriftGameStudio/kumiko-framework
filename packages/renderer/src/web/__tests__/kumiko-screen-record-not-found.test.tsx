@@ -6,6 +6,7 @@ import type {
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { fireEvent, makeDispatcher, render, screen, taskEntity, waitFor } from "./test-utils.tsx";
 
 const taskList: EntityListScreenDefinition = {
@@ -35,14 +36,10 @@ const unknownRecordDispatcher = makeDispatcher({
 describe("KumikoScreen: entityEdit with an unknown record id", () => {
   test("shows the localized empty state (de) and a way back to the list", async () => {
     const navigated: unknown[] = [];
-    const nav = {
+    const nav = createStubNav({
       route: { screenId: "task-edit" },
       navigate: (target: unknown) => navigated.push(target),
-      replace: () => undefined,
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     render(
       <NavProvider value={nav}>
         <DispatcherProvider dispatcher={unknownRecordDispatcher}>

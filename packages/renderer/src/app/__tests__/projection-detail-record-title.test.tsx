@@ -9,11 +9,10 @@ import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { PageHeaderSlotAvailableProvider } from "../../page-header-slot.ts";
 import { type FormProps, type PageHeaderProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 const noop = (): ReactNode => null;
@@ -74,14 +73,7 @@ function renderDetail(recordTitleField: string | undefined): ReturnType<typeof r
     entities: {},
     screens: [screen as FeatureSchema["screens"][number]],
   };
-  const navApi: NavApi = {
-    route: { screenId: "app:screen:release-detail" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ route: { screenId: "app:screen:release-detail" } });
   return render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en-US" })}

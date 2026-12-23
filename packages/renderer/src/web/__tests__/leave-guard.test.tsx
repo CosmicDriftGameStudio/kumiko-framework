@@ -19,6 +19,7 @@ import {
   useExtensionFormSubmit,
   useNav,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { KumikoLink, useBrowserNavApi } from "../app/nav.tsx";
 import { act, createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
@@ -534,16 +535,7 @@ describe("leave guard on projectionDetail tabs", () => {
     });
     const setSearchParams = mock(() => {});
     render(
-      <NavProvider
-        value={{
-          route: undefined,
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: { tab: "note" },
-          setSearchParams,
-        }}
-      >
+      <NavProvider value={createStubNav({ searchParams: { tab: "note" }, setSearchParams })}>
         <DispatcherProvider dispatcher={dispatcher}>
           <KumikoScreen schema={schema} qn="sessions:screen:session-detail" entityId="sess-1" />
           <LeaveGuardDialog />

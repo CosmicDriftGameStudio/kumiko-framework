@@ -11,6 +11,7 @@ import type {
   ProgressProps,
   StatusBadgeProps,
 } from "../../primitives.tsx";
+import { createStubNav } from "../../testing.ts";
 import { render } from "../../web/__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
@@ -206,14 +207,7 @@ describeLinkContract("web", defaultPrimitives.Link);
 describeLinkContract("native", NativeLink);
 
 function fakeNav(navigate: NavApi["navigate"]): NavApi {
-  return {
-    route: undefined,
-    navigate,
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  return createStubNav({ navigate });
 }
 
 describe("NativeLink targets", () => {

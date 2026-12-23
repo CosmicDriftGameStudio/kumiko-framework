@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { type AppSchema, type FeatureSchema, type NavApi, NavProvider } from "../../../index.ts";
+import { type AppSchema, type FeatureSchema, NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import { fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
 import { resolveDefaultId, WorkspaceShell } from "../workspace-shell.tsx";
 
@@ -34,16 +35,12 @@ const app: AppSchema = { features: [feature], workspaces: [work, settings] };
 
 function renderAt(workspaceId: string, workspaces = app): { navigated: unknown[] } {
   const navigated: unknown[] = [];
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { workspaceId, screenId: workspaceId === "work" ? "inbox" : "company" },
     navigate: (target) => {
       navigated.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   const tree: ReactNode = (
     <NavProvider value={nav}>
       <WorkspaceShell
@@ -116,14 +113,7 @@ describe("WorkspaceShell sidebar-footer workspace", () => {
 describe("WorkspaceShell footer entry icon", () => {
   test("shows its icon in the plain nav style too", () => {
     window.localStorage.clear();
-    const nav: NavApi = {
-      route: { workspaceId: "work", screenId: "inbox" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ route: { workspaceId: "work", screenId: "inbox" } });
     render(
       <NavProvider value={nav}>
         <WorkspaceShell brand={<span>Brand</span>} schema={app} navStyle="plain">

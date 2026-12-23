@@ -1,19 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { NavApi } from "../../app/nav.tsx";
 import { buildProjectionRowActions } from "../../app/row-actions.ts";
 import type { Dispatcher } from "../../headless/index.ts";
+import { createStubNav } from "../../testing.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import { render, screen } from "./test-utils.tsx";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 const columns = [{ field: "name", label: "Name", type: "string", sortable: false }] as never;
 const rows = [

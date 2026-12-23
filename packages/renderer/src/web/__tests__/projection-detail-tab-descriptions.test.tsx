@@ -4,8 +4,9 @@
 import { describe, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -62,14 +63,7 @@ function dispatcherWithPayments(paymentRows: readonly Record<string, unknown>[])
 }
 
 function renderTab(tab: string, dispatcher: Dispatcher): void {
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: { tab },
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ searchParams: { tab } });
   render(
     <NavProvider value={navApi}>
       <DispatcherProvider dispatcher={dispatcher}>

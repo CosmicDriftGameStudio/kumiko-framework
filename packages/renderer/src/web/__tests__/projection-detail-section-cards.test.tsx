@@ -5,7 +5,7 @@ import type {
   ProjectionDetailScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ComponentProps, ReactNode } from "react";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import {
   DispatcherProvider,
   type ExtensionSectionProps,
@@ -13,6 +13,7 @@ import {
   KumikoScreen,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { day1, dayPoints, windowEndMs } from "./_dashboard-test-helpers.tsx";
 import {
   createMockDispatcher,
@@ -102,14 +103,7 @@ function renderDetail(
       },
     };
   };
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: tab === undefined ? {} : { tab },
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ searchParams: tab === undefined ? {} : { tab } });
   render(
     <NavProvider value={navApi}>
       <DispatcherProvider dispatcher={createMockDispatcher({ query })}>

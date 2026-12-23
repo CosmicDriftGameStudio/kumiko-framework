@@ -12,24 +12,17 @@ import {
   type LiveEventSubscriber,
   LiveEventsProvider,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   RenderList,
   TokensProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { defaultTokens } from "../tokens.ts";
 import { createMockDispatcher } from "./test-utils.tsx";
 
-const stubNav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const stubNav = createStubNav();
 const stubLiveEvents: LiveEventSubscriber = () => () => {};
 const stubTokens = {
   tokens: defaultTokens,

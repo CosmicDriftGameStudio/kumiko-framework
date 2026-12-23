@@ -7,7 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import { LIVE_REFETCH_COALESCE_MS } from "../../hooks/live-refetch-scheduler.ts";
-import type { FeatureSchema, LiveEventSubscriber, NavApi, NavTarget } from "../../index.ts";
+import type { FeatureSchema, LiveEventSubscriber, NavTarget } from "../../index.ts";
 import {
   DispatcherProvider,
   ExtensionSectionsProvider,
@@ -18,6 +18,7 @@ import {
   NavProvider,
   UserRolesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { useBrowserNavApi } from "../app/nav.tsx";
 import {
   clickSubmitOnceEnabled,
@@ -67,14 +68,7 @@ describe("KumikoScreen", () => {
 
   test("unknown qn → home button from HomeScreenProvider navigates to the start page", () => {
     const navigate = mock((_target: unknown) => {});
-    const nav: NavApi = {
-      route: undefined,
-      navigate,
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ navigate });
     render(
       <DispatcherProvider dispatcher={makeDispatcher()}>
         <NavProvider value={nav}>
@@ -445,14 +439,11 @@ describe("KumikoScreen", () => {
         },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-edit" },
       navigate: onNavigate,
       replace: onNavigate,
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     render(
       <NavProvider value={memoryNav}>
         <DispatcherProvider dispatcher={dispatcher}>
@@ -995,16 +986,13 @@ describe("KumikoScreen", () => {
   // (the target form/screen is itself the confirmation).
   test("entityList rowActions kind=navigate with style=danger: red, but navigates immediately without dialog", async () => {
     const navigateCalls: { screenId: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1062,20 +1050,18 @@ describe("KumikoScreen", () => {
     const calls: { kind: "navigate" | "setSearchParams"; value: unknown }[] = [];
     const navigateCalls: { screenId: string }[] = [];
     const searchParamUpdates: Record<string, string | null>[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         calls.push({ kind: "navigate", value: target });
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
       setSearchParams: (u: Record<string, string | null>) => {
         calls.push({ kind: "setSearchParams", value: u });
         searchParamUpdates.push(u);
       },
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1183,16 +1169,14 @@ describe("KumikoScreen", () => {
   test("entityList rowActions kind=navigate with entityId: ID lands in the NavTarget, not in the search params", async () => {
     const navigateCalls: { screenId: string; entityId?: string }[] = [];
     const searchParamUpdates: Record<string, string | null>[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
       setSearchParams: (u: Record<string, string | null>) => searchParamUpdates.push(u),
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1246,16 +1230,13 @@ describe("KumikoScreen", () => {
   // after a JSON round trip.
   test("entityList rowActions kind=navigate to entityEdit target: entityId string survives JSON roundtrip (JSON-schema-safe)", async () => {
     const navigateCalls: { screenId: string; entityId?: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1303,16 +1284,13 @@ describe("KumikoScreen", () => {
 
   test("entityList rowActions kind=navigate to non-entityEdit target: no entityId default", async () => {
     const navigateCalls: { screenId: string; entityId?: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1364,16 +1342,14 @@ describe("KumikoScreen", () => {
   test("entityList rowActions kind=navigate without own params: setSearchParams carries only returnTo", async () => {
     const navigateCalls: { screenId: string }[] = [];
     const searchParamUpdates: Record<string, string | null>[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
       setSearchParams: (u: Record<string, string | null>) => searchParamUpdates.push(u),
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1423,16 +1399,13 @@ describe("KumikoScreen", () => {
         data: { rows: [{ id: "r1", title: "x", count: 0, done: false }], nextCursor: null },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const screenWithToolbar: EntityListScreenDefinition = {
       id: "task-list",
       type: "entityList",
@@ -1472,16 +1445,13 @@ describe("KumikoScreen", () => {
         data: { rows: [{ id: "r1", title: "x", count: 0, done: false }], nextCursor: null },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const screenWithToolbar: EntityListScreenDefinition = {
       id: "task-list",
       type: "entityList",

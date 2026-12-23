@@ -1,15 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { NavApi } from "../nav.tsx";
+import { createStubNav } from "../../testing.ts";
 import { buildSubtitleParts } from "../projection-detail-navigation.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 const translate = (key: string) => key;
 const SUBMITTED_AT = "2026-10-31T09:42:00.000Z";
 

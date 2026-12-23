@@ -28,7 +28,7 @@ import {
   type FormProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import type { NavTarget } from "../nav.tsx";
@@ -132,14 +132,10 @@ function renderListScreen(schema: FeatureSchema, navigateSpy: (target: NavTarget
     >
       <DispatcherProvider dispatcher={stubDispatcher()}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "billing:invoice-list" },
             navigate: navigateSpy,
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <PrimitivesProvider value={testPrimitives}>
             <KumikoScreen schema={schema} qn="billing:screen:invoice-list" />
@@ -243,14 +239,11 @@ function renderProjectionListScreen(
     >
       <DispatcherProvider dispatcher={stubDispatcher()}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "billing:invoice-projection-list" },
             navigate: navigateSpy,
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
             setSearchParams: setSearchParamsSpy,
-          }}
+          })}
         >
           <PrimitivesProvider value={testPrimitives}>
             <KumikoScreen schema={schema} qn="billing:screen:invoice-projection-list" />
@@ -366,14 +359,11 @@ function renderProjectionDetailScreen(
     >
       <DispatcherProvider dispatcher={detailStubDispatcher(record)}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "billing:invoice-detail" },
             navigate: navigateSpy,
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
             setSearchParams: setSearchParamsSpy,
-          }}
+          })}
         >
           <PrimitivesProvider value={detailTestPrimitives}>
             <KumikoScreen

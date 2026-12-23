@@ -14,6 +14,7 @@ import type {
 import userEvent from "@testing-library/user-event";
 import type { NavTarget } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const productEntity: EntityDefinition = {
@@ -116,14 +117,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher()}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildSchema("product-detail")} qn="shop:screen:product-edit" />
         </NavProvider>
@@ -146,14 +143,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildSchema("product-detail")} qn="shop:screen:product-edit" />
         </NavProvider>
@@ -172,14 +165,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher()}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildSchema()} qn="shop:screen:product-edit" />
         </NavProvider>
@@ -200,14 +189,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher()}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildSchema("statements:screen:statement-upload-list")}
@@ -234,14 +219,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildSchema("product-detail")}
@@ -273,14 +254,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildSchema("statements:screen:statement-upload-list")}
@@ -309,14 +286,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildSchema()} qn="shop:screen:product-edit" entityId="42" />
         </NavProvider>
@@ -342,14 +315,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildSchema("product-detail")}
@@ -388,14 +357,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildParentRedirectSchema()}
@@ -430,14 +395,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildParentRedirectSchema()}
@@ -472,14 +433,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit", entityId: "42" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={buildParentRedirectSchema()}
@@ -509,14 +466,10 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildParentRedirectSchema()} qn="shop:screen:product-edit" />
         </NavProvider>
@@ -545,14 +498,11 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
             searchParams: { parentId: "parent-1" },
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildParentRedirectSchema()} qn="shop:screen:product-edit" />
         </NavProvider>
@@ -577,14 +527,11 @@ describe("entityEdit redirect", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "shop:screen:product-edit" },
             navigate: (target) => navigated.push(target),
-            replace: () => {},
-            hrefFor: () => "",
             searchParams: { parentId: "form-parent" },
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen schema={buildParentRedirectSchema()} qn="shop:screen:product-edit" />
         </NavProvider>

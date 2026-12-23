@@ -15,6 +15,7 @@ import {
   NavProvider,
   useNavigateWithInitialValues,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   clickSubmitOnceEnabled,
   editScreen,
@@ -200,16 +201,13 @@ describe("KumikoScreen", () => {
         data: { id: "x" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const actionScreen: ActionFormScreenDefinition = {
       id: "quick-add",
       type: "actionForm",
@@ -248,16 +246,13 @@ describe("KumikoScreen", () => {
         data: { id: "x" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const actionScreen: ActionFormScreenDefinition = {
       id: "quick-add",
       type: "actionForm",
@@ -309,16 +304,13 @@ describe("KumikoScreen", () => {
         data: { id: "x" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "vehicle-start" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const decodeScreen: ActionFormScreenDefinition = {
       id: "vehicle-start",
       type: "actionForm",
@@ -374,16 +366,13 @@ describe("KumikoScreen", () => {
         data: { id: "x" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "vehicle-start" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const decodeScreen: ActionFormScreenDefinition = {
       id: "vehicle-start",
       type: "actionForm",
@@ -452,16 +441,13 @@ describe("KumikoScreen", () => {
         data: { id: "x" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "vehicle-start" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const decodeScreen: ActionFormScreenDefinition = {
       id: "vehicle-start",
       type: "actionForm",
@@ -520,16 +506,13 @@ describe("KumikoScreen", () => {
         data: { id: "x" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const editScreen: EntityEditScreenDefinition = {
       id: "task-edit",
       type: "entityEdit",
@@ -576,16 +559,13 @@ describe("KumikoScreen", () => {
         data: { id: "child", leaseId: "parent" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const editScreen: EntityEditScreenDefinition = {
       id: "task-edit",
       type: "entityEdit",
@@ -628,16 +608,13 @@ describe("KumikoScreen", () => {
         data: { id: "child" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const editScreen: EntityEditScreenDefinition = {
       id: "task-edit",
       type: "entityEdit",
@@ -698,16 +675,13 @@ describe("KumikoScreen", () => {
         data: { id: "child", leaseId: "parent" },
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const editScreen: EntityEditScreenDefinition = {
       id: "task-edit",
       type: "entityEdit",
@@ -755,16 +729,13 @@ describe("KumikoScreen", () => {
         data: {},
       }),
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const actionScreen: ActionFormScreenDefinition = {
       id: "quick-add",
       type: "actionForm",
@@ -841,16 +812,13 @@ describe("KumikoScreen", () => {
 
   test("actionForm with cancelTarget screen: cancel navigates there, even without redirect", async () => {
     const navigateCalls: { screenId: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const actionScreen: ActionFormScreenDefinition = {
       id: "quick-add",
       type: "actionForm",
@@ -876,16 +844,13 @@ describe("KumikoScreen", () => {
 
   test("actionForm with Cross-Feature-QN as cancelTarget: cancel navigates via Short-Id", () => {
     const navigateCalls: { screenId: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const actionScreen: ActionFormScreenDefinition = {
       id: "quick-add",
       type: "actionForm",
@@ -912,14 +877,11 @@ describe("KumikoScreen", () => {
   // Use case: a rowAction kind=navigate sets `?taskId=r1`, the actionForm
   // sees it on mount and prefills the title field.
   test("actionForm initial values: searchParams override field defaults", async () => {
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "approve" },
-      navigate: () => undefined,
-      replace: () => undefined,
       hrefFor: () => "/x",
       searchParams: { title: "Pre-filled", priority: "9", isDone: "true" },
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher();
     const actionScreen: ActionFormScreenDefinition = {
       id: "approve",
@@ -956,14 +918,11 @@ describe("KumikoScreen", () => {
   });
 
   test("actionForm initial values: searchParam with invalid Number → default fallback", async () => {
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "approve" },
-      navigate: () => undefined,
-      replace: () => undefined,
       hrefFor: () => "/x",
       searchParams: { priority: "not-a-number" },
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher();
     const actionScreen: ActionFormScreenDefinition = {
       id: "approve",
@@ -1007,14 +966,11 @@ describe("KumikoScreen", () => {
   }
 
   test("actionForm: a crafted link prefills only urlPrefillFields, never a sensitive one", async () => {
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "payout" },
-      navigate: () => undefined,
-      replace: () => undefined,
       hrefFor: () => "/x",
       searchParams: { title: "declared", iban: "attacker-iban", secret: "leak" },
-      setSearchParams: () => undefined,
-    };
+    });
     const { NavProvider } = await import("../../index.ts");
     render(
       <NavProvider value={memoryNav}>
@@ -1033,16 +989,14 @@ describe("KumikoScreen", () => {
     // biome-ignore lint/correctness/noComponentHookFactories: closes over the test-local searchParamWrites and the describe-local payoutScreen; defined once per test run, never during a render
     function Harness(): ReactNode {
       const [route, setRoute] = useState<{ screenId: string }>({ screenId: "home" });
-      const nav = {
+      const nav = createStubNav({
         route,
         navigate: (target: NavTarget) => {
           if ("screenId" in target) setRoute({ screenId: target.screenId });
         },
-        replace: () => undefined,
         hrefFor: () => "/x",
-        searchParams: {},
         setSearchParams: (u: Record<string, string | null>) => searchParamWrites.push(u),
-      };
+      });
       return (
         <NavProvider value={nav}>
           {route.screenId === "payout" ? (
@@ -1091,16 +1045,13 @@ describe("KumikoScreen", () => {
     // biome-ignore lint/correctness/noComponentHookFactories: closes over the describe-local leaseScreen; defined once per test run, never during a render
     function Harness(): ReactNode {
       const [route, setRoute] = useState<{ screenId: string }>({ screenId: "home" });
-      const nav = {
+      const nav = createStubNav({
         route,
         navigate: (target: NavTarget) => {
           if ("screenId" in target) setRoute({ screenId: target.screenId });
         },
-        replace: () => undefined,
         hrefFor: () => "/x",
-        searchParams: {},
-        setSearchParams: () => undefined,
-      };
+      });
       return (
         <NavProvider value={nav}>
           {route.screenId === "lease-note" ? (
@@ -1127,14 +1078,11 @@ describe("KumikoScreen", () => {
   });
 
   test("actionForm: the same values as URL params do not prefill fields outside urlPrefillFields", async () => {
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "payout" },
-      navigate: () => undefined,
-      replace: () => undefined,
       hrefFor: () => "/x",
       searchParams: { iban: "DE-from-agent", agentPrefill: "1" },
-      setSearchParams: () => undefined,
-    };
+    });
     const { NavProvider } = await import("../../index.ts");
     render(
       <NavProvider value={memoryNav}>
@@ -1177,16 +1125,13 @@ describe("KumikoScreen", () => {
         return { isSuccess: true, data: { id: "x" } };
       },
     });
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "quick-add" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const actionScreen: ActionFormScreenDefinition = {
       id: "quick-add",
       type: "actionForm",
@@ -1256,16 +1201,13 @@ describe("KumikoScreen", () => {
 
   test("entityList + New button → navigates with screenId from schema", async () => {
     const navigateCalls: { screenId: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1296,16 +1238,13 @@ describe("KumikoScreen", () => {
     // QN on as screenId -> URL double-qualified. The test simulates this
     // hypothetical case.
     const navigateCalls: { screenId: string }[] = [];
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         if ("screenId" in target) navigateCalls.push(target);
       },
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const dispatcher = makeDispatcher({
       query: async () => ({
         isSuccess: true,
@@ -1385,14 +1324,11 @@ describe("KumikoScreen: actionForm extension-section", () => {
       },
       urlPrefillFields: ["incidentId"],
     };
-    const memoryNav = {
+    const memoryNav = createStubNav({
       route: { screenId: "post-update" },
-      navigate: () => undefined,
-      replace: () => undefined,
       hrefFor: (t: NavTarget) => ("screenId" in t ? `/${t.screenId}` : ""),
       searchParams: { incidentId: "inc-7" },
-      setSearchParams: () => undefined,
-    };
+    });
     const { NavProvider } = await import("../../index.ts");
     render(
       <NavProvider value={memoryNav}>

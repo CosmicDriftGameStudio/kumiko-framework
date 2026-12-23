@@ -18,7 +18,7 @@ import {
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import { type Dispatcher, formatMoney } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { TENANT_CURRENCY_CONFIG_KEY } from "@cosmicdrift/kumiko-types/fields";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -223,14 +223,7 @@ const MAIL_SENDING_FEATURE = {
   screens: [{ id: TENANT_MAIL_SENDING_SCREEN_ID }],
 } as unknown as FeatureSchema;
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "#",
-  searchParams: { slug: SLUG, kind: "mail" },
-  setSearchParams: () => {},
-};
+const nav = createStubNav({ hrefFor: () => "#", searchParams: { slug: SLUG, kind: "mail" } });
 
 const translations = mergeTranslations(
   mergeTranslations(kumikoDefaultTranslations, textBlocksClient().translations ?? {}),

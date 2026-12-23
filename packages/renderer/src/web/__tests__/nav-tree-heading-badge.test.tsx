@@ -1,17 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { NavTree } from "../layout/nav-tree.tsx";
 import { createMockDispatcher, renderWithSidebar as render, screen } from "./test-utils.tsx";
 
-const nav: NavApi = {
-  route: { screenId: "inbox" },
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav({ route: { screenId: "inbox" } });
 
 function schemaWith(navs: FeatureSchema["navs"]): FeatureSchema {
   return {

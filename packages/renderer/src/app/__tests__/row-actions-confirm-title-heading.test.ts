@@ -1,20 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher, ListRowViewModel } from "../../headless/index.ts";
+import { createStubNav } from "../../testing.ts";
 import type { ActionNotice, ActionNotifier } from "../client-actions.tsx";
 import { buildListBulkActions } from "../list-bulk-actions.ts";
-import type { NavApi } from "../nav.tsx";
 import { buildProjectionRowActions, buildRecordActions } from "../row-actions.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 const translate = (key: string): string => `t(${key})`;
 const dispatcher = {} as Dispatcher;

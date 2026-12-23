@@ -19,6 +19,7 @@ import {
   LocaleProvider,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor, within } from "./test-utils.tsx";
 
 const taskEntity = {
@@ -324,16 +325,12 @@ describe("facet counts after a drawer write", () => {
 describe("rowActions without kind:'drawer'", () => {
   test("navigate still navigates and opens no drawer", async () => {
     const navigateCalls: NavTarget[] = [];
-    const nav = {
+    const nav = createStubNav({
       route: { screenId: "task-list" },
       navigate: (target: NavTarget) => {
         navigateCalls.push(target);
       },
-      replace: () => undefined,
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => undefined,
-    };
+    });
     const user = userEvent.setup();
     render(
       <NavProvider value={nav}>

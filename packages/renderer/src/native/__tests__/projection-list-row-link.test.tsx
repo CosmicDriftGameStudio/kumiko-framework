@@ -7,10 +7,10 @@ import {
   AppFeaturesProvider,
   DispatcherProvider,
   type FeatureSchema,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -61,16 +61,11 @@ const rows = [
 
 function renderList(): unknown[] {
   const navigations: unknown[] = [];
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       navigations.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   render(
     <LocaleProvider resolver={createStaticLocaleResolver()}>
       <PrimitivesProvider value={createNativePrimitives()}>

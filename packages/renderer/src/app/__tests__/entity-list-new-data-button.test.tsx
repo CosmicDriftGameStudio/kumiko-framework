@@ -11,7 +11,7 @@ import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type LiveEvent, LiveEventsProvider } from "../../index.ts";
 import { type ButtonProps, type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -123,16 +123,7 @@ function mountList(initial: readonly ServerRow[]) {
             return () => {};
           }}
         >
-          <NavProvider
-            value={{
-              route: { screenId: "units:unit-list" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
+          <NavProvider value={createStubNav({ route: { screenId: "units:unit-list" } })}>
             <PrimitivesProvider value={primitives}>
               <KumikoScreen schema={schema} qn="units:screen:unit-list" />
             </PrimitivesProvider>

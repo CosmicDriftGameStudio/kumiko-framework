@@ -17,6 +17,7 @@ import {
   REFERENCE_SEARCH_DEBOUNCE_MS,
   RenderEdit,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -40,16 +41,7 @@ describe("actionForm infoBand and fieldBadges", () => {
     const schema: FeatureSchema = { featureName: "swap", entities: {}, screens: [FORM] };
     render(
       <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <NavProvider
-          value={{
-            route: { screenId: "swap:screen:reply" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "swap:screen:reply" } })}>
           <KumikoScreen
             schema={schema}
             qn="swap:screen:reply"
@@ -289,16 +281,7 @@ describe("actionForm summary.paramsFromLoad", () => {
     });
     render(
       <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-        <NavProvider
-          value={{
-            route: { screenId: "swap:screen:reply" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "swap:screen:reply" } })}>
           <KumikoScreen
             schema={schema}
             qn="swap:screen:reply"

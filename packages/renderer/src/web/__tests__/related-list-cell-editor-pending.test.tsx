@@ -10,12 +10,12 @@ import {
   type LiveEventSubscriber,
   LiveEventsProvider,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   RelatedListSection,
   TokensProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { defaultTokens } from "../tokens.ts";
 import { createMockDispatcher } from "./test-utils.tsx";
@@ -30,14 +30,7 @@ const features: readonly FeatureSchema[] = [
   { featureName: "campaigns", entities: { post: postEntity }, screens: [] },
 ];
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 const liveEvents: LiveEventSubscriber = () => () => {};
 const tokens = {
   tokens: defaultTokens,

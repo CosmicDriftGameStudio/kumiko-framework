@@ -15,7 +15,6 @@ import type {
   ColumnRendererProps,
   ContentEditorProps,
   FeatureSchema,
-  NavApi,
 } from "../../index.ts";
 import {
   createStaticLocaleResolver,
@@ -25,6 +24,7 @@ import {
   useNav,
   useNavigateWithInitialValues,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { APP_SCHEMA_API_PATH } from "../app/app-schema-boot.tsx";
 import type { ClientFeatureDefinition } from "../app/client-plugin.tsx";
 import { type CreateKumikoAppOptions, createKumikoApp } from "../app/create-app.tsx";
@@ -291,14 +291,7 @@ describe("createKumikoApp", () => {
   test("route to an unknown screen id → unavailable empty state without a wrong QN, home button navigates to landing", async () => {
     mountRoot();
     const navigate = mock((_target: unknown) => {});
-    const memoryNav: NavApi = {
-      route: { screenId: "releases" },
-      navigate,
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const memoryNav = createStubNav({ route: { screenId: "releases" }, navigate });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       await mountApp({
@@ -725,19 +718,15 @@ describe("createKumikoApp", () => {
     // the list screen instead of the form screen without setting `screenQn` or
     // touching `window.history`.
     mountRoot();
-    const memoryNav: NavApi = {
+    const memoryNav = createStubNav({
       route: { screenId: "task-list" },
-      navigate: () => {},
-      replace: () => {},
       hrefFor: (target) => {
         if (!("screenId" in target)) return "";
         return target.entityId !== undefined
           ? `/${target.screenId}/${target.entityId}`
           : `/${target.screenId}`;
       },
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    });
     await mountApp({
       schema: baseSchema,
       dispatcher: makeDispatcher(),
@@ -750,14 +739,7 @@ describe("createKumikoApp", () => {
 
   test("at the root URL the shell sees the rendered fallback screen as nav.route", async () => {
     mountRoot();
-    const rootNav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const rootNav = createStubNav();
     await mountApp({
       schema: baseSchema,
       dispatcher: makeDispatcher(),

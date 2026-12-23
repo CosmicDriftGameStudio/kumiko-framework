@@ -2,8 +2,9 @@
 
 import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -41,14 +42,7 @@ function renderTab(tab: string): void {
     isSuccess: true,
     data: { description: "Loft 4B", notes: "n" },
   });
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: { tab },
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ searchParams: { tab } });
   render(
     <NavProvider value={navApi}>
       <DispatcherProvider dispatcher={createMockDispatcher({ query })}>

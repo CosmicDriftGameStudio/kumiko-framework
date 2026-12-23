@@ -7,6 +7,7 @@ import {
   KumikoScreen,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const form: ActionFormScreenDefinition = {
@@ -30,14 +31,7 @@ const form: ActionFormScreenDefinition = {
   },
 };
 
-const memoryNav = {
-  route: { screenId: "new-message" },
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const memoryNav = createStubNav({ route: { screenId: "new-message" } });
 
 function FakeDocumentEditor({ id, value, onChange }: ContentEditorProps) {
   return (

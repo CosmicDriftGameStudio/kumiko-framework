@@ -16,10 +16,10 @@ import {
   type DataTableProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import { type NavApi, NavProvider, type NavTarget } from "../nav.tsx";
+import { NavProvider, type NavTarget } from "../nav.tsx";
 
 const noop = (): ReactNode => null;
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
@@ -90,7 +90,7 @@ function Harness({
 }): ReactNode {
   const [params, setParams] = useState<Record<string, string>>(initialParams);
   finalParams = params;
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { screenId: routedScreenId },
     navigate: (target, options) => {
       navigated.push({
@@ -98,8 +98,6 @@ function Harness({
         ...(options?.searchParams !== undefined && { searchParams: options.searchParams }),
       });
     },
-    replace: () => {},
-    hrefFor: () => "",
     searchParams: params,
     setSearchParams: (updates) =>
       setParams((current) => {
@@ -110,7 +108,7 @@ function Harness({
         }
         return next;
       }),
-  };
+  });
   const primitives = createStubPrimitives({
     Button: plainButton,
     Banner: bannerWithActions,
