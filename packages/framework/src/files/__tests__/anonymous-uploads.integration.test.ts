@@ -120,11 +120,8 @@ const systemWriterFeature = defineFeature("intakesystem", (r) => {
     name: "create-photo",
     schema: z.record(z.string(), z.unknown()),
     access: { roles: ["anonymous"], personalData: "public-intake" },
-    handler: async ({ payload, user }, ctx) => {
-      const system = createSystemUser(user.tenantId);
-      const written = await ctx.dispatch.writeAs(system, "intake:write:create-photo", payload);
-      return written.isSuccess ? { isSuccess: true, data: {} } : written;
-    },
+    handler: ({ payload, user }, ctx) =>
+      ctx.dispatch.writeAs(createSystemUser(user.tenantId), "intake:write:create-photo", payload),
   });
 });
 

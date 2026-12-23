@@ -97,16 +97,23 @@ function publishConfigWrite(command: WriteCommand, result: SuccessfulWrite): voi
   command.ctx.cacheSync?.publish(CACHE_SYNC_TOPICS.tenantConfig, message);
 }
 
+// A handler may hand on the result of the write it dispatched, whose files are settled already. Its
+// own database can be closed to them: that of a systemScope handler is.
+const savesWithSettledFiles = new WeakSet<SaveContext>();
+
 async function settleSaveFileRefs(
   handlerContext: HandlerContext,
   result: SaveContext,
   user: SessionUser,
 ): Promise<void> {
+  // skip: the dispatched write settled them
+  if (savesWithSettledFiles.has(result)) return;
   const fileRefArgs = { registry: handlerContext.registry, result, user, db: handlerContext.db };
   const fileRefRows = await loadSaveFileRefs(fileRefArgs);
   assertFileRefsBelongToTenant({ ...fileRefArgs, fileRefRows });
   await bindPendingFileRefs({ ...fileRefArgs, fileRefRows });
   await disposeRemovedFileRefs(fileRefArgs);
+  savesWithSettledFiles.add(result);
 }
 
 // Runs lifecycle hooks for a handler result. inTransaction hooks fire NOW
