@@ -209,33 +209,50 @@ export interface RunRetentionCleanupResult {
   readonly skipped: readonly RetentionCleanupSkip[];
 }
 
-// id-cursor paging like purgeHardDeleteRowsWithFiles: rows whose op fails stay in the table, so an
-// unordered limit-page would fetch the same stuck rows every run. batchLimit bounds the successes.
-async function purgeMatchingRows(
-  db: DbRunner,
-  table: SchemaTable,
-  where: WhereObject,
-  batchLimit: number,
-  budget: TimeBudget,
-  op: (id: EntityId) => Promise<{ readonly isSuccess: boolean }>,
+type RowPage = {
+  readonly db: DbRunner;
+  readonly table: SchemaTable;
+  readonly where: WhereObject;
+  readonly batchLimit: number;
+  readonly budget: TimeBudget;
+};
+
+// id-cursor paging: rows whose op fails or is skipped stay matched by the where, so an unordered
+// limit-page would fetch the same stuck rows every run. batchLimit bounds the successes.
+async function countSucceededRows<TRow>(
+  { db, table, where, batchLimit, budget }: RowPage,
+  idOf: (row: TRow) => EntityId,
+  op: (id: EntityId, row: TRow) => Promise<{ readonly isSuccess: boolean } | undefined>,
 ): Promise<number> {
   let count = 0;
   let cursor: EntityId | null = null;
   while (count < batchLimit && !budget.wasCutShort()) {
     const pageWhere: WhereObject = cursor === null ? where : { ...where, id: { gt: cursor } };
-    const rows = await selectMany<{ id: EntityId }>(db, table, pageWhere, {
+    const rows = await selectMany<TRow>(db, table, pageWhere, {
       limit: batchLimit,
       orderBy: { col: "id" },
     });
     if (rows.length === 0) break;
     for (const row of rows) {
-      cursor = row.id;
-      const res = await budget.run(() => op(row.id));
+      const id = idOf(row);
+      cursor = id;
+      const res = await op(id, row);
       if (res?.isSuccess) count++;
       if (count >= batchLimit || budget.wasCutShort()) break;
     }
   }
   return count;
+}
+
+async function purgeMatchingRows(
+  page: RowPage,
+  op: (id: EntityId) => Promise<{ readonly isSuccess: boolean }>,
+): Promise<number> {
+  return countSucceededRows<{ id: EntityId }>(
+    page,
+    (row) => row.id,
+    (id) => page.budget.run(() => op(id)),
+  );
 }
 
 // --- hardDelete crypto-shredding ---
@@ -257,52 +274,53 @@ function mayResolveToOwnRecordKey(field: EntityDefinition["fields"][string]): bo
   return ("recordOwned" in field && field.recordOwned === true) || isSelfPiiField(field);
 }
 
-function resolveOwnRecordKeySubject(
+// The row's personal fields whose subject key is this row's own.
+function ownKeyFields(
   entity: EntityDefinition,
-  fieldName: string,
   entityName: string,
   tenantId: TenantId,
   row: Record<string, unknown>,
-): SubjectId | null {
-  const field = entity.fields[fieldName];
-  if (!field || !mayResolveToOwnRecordKey(field)) return null;
-  const subject = resolveSubjectForField(entity, fieldName, row, { tenantId, entityName });
-  // whenAbsent: "self" resolves to the owner's key while the row has an owner — never erased here
-  const isUserOwned = "userOwned" in field && field.userOwned !== undefined;
-  if (isUserOwned && subject?.kind !== "record") return null;
-  return subject ?? null;
+): readonly { readonly fieldName: string; readonly subject: SubjectId }[] {
+  return collectPiiSubjectFields(entity).flatMap((fieldName) => {
+    const field = entity.fields[fieldName];
+    if (!field || !mayResolveToOwnRecordKey(field)) return [];
+    const subject = resolveSubjectForField(entity, fieldName, row, { tenantId, entityName });
+    // whenAbsent: "self" resolves to the owner's key while the row has an owner — never erased here
+    const isUserOwned = "userOwned" in field && field.userOwned !== undefined;
+    if (!subject || (isUserOwned && subject.kind !== "record")) return [];
+    return [{ fieldName, subject }];
+  });
 }
 
-function collectHardDeleteEraseSubjects(
-  entity: EntityDefinition,
-  entityName: string,
-  tenantId: TenantId,
-  row: Record<string, unknown>,
-): readonly SubjectId[] {
-  const subjectsByKey = new Map<string, SubjectId>();
-  for (const fieldName of collectPiiSubjectFields(entity)) {
-    const subject = resolveOwnRecordKeySubject(entity, fieldName, entityName, tenantId, row);
-    if (subject) subjectsByKey.set(subjectIdToKey(subject), subject);
-  }
-  return Array.from(subjectsByKey.values());
+function distinctSubjects(subjects: readonly SubjectId[]): readonly SubjectId[] {
+  return [...new Map(subjects.map((subject) => [subjectIdToKey(subject), subject])).values()];
 }
+
+type ForgetRowArgs = {
+  readonly db: DbRunner;
+  readonly executor: ReturnType<typeof createEventStoreExecutor>;
+  readonly entity: EntityDefinition;
+  readonly entityName: string;
+  readonly tenantId: TenantId;
+  readonly systemUser: SessionUser;
+  readonly rowId: EntityId;
+  readonly row: Record<string, unknown>;
+  readonly kms: KmsAdapter | undefined;
+  readonly registry: Registry;
+  readonly cause?: RowForgetCause;
+  readonly searchAdapter?: SearchAdapter;
+};
 
 // Erases the row's own recordOwned/self-pii subject key(s) + sweeps their
 // blind indexes. Called from INSIDE the same sub-transaction as the row's forget
 // (see forgetRowAndEraseKeys) — an eraseKey throw rolls the forget back too,
 // same crash-safety contract as run-forget-cleanup.ts (eraseKey is
 // contractually idempotent per KmsAdapter, so a retried run re-erases safely).
-async function eraseHardDeletedRowKeys(args: {
-  readonly kms: KmsAdapter | undefined;
-  readonly tx: DbRunner;
-  readonly registry: Registry;
-  readonly entity: EntityDefinition;
-  readonly entityName: string;
-  readonly tenantId: TenantId;
-  readonly row: Record<string, unknown>;
-  readonly cause: RowForgetCause;
-  readonly searchAdapter: SearchAdapter | undefined;
-}): Promise<void> {
+async function eraseHardDeletedRowKeys(
+  args: ForgetRowArgs,
+  tx: DbRunner,
+  cause: RowForgetCause,
+): Promise<void> {
   // The forget already removed the projection row, so the subject purge below can no longer find
   // this row to drop its search document; it is removed by id here.
   if (args.searchAdapter) {
@@ -310,24 +328,21 @@ async function eraseHardDeletedRowKeys(args: {
   }
   // skip: no KMS adapter, so there are no per-subject keys to erase
   if (!args.kms) return;
-  const subjects = collectHardDeleteEraseSubjects(
-    args.entity,
-    args.entityName,
-    args.tenantId,
-    args.row,
+  const subjects = distinctSubjects(
+    ownKeyFields(args.entity, args.entityName, args.tenantId, args.row).map((f) => f.subject),
   );
   for (const subject of subjects) {
     const subjectKey = subjectIdToKey(subject);
     await args.kms.eraseKey(subject, {
-      requestId: `${args.cause.requestPrefix}:${args.entityName}:${String(args.row["id"])}`,
-      eraseReason: args.cause.eraseReason,
+      requestId: `${cause.requestPrefix}:${args.entityName}:${String(args.row["id"])}`,
+      eraseReason: cause.eraseReason,
     });
-    await nullBlindIndexesForSubject(args.tx, args.registry.features, subjectKey);
+    await nullBlindIndexesForSubject(tx, args.registry.features, subjectKey);
     // Snapshots may hold decrypted state and search documents the plaintext of the erased subject.
-    await deleteSnapshotsReachingSubject(args.tx, subjectKey);
+    await deleteSnapshotsReachingSubject(tx, subjectKey);
     if (args.searchAdapter) {
       await purgeSearchDocumentsForSubject(
-        args.tx,
+        tx,
         args.registry.features,
         args.searchAdapter,
         subjectKey,
@@ -352,20 +367,9 @@ const RETENTION_HARD_DELETE_CAUSE: RowForgetCause = {
 // not just the forget. The retention job hands in a pool connection, so this
 // must open a real BEGIN there; a savepoint-if-supported helper would run
 // unconfined and leave the row gone with its key still live.
-export async function forgetRowAndEraseKeys(args: {
-  readonly db: DbRunner;
-  readonly executor: ReturnType<typeof createEventStoreExecutor>;
-  readonly entity: EntityDefinition;
-  readonly entityName: string;
-  readonly tenantId: TenantId;
-  readonly systemUser: SessionUser;
-  readonly rowId: EntityId;
-  readonly row: Record<string, unknown>;
-  readonly kms: KmsAdapter | undefined;
-  readonly registry: Registry;
-  readonly cause?: RowForgetCause;
-  readonly searchAdapter?: SearchAdapter;
-}): Promise<{ readonly isSuccess: boolean; readonly error?: { readonly message: string } }> {
+export async function forgetRowAndEraseKeys(
+  args: ForgetRowArgs,
+): Promise<{ readonly isSuccess: boolean; readonly error?: { readonly message: string } }> {
   const cause = args.cause ?? RETENTION_HARD_DELETE_CAUSE;
   return runInSubTransaction(args.db, async (sp) => {
     const tdb = createTenantDb({
@@ -377,17 +381,7 @@ export async function forgetRowAndEraseKeys(args: {
     });
     const result = await args.executor.forget({ id: args.rowId }, args.systemUser, tdb);
     if (!result.isSuccess) return { isSuccess: false, error: result.error };
-    await eraseHardDeletedRowKeys({
-      kms: args.kms,
-      tx: sp,
-      registry: args.registry,
-      entity: args.entity,
-      entityName: args.entityName,
-      tenantId: args.tenantId,
-      row: args.row,
-      cause,
-      searchAdapter: args.searchAdapter,
-    });
+    await eraseHardDeletedRowKeys(args, sp, cause);
     await eraseNotesOfDeletedRow({
       registry: args.registry,
       tx: sp,
@@ -401,7 +395,7 @@ export async function forgetRowAndEraseKeys(args: {
 
 // A failing search index or KMS rolls the row back; it stays for the next run and must not stop the rest of the tenant.
 async function forgetRowFailingClosed(
-  args: Parameters<typeof forgetRowAndEraseKeys>[0],
+  args: ForgetRowArgs,
   onFailed: () => void,
 ): Promise<{ readonly isSuccess: boolean }> {
   try {
@@ -422,30 +416,6 @@ async function forgetRowFailingClosed(
   }
 }
 
-// All record-keyed fields of a row share one key, so erasing it also destroys a field that has no
-// anonymize function and would silently lose its content; in that case the key stays. File fields
-// count too: events of the old PII backfill can still carry them encrypted, and a rebuild would
-// read them as erased.
-function ownKeyErasurePlan(
-  entity: EntityDefinition,
-  entityName: string,
-  tenantId: TenantId,
-  row: Record<string, unknown>,
-  targets: Record<string, unknown>,
-): { readonly subjects: readonly SubjectId[]; readonly hasFieldWithoutAnonymize: boolean } {
-  const subjectsByKey = new Map<string, SubjectId>();
-  let hasFieldWithoutAnonymize = false;
-  for (const fieldName of collectPiiSubjectFields(entity)) {
-    const subject = resolveOwnRecordKeySubject(entity, fieldName, entityName, tenantId, row);
-    // personal: "self" resolves to the user key user:<rowId>, which also protects data outside this
-    // row, so only subjects of kind "record" are ever destroyed here.
-    if (subject?.kind !== "record") continue;
-    subjectsByKey.set(subjectIdToKey(subject), subject);
-    if (!(fieldName in targets)) hasFieldWithoutAnonymize = true;
-  }
-  return { subjects: Array.from(subjectsByKey.values()), hasFieldWithoutAnonymize };
-}
-
 function reportSkipOncePerEntity(
   skipped: RetentionCleanupSkip[],
   entityName: string,
@@ -457,77 +427,90 @@ function reportSkipOncePerEntity(
   if (!alreadyReported) skipped.push({ entityName, reason });
 }
 
+// What one run needs to work on the rows of one entity.
+type EntitySweep = {
+  readonly db: DbRunner;
+  readonly registry: Registry;
+  readonly table: SchemaTable;
+  readonly entity: EntityDefinition;
+  readonly entityName: string;
+  readonly tenantId: TenantId;
+  readonly systemUser: SessionUser;
+  readonly tdb: TenantDb;
+  readonly kms: KmsAdapter | undefined;
+  readonly files: FileContext | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
+  readonly fileHolders: readonly SingleFileHolder[];
+  readonly skipped: RetentionCleanupSkip[];
+  readonly batchLimit: number;
+  readonly budget: TimeBudget;
+};
+
 // eraseKey runs last: it is final the moment it returns and no rollback brings the key back, and a
 // write into the field after it ends in subjectErasedConflict. A failed index or snapshot step
 // therefore still leaves a live key, and the next run repeats the whole row. If only the commit
 // fails, the row comes back with an erased key and the pending-changes diff leaves those fields alone.
 // A row that fails is logged and left for the next run; it must not stop the rest of the tenant.
-async function anonymizeRowAndEraseOwnKeys(args: {
-  readonly db: DbRunner;
-  readonly executor: ReturnType<typeof createEventStoreExecutor>;
-  readonly entity: EntityDefinition;
-  readonly entityName: string;
-  readonly tenantId: TenantId;
-  readonly systemUser: SessionUser;
-  readonly rowId: EntityId;
-  readonly row: Record<string, unknown>;
-  readonly changes: Record<string, unknown>;
-  readonly targets: Record<string, unknown>;
-  readonly kms: KmsAdapter | undefined;
-  readonly registry: Registry;
-  readonly skipped: RetentionCleanupSkip[];
-}): Promise<{ readonly isSuccess: boolean }> {
-  const plan = ownKeyErasurePlan(
-    args.entity,
-    args.entityName,
-    args.tenantId,
-    args.row,
-    args.targets,
+async function anonymizeRowAndEraseOwnKeys(
+  sweep: EntitySweep,
+  executor: ReturnType<typeof createEventStoreExecutor>,
+  targets: Record<string, unknown>,
+  rowId: EntityId,
+  changes: Record<string, unknown>,
+  row: Record<string, unknown>,
+): Promise<{ readonly isSuccess: boolean }> {
+  const { entity, entityName, tenantId, kms, registry, skipped } = sweep;
+  // personal: "self" resolves to the user key user:<rowId>, which also protects data outside this
+  // row, so only subjects of kind "record" are ever destroyed here.
+  const recordFields = ownKeyFields(entity, entityName, tenantId, row).filter(
+    (f) => f.subject.kind === "record",
   );
-  const update = (tdb: TenantDb) =>
-    args.executor.update({ id: args.rowId, changes: args.changes }, args.systemUser, tdb, {
-      skipOptimisticLock: true,
-      // The sweep also selects soft-deleted rows; their personal data expires like any other.
-      includeDeleted: true,
-      writePurpose: WritePurposes.retention,
-    });
-  const tenantDbOn = (runner: DbRunner) =>
-    createTenantDb({
-      db: runner,
-      tenantId: args.tenantId,
-      mode: "system",
-      reason:
-        "retention sweep anonymizes rows of the tenant being swept, outside any request scope",
-    });
-  if (plan.hasFieldWithoutAnonymize) {
-    reportSkipOncePerEntity(args.skipped, args.entityName, "record_key_field_without_anonymize");
+  const subjects = distinctSubjects(recordFields.map((f) => f.subject));
+  // All record-keyed fields of a row share one key, so erasing it also destroys a field that has no
+  // anonymize function and would silently lose its content; in that case the key stays. File fields
+  // count too: events of the old PII backfill can still carry them encrypted, and a rebuild would
+  // read them as erased.
+  const hasFieldWithoutAnonymize = recordFields.some((f) => !(f.fieldName in targets));
+  if (hasFieldWithoutAnonymize) {
+    reportSkipOncePerEntity(skipped, entityName, "record_key_field_without_anonymize");
   }
-  const kms = args.kms;
   try {
     // Always a sub-transaction: a swallowed SQL error must not leave an enclosing transaction aborted.
-    return await runInSubTransaction(args.db, async (sp) => {
-      const result = await update(tenantDbOn(sp));
+    return await runInSubTransaction(sweep.db, async (sp) => {
+      const tdb = createTenantDb({
+        db: sp,
+        tenantId,
+        mode: "system",
+        reason:
+          "retention sweep anonymizes rows of the tenant being swept, outside any request scope",
+      });
+      const result = await executor.update({ id: rowId, changes }, sweep.systemUser, tdb, {
+        skipOptimisticLock: true,
+        // The sweep also selects soft-deleted rows; their personal data expires like any other.
+        includeDeleted: true,
+        writePurpose: WritePurposes.retention,
+      });
       if (!result.isSuccess) {
         log.warn(
-          `anonymize tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} update rejected (${result.error.code}), left for the next run`,
+          `anonymize tenant=${tenantId} entity=${entityName} row=${String(rowId)} update rejected (${result.error.code}), left for the next run`,
         );
-        reportSkipOncePerEntity(args.skipped, args.entityName, "anonymize_failed");
+        reportSkipOncePerEntity(skipped, entityName, "anonymize_failed");
         return { isSuccess: false };
       }
-      if (!kms || plan.subjects.length === 0 || plan.hasFieldWithoutAnonymize) {
+      if (!kms || subjects.length === 0 || hasFieldWithoutAnonymize) {
         return { isSuccess: true };
       }
-      for (const subject of plan.subjects) {
-        await nullBlindIndexesForSubject(sp, args.registry.features, subjectIdToKey(subject));
+      for (const subject of subjects) {
+        await nullBlindIndexesForSubject(sp, registry.features, subjectIdToKey(subject));
       }
       await deleteSnapshotsOfAggregate(sp, {
-        tenantId: args.tenantId,
-        aggregateType: args.entityName,
-        aggregateId: String(args.rowId),
+        tenantId,
+        aggregateType: entityName,
+        aggregateId: String(rowId),
       });
-      for (const subject of plan.subjects) {
+      for (const subject of subjects) {
         await kms.eraseKey(subject, {
-          requestId: `data-retention:anonymize:${args.entityName}:${String(args.rowId)}`,
+          requestId: `data-retention:anonymize:${entityName}:${String(rowId)}`,
           eraseReason: "data-retention:anonymize",
         });
       }
@@ -535,9 +518,9 @@ async function anonymizeRowAndEraseOwnKeys(args: {
     });
   } catch (err) {
     log.warn(
-      `anonymize tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} failed, left for the next run: ${errorKindOf(err)}`,
+      `anonymize tenant=${tenantId} entity=${entityName} row=${String(rowId)} failed, left for the next run: ${errorKindOf(err)}`,
     );
-    reportSkipOncePerEntity(args.skipped, args.entityName, "anonymize_failed");
+    reportSkipOncePerEntity(skipped, entityName, "anonymize_failed");
     return { isSuccess: false };
   }
 }
@@ -559,53 +542,46 @@ async function deleteFileFailingClosed(
   }
 }
 
-async function purgeHardDeleteRowWithFiles(args: {
-  readonly db: DbRunner;
-  readonly table: SchemaTable;
-  readonly fileHolders: readonly SingleFileHolder[];
-  readonly tenantId: TenantId;
-  readonly entityName: string;
-  readonly entity: EntityDefinition;
-  readonly rowId: EntityId;
-  readonly row: Record<string, unknown>;
-  readonly files: FileContext | undefined;
+type FileRowPurge = {
   readonly entityExecutor: ReturnType<typeof createEventStoreExecutor>;
   readonly fileRefExecutor: ReturnType<typeof createEventStoreExecutor>;
-  readonly systemUser: SessionUser;
-  readonly tdb: TenantDb;
-  readonly kms: KmsAdapter | undefined;
-  readonly searchAdapter: SearchAdapter | undefined;
-  readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
   readonly onSkip: (
     reason: "missing_file_storage" | "file_delete_failed" | "hard_delete_failed",
   ) => void;
-}): Promise<boolean> {
-  const logContext = `tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)}`;
-  const files = args.files;
+};
+
+async function purgeHardDeleteRowWithFiles(
+  sweep: EntitySweep,
+  purge: FileRowPurge,
+  rowId: EntityId,
+  row: Record<string, unknown>,
+): Promise<boolean> {
+  const { db, tenantId, entityName, entity, files, systemUser, tdb, registry } = sweep;
+  const logContext = `tenant=${tenantId} entity=${entityName} row=${String(rowId)}`;
   const outcome = await purgeRowFileRefs({
-    db: args.db,
-    tenantId: args.tenantId,
-    entityName: args.entityName,
-    entity: args.entity,
-    table: args.table,
-    fileHolders: args.fileHolders,
-    row: args.row,
+    db,
+    tenantId,
+    entityName,
+    entity,
+    table: sweep.table,
+    fileHolders: sweep.fileHolders,
+    row,
     deleteBytes: files
       ? (key) => deleteFileFailingClosed(key, files, logContext)
-      : args.deleteWithoutFileStorage
+      : purge.deleteWithoutFileStorage
         ? async () => {
             log.warn(`${logContext} no file storage wired, bytes of a stored file are not deleted`);
             return [];
           }
         : undefined,
     fileRefForget: async (fileRefId) =>
-      (await args.fileRefExecutor.forget({ id: fileRefId }, args.systemUser, args.tdb)).isSuccess,
+      (await purge.fileRefExecutor.forget({ id: fileRefId }, systemUser, tdb)).isSuccess,
     fileRefRebind: async (fileRefId, from, to) => {
       try {
         return (
           (await rebindFileRef(
-            { db: args.tdb, registry: args.registry, user: args.systemUser },
+            { db: tdb, registry, user: systemUser },
             { fileRefId, from, to },
           )) === "rebound"
         );
@@ -621,111 +597,14 @@ async function purgeHardDeleteRowWithFiles(args: {
     },
   });
   if (outcome !== "purged") {
-    args.onSkip(outcome);
+    purge.onSkip(outcome);
     return false;
   }
   return (
-    await forgetRowFailingClosed(
-      {
-        db: args.db,
-        executor: args.entityExecutor,
-        entity: args.entity,
-        entityName: args.entityName,
-        tenantId: args.tenantId,
-        systemUser: args.systemUser,
-        rowId: args.rowId,
-        row: args.row,
-        kms: args.kms,
-        registry: args.registry,
-        searchAdapter: args.searchAdapter,
-      },
-      () => args.onSkip("hard_delete_failed"),
+    await forgetRowFailingClosed({ ...sweep, executor: purge.entityExecutor, rowId, row }, () =>
+      purge.onSkip("hard_delete_failed"),
     )
   ).isSuccess;
-}
-
-// hardDelete page for an entity WITH file/image/files/images fields — loads
-// full rows (not just id) so file-field values are available, and reports
-// each skip reason at most once per entity per run (repeat skips would just
-// be noise; the per-row failure is already warned above).
-async function purgeHardDeleteRowsWithFiles(args: {
-  readonly db: DbRunner;
-  readonly table: SchemaTable;
-  readonly fileHolders: readonly SingleFileHolder[];
-  readonly where: WhereObject;
-  readonly batchLimit: number;
-  readonly tenantId: TenantId;
-  readonly entityName: string;
-  readonly entity: EntityDefinition;
-  readonly files: FileContext | undefined;
-  readonly entityExecutor: ReturnType<typeof createEventStoreExecutor>;
-  readonly fileRefExecutor: ReturnType<typeof createEventStoreExecutor>;
-  readonly systemUser: SessionUser;
-  readonly tdb: TenantDb;
-  readonly kms: KmsAdapter | undefined;
-  readonly searchAdapter: SearchAdapter | undefined;
-  readonly registry: Registry;
-  readonly deleteWithoutFileStorage: boolean;
-  readonly skipped: RetentionCleanupSkip[];
-  readonly budget: TimeBudget;
-}): Promise<number> {
-  const reasonsSeen = new Set<RetentionCleanupSkip["reason"]>();
-  const onSkip = (reason: "missing_file_storage" | "file_delete_failed" | "hard_delete_failed") => {
-    // skip: reason already reported for this entity in this run
-    if (reasonsSeen.has(reason)) return;
-    reasonsSeen.add(reason);
-    args.skipped.push({ entityName: args.entityName, reason });
-  };
-
-  // id-cursor paging: rows skipped (missing storage, failed delete) stay in the
-  // table, so an unordered limit-page would re-fetch the same stuck rows every
-  // run and starve every row behind them. batchLimit bounds the DELETES.
-  let count = 0;
-  let cursor: EntityId | null = null;
-  while (count < args.batchLimit && !args.budget.wasCutShort()) {
-    const pageWhere: WhereObject =
-      cursor === null ? args.where : { ...args.where, id: { gt: cursor } };
-    const rows = await selectMany<Record<string, unknown>>(args.db, args.table, pageWhere, {
-      limit: args.batchLimit,
-      orderBy: { col: "id" },
-    });
-    if (rows.length === 0) break;
-    for (const row of rows) {
-      const rawId = row["id"];
-      if (typeof rawId !== "string" && typeof rawId !== "number") {
-        throw new InternalError({
-          message: `data-retention: ${args.entityName} row has no usable id (got ${typeof rawId})`,
-        });
-      }
-      const rowId = rawId;
-      cursor = rowId;
-      const ok = await args.budget.run(() =>
-        purgeHardDeleteRowWithFiles({
-          db: args.db,
-          table: args.table,
-          fileHolders: args.fileHolders,
-          tenantId: args.tenantId,
-          entityName: args.entityName,
-          entity: args.entity,
-          rowId,
-          row,
-          files: args.files,
-          entityExecutor: args.entityExecutor,
-          fileRefExecutor: args.fileRefExecutor,
-          systemUser: args.systemUser,
-          tdb: args.tdb,
-          kms: args.kms,
-          searchAdapter: args.searchAdapter,
-          registry: args.registry,
-          deleteWithoutFileStorage: args.deleteWithoutFileStorage,
-          onSkip,
-        }),
-      );
-      if (ok) count++;
-      if (count >= args.batchLimit || args.budget.wasCutShort()) break;
-    }
-  }
-  return count;
 }
 
 // PiiAnnotations.anonymize — structural view, avoids reaching into the
@@ -794,26 +673,15 @@ export async function anonymizeMatchingRows(
   // Unlimited unless the caller can live with a partial pass; tenant destruction cannot.
   budget: TimeBudget = UNLIMITED_TIME_BUDGET,
 ): Promise<number> {
-  let count = 0;
-  let cursor: EntityId | null = null;
-  while (count < batchLimit && !budget.wasCutShort()) {
-    const pageWhere: WhereObject = cursor === null ? where : { ...where, id: { gt: cursor } };
-    const rows = await selectMany<Record<string, unknown>>(db, table, pageWhere, {
-      limit: batchLimit,
-      orderBy: { col: "id" },
-    });
-    if (rows.length === 0) break;
-    for (const row of rows) {
-      const rowId = row["id"] as EntityId; // @cast-boundary db-row
-      cursor = rowId;
+  return countSucceededRows<Record<string, unknown>>(
+    { db, table, where, batchLimit, budget },
+    (row) => row["id"] as EntityId, // @cast-boundary db-row
+    async (rowId, row) => {
       const changes = await pendingAnonymizeChanges(row, targets);
-      if (Object.keys(changes).length === 0) continue;
-      const res = await budget.run(() => op(rowId, changes, row));
-      if (res?.isSuccess) count++;
-      if (count >= batchLimit || budget.wasCutShort()) break;
-    }
-  }
-  return count;
+      if (Object.keys(changes).length === 0) return undefined;
+      return budget.run(() => op(rowId, changes, row));
+    },
+  );
 }
 
 export async function loadOverrideByEntity(
@@ -828,81 +696,59 @@ export async function loadOverrideByEntity(
   return new Map(overrideRows.map((r) => [r.entityName, { config: r.config }]));
 }
 
-async function hardDeleteMatchingRows(args: {
-  readonly db: DbRunner;
-  readonly table: SchemaTable;
-  readonly where: WhereObject;
-  readonly batchLimit: number;
-  readonly tenantId: TenantId;
-  readonly entityName: string;
-  readonly entity: EntityDefinition;
-  readonly files: FileContext | undefined;
-  readonly systemUser: SessionUser;
-  readonly tdb: TenantDb;
-  readonly kms: KmsAdapter | undefined;
-  readonly searchAdapter: SearchAdapter | undefined;
-  readonly registry: Registry;
-  readonly fileHolders: readonly SingleFileHolder[];
-  // A tenant being destroyed has nothing left to keep file bytes for; without storage the rows go
-  // anyway, otherwise the destruction would wait forever for a provider that is not coming.
-  readonly deleteWithoutFileStorage: boolean;
-  readonly skipped: RetentionCleanupSkip[];
-  readonly budget: TimeBudget;
-}): Promise<number> {
-  const executor = createEventStoreExecutor(args.table, args.entity, {
-    entityName: args.entityName,
-  });
-  const filePlan = planFileFields(args.entity.fields);
+// A tenant being destroyed has nothing left to keep file bytes for; with deleteWithoutFileStorage
+// its rows go anyway, otherwise the destruction would wait forever for a provider that is not coming.
+async function hardDeleteMatchingRows(
+  sweep: EntitySweep,
+  where: WhereObject,
+  deleteWithoutFileStorage: boolean,
+): Promise<number> {
+  const { table, entity, entityName, batchLimit, budget, skipped } = sweep;
+  const page: RowPage = { db: sweep.db, table, where, batchLimit, budget };
+  const executor = createEventStoreExecutor(table, entity, { entityName });
+  const filePlan = planFileFields(entity.fields);
   if (filePlan.singleFields.length === 0 && filePlan.multiFields.length === 0) {
-    return await purgeMatchingRows(
-      args.db,
-      args.table,
-      args.where,
-      args.batchLimit,
-      args.budget,
-      (id) =>
-        forgetRowFailingClosed(
-          {
-            db: args.db,
-            executor,
-            entity: args.entity,
-            entityName: args.entityName,
-            tenantId: args.tenantId,
-            systemUser: args.systemUser,
-            rowId: id,
-            row: { id },
-            kms: args.kms,
-            registry: args.registry,
-            searchAdapter: args.searchAdapter,
-          },
-          () => reportSkipOncePerEntity(args.skipped, args.entityName, "hard_delete_failed"),
-        ),
+    return await purgeMatchingRows(page, (id) =>
+      forgetRowFailingClosed({ ...sweep, executor, rowId: id, row: { id } }, () =>
+        reportSkipOncePerEntity(skipped, entityName, "hard_delete_failed"),
+      ),
     );
   }
-  const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
-    entityName: "fileRef",
-  });
-  return await purgeHardDeleteRowsWithFiles({
-    db: args.db,
-    table: args.table,
-    fileHolders: args.fileHolders,
-    where: args.where,
-    batchLimit: args.batchLimit,
-    tenantId: args.tenantId,
-    entityName: args.entityName,
-    entity: args.entity,
-    files: args.files,
+
+  // Each skip reason is reported once per call; the per-row failure is already warned.
+  const reasonsSeen = new Set<RetentionCleanupSkip["reason"]>();
+  const purge: FileRowPurge = {
     entityExecutor: executor,
-    fileRefExecutor,
-    systemUser: args.systemUser,
-    tdb: args.tdb,
-    kms: args.kms,
-    searchAdapter: args.searchAdapter,
-    registry: args.registry,
-    deleteWithoutFileStorage: args.deleteWithoutFileStorage,
-    skipped: args.skipped,
-    budget: args.budget,
-  });
+    fileRefExecutor: createEventStoreExecutor(fileRefsTable, fileRefEntity, {
+      entityName: "fileRef",
+    }),
+    deleteWithoutFileStorage,
+    onSkip: (reason) => {
+      // skip: reason already reported for this entity in this call
+      if (reasonsSeen.has(reason)) return;
+      reasonsSeen.add(reason);
+      skipped.push({ entityName, reason });
+    },
+  };
+  // Full rows (not just ids), so the file-field values are available.
+  return await countSucceededRows<Record<string, unknown>>(
+    page,
+    (row) => {
+      const id = row["id"];
+      if (typeof id !== "string" && typeof id !== "number") {
+        throw new InternalError({
+          message: `data-retention: ${entityName} row has no usable id (got ${typeof id})`,
+        });
+      }
+      return id;
+    },
+    async (rowId, row) => {
+      const isSuccess = await budget.run(() =>
+        purgeHardDeleteRowWithFiles(sweep, purge, rowId, row),
+      );
+      return { isSuccess: isSuccess === true };
+    },
+  );
 }
 
 export async function runRetentionCleanup(
@@ -976,28 +822,27 @@ export async function runRetentionCleanup(
     }
 
     const budget = createTimeBudget(clock);
+    const sweep: EntitySweep = {
+      db,
+      registry,
+      table: proj.table,
+      entity,
+      entityName,
+      tenantId,
+      systemUser,
+      tdb,
+      kms,
+      files: args.files,
+      searchAdapter: args.searchAdapter,
+      fileHolders,
+      skipped,
+      batchLimit,
+      budget,
+    };
 
     switch (policy.strategy) {
       case "hardDelete": {
-        hardDeleted += await hardDeleteMatchingRows({
-          db,
-          table: proj.table,
-          where,
-          batchLimit,
-          tenantId,
-          entityName,
-          entity,
-          files: args.files,
-          systemUser,
-          tdb,
-          kms,
-          searchAdapter: args.searchAdapter,
-          registry,
-          fileHolders,
-          deleteWithoutFileStorage: false,
-          skipped,
-          budget,
-        });
+        hardDeleted += await hardDeleteMatchingRows(sweep, where, false);
         break;
       }
       case "softDelete": {
@@ -1010,11 +855,7 @@ export async function runRetentionCleanup(
         }
         const executor = createEventStoreExecutor(proj.table, entity, { entityName });
         softDeleted += await purgeMatchingRows(
-          db,
-          proj.table,
-          { ...where, isDeleted: false },
-          batchLimit,
-          budget,
+          { db, table: proj.table, where: { ...where, isDeleted: false }, batchLimit, budget },
           (id) =>
             executor.delete({ id }, systemUser, tdb, { writePurpose: WritePurposes.retention }),
         );
@@ -1033,25 +874,7 @@ export async function runRetentionCleanup(
         if (policy.strategy === "blockDelete" && args.purgeExpiredBlockDelete === true) {
           // A row whose reference was never set has no running keepFor, so it would block the release forever.
           for (const expired of [where, { ...where, [referenceField]: null }]) {
-            hardDeleted += await hardDeleteMatchingRows({
-              db,
-              table: proj.table,
-              where: expired,
-              batchLimit,
-              tenantId,
-              entityName,
-              entity,
-              files: args.files,
-              systemUser,
-              tdb,
-              kms,
-              searchAdapter: args.searchAdapter,
-              registry,
-              fileHolders,
-              deleteWithoutFileStorage: true,
-              skipped,
-              budget,
-            });
+            hardDeleted += await hardDeleteMatchingRows(sweep, expired, true);
           }
           break;
         }
@@ -1075,21 +898,7 @@ export async function runRetentionCleanup(
           batchLimit,
           targets,
           (id, changes, row) =>
-            anonymizeRowAndEraseOwnKeys({
-              db,
-              executor,
-              entity,
-              entityName,
-              tenantId,
-              systemUser,
-              rowId: id,
-              row,
-              changes,
-              targets,
-              kms,
-              registry,
-              skipped,
-            }),
+            anonymizeRowAndEraseOwnKeys(sweep, executor, targets, id, changes, row),
           budget,
         );
         break;

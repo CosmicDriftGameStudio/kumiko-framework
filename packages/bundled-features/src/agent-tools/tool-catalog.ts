@@ -14,7 +14,6 @@ import type {
   AgentManifest,
   AgentManifestEntity,
   AgentManifestHandler,
-  AgentManifestScreen,
   AgentToolMode,
   RegistrySearchView,
   ToolCatalog,
@@ -62,36 +61,11 @@ function isFilterable(field: FieldDefinition): boolean {
   return "filterable" in field && field.filterable === true;
 }
 
-function buildSearchTool(entityName: string, searchableFields: readonly string[]): ToolDefinition {
-  return {
-    name: `search_${entityName}`,
-    description: `Full-text search over ${entityName} across fields: ${searchableFields.join(", ")}. Returns ranked candidates, not a single answer — may need a follow-up find_${entityName}_by_* call to disambiguate.`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Free-text search query" },
-      },
-      required: ["query"],
-      additionalProperties: false,
-    },
-  };
-}
-
-function buildFindByTool(
-  entityName: string,
-  fieldName: string,
-  fieldSchema: Readonly<Record<string, unknown>>,
-): ToolDefinition {
-  return {
-    name: `find_${entityName}_by_${fieldName}`,
-    description: `Exact lookup of ${entityName} where ${fieldName} matches.`,
-    inputSchema: {
-      type: "object",
-      properties: { [fieldName]: fieldSchema },
-      required: [fieldName],
-      additionalProperties: false,
-    },
-  };
+function objectSchema(
+  properties: Readonly<Record<string, unknown>>,
+  required: readonly string[] = [],
+): Readonly<Record<string, unknown>> {
+  return { type: "object", properties, required, additionalProperties: false };
 }
 
 /** True for a `:list`-verb entity query handler, e.g. "my-feature:query:vendor:list" for entity
@@ -148,58 +122,8 @@ function entityHandlerRisk(registry: RegistrySearchView, qn: string): AgentRisk 
   return registry.getAllQueryHandlers().get(qn)?.agent?.risk ?? "low";
 }
 
-function addToolsForListHandler(
-  registry: RegistrySearchView,
-  qn: string,
-  entityName: string,
-  entity: EntityDefinition,
-  roles: readonly string[],
-  sink: CatalogSink,
-): void {
-  const risk = entityHandlerRisk(registry, qn);
-  const searchableFields = searchableFieldsOf(registry, entityName, sink);
-  if (searchableFields.length > 0) {
-    const tool = buildSearchTool(entityName, searchableFields);
-    addTool(sink, tool, { kind: "search", entityName, qn, risk });
-  }
-
-  const personalFields = sink.excludePii ? collectPiiSubjectFields(entity) : [];
-  for (const [fieldName, field] of Object.entries(entity.fields)) {
-    if (!isFilterable(field) || !isReadableWithoutRowCondition(field, roles)) continue;
-    if (personalFields.includes(fieldName)) continue;
-    const fieldSchema = jsonSchemaTypeForField(field);
-    if (!fieldSchema) continue;
-    const tool = buildFindByTool(entityName, fieldName, fieldSchema);
-    addTool(sink, tool, { kind: "findBy", entityName, fieldName, qn, risk });
-  }
-}
-
 function entityDisplayLabel(entity: AgentManifestEntity | undefined, entityName: string): string {
-  if (entity?.description) return entity.description;
-  const label = entity?.label;
-  if (label) return label;
-  return entityName;
-}
-
-function buildGetTool(
-  entityName: string,
-  qn: string,
-  label: string,
-  risk: AgentRisk,
-): { tool: ToolDefinition; descriptor: ToolDispatchDescriptor } {
-  return {
-    tool: {
-      name: `get_${entityName}`,
-      description: `Fetch a single ${label} by its id.`,
-      inputSchema: {
-        type: "object",
-        properties: { id: { type: "string", description: "Record id (uuid)" } },
-        required: ["id"],
-        additionalProperties: false,
-      },
-    },
-    descriptor: { kind: "server", op: "query", qn, risk, entity: entityName, detail: true },
-  };
+  return entity?.description || entity?.label || entityName;
 }
 
 function buildListInputSchema(
@@ -243,46 +167,7 @@ function buildListInputSchema(
     type: "string",
     description: "The nextCursor of the previous page; null there means the end.",
   };
-  return { type: "object", properties, required: [], additionalProperties: false };
-}
-
-function buildListTool(
-  entityName: string,
-  qn: string,
-  label: string,
-  searchableFields: readonly string[],
-  filterableFields: readonly string[],
-  risk: AgentRisk,
-  changedSince: boolean,
-): { tool: ToolDefinition; descriptor: ToolDispatchDescriptor } {
-  const descriptionParts = [`List ${label} records.`];
-  if (searchableFields.length > 0) {
-    descriptionParts.push(`Free-text search over: ${searchableFields.join(", ")}.`);
-  }
-  if (filterableFields.length > 0) {
-    descriptionParts.push(`Filterable fields: ${filterableFields.join(", ")}.`);
-  }
-  descriptionParts.push("The result carries a total count.");
-
-  return {
-    tool: {
-      name: `list_${entityName}`,
-      description: descriptionParts.join(" "),
-      inputSchema: buildListInputSchema(searchableFields, filterableFields, changedSince),
-    },
-    descriptor: {
-      kind: "server",
-      op: "query",
-      qn,
-      risk,
-      entity: entityName,
-      list: {
-        searchableFields,
-        filterableFields,
-        ...(changedSince && { changedSince: true as const }),
-      },
-    },
-  };
+  return objectSchema(properties);
 }
 
 function isPersonalField(entity: EntityDefinition | undefined, fieldName: string): boolean {
@@ -316,28 +201,8 @@ function searchableFieldsOf(
   return childFieldIsPersonal ? [] : fields;
 }
 
-function filterableFieldsOf(
-  entity: AgentManifestEntity | undefined,
-  definition: EntityDefinition | undefined,
-  roles: readonly string[],
-): readonly string[] {
-  if (!entity) return [];
-  return entity.fields
-    .filter((field) => field.filterable === true)
-    .map((field) => field.name)
-    .filter((name) => {
-      const fieldDefinition = definition?.fields[name];
-      return fieldDefinition !== undefined && isReadableWithoutRowCondition(fieldDefinition, roles);
-    });
-}
-
 const VERSION_HINT =
   " Pass `version` from your latest read of the record; on a version_conflict error, read it again and retry only if the change still applies.";
-
-function schemaRequiresField(schema: Readonly<Record<string, unknown>>, field: string): boolean {
-  const required = schema["required"];
-  return Array.isArray(required) && required.includes(field);
-}
 
 function handlerDescription(handler: AgentManifestHandler): string {
   return handler.description ?? `Run ${handler.qn}.`;
@@ -381,45 +246,6 @@ function uniqueToolNameForQn(qn: string, sink: CatalogSink): string {
 
 export const OPEN_FORM_TOOL_NAME = "open_form";
 
-function buildNavigateTool(manifest: AgentManifest): {
-  tool: ToolDefinition;
-  descriptor: ToolDispatchDescriptor;
-} {
-  const entityScreens = new Map<string, string>();
-  for (const screen of manifest.screens) {
-    if (screen.detailFor !== undefined && !entityScreens.has(screen.detailFor)) {
-      entityScreens.set(screen.detailFor, screen.id);
-    }
-  }
-  // A screen is navigable iff it is present in the role-filtered manifest — do not filter
-  // additionally on `workspaces`. `buildScreens` gives detail screens (which have no nav
-  // pointing at them) `workspaces: []`, and the `{entity,id}` form is exactly the detail-screen
-  // case, so a `workspaces.length > 0` filter would reject every legitimate navigate.
-  const screenIds = new Set(manifest.screens.map((screen: AgentManifestScreen) => screen.id));
-  const sortedScreenIds = [...screenIds].sort(compareByCodepoint);
-
-  return {
-    tool: {
-      name: "navigate",
-      description:
-        "Navigate the UI. Either { entity, id } to open an entity's detail screen, or " +
-        "{ screenId, params } to open a specific screen.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          entity: { type: "string", description: "Entity name; resolved to its detail screen." },
-          id: { type: "string", description: "Record id, required with `entity`." },
-          screenId: { type: "string", enum: sortedScreenIds },
-          params: { type: "object", additionalProperties: { type: "string" } },
-        },
-        required: [],
-        additionalProperties: false,
-      },
-    },
-    descriptor: { kind: "client", op: "navigate", entityScreens, screenIds },
-  };
-}
-
 function buildFormScreens(manifest: AgentManifest): ReadonlyMap<string, string> {
   const formScreens = new Map<string, string>();
   for (const screen of manifest.screens) {
@@ -442,44 +268,6 @@ function buildFormScreens(manifest: AgentManifest): ReadonlyMap<string, string> 
   return formScreens;
 }
 
-function buildAskUserTool(): { tool: ToolDefinition; descriptor: ToolDispatchDescriptor } {
-  return {
-    tool: {
-      name: "ask_user",
-      description: "Ask the user a clarifying question, optionally offering suggested answers.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          question: { type: "string" },
-          options: {
-            type: "array",
-            items: {
-              anyOf: [
-                { type: "string" },
-                {
-                  type: "object",
-                  properties: {
-                    label: { type: "string" },
-                    preview: {
-                      type: "string",
-                      description: "The text you will write if the user picks this option.",
-                    },
-                  },
-                  required: ["label"],
-                  additionalProperties: false,
-                },
-              ],
-            },
-          },
-        },
-        required: ["question"],
-        additionalProperties: false,
-      },
-    },
-    descriptor: { kind: "client", op: "ask_user" },
-  };
-}
-
 type CatalogSink = {
   readonly tools: ToolDefinition[];
   readonly dispatchTable: Map<string, ToolDispatchDescriptor>;
@@ -489,18 +277,18 @@ type CatalogSink = {
   readonly excludePii: boolean;
 };
 
-function duplicateToolNameMessage(name: string, descriptor: ToolDispatchDescriptor): string {
-  const qn = "qn" in descriptor ? ` (${descriptor.qn})` : "";
-  return `tool name "${name}" is claimed twice${qn}; rename one of the handlers or entities, tool names are a contract`;
-}
-
 function claimDispatchName(
   sink: CatalogSink,
   name: string,
   descriptor: ToolDispatchDescriptor,
 ): boolean {
   if (sink.usedNames.has(name)) {
-    if (sink.strictNames) throw new Error(duplicateToolNameMessage(name, descriptor));
+    if (sink.strictNames) {
+      const qn = "qn" in descriptor ? ` (${descriptor.qn})` : "";
+      throw new Error(
+        `tool name "${name}" is claimed twice${qn}; rename one of the handlers or entities, tool names are a contract`,
+      );
+    }
     return false;
   }
   sink.dispatchTable.set(name, descriptor);
@@ -529,7 +317,39 @@ function addRegistrySearchTools(
     const entity = registry.getEntity(entityName);
     if (!entity) continue;
 
-    addToolsForListHandler(registry, qn, entityName, entity, roleFilter.roles, sink);
+    const risk = entityHandlerRisk(registry, qn);
+    const searchableFields = searchableFieldsOf(registry, entityName, sink);
+    if (searchableFields.length > 0) {
+      addTool(
+        sink,
+        {
+          name: `search_${entityName}`,
+          description: `Full-text search over ${entityName} across fields: ${searchableFields.join(", ")}. Returns ranked candidates, not a single answer — may need a follow-up find_${entityName}_by_* call to disambiguate.`,
+          inputSchema: objectSchema(
+            { query: { type: "string", description: "Free-text search query" } },
+            ["query"],
+          ),
+        },
+        { kind: "search", entityName, qn, risk },
+      );
+    }
+
+    const personalFields = sink.excludePii ? collectPiiSubjectFields(entity) : [];
+    for (const [fieldName, field] of Object.entries(entity.fields)) {
+      if (!isFilterable(field) || !isReadableWithoutRowCondition(field, roleFilter.roles)) continue;
+      if (personalFields.includes(fieldName)) continue;
+      const fieldSchema = jsonSchemaTypeForField(field);
+      if (!fieldSchema) continue;
+      addTool(
+        sink,
+        {
+          name: `find_${entityName}_by_${fieldName}`,
+          description: `Exact lookup of ${entityName} where ${fieldName} matches.`,
+          inputSchema: objectSchema({ [fieldName]: fieldSchema }, [fieldName]),
+        },
+        { kind: "findBy", entityName, fieldName, qn, risk },
+      );
+    }
   }
 }
 
@@ -552,8 +372,9 @@ function collectEntityHandlerQns(
   for (const [qn] of registry.getAllQueryHandlers()) {
     const entityName = registry.getHandlerEntity(qn);
     if (!entityName) continue;
-    if (isDetailHandlerQn(qn, entityName)) entityListDetailQns.add(qn);
-    if (isListHandlerQn(qn, entityName)) entityListDetailQns.add(qn);
+    if (isDetailHandlerQn(qn, entityName) || isListHandlerQn(qn, entityName)) {
+      entityListDetailQns.add(qn);
+    }
   }
   for (const [qn, def] of registry.getAllQueryHandlers()) {
     const entityName = reachableQueryEntity(registry, qn, def, roleFilter, denyQns);
@@ -564,22 +385,32 @@ function collectEntityHandlerQns(
   return { detailQnByEntity, listQnByEntity, entityListDetailQns };
 }
 
+function sortedByEntityName(
+  qnByEntity: ReadonlyMap<string, string>,
+): readonly (readonly [string, string])[] {
+  return [...qnByEntity].sort((a, b) => compareByCodepoint(a[0], b[0]));
+}
+
 function addGetTools(
   registry: RegistrySearchView,
   detailQnByEntity: ReadonlyMap<string, string>,
   entityByName: ReadonlyMap<string, AgentManifestEntity>,
   sink: CatalogSink,
 ): void {
-  const getEntries = [...detailQnByEntity.entries()].sort((a, b) => compareByCodepoint(a[0], b[0]));
-  for (const [entityName, qn] of getEntries) {
+  for (const [entityName, qn] of sortedByEntityName(detailQnByEntity)) {
     const label = entityDisplayLabel(entityByName.get(entityName), entityName);
-    const { tool, descriptor } = buildGetTool(
-      entityName,
-      qn,
-      label,
-      entityHandlerRisk(registry, qn),
+    const risk = entityHandlerRisk(registry, qn);
+    addTool(
+      sink,
+      {
+        name: `get_${entityName}`,
+        description: `Fetch a single ${label} by its id.`,
+        inputSchema: objectSchema({ id: { type: "string", description: "Record id (uuid)" } }, [
+          "id",
+        ]),
+      },
+      { kind: "server", op: "query", qn, risk, entity: entityName, detail: true },
     );
-    addTool(sink, tool, descriptor);
   }
 }
 
@@ -590,26 +421,50 @@ function addListTools(
   roles: readonly string[],
   sink: CatalogSink,
 ): void {
-  const listEntries = [...listQnByEntity.entries()].sort((a, b) => compareByCodepoint(a[0], b[0]));
-  for (const [entityName, qn] of listEntries) {
-    const label = entityDisplayLabel(entityByName.get(entityName), entityName);
+  const changedSince = sink.includeChangedSince;
+  for (const [entityName, qn] of sortedByEntityName(listQnByEntity)) {
+    const entity = entityByName.get(entityName);
+    const label = entityDisplayLabel(entity, entityName);
     const searchableFields = searchableFieldsOf(registry, entityName, sink);
-    const entityDefinition = registry.getEntity(entityName);
-    const filterableFields = filterableFieldsOf(
-      entityByName.get(entityName),
-      entityDefinition,
-      roles,
-    ).filter((name) => !sink.excludePii || !isPersonalField(entityDefinition, name));
-    const { tool, descriptor } = buildListTool(
-      entityName,
-      qn,
-      label,
-      searchableFields,
-      filterableFields,
-      entityHandlerRisk(registry, qn),
-      sink.includeChangedSince,
+    const definition = registry.getEntity(entityName);
+    const filterableFields = (entity?.fields ?? [])
+      .filter((field) => field.filterable === true)
+      .map((field) => field.name)
+      .filter((name) => {
+        const field = definition?.fields[name];
+        if (field === undefined || !isReadableWithoutRowCondition(field, roles)) return false;
+        return !sink.excludePii || !isPersonalField(definition, name);
+      });
+
+    const descriptionParts = [`List ${label} records.`];
+    if (searchableFields.length > 0) {
+      descriptionParts.push(`Free-text search over: ${searchableFields.join(", ")}.`);
+    }
+    if (filterableFields.length > 0) {
+      descriptionParts.push(`Filterable fields: ${filterableFields.join(", ")}.`);
+    }
+    descriptionParts.push("The result carries a total count.");
+
+    addTool(
+      sink,
+      {
+        name: `list_${entityName}`,
+        description: descriptionParts.join(" "),
+        inputSchema: buildListInputSchema(searchableFields, filterableFields, changedSince),
+      },
+      {
+        kind: "server",
+        op: "query",
+        qn,
+        risk: entityHandlerRisk(registry, qn),
+        entity: entityName,
+        list: {
+          searchableFields,
+          filterableFields,
+          ...(changedSince && { changedSince: true as const }),
+        },
+      },
     );
-    addTool(sink, tool, descriptor);
   }
 }
 
@@ -620,8 +475,7 @@ function addQueryHandlerTools(
   sink: CatalogSink,
 ): void {
   for (const handler of manifest.handlers) {
-    if (handler.kind !== "query") continue;
-    if (denyQns.has(handler.qn)) continue;
+    if (handler.kind !== "query" || denyQns.has(handler.qn)) continue;
     if (entityListDetailQns.has(handler.qn)) continue;
     const name = uniqueToolNameForQn(handler.qn, sink);
 
@@ -646,15 +500,16 @@ function addWriteHandlerTools(
   sink: CatalogSink,
 ): void {
   for (const handler of manifest.handlers) {
-    if (handler.kind !== "write") continue;
-    if (denyQns.has(handler.qn)) continue;
+    if (handler.kind !== "write" || denyQns.has(handler.qn)) continue;
     const name = uniqueToolNameForQn(handler.qn, sink);
 
     const detailQn =
       handler.entity !== undefined ? detailQnByEntity.get(handler.entity) : undefined;
-    const description = schemaRequiresField(handler.inputSchema, "version")
-      ? `${handlerDescription(handler)}${VERSION_HINT}`
-      : handlerDescription(handler);
+    const required = handler.inputSchema["required"];
+    const description =
+      Array.isArray(required) && required.includes("version")
+        ? `${handlerDescription(handler)}${VERSION_HINT}`
+        : handlerDescription(handler);
 
     addTool(
       sink,
@@ -675,8 +530,33 @@ function addWriteHandlerTools(
 function addClientTools(manifest: AgentManifest, mode: AgentToolMode, sink: CatalogSink): void {
   // Same precedence rule as every loop above: a name already claimed by a handler-derived tool
   // wins, and a built-in never overwrites it — only the order differs (built-ins run last).
-  const navigate = buildNavigateTool(manifest);
-  addTool(sink, navigate.tool, navigate.descriptor);
+  const entityScreens = new Map<string, string>();
+  for (const screen of manifest.screens) {
+    if (screen.detailFor !== undefined && !entityScreens.has(screen.detailFor)) {
+      entityScreens.set(screen.detailFor, screen.id);
+    }
+  }
+  // A screen is navigable iff it is present in the role-filtered manifest — do not filter
+  // additionally on `workspaces`. `buildScreens` gives detail screens (which have no nav
+  // pointing at them) `workspaces: []`, and the `{entity,id}` form is exactly the detail-screen
+  // case, so a `workspaces.length > 0` filter would reject every legitimate navigate.
+  const screenIds = new Set(manifest.screens.map((screen) => screen.id));
+  addTool(
+    sink,
+    {
+      name: "navigate",
+      description:
+        "Navigate the UI. Either { entity, id } to open an entity's detail screen, or " +
+        "{ screenId, params } to open a specific screen.",
+      inputSchema: objectSchema({
+        entity: { type: "string", description: "Entity name; resolved to its detail screen." },
+        id: { type: "string", description: "Record id, required with `entity`." },
+        screenId: { type: "string", enum: [...screenIds].sort(compareByCodepoint) },
+        params: { type: "object", additionalProperties: { type: "string" } },
+      }),
+    },
+    { kind: "client", op: "navigate", entityScreens, screenIds },
+  );
 
   // open_form is dispatch-only by design: the approval layer triggers it, the model never calls it.
   if (mode !== "read-only") {
@@ -687,8 +567,31 @@ function addClientTools(manifest: AgentManifest, mode: AgentToolMode, sink: Cata
     });
   }
 
-  const askUser = buildAskUserTool();
-  addTool(sink, askUser.tool, askUser.descriptor);
+  const suggestedAnswer = objectSchema(
+    {
+      label: { type: "string" },
+      preview: {
+        type: "string",
+        description: "The text you will write if the user picks this option.",
+      },
+    },
+    ["label"],
+  );
+  addTool(
+    sink,
+    {
+      name: "ask_user",
+      description: "Ask the user a clarifying question, optionally offering suggested answers.",
+      inputSchema: objectSchema(
+        {
+          question: { type: "string" },
+          options: { type: "array", items: { anyOf: [{ type: "string" }, suggestedAnswer] } },
+        },
+        ["question"],
+      ),
+    },
+    { kind: "client", op: "ask_user" },
+  );
 }
 
 /** Registry snapshot + role-filtered manifest → agent tool catalog. Pure, deterministic, no I/O

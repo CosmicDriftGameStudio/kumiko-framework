@@ -97,7 +97,11 @@ import {
   resolveMailLayout,
 } from "./mail-layout.ts";
 import { mailChromeText } from "./mail-strings.ts";
-import { MAIL_IMAGE_MAX_WIDTH_PX, renderStructuredLayoutMjml } from "./structured-layout.ts";
+import {
+  MAIL_IMAGE_MAX_WIDTH_PX,
+  renderStructuredLayoutMjml,
+  type StructuredLayoutInput,
+} from "./structured-layout.ts";
 
 export type MailBrandSuffixResolver = (input: {
   readonly locale: string;
@@ -129,6 +133,26 @@ const META_FORMAT_HELPER_BY_TYPE: Readonly<Record<string, string>> = {
   richText: "richTextPlain",
 };
 
+function renderFailure(what: string, e: unknown): RendererError {
+  return new RendererError(`renderer-mail-html: ${what} — ${describeError(e)}`, "other");
+}
+
+function rendering<T>(what: string, work: () => T): T {
+  try {
+    return work();
+  } catch (e) {
+    throw renderFailure(what, e);
+  }
+}
+
+async function resolving<T>(what: string, work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    throw renderFailure(what, e);
+  }
+}
+
 function mailResourceSrc(
   resourceFileRefs: ReadonlyMap<string, string>,
   brandingLogoUrl: string | undefined,
@@ -158,10 +182,7 @@ async function findStoredMailTemplate(
     );
   } catch (e) {
     if (e instanceof TemplateNotFoundError) return null;
-    throw new RendererError(
-      `renderer-mail-html: template resolution failed — ${describeError(e)}`,
-      "other",
-    );
+    throw renderFailure("template resolution failed", e);
   }
 }
 
@@ -263,12 +284,17 @@ async function renderMailBody(
   template: TemplateResource,
   hbs: typeof Handlebars,
   context: Readonly<Record<string, unknown>>,
-  buttonInlineStyle: string | undefined,
-  linkColor: string | undefined,
-  stepsColor: string,
-  brandingLogoUrl: string | undefined,
-): Promise<MailBody> {
-  try {
+  style: {
+    readonly appearance: MailLayoutAppearance | undefined;
+    readonly stepsColor: string;
+    readonly brandingLogoUrl: string | undefined;
+  },
+): Promise<{
+  readonly contentHtml: string;
+  readonly resourceFileRefs: ReadonlyMap<string, string>;
+}> {
+  const { appearance, stepsColor, brandingLogoUrl } = style;
+  return resolving(`rendering the body of "${template.slug}" failed`, async () => {
     const resourceFileRefs = await resolveResourceFileRefs(
       tplApi,
       ctx,
@@ -288,22 +314,15 @@ async function renderMailBody(
       tableAsInlineStyle: true,
       headingAsInlineStyle: true,
       stepsColor,
-      ...(buttonInlineStyle !== undefined && { buttonInlineStyle }),
-      ...(linkColor !== undefined && { linkColor }),
+      ...(appearance?.buttonStyle !== undefined && { buttonInlineStyle: appearance.buttonStyle }),
+      ...(appearance?.linkColor !== undefined && { linkColor: appearance.linkColor }),
     });
-    return {
-      contentHtml: compileDocumentSource(
-        hbs,
-        handlebarsSource,
-      )(withTextLineBreaks(hbs, context, variables)),
-      resourceFileRefs,
-    };
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: rendering the body of "${template.slug}" failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+    const contentHtml = compileDocumentSource(
+      hbs,
+      handlebarsSource,
+    )(withTextLineBreaks(hbs, context, variables));
+    return { contentHtml, resourceFileRefs };
+  });
 }
 
 // Meta lines only hold plain {{name}} references (checked on save); typed values
@@ -336,15 +355,10 @@ function renderFileNamePattern(
   slug: string,
   context: Readonly<Record<string, unknown>>,
 ): string {
-  try {
-    // File names keep raw values: a formatted date or amount would put spaces into the name.
-    return renderSubjectLine(hbs, pattern, context, {});
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: rendering the attachment file name "${pattern}" of "${slug}" failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+  // File names keep raw values: a formatted date or amount would put spaces into the name.
+  return rendering(`rendering the attachment file name "${pattern}" of "${slug}" failed`, () =>
+    renderSubjectLine(hbs, pattern, context, {}),
+  );
 }
 
 function renderSubjectLines(
@@ -354,27 +368,14 @@ function renderSubjectLines(
   context: Readonly<Record<string, unknown>>,
   variables: TemplateVariables,
 ): { readonly subject: string; readonly previewText: string | undefined } {
-  try {
-    return {
-      subject: renderSubjectLine(hbs, meta.subject, context, variables),
-      previewText:
-        meta.previewText === undefined
-          ? undefined
-          : renderSubjectLine(hbs, meta.previewText, context, variables),
-    };
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: rendering subject or preview text of "${slug}" failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+  return rendering(`rendering subject or preview text of "${slug}" failed`, () => ({
+    subject: renderSubjectLine(hbs, meta.subject, context, variables),
+    previewText:
+      meta.previewText === undefined
+        ? undefined
+        : renderSubjectLine(hbs, meta.previewText, context, variables),
+  }));
 }
-
-type MailChrome = {
-  readonly tone: ToneColors | undefined;
-  readonly headerChip: string;
-  readonly footerNote: string;
-};
 
 // Chip and tone are author-chosen per mail; a chip without a known tone takes the accent tone.
 function renderMailChrome(
@@ -384,10 +385,14 @@ function renderMailChrome(
   context: Readonly<Record<string, unknown>>,
   variables: TemplateVariables,
   brandColor: string | undefined,
-): MailChrome {
+): {
+  readonly tone: ToneColors | undefined;
+  readonly headerChip: string;
+  readonly footerNote: string;
+} {
   const render = (source: string | undefined): string =>
     source === undefined ? "" : renderSubjectLine(hbs, source, context, variables).trim();
-  try {
+  return rendering(`rendering chip, tone or footer note of "${slug}" failed`, () => {
     const headerChip = render(meta.headerChip);
     const tone = readMailTone(render(meta.tone));
     return {
@@ -398,22 +403,15 @@ function renderMailChrome(
       headerChip,
       footerNote: render(meta.footerNote),
     };
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: rendering chip, tone or footer note of "${slug}" failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+  });
 }
-
-type InheritedAttachments = Pick<TemplateResource, "fileAttachments" | "pdfAttachmentLinks">;
 
 // Same fallback as for images (resolveResourceFileRefs): a tenant override of a system mail
 // keeps the attachments the system mail carries.
 async function resolveSystemAttachments(
   tplApi: TemplateResolverApi,
   template: TemplateResource,
-): Promise<InheritedAttachments> {
+): Promise<Pick<TemplateResource, "fileAttachments" | "pdfAttachmentLinks">> {
   if (template.scope !== "tenant") return {};
   try {
     const system = await tplApi.resolveTemplate({
@@ -428,10 +426,7 @@ async function resolveSystemAttachments(
     };
   } catch (e) {
     if (e instanceof TemplateNotFoundError) return {};
-    throw new RendererError(
-      `renderer-mail-html: resolving the system attachments of "${template.slug}" failed — ${describeError(e)}`,
-      "other",
-    );
+    throw renderFailure(`resolving the system attachments of "${template.slug}" failed`, e);
   }
 }
 
@@ -472,8 +467,6 @@ async function assembleMailAttachments(args: {
   );
 }
 
-type DocumentHandlebars = ReturnType<typeof createDocumentHandlebars>;
-
 const MJML_FOOTER_SECTION =
   '<mj-section><mj-column><mj-text font-size="12px" color="#5A6170" align="center">{{{mailFooterHtml}}}</mj-text></mj-column></mj-section>';
 
@@ -487,54 +480,28 @@ function withPlatformFooter(mjmlSource: string): string {
     : `${mjmlSource.slice(0, bodyEnd)}{{#if mailFooterHtml}}${MJML_FOOTER_SECTION}{{/if}}${mjmlSource.slice(bodyEnd)}`;
 }
 
-function compileLayoutMjml(args: {
-  readonly layout: ResolvedLayout;
-  readonly hbs: DocumentHandlebars;
-  readonly contentHtml: string;
-  readonly appearance: MailLayoutAppearance | undefined;
-  readonly accentColor: string | undefined;
-  readonly resourceFileRefs: ReadonlyMap<string, string>;
-  readonly brandingLogoUrl: string | undefined;
-  readonly layoutContext: Readonly<Record<string, unknown>>;
-  readonly footerHtml: string;
-  readonly chrome: MailChrome;
-  readonly brandHeaderHtml: string | undefined;
-  readonly bandLinksHtml: string;
-}): string {
-  const { layout, hbs, contentHtml, appearance, accentColor, resourceFileRefs, layoutContext } =
-    args;
-  try {
-    return layout.format === "html"
+function compileLayoutMjml(
+  layout: ResolvedLayout,
+  hbs: typeof Handlebars,
+  input: Omit<StructuredLayoutInput, "layoutHtml" | "compile">,
+): string {
+  // "other": the caller's payload is fine, the layout template is broken.
+  return rendering("Handlebars compile failed for layout", () =>
+    layout.format === "html"
       ? renderStructuredLayoutMjml({
+          ...input,
           layoutHtml: layout.content,
-          contentHtml,
-          context: layoutContext,
           compile: (source) => compileDocumentSource(hbs, source),
-          resourceSrc: mailResourceSrc(resourceFileRefs, args.brandingLogoUrl),
-          ...(appearance !== undefined && { appearance }),
-          ...(accentColor !== undefined && { accentColor }),
-          ...(args.chrome.tone !== undefined && { tone: args.chrome.tone }),
-          ...(args.brandHeaderHtml !== undefined && { brandHeaderHtml: args.brandHeaderHtml }),
-          headerChip: args.chrome.headerChip,
-          footerNote: args.chrome.footerNote,
-          bandLinksHtml: args.bandLinksHtml,
-          footerHtml: args.footerHtml,
         })
       : compileDocumentSource(
           hbs,
           withPlatformFooter(layout.content),
         )({
-          ...layoutContext,
-          content: contentHtml,
-          mailFooterHtml: args.footerHtml,
-        });
-  } catch (e) {
-    // "other": the caller's payload is fine, the layout template is broken.
-    throw new RendererError(
-      `renderer-mail-html: Handlebars compile failed for layout — ${describeError(e)}`,
-      "other",
-    );
-  }
+          ...input.context,
+          content: input.contentHtml,
+          mailFooterHtml: input.footerHtml,
+        }),
+  );
 }
 
 async function compileMjmlToHtml(mjmlSource: string): Promise<string> {
@@ -601,62 +568,24 @@ async function resolveMailFooter(
   ctx: RendererContext,
   locale: string,
 ): Promise<MailFooter | null> {
-  if (options.footer === undefined) return null;
-  try {
-    return await options.footer({ locale, ctx });
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: the mail footer resolver failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+  const { footer } = options;
+  if (footer === undefined) return null;
+  return resolving("the mail footer resolver failed", () => footer({ locale, ctx }));
 }
-
-type MailBranding = {
-  readonly appearance: MailLayoutAppearance | undefined;
-  /** Set only where the layout opted into the branding accent line. */
-  readonly accentColor: string | undefined;
-  /** The tenant's accent color regardless of the layout; tones and the initial tile use it. */
-  readonly brandColor: string | undefined;
-};
-
-type MailBrand = { readonly tenantName: string; readonly brandColor: string | undefined };
 
 // The platform brand stands in only for the system tenant's own mails; another tenant never inherits it.
 async function readMailBrand(
   ctx: RendererContext,
   options: MailHtmlRenderOptions,
-): Promise<MailBrand> {
+): Promise<{ readonly tenantName: string; readonly brandColor: string | undefined }> {
   const platformBrand = isSystemTenant(ctx.tenantId) ? options.platformBrand : undefined;
-  if (platformBrand === undefined) {
-    const [tenantName, brandColor] = await Promise.all([
-      readTenantName(ctx),
-      readBrandingAccentColor(ctx),
-    ]);
-    return { tenantName, brandColor };
-  }
-  const [storedTitle, storedColor] = await Promise.all([
-    readBrandingTitle(ctx),
+  const [name, color] = await Promise.all([
+    platformBrand === undefined ? readTenantName(ctx) : readBrandingTitle(ctx),
     readBrandingAccentColor(ctx),
   ]);
   return {
-    tenantName: storedTitle ?? platformBrand.title,
-    brandColor: storedColor ?? platformBrand.accentColor,
-  };
-}
-
-// Only a structured (html) layout carries appearance; an mjml layout keeps its own look.
-function resolveMailBranding(brandColor: string | undefined, layout: ResolvedLayout): MailBranding {
-  if (layout.format !== "html") {
-    return { appearance: undefined, accentColor: undefined, brandColor };
-  }
-  const accentColor = mailLayoutAppearance(layout.appearanceMeta).accentLine
-    ? brandColor
-    : undefined;
-  return {
-    appearance: mailLayoutAppearance(layout.appearanceMeta, accentColor),
-    accentColor,
-    brandColor,
+    tenantName: name ?? platformBrand?.title ?? "",
+    brandColor: color ?? platformBrand?.accentColor,
   };
 }
 
@@ -665,15 +594,12 @@ async function resolveBrandSuffix(
   ctx: RendererContext,
   locale: string,
 ): Promise<string> {
-  if (options.brandSuffix === undefined) return "";
-  try {
-    return (await options.brandSuffix({ locale, ctx })) ?? "";
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: the brand suffix resolver failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+  const { brandSuffix } = options;
+  if (brandSuffix === undefined) return "";
+  return resolving(
+    "the brand suffix resolver failed",
+    async () => (await brandSuffix({ locale, ctx })) ?? "",
+  );
 }
 
 async function resolveMailSiteUrl(
@@ -682,15 +608,12 @@ async function resolveMailSiteUrl(
   locale: string,
 ): Promise<string | undefined> {
   const brandingSiteUrl = await readBrandingSiteUrl(ctx);
-  if (brandingSiteUrl !== undefined || options.siteUrl === undefined) return brandingSiteUrl;
-  try {
-    return (await options.siteUrl({ locale, ctx })) ?? undefined;
-  } catch (e) {
-    throw new RendererError(
-      `renderer-mail-html: the site URL resolver failed — ${describeError(e)}`,
-      "other",
-    );
-  }
+  const { siteUrl } = options;
+  if (brandingSiteUrl !== undefined || siteUrl === undefined) return brandingSiteUrl;
+  return resolving(
+    "the site URL resolver failed",
+    async () => (await siteUrl({ locale, ctx })) ?? undefined,
+  );
 }
 
 // Only header, signature and footer reach the mail; a link elsewhere in the layout is never shown.
@@ -698,8 +621,6 @@ function layoutRegionsSource(layoutHtml: string): string {
   const { header, signature, footer } = readLayoutRegions(layoutHtml);
   return [header, signature, footer].join("");
 }
-
-type MailFooterParts = { readonly footerHtml: string; readonly bandLinksHtml: string };
 
 // A structured layout shows the site and unsubscribe links inside the card and only the
 // platform line below it; an mjml layout gets everything in one line.
@@ -710,7 +631,7 @@ function renderFooterParts(args: {
   readonly siteUrl: string | undefined;
   readonly locale: string;
   readonly note: MailFooterNote | undefined;
-}): MailFooterParts {
+}): { readonly footerHtml: string; readonly bandLinksHtml: string } {
   const { layout, footer, unsubscribeUrl, locale, note } = args;
   const structured = layout.format === "html";
   const linkedRegions = structured ? layoutRegionsSource(layout.content) : "";
@@ -832,20 +753,20 @@ export async function mailHtmlRender(
     template.variableSchema,
   );
 
-  const { appearance, accentColor, brandColor } = resolveMailBranding(brand.brandColor, layout);
+  // Only a structured (html) layout carries appearance; an mjml layout keeps its own look.
+  const { brandColor } = brand;
+  const structured = layout.format === "html";
+  const accentColor =
+    structured && mailLayoutAppearance(layout.appearanceMeta).accentLine ? brandColor : undefined;
+  const appearance = structured
+    ? mailLayoutAppearance(layout.appearanceMeta, accentColor)
+    : undefined;
   const chrome = renderMailChrome(hbs, meta, slug, context, variableDefs, brandColor);
-  const body = await renderMailBody(
-    tplApi,
-    ctx,
-    template,
-    hbs,
-    context,
-    appearance?.buttonStyle,
-    appearance?.linkColor,
-    chrome.tone?.bar ?? brandColor ?? DEFAULT_ACCENT_COLOR,
+  const body = await renderMailBody(tplApi, ctx, template, hbs, context, {
+    appearance,
+    stepsColor: chrome.tone?.bar ?? brandColor ?? DEFAULT_ACCENT_COLOR,
     brandingLogoUrl,
-  );
-  const { contentHtml } = body;
+  });
   const layoutFileRefs = await resolveLayoutFileRefs(tplApi, ctx, layout);
   const resourceFileRefs = mergeResourceFileRefs(body.resourceFileRefs, layoutFileRefs);
   const attachments = await assembleMailAttachments({
@@ -859,15 +780,9 @@ export async function mailHtmlRender(
   });
   const { subject, previewText } = renderSubjectLines(hbs, meta, slug, context, variableDefs);
 
-  const mjmlSource = compileLayoutMjml({
-    layout,
-    hbs,
-    contentHtml,
-    appearance,
-    accentColor,
-    resourceFileRefs,
-    brandingLogoUrl,
-    layoutContext: {
+  const mjmlSource = compileLayoutMjml(layout, hbs, {
+    contentHtml: body.contentHtml,
+    context: {
       ...systemPlaceholders,
       mailSentBy:
         tenantName === ""
@@ -877,16 +792,20 @@ export async function mailHtmlRender(
       subject,
       previewText: previewText ?? "",
     },
-    chrome,
-    brandHeaderHtml:
-      layout.brandHeader === undefined
-        ? undefined
-        : brandHeaderHtml({
-            tenantName,
-            suffix: brandSuffix,
-            logoSrc: layout.brandHeader.hasLogo ? `cid:${LOGO_RESOURCE_KEY}` : brandingLogoUrl,
-            accentColor: brandColor ?? DEFAULT_ACCENT_COLOR,
-          }),
+    resourceSrc: mailResourceSrc(resourceFileRefs, brandingLogoUrl),
+    ...(appearance !== undefined && { appearance }),
+    ...(accentColor !== undefined && { accentColor }),
+    ...(chrome.tone !== undefined && { tone: chrome.tone }),
+    ...(layout.brandHeader !== undefined && {
+      brandHeaderHtml: brandHeaderHtml({
+        tenantName,
+        suffix: brandSuffix,
+        logoSrc: layout.brandHeader.hasLogo ? `cid:${LOGO_RESOURCE_KEY}` : brandingLogoUrl,
+        accentColor: brandColor ?? DEFAULT_ACCENT_COLOR,
+      }),
+    }),
+    headerChip: chrome.headerChip,
+    footerNote: chrome.footerNote,
     ...renderFooterParts({
       layout,
       footer,

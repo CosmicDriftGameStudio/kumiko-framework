@@ -88,6 +88,14 @@ export type ConsumerRecoveryState = {
   readonly updatedAt: Temporal.Instant;
 };
 
+function unknownConsumer(name: string, instanceId: string): ConsumerTransitionError {
+  return new ConsumerTransitionError(
+    "unknown-consumer",
+    `Consumer "${name}" (instance_id="${instanceId}") has no state row — it hasn't run yet, the name is misspelled, or the instance is misspelled. ` +
+      `For per-instance consumers pass the instance_id explicitly; shared consumers use the default.`,
+  );
+}
+
 // Ops calls default to the SHARED_INSTANCE_SENTINEL row — that's the only
 // row shared-delivery consumers have, so legacy CLI invocations without
 // --instance-id keep working. Per-instance consumers require an explicit
@@ -103,30 +111,24 @@ async function requireConsumerRow(
     name,
     instanceId,
   });
-  if (!row) {
-    throw new ConsumerTransitionError(
-      "unknown-consumer",
-      `Consumer "${name}" (instance_id="${instanceId}") has no state row — it hasn't run yet, the name is misspelled, or the instance is misspelled. ` +
-        `For per-instance consumers pass the instance_id explicitly; shared consumers use the default.`,
-    );
-  }
+  if (!row) throw unknownConsumer(name, instanceId);
   return row;
 }
 
-async function requireConsumerRowForUpdate(
-  tx: DbRunner,
+function coerceConsumerRow(raw: Record<string, unknown>): ConsumerStateRow {
+  return coerceRow<ConsumerStateRow>(raw, extractTableInfo(eventConsumerStateTable));
+}
+
+function stateAfterWrite(
+  raw: Record<string, unknown> | undefined,
   name: string,
   instanceId: string,
-): Promise<ConsumerStateRowShape> {
-  const raw = await selectConsumerForUpdate(tx, name, instanceId);
+  vanished: string,
+): ConsumerRecoveryState {
   if (!raw) {
-    throw new ConsumerTransitionError(
-      "unknown-consumer",
-      `Consumer "${name}" (instance_id="${instanceId}") has no state row — it hasn't run yet, the name is misspelled, or the instance is misspelled. ` +
-        `For per-instance consumers pass the instance_id explicitly; shared consumers use the default.`,
-    );
+    throw new Error(`Consumer "${name}" (instance_id="${instanceId}") ${vanished} — retry.`);
   }
-  return coerceRow<ConsumerStateRow>(raw, extractTableInfo(eventConsumerStateTable));
+  return normalizeConsumerState(coerceConsumerRow(raw));
 }
 
 async function applyConsumerStatusTransition(
@@ -136,20 +138,8 @@ async function applyConsumerStatusTransition(
   targetStatus: "idle" | "disabled",
 ): Promise<ConsumerRecoveryState> {
   const raw = await updateConsumerStatusReturning(db, name, instanceId, targetStatus);
-  const updated =
-    raw && coerceRow<ConsumerStateRow>(raw, extractTableInfo(eventConsumerStateTable));
-  if (!updated) {
-    throw new Error(
-      `Consumer "${name}" (instance_id="${instanceId}") vanished between read and write — retry.`,
-    );
-  }
-  return normalizeConsumerState(updated);
+  return stateAfterWrite(raw, name, instanceId, "vanished between read and write");
 }
-
-const RESTART_WRONG_STATUS_HINT =
-  'Restart only applies to dead consumers; use "enable" for a disabled one.';
-const ENABLE_WRONG_STATUS_HINT =
-  'Enable only flips disabled → idle; use "restart" for a dead consumer.';
 
 async function returnConsumerToIdleFrom(
   db: DbRunner,
@@ -173,7 +163,13 @@ export async function restartConsumer(
   name: string,
   instanceId: string = SHARED_INSTANCE_SENTINEL,
 ): Promise<ConsumerRecoveryState> {
-  return returnConsumerToIdleFrom(db, name, instanceId, "dead", RESTART_WRONG_STATUS_HINT);
+  return returnConsumerToIdleFrom(
+    db,
+    name,
+    instanceId,
+    "dead",
+    'Restart only applies to dead consumers; use "enable" for a disabled one.',
+  );
 }
 
 export async function disableConsumer(
@@ -190,7 +186,13 @@ export async function enableConsumer(
   name: string,
   instanceId: string = SHARED_INSTANCE_SENTINEL,
 ): Promise<ConsumerRecoveryState> {
-  return returnConsumerToIdleFrom(db, name, instanceId, "disabled", ENABLE_WRONG_STATUS_HINT);
+  return returnConsumerToIdleFrom(
+    db,
+    name,
+    instanceId,
+    "disabled",
+    'Enable only flips disabled → idle; use "restart" for a dead consumer.',
+  );
 }
 
 // A pool connection opens its own transaction; inside a handler transaction the
@@ -221,20 +223,6 @@ async function invisibleWindowGap(
   };
 }
 
-function assertRequiredStatus(
-  row: { readonly status: string },
-  name: string,
-  instanceId: string,
-  requiredStatus: string | undefined,
-): void {
-  if (requiredStatus !== undefined && row.status !== requiredStatus) {
-    throw new ConsumerTransitionError(
-      "wrong-status",
-      `Consumer "${name}" (instance_id="${instanceId}") is "${row.status}", not "${requiredStatus}"; nothing skipped.`,
-    );
-  }
-}
-
 // skipPoisonEvent skips the event whose handler failed last
 // (last_failed_event_id, set by the delivery's halt-on-poison branch): inside
 // pending_gaps it is split out of its range, otherwise the cursor moves onto
@@ -251,8 +239,16 @@ export async function skipPoisonEvent(
   return runInOwnTransactionOrSavepoint(db, async (tx) => {
     // Locked read: a dispatcher turn committing new gaps between an unlocked
     // read and the pending_gaps overwrite below would have them dropped.
-    const before = await requireConsumerRowForUpdate(tx, name, instanceId);
-    assertRequiredStatus(before, name, instanceId, options.requireStatus);
+    const locked = await selectConsumerForUpdate(tx, name, instanceId);
+    if (!locked) throw unknownConsumer(name, instanceId);
+    const before = coerceConsumerRow(locked);
+    const { requireStatus } = options;
+    if (requireStatus !== undefined && before.status !== requireStatus) {
+      throw new ConsumerTransitionError(
+        "wrong-status",
+        `Consumer "${name}" (instance_id="${instanceId}") is "${before.status}", not "${requireStatus}"; nothing skipped.`,
+      );
+    }
     const pendingGaps = before.pendingGaps;
     const failedEventId = before.lastFailedEventId;
     const failedIsPending =
@@ -278,13 +274,10 @@ export async function skipPoisonEvent(
         instanceId,
         mergeContiguousGapRanges(newPendingGaps),
       );
-      const updated =
-        raw && coerceRow<ConsumerStateRow>(raw, extractTableInfo(eventConsumerStateTable));
-      if (!updated)
-        throw new Error(
-          `Consumer "${name}" (instance_id="${instanceId}") vanished mid-skip — retry.`,
-        );
-      return { ...normalizeConsumerState(updated), skippedEventId: pendingPoisonId };
+      return {
+        ...stateAfterWrite(raw, name, instanceId, "vanished mid-skip"),
+        skippedEventId: pendingPoisonId,
+      };
     }
 
     const poisonId = failedIsAboveCursor
@@ -299,9 +292,6 @@ export async function skipPoisonEvent(
         throw new Error(`Consumer "${name}" (instance_id="${instanceId}") vanished — retry.`);
       return { ...normalizeConsumerState(unchanged), skippedEventId: null };
     }
-    // Delivery stops at the poison event, so ids between the cursor and it were
-    // invisible during that pass (in-flight commits). Jumping the cursor over them
-    // would lose them; keep them as a pending gap like the dispatcher's own gaps.
     const gapToAdd = await invisibleWindowGap(tx, before.lastProcessedEventId, poisonId);
     const raw = await advanceConsumerPastEventReturning(
       tx,
@@ -310,13 +300,10 @@ export async function skipPoisonEvent(
       poisonId,
       mergeContiguousGapRanges(gapToAdd ? [...pendingGaps, gapToAdd] : pendingGaps),
     );
-    const updated =
-      raw && coerceRow<ConsumerStateRow>(raw, extractTableInfo(eventConsumerStateTable));
-    if (!updated)
-      throw new Error(
-        `Consumer "${name}" (instance_id="${instanceId}") vanished mid-skip — retry.`,
-      );
-    return { ...normalizeConsumerState(updated), skippedEventId: poisonId };
+    return {
+      ...stateAfterWrite(raw, name, instanceId, "vanished mid-skip"),
+      skippedEventId: poisonId,
+    };
   });
 }
 
@@ -325,32 +312,18 @@ export async function getConsumerState(
   db: DbRunner,
   name: string,
   instanceId: string = SHARED_INSTANCE_SENTINEL,
-): Promise<{
-  readonly name: string;
-  readonly instanceId: string;
-  readonly status: string;
-  readonly lastProcessedEventId: bigint;
-  readonly attempts: number;
-  readonly rearmCount: number;
-  readonly lastError: string | null;
-  readonly updatedAt: Temporal.Instant;
-} | null> {
+): Promise<ConsumerRecoveryState | null> {
   const [row] = await selectMany<ConsumerStateRow>(db, eventConsumerStateTable, {
     name,
     instanceId,
   });
-  if (!row) return null;
-  return {
-    name: row.name,
-    instanceId: row.instanceId,
-    status: row.status,
-    lastProcessedEventId: row.lastProcessedEventId,
-    attempts: row.attempts,
-    rearmCount: row.rearmCount,
-    lastError: row.lastError,
-    updatedAt: row.updatedAt,
-  };
+  return row ? normalizeConsumerState(row) : null;
 }
+
+type ConsumerShard = Pick<
+  ConsumerRecoveryState,
+  "name" | "instanceId" | "status" | "lastProcessedEventId" | "attempts" | "lastError"
+>;
 
 // List every consumer the registry knows about, joined with all shard rows
 // from the state table. One entry per (name, instance_id) shard. Consumers
@@ -363,65 +336,36 @@ export async function getConsumerState(
 export async function listConsumersWithState(
   db: DbRunner,
   registeredNames: readonly string[],
-): Promise<
-  ReadonlyArray<{
-    readonly name: string;
-    readonly instanceId: string;
-    readonly status: string;
-    readonly lastProcessedEventId: bigint;
-    readonly attempts: number;
-    readonly lastError: string | null;
-  }>
-> {
+): Promise<readonly ConsumerShard[]> {
   const stateRows = await selectMany<ConsumerStateRow>(db, eventConsumerStateTable);
   const registered = new Set(registeredNames);
 
-  // Materialize one output row per (name, instance_id). Registered names
-  // without any shard (never-run) get a placeholder row so ops can still
-  // see the name exists.
-  const out: Array<{
-    name: string;
-    instanceId: string;
-    status: string;
-    lastProcessedEventId: bigint;
-    attempts: number;
-    lastError: string | null;
-  }> = [];
-
-  const seenNames = new Set<string>();
-  for (const r of stateRows) {
-    if (!registered.has(r.name)) continue; // stale row from an older deploy
-    seenNames.add(r.name);
-    out.push({
+  // Rows of unregistered names are stale leftovers of an older deploy.
+  const shards = stateRows
+    .filter((r) => registered.has(r.name))
+    .map((r) => ({
       name: r.name,
       instanceId: r.instanceId,
       status: r.status,
       lastProcessedEventId: r.lastProcessedEventId,
       attempts: r.attempts,
       lastError: r.lastError,
-    });
-  }
-  for (const name of registeredNames) {
-    if (seenNames.has(name)) continue;
-    out.push({
+    }));
+  const seenNames = new Set(shards.map((shard) => shard.name));
+  const neverRun = registeredNames
+    .filter((name) => !seenNames.has(name))
+    .map((name) => ({
       name,
       instanceId: SHARED_INSTANCE_SENTINEL,
       status: "never-run",
       lastProcessedEventId: 0n,
       attempts: 0,
       lastError: null,
-    });
-  }
-  return out;
+    }));
+  return [...shards, ...neverRun];
 }
 
-export type ConsumerProgress = {
-  readonly name: string;
-  readonly instanceId: string;
-  readonly status: string;
-  readonly lastProcessedEventId: bigint;
-  readonly attempts: number;
-  readonly lastError: string | null;
+export type ConsumerProgress = ConsumerShard & {
   // Global MAX(events.id) at query time.
   readonly highWaterMark: bigint;
   // HWM - cursor. 0n when caught-up. Disabled consumers often show high

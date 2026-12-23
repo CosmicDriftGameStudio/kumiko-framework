@@ -1,11 +1,6 @@
 import type {
   AccessRule,
-  EntityDefinition,
-  FeatureDefinition,
-  FieldDefinition,
-  NavDefinition,
   QueryHandlerDef,
-  ScreenDefinition,
   TranslationKeys,
   WorkspaceDefinition,
   WriteHandlerDef,
@@ -71,63 +66,46 @@ function visibleWorkspaceIds(
   );
 }
 
-function isFilterableField(field: FieldDefinition): boolean {
-  return "filterable" in field && field.filterable === true;
-}
-
-function isPiiField(field: FieldDefinition): boolean {
-  return "pii" in field && field.pii === true;
-}
-
-function buildField(
-  entityName: string,
-  fieldName: string,
-  field: FieldDefinition,
-  translations: TranslationKeys,
-  searchableFields: ReadonlySet<string>,
-  locale: string,
-): AgentManifestField {
-  const options =
-    field.type === "select" || field.type === "multiSelect" ? field.options : undefined;
-  const references = field.type === "reference" ? field.entity : undefined;
-
-  return {
-    name: fieldName,
-    type: field.type,
-    ...labelProp(labelsForSuffix(translations, `:entity:${entityName}:field:${fieldName}`), locale),
-    ...(field.description !== undefined && { description: field.description }),
-    ...(options !== undefined && { options }),
-    ...(references !== undefined && { references }),
-    ...(searchableFields.has(fieldName) && { searchable: true as const }),
-    ...(isFilterableField(field) && { filterable: true as const }),
-    ...(isPiiField(field) && { pii: true as const }),
-  };
-}
+type ManifestContext = {
+  readonly registry: RegistryManifestView;
+  readonly translations: TranslationKeys;
+  readonly roles: readonly string[];
+  readonly locale: string;
+  readonly denyQns: ReadonlySet<string>;
+};
 
 /** Shape, never data. Only entities the role reaches are emitted: the manifest is
  *  prompt payload, so every extra schema costs tokens on each turn. */
 function buildEntities(
-  entities: ReadonlyMap<string, EntityDefinition>,
-  translations: TranslationKeys,
-  getSearchableFields: (entityName: string) => readonly string[],
+  { registry, translations, locale }: ManifestContext,
   visibleEntityNames: ReadonlySet<string>,
-  locale: string,
 ): readonly AgentManifestEntity[] {
-  const result: AgentManifestEntity[] = [];
-  for (const [entityName, entity] of entities) {
-    if (!visibleEntityNames.has(entityName)) continue;
-    const searchableFields = new Set(getSearchableFields(entityName));
-    const fields = Object.entries(entity.fields).map(([fieldName, field]) =>
-      buildField(entityName, fieldName, field, translations, searchableFields, locale),
+  const label = (suffix: string) => labelProp(labelsForSuffix(translations, suffix), locale);
+  const visible = [...registry.getAllEntities()].filter(([name]) => visibleEntityNames.has(name));
+  return visible.map(([entityName, entity]) => {
+    const searchableFields = new Set(registry.getSearchableFields(entityName));
+    const fields = Object.entries(entity.fields).map(
+      ([fieldName, field]): AgentManifestField => ({
+        name: fieldName,
+        type: field.type,
+        ...label(`:entity:${entityName}:field:${fieldName}`),
+        ...(field.description !== undefined && { description: field.description }),
+        ...((field.type === "select" || field.type === "multiSelect") && {
+          options: field.options,
+        }),
+        ...(field.type === "reference" && { references: field.entity }),
+        ...(searchableFields.has(fieldName) && { searchable: true as const }),
+        ...("filterable" in field && field.filterable === true && { filterable: true as const }),
+        ...("pii" in field && field.pii === true && { pii: true as const }),
+      }),
     );
-    result.push({
+    return {
       name: entityName,
-      ...labelProp(labelsForSuffix(translations, `:entity:${entityName}`), locale),
+      ...label(`:entity:${entityName}`),
       ...(entity.description !== undefined && { description: entity.description }),
       fields,
-    });
-  }
-  return result;
+    };
+  });
 }
 
 const FEATURE_DESCRIPTION_MAX_CHARS = 300;
@@ -156,13 +134,21 @@ function leadSentence(description: string): string {
 }
 
 function buildFeatures(
-  features: ReadonlyMap<string, FeatureDefinition>,
-  visibleFeatureNames: ReadonlySet<string>,
+  registry: RegistryManifestView,
+  handlers: readonly AgentManifestHandler[],
+  screens: readonly AgentManifestScreen[],
+  navs: readonly AgentManifestNav[],
+  workspaces: readonly AgentManifestWorkspace[],
 ): readonly AgentManifestFeature[] {
-  const result: AgentManifestFeature[] = [];
-  for (const [, feature] of features) {
-    if (!visibleFeatureNames.has(feature.name)) continue;
-    result.push({
+  const visibleFeatureNames = new Set([
+    ...handlers.map((h) => registry.getHandlerFeature(h.qn)),
+    ...screens.map((s) => registry.getScreenFeature(s.id)),
+    ...navs.map((n) => registry.getNavFeature(n.id)),
+    ...workspaces.map((w) => registry.getWorkspaceFeature(w.id)),
+  ]);
+  return [...registry.features.values()]
+    .filter((feature) => visibleFeatureNames.has(feature.name))
+    .map((feature) => ({
       name: feature.name,
       ...(feature.description !== undefined && {
         description: leadSentence(feature.description),
@@ -170,18 +156,14 @@ function buildFeatures(
       ...(feature.uiHints?.displayLabel !== undefined && {
         displayLabel: feature.uiHints.displayLabel,
       }),
-    });
-  }
-  return result;
+    }));
 }
 
 function buildHandlerEntry(
+  { registry, roles, denyQns }: ManifestContext,
   qn: string,
   kind: "query" | "write",
   def: QueryHandlerDef | WriteHandlerDef,
-  roles: readonly string[],
-  getHandlerEntity: (qualifiedHandler: string) => string | undefined,
-  denyQns: ReadonlySet<string>,
 ): AgentManifestHandler | undefined {
   if (denyQns.has(qn)) return undefined;
   const exposure = resolveAgentExposure(def, kind);
@@ -197,7 +179,7 @@ function buildHandlerEntry(
   const inputSchema = handlerInputJsonSchema(def);
   if (inputSchema === undefined) return undefined;
 
-  const entity = getHandlerEntity(qn);
+  const entity = registry.getHandlerEntity(qn);
   const excludedFields = "excludedFields" in def ? def.excludedFields : undefined;
   return {
     qn,
@@ -211,23 +193,14 @@ function buildHandlerEntry(
   };
 }
 
-function buildHandlers(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  writeHandlers: ReadonlyMap<string, WriteHandlerDef>,
-  roles: readonly string[],
-  getHandlerEntity: (qualifiedHandler: string) => string | undefined,
-  denyQns: ReadonlySet<string>,
-): readonly AgentManifestHandler[] {
-  const result: AgentManifestHandler[] = [];
-  for (const [qn, def] of queryHandlers) {
-    const entry = buildHandlerEntry(qn, "query", def, roles, getHandlerEntity, denyQns);
-    if (entry) result.push(entry);
-  }
-  for (const [qn, def] of writeHandlers) {
-    const entry = buildHandlerEntry(qn, "write", def, roles, getHandlerEntity, denyQns);
-    if (entry) result.push(entry);
-  }
-  return result;
+function buildHandlers(context: ManifestContext): readonly AgentManifestHandler[] {
+  const queries = [...context.registry.getAllQueryHandlers()].map(([qn, def]) =>
+    buildHandlerEntry(context, qn, "query", def),
+  );
+  const writes = [...context.registry.getAllWriteHandlers()].map(([qn, def]) =>
+    buildHandlerEntry(context, qn, "write", def),
+  );
+  return [...queries, ...writes].filter((entry) => entry !== undefined);
 }
 
 // A typo or a QN renamed by a framework update would otherwise deny nothing
@@ -241,16 +214,16 @@ function assertDenyQnsExist(denyQns: readonly string[], registry: RegistryManife
   }
 }
 
-function buildNavs(
-  navs: ReadonlyMap<string, NavDefinition>,
-  workspaces: ReadonlyMap<string, WorkspaceDefinition>,
-  translations: TranslationKeys,
-  roles: readonly string[],
-  screens: ReadonlyMap<string, ScreenDefinition>,
-  locale: string,
-): readonly AgentManifestNav[] {
+function buildNavs({
+  registry,
+  translations,
+  roles,
+  locale,
+}: ManifestContext): readonly AgentManifestNav[] {
+  const screens = registry.getAllScreens();
+  const workspaces = registry.getAllWorkspaces();
   const result: AgentManifestNav[] = [];
-  for (const [, nav] of navs) {
+  for (const [, nav] of registry.getAllNavs()) {
     if (!uiVisible(nav.access, roles)) continue;
     // A nav pointing at an opted-out screen would leak its id and label back
     // into the manifest the screen was just removed from.
@@ -283,118 +256,42 @@ function withoutOrphanedNavs(navs: readonly AgentManifestNav[]): readonly AgentM
   }
 }
 
-function visibleFeatureNamesOf(
-  registry: RegistryManifestView,
-  handlers: readonly AgentManifestHandler[],
-  screens: readonly AgentManifestScreen[],
-  navs: readonly AgentManifestNav[],
-  workspaces: readonly AgentManifestWorkspace[],
-): ReadonlySet<string> {
-  const owners = [
-    ...handlers.map((h) => registry.getHandlerFeature(h.qn)),
-    ...screens.map((s) => registry.getScreenFeature(s.id)),
-    ...navs.map((n) => registry.getNavFeature(n.id)),
-    ...workspaces.map((w) => registry.getWorkspaceFeature(w.id)),
-  ];
-  return new Set(owners.filter((owner): owner is string => owner !== undefined));
-}
-
-function entitiesOfQueryToolsFor(
-  registry: RegistryManifestView,
-  roles: readonly string[],
-  denyQns: ReadonlySet<string>,
-): readonly string[] {
-  return [...registry.getAllQueryHandlers()].flatMap(([qn, def]) => {
-    const entityName = reachableQueryEntity(registry, qn, def, { roles }, denyQns);
-    return entityName === undefined ? [] : [entityName];
-  });
-}
-
-// A reference target is "entity" or "<feature>:entity"; registry entity keys are the bare name.
-function entityNameOfReference(target: string): string {
-  return target.slice(target.lastIndexOf(":") + 1);
-}
-
-function referenceTargetsOf(entity: EntityDefinition | undefined): readonly string[] {
-  return Object.values(entity?.fields ?? {}).flatMap((field) =>
-    field.type === "reference" ? [entityNameOfReference(field.entity)] : [],
-  );
-}
-
 /** Reachable = tagged on a manifest handler, shown by a manifest screen, or read by a
  *  registry-derived `get_`/`list_` tool (which takes labels from the manifest entity). */
 function visibleEntityNamesOf(
-  registry: RegistryManifestView,
-  roles: readonly string[],
-  denyQns: ReadonlySet<string>,
+  { registry, roles, denyQns }: ManifestContext,
   handlers: readonly AgentManifestHandler[],
   screens: readonly AgentManifestScreen[],
 ): ReadonlySet<string> {
-  const reachable = new Set<string>([
-    ...handlers.flatMap((handler) => (handler.entity !== undefined ? [handler.entity] : [])),
-    ...screens.flatMap((screen) => [screen.entity ?? [], screen.detailFor ?? []].flat()),
-    ...entitiesOfQueryToolsFor(registry, roles, denyQns),
-  ]);
+  const queryToolEntities = [...registry.getAllQueryHandlers()].map(([qn, def]) =>
+    reachableQueryEntity(registry, qn, def, { roles }, denyQns),
+  );
+  const reachable = new Set(
+    [
+      ...handlers.map((handler) => handler.entity),
+      ...screens.flatMap((screen) => [screen.entity, screen.detailFor]),
+      ...queryToolEntities,
+    ].filter((name) => name !== undefined),
+  );
   const entities = registry.getAllEntities();
-  return new Set([
-    ...reachable,
-    ...[...reachable].flatMap((n) => referenceTargetsOf(entities.get(n))),
-  ]);
-}
-
-function detailIdParam(screen: ScreenDefinition): string {
-  return screen.type === "projectionDetail" ? (screen.idParam ?? "id") : "id";
-}
-
-function screenTitles(
-  translations: TranslationKeys,
-  screenId: string,
-  locale: string,
-): { readonly title?: string } {
-  const title = pickLabel(screenTitleLabels(translations, screenId), locale);
-  return title === undefined ? {} : { title };
-}
-
-function buildScreenEntry(
-  screen: ScreenDefinition,
-  screenWorkspaces: readonly string[],
-  translations: TranslationKeys,
-  locale: string,
-): AgentManifestScreen {
-  return {
-    id: screen.id,
-    type: screen.type,
-    ...screenTitles(translations, screen.id, locale),
-    // `screen.description` may be a raw i18n key (`registry.getAllTranslations()`
-    // double-prefixes it, see build-app-schema.ts:77-81) — match on suffix like
-    // `labelsForSuffix` does for entity/field labels, else fall back to the
-    // literal string as authored.
-    ...(screen.description !== undefined && {
-      description:
-        pickLabel(labelsForSuffix(translations, screen.description), locale) ?? screen.description,
-    }),
-    ...("entity" in screen && screen.entity !== undefined && { entity: screen.entity }),
-    // A detail screen takes the row id under its idParam; everything else is parameterless.
-    ...(screen.detailFor !== undefined && { params: [detailIdParam(screen)] }),
-    ...(screenWorkspaces.length > 0 && { workspaces: screenWorkspaces }),
-    ...(screen.detailFor !== undefined && { detailFor: screen.detailFor }),
-    ...("handler" in screen && typeof screen.handler === "string" && { handler: screen.handler }),
-  };
+  // A reference target is "entity" or "<feature>:entity"; registry entity keys are the bare name.
+  const referenced = [...reachable].flatMap((name) =>
+    Object.values(entities.get(name)?.fields ?? {}).flatMap((field) =>
+      field.type === "reference" ? [field.entity.slice(field.entity.lastIndexOf(":") + 1)] : [],
+    ),
+  );
+  return new Set([...reachable, ...referenced]);
 }
 
 function buildScreens(
-  screens: ReadonlyMap<string, ScreenDefinition>,
-  navs: ReadonlyMap<string, NavDefinition>,
-  workspaces: ReadonlyMap<string, WorkspaceDefinition>,
-  translations: TranslationKeys,
-  roles: readonly string[],
+  { registry, translations, roles, locale }: ManifestContext,
   visibleNavIds: ReadonlySet<string>,
-  locale: string,
 ): readonly AgentManifestScreen[] {
-  const allNavs = [...navs.values()];
+  const allNavs = [...registry.getAllNavs().values()];
+  const workspaces = registry.getAllWorkspaces();
   const result: AgentManifestScreen[] = [];
 
-  for (const [, screen] of screens) {
+  for (const [, screen] of registry.getAllScreens()) {
     // An opted-out screen must not reach the manifest at all — the tool catalog
     // builds `navigate`'s screen-id enum straight from `manifest.screens`.
     if (!isAgentVisibleScreen(screen)) continue;
@@ -417,27 +314,45 @@ function buildScreens(
       accessibleNavs.flatMap((nav) => visibleWorkspaceIds(nav.workspaces, workspaces, roles)),
     );
 
-    result.push(buildScreenEntry(screen, screenWorkspaces, translations, locale));
+    const title = pickLabel(screenTitleLabels(translations, screen.id), locale);
+    result.push({
+      id: screen.id,
+      type: screen.type,
+      ...(title !== undefined && { title }),
+      // `screen.description` may be a raw i18n key (`registry.getAllTranslations()`
+      // double-prefixes it, see build-app-schema.ts:77-81) — match on suffix like
+      // entity/field labels do, else fall back to the literal string as authored.
+      ...(screen.description !== undefined && {
+        description:
+          pickLabel(labelsForSuffix(translations, screen.description), locale) ??
+          screen.description,
+      }),
+      ...("entity" in screen && screen.entity !== undefined && { entity: screen.entity }),
+      // A detail screen takes the row id under its idParam; everything else is parameterless.
+      ...(screen.detailFor !== undefined && {
+        params: [screen.type === "projectionDetail" ? (screen.idParam ?? "id") : "id"],
+      }),
+      ...(screenWorkspaces.length > 0 && { workspaces: screenWorkspaces }),
+      ...(screen.detailFor !== undefined && { detailFor: screen.detailFor }),
+      ...("handler" in screen && typeof screen.handler === "string" && { handler: screen.handler }),
+    });
   }
   return result;
 }
 
-function buildWorkspaces(
-  workspaces: ReadonlyMap<string, WorkspaceDefinition>,
-  translations: TranslationKeys,
-  roles: readonly string[],
-  locale: string,
-): readonly AgentManifestWorkspace[] {
-  const result: AgentManifestWorkspace[] = [];
-  for (const [, workspace] of workspaces) {
-    if (!uiVisible(workspace.access, roles)) continue;
-    result.push({
+function buildWorkspaces({
+  registry,
+  translations,
+  roles,
+  locale,
+}: ManifestContext): readonly AgentManifestWorkspace[] {
+  return [...registry.getAllWorkspaces().values()]
+    .filter((workspace) => uiVisible(workspace.access, roles))
+    .map((workspace) => ({
       id: workspace.id,
       ...labelProp(entryAsLabels(translations[workspace.label] ?? {}), locale),
       ...(workspace.default === true && { default: true as const }),
-    });
-  }
-  return result;
+    }));
 }
 
 /** Registry snapshot → AI-agent manifest. Pure, deterministic, no I/O — mirrors
@@ -447,43 +362,23 @@ export function buildAgentManifest(
   registry: RegistryManifestView,
   options: AgentManifestOptions,
 ): AgentManifest {
-  const translations = registry.getAllTranslations();
-  const workspaceMap = registry.getAllWorkspaces();
-  const navMap = registry.getAllNavs();
-  const { roles } = options;
   assertDenyQnsExist(options.denyQns ?? [], registry);
-
+  const { roles } = options;
   const denyQns = new Set(options.denyQns ?? []);
-  const handlers = buildHandlers(
-    registry.getAllQueryHandlers(),
-    registry.getAllWriteHandlers(),
+  const context: ManifestContext = {
+    registry,
+    translations: registry.getAllTranslations(),
     roles,
-    (qn) => registry.getHandlerEntity(qn),
+    locale: options.locale,
     denyQns,
-  );
-  const screenMap = registry.getAllScreens();
-  const navs = buildNavs(navMap, workspaceMap, translations, roles, screenMap, options.locale);
-  const screens = buildScreens(
-    screenMap,
-    navMap,
-    workspaceMap,
-    translations,
-    roles,
-    new Set(navs.map((nav) => nav.id)),
-    options.locale,
-  );
-  const workspaces = buildWorkspaces(workspaceMap, translations, roles, options.locale);
-  const features = buildFeatures(
-    registry.features,
-    visibleFeatureNamesOf(registry, handlers, screens, navs, workspaces),
-  );
-  const entities = buildEntities(
-    registry.getAllEntities(),
-    translations,
-    (name) => registry.getSearchableFields(name),
-    visibleEntityNamesOf(registry, roles, denyQns, handlers, screens),
-    options.locale,
-  );
+  };
+
+  const handlers = buildHandlers(context);
+  const navs = buildNavs(context);
+  const screens = buildScreens(context, new Set(navs.map((nav) => nav.id)));
+  const workspaces = buildWorkspaces(context);
+  const features = buildFeatures(registry, handlers, screens, navs, workspaces);
+  const entities = buildEntities(context, visibleEntityNamesOf(context, handlers, screens));
 
   const manifest: AgentManifest = {
     builtForRoles: [...roles],
