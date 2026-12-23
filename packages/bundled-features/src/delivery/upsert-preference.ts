@@ -41,12 +41,16 @@ type PreferenceLookupRow = {
   readonly followsDefault: boolean;
 };
 
+export type PreferenceKey = {
+  readonly tenantId: TenantId;
+  readonly userId: string;
+  readonly notificationType: string;
+  readonly channel: string;
+};
+
 async function lookup(
   db: TenantDb,
-  tenantId: TenantId,
-  userId: string,
-  notificationType: string,
-  channel: string,
+  { tenantId, userId, notificationType, channel }: PreferenceKey,
 ): Promise<PreferenceLookupRow | undefined> {
   return fetchOne<PreferenceLookupRow>(db, notificationPreferencesTable, {
     tenantId,
@@ -55,13 +59,6 @@ async function lookup(
     channel,
   });
 }
-
-export type PreferenceKey = {
-  readonly tenantId: TenantId;
-  readonly userId: string;
-  readonly notificationType: string;
-  readonly channel: string;
-};
 
 export type UpsertPreferenceInput = PreferenceKey & {
   readonly enabled: boolean;
@@ -74,34 +71,42 @@ export type UpsertPreferenceInput = PreferenceKey & {
 // One row per (tenant, user, type, channel): folding the tuple into the
 // aggregate id means two concurrent first-time clicks collide on the same
 // stream at append instead of racing two independent creates.
-function preferenceAggregateId(
-  tenantId: TenantId,
-  userId: string,
-  notificationType: string,
-  channel: string,
-): string {
+function preferenceAggregateId(key: PreferenceKey): string {
   return generateDeterministicId(
     "delivery:notification-preference",
-    `${tenantId}|${userId}|${notificationType}|${channel}`,
+    `${key.tenantId}|${key.userId}|${key.notificationType}|${key.channel}`,
   );
 }
 
-function changesOf(input: UpsertPreferenceInput) {
-  return {
-    enabled: input.enabled,
-    onlyUnread: input.onlyUnread ?? false,
-    collected: input.collected ?? false,
-    followsDefault: false,
-  };
+function choiceOf({ enabled, onlyUnread = false, collected = false }: UpsertPreferenceInput) {
+  return { enabled, onlyUnread, collected };
 }
 
-function isUnchanged(existing: PreferenceLookupRow, input: UpsertPreferenceInput): boolean {
-  return (
+// No-op when the row already says so: repeating the update on the same version would
+// version_conflict all but one of several concurrent requests.
+async function convergeRow(
+  db: TenantDb,
+  actor: SessionUser,
+  existing: PreferenceLookupRow,
+  input: UpsertPreferenceInput,
+): Promise<WriteResult<UpsertPreferenceInput>> {
+  const choice = choiceOf(input);
+  const isUnchanged =
     !existing.followsDefault &&
-    existing.enabled === input.enabled &&
-    existing.onlyUnread === (input.onlyUnread ?? false) &&
-    existing.collected === (input.collected ?? false)
+    existing.enabled === choice.enabled &&
+    existing.onlyUnread === choice.onlyUnread &&
+    existing.collected === choice.collected;
+  if (isUnchanged) return { isSuccess: true, data: input };
+  const result = await executor.update(
+    {
+      id: existing.id,
+      version: existing.version,
+      changes: { ...choice, followsDefault: false },
+    },
+    actor,
+    db,
   );
+  return result.isSuccess ? { isSuccess: true, data: input } : result;
 }
 
 /**
@@ -114,44 +119,16 @@ export async function upsertPreference(
   actor: SessionUser,
   input: UpsertPreferenceInput,
 ): Promise<WriteResult<UpsertPreferenceInput>> {
-  const existing = await lookup(
-    db,
-    input.tenantId,
-    input.userId,
-    input.notificationType,
-    input.channel,
-  );
+  const existing = await lookup(db, input);
+  if (existing) return convergeRow(db, actor, existing, input);
 
-  if (existing) {
-    if (isUnchanged(existing, input)) return { isSuccess: true, data: input };
-    const result = await executor.update(
-      {
-        id: existing.id,
-        version: existing.version,
-        changes: changesOf(input),
-      },
-      actor,
-      db,
-    );
-    if (!result.isSuccess) return result;
-    return { isSuccess: true, data: input };
-  }
-
-  const id = preferenceAggregateId(
-    input.tenantId,
-    input.userId,
-    input.notificationType,
-    input.channel,
-  );
   const created = await executor.create(
     {
-      id,
+      id: preferenceAggregateId(input),
       userId: input.userId,
       notificationType: input.notificationType,
       channel: input.channel,
-      enabled: input.enabled,
-      onlyUnread: input.onlyUnread ?? false,
-      collected: input.collected ?? false,
+      ...choiceOf(input),
     },
     actor,
     db,
@@ -159,30 +136,9 @@ export async function upsertPreference(
   if (created.isSuccess) return { isSuccess: true, data: input };
   if (created.error.code !== VERSION_CONFLICT_CODE) return created;
 
-  // Race-fallback: another request's create already won this deterministic
-  // id between our lookup and this create. Re-lookup and converge onto its
-  // row — no-op if it already set the target `enabled`, since relooking the
-  // same version and updating would version_conflict all but one loser.
-  const afterRace = await lookup(
-    db,
-    input.tenantId,
-    input.userId,
-    input.notificationType,
-    input.channel,
-  );
-  if (!afterRace) return created;
-  if (isUnchanged(afterRace, input)) return { isSuccess: true, data: input };
-  const result = await executor.update(
-    {
-      id: afterRace.id,
-      version: afterRace.version,
-      changes: changesOf(input),
-    },
-    actor,
-    db,
-  );
-  if (!result.isSuccess) return result;
-  return { isSuccess: true, data: input };
+  // Another request's create won this deterministic id between our lookup and this create.
+  const afterRace = await lookup(db, input);
+  return afterRace ? convergeRow(db, actor, afterRace, input) : created;
 }
 
 /** Takes a person's own choice back, so the team default and the catalog decide again. */
@@ -191,13 +147,12 @@ export async function clearPreference(
   actor: SessionUser,
   key: PreferenceKey,
 ): Promise<WriteResult<PreferenceKey>> {
-  const existing = await lookup(db, key.tenantId, key.userId, key.notificationType, key.channel);
+  const existing = await lookup(db, key);
   if (!existing || existing.followsDefault) return { isSuccess: true, data: key };
   const result = await executor.update(
     { id: existing.id, version: existing.version, changes: { followsDefault: true } },
     actor,
     db,
   );
-  if (!result.isSuccess) return result;
-  return { isSuccess: true, data: key };
+  return result.isSuccess ? { isSuccess: true, data: key } : result;
 }

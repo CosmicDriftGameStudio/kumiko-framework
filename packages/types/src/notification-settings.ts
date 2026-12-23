@@ -663,3 +663,63 @@ export async function restoreModes<WriteError>(
   }
   return { isSuccess: true, notRestored };
 }
+
+export type TenantLine = { readonly tenantId: string; readonly text: string };
+
+export function personOf(setter: PolicySetter | null): string | undefined {
+  return setter?.kind === "person" ? setter.displayName : undefined;
+}
+
+/** One line per administration with its value and, for a fixed default, who set it. */
+export function differenceLinesOf(
+  entries: readonly CellEntry[],
+  label: (mode: DeliveryMode) => string,
+  t: Translate,
+): readonly TenantLine[] {
+  const textOf = ({ tenant, state }: CellEntry): string => {
+    const params = { workspace: tenant.tenantName, mode: label(state.effective) };
+    if (!state.locked) return t("delivery.settings.differLine", params);
+    const person = personOf(state.lockedBy);
+    return person === undefined
+      ? t("delivery.settings.differLineFixed", params)
+      : t("delivery.settings.differLineSetBy", { ...params, person });
+  };
+  return entries.map((entry) => ({ tenantId: entry.tenant.tenantId, text: textOf(entry) }));
+}
+
+function lockedByText({ lockedBy, lockedByYou }: CellEntry["state"], t: Translate): string {
+  if (lockedByYou === true) return t("delivery.settings.lockedByYou");
+  const person = personOf(lockedBy);
+  return person === undefined
+    ? t("delivery.settings.lockedRemoved")
+    : t("delivery.settings.lockedBy", { person });
+}
+
+/** Who fixed the value when all administrations agree: `perTenant` with several of them, else only `notes`, which then also say what happens when it is lifted. */
+export function lockLinesOf(
+  entries: readonly CellEntry[],
+  label: (mode: DeliveryMode) => string,
+  t: Translate,
+): { readonly perTenant: readonly TenantLine[]; readonly notes: readonly string[] } {
+  const locked = entries.filter((entry) => entry.state.locked);
+  const [firstLocked] = locked;
+  if (firstLocked === undefined) return { perTenant: [], notes: [] };
+  const stronger = leavesStrongerChoice(entries) ? [t("delivery.settings.lockedUpwards")] : [];
+  if (entries.length === 1) {
+    const { own, effective } = firstLocked.state;
+    const lifted =
+      own !== null && own !== effective
+        ? [t("delivery.settings.lockedLifted", { mode: label(own) })]
+        : [];
+    return { perTenant: [], notes: [lockedByText(firstLocked.state, t), ...stronger, ...lifted] };
+  }
+  const perTenant = locked.map(({ tenant, state }) => {
+    const person = personOf(state.lockedBy);
+    const text =
+      person === undefined
+        ? t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })
+        : t("delivery.settings.lockedLine", { workspace: tenant.tenantName, person });
+    return { tenantId: tenant.tenantId, text };
+  });
+  return { perTenant, notes: stronger };
+}

@@ -5,18 +5,15 @@ import {
   formatDate,
   formatTime,
   isToday,
-  leavesStrongerChoice,
-  type PolicySetter,
+  lockLinesOf,
+  personOf,
+  differenceLinesOf as tenantDifferenceLinesOf,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { useLocale, useTranslation } from "../../index.ts";
 import { latestTestOf } from "./model.ts";
 
 type Translate = ReturnType<typeof useTranslation>;
-
-function personOf(setter: PolicySetter | null): string | undefined {
-  return setter?.kind === "person" ? setter.displayName : undefined;
-}
 
 /** When a test ran: the time of day while it is today's, else the date. */
 export function testTimeText(at: string | null, t: Translate, locale: string): string {
@@ -31,14 +28,7 @@ export function differenceLinesOf(
   label: (mode: DeliveryMode) => string,
   t: Translate,
 ): readonly string[] {
-  return entries.map(({ tenant, state }) => {
-    const params = { workspace: tenant.tenantName, mode: label(state.effective) };
-    if (!state.locked) return t("delivery.settings.differLine", params);
-    const person = personOf(state.lockedBy);
-    return person === undefined
-      ? t("delivery.settings.differLineFixed", params)
-      : t("delivery.settings.differLineSetBy", { ...params, person });
-  });
+  return tenantDifferenceLinesOf(entries, label, t).map((line) => line.text);
 }
 
 /** The value of one administration and, for a fixed default, who set it; the administration is named beside it. */
@@ -61,33 +51,9 @@ export function lockNoteOf(
   label: (mode: DeliveryMode) => string,
   t: Translate,
 ): string | null {
-  const locked = entries.filter((entry) => entry.state.locked);
-  if (locked.length === 0) return null;
-  const stronger = leavesStrongerChoice(entries) ? [t("delivery.settings.lockedUpwards")] : [];
-  const [only] = entries;
-  if (entries.length === 1 && only !== undefined) {
-    const person = personOf(only.state.lockedBy);
-    const who =
-      only.state.lockedByYou === true
-        ? t("delivery.settings.lockedByYou")
-        : person === undefined
-          ? t("delivery.settings.lockedRemoved")
-          : t("delivery.settings.lockedBy", { person });
-    return only.state.own === null || only.state.own === only.state.effective
-      ? [who, ...stronger].join(" ")
-      : [
-          who,
-          ...stronger,
-          t("delivery.settings.lockedLifted", { mode: label(only.state.own) }),
-        ].join(" ");
-  }
-  const lines = locked.map(({ tenant, state }) => {
-    const person = personOf(state.lockedBy);
-    return person === undefined
-      ? t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })
-      : t("delivery.settings.lockedLine", { workspace: tenant.tenantName, person });
-  });
-  return [...lines, ...stronger].join("\n");
+  const { perTenant, notes } = lockLinesOf(entries, label, t);
+  if (perTenant.length > 0) return [...perTenant.map((line) => line.text), ...notes].join("\n");
+  return notes.length === 0 ? null : notes.join(" ");
 }
 
 export function testResultOf(

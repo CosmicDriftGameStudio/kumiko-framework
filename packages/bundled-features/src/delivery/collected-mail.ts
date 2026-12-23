@@ -169,26 +169,38 @@ export function collectedMailTemplate(): NotificationLocalizedTemplate {
   );
 }
 
+// Every collection time of today and the neighbouring day, in the zone of `now`, earliest first.
+function collectionTimesAround(
+  now: Temporal.ZonedDateTime,
+  hours: readonly number[],
+  neighbour: "yesterday" | "tomorrow",
+): readonly Temporal.ZonedDateTime[] {
+  return [now, now.add({ days: neighbour === "yesterday" ? -1 : 1 })]
+    .flatMap((day) =>
+      hours.map((hour) =>
+        day.with({ hour, minute: 0, second: 0, millisecond: 0, microsecond: 0, nanosecond: 0 }),
+      ),
+    )
+    .sort(Temporal.ZonedDateTime.compare);
+}
+
+function instantOfCollection(moment: Temporal.ZonedDateTime | undefined): Temporal.Instant {
+  if (moment === undefined) {
+    throw new InternalError({ message: "collected mail: no collection hour configured" });
+  }
+  return moment.toInstant();
+}
+
 // The last collection time that has already passed, in the tenant's zone.
 export function lastCollectionTime(
   now: Temporal.ZonedDateTime,
   hours: readonly number[],
 ): Temporal.Instant {
-  const reached = [0, 1]
-    .flatMap((daysBack) =>
-      hours.map((hour) =>
-        now
-          .subtract({ days: daysBack })
-          .with({ hour, minute: 0, second: 0, millisecond: 0, microsecond: 0, nanosecond: 0 }),
-      ),
-    )
-    .filter((moment) => Temporal.ZonedDateTime.compare(moment, now) <= 0)
-    .sort((a, b) => Temporal.ZonedDateTime.compare(b, a));
-  const [latest] = reached;
-  if (latest === undefined) {
-    throw new InternalError({ message: "collected mail: no collection hour configured" });
-  }
-  return latest.toInstant();
+  return instantOfCollection(
+    collectionTimesAround(now, hours, "yesterday").findLast(
+      (moment) => Temporal.ZonedDateTime.compare(moment, now) <= 0,
+    ),
+  );
 }
 
 // The next collection time after `now`, in the same zone; the settings screens show it.
@@ -196,21 +208,23 @@ export function nextCollectionTime(
   now: Temporal.ZonedDateTime,
   hours: readonly number[],
 ): Temporal.Instant {
-  const [earliest] = [0, 1]
-    .flatMap((daysAhead) =>
-      hours.map((hour) =>
-        now
-          .add({ days: daysAhead })
-          .with({ hour, minute: 0, second: 0, millisecond: 0, microsecond: 0, nanosecond: 0 }),
-      ),
-    )
-    .filter((moment) => Temporal.ZonedDateTime.compare(moment, now) > 0)
-    .sort((a, b) => Temporal.ZonedDateTime.compare(a, b));
-  if (earliest === undefined) {
-    throw new InternalError({ message: "collected mail: no collection hour configured" });
-  }
-  return earliest.toInstant();
+  return instantOfCollection(
+    collectionTimesAround(now, hours, "tomorrow").find(
+      (moment) => Temporal.ZonedDateTime.compare(moment, now) > 0,
+    ),
+  );
 }
+
+type Collection = {
+  readonly ctx: JobContext;
+  readonly linkFor: NotificationLinkFor | undefined;
+  readonly db: DbConnection;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly boundary: Temporal.Instant;
+  // Undefined for the system tenant, which has no row; the mail then names the platform.
+  readonly tenantName: string | undefined;
+};
 
 type PersonLookups = {
   readonly blockReason: (
@@ -224,9 +238,7 @@ type PersonLookups = {
 
 // Loaded once per person and run: every line of the mail asks the same questions.
 function personLookups(
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  { db, registry, tenantId }: Collection,
   recipientId: string,
   rows: readonly CollectedItemRow[],
 ): PersonLookups {
@@ -257,29 +269,18 @@ function personLookups(
       policies ??= selectPoliciesOfMember(db, tenantId, recipientId);
       const names = new Set<string>(namesOf(row.notificationType));
       const own = (await preferences).get(recipientId) ?? [];
-      return deliveryModeFrom(
-        {
-          notificationType: row.notificationType,
-          channelName: EMAIL_CHANNEL_NAME,
-          priority: row.priority,
-        },
-        registry,
-        entry,
-        {
-          rows: own.filter((preference) => names.has(preference.notificationType)),
-          policies: await policies,
-        },
-      );
+      return deliveryModeFrom({ ...row, channelName: EMAIL_CHANNEL_NAME }, registry, entry, {
+        rows: own.filter((preference) => names.has(preference.notificationType)),
+        policies: await policies,
+      });
     },
   };
 }
 
 // The same checks as before a single send; the reason is what the log then shows.
 async function skipReasonNow(
+  { db, registry, tenantId }: Collection,
   row: CollectedItemRow,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
   lookups: PersonLookups,
 ): Promise<SendSkipReason | typeof STILL_HELD | undefined> {
   // A type that left the catalog cannot be judged any more; it counts as expired, not as sendable.
@@ -298,7 +299,7 @@ async function skipReasonNow(
     tenantId,
     userId: row.recipientId,
     canWait: true,
-    blockReason: (entry) => lookups.blockReason(entry),
+    blockReason: lookups.blockReason,
     preference: async (entry, userId) => {
       const mode = await lookups.modeOf(row, entry);
       if (mode === "never") return "preference_disabled";
@@ -311,14 +312,17 @@ async function skipReasonNow(
   return typeof verdict === "object" ? STILL_HELD : verdict;
 }
 
-function logIdentity(row: CollectedItemRow, tenantId: TenantId) {
-  return {
-    tenantId,
-    notificationType: row.notificationType,
-    channelName: EMAIL_CHANNEL_NAME,
-    recipientId: row.recipientId,
-    priority: row.priority,
-  };
+// Writes the final word on a waiting item into the log and takes it off the waiting list.
+async function endItem(
+  { db, registry, tenantId }: Collection,
+  row: CollectedItemRow,
+  status: "skipped" | "failed",
+  error: DeliveryErrorCode,
+): Promise<void> {
+  const identity = { ...row, tenantId, channelName: EMAIL_CHANNEL_NAME };
+  const entry = entryFor(identity, status, error, null);
+  await appendAttemptEvent(db, registry, row.deliveryAttemptId, entry);
+  await deleteMany(db, deliveryCollectedItemsTable, { id: row.id });
 }
 
 function itemIdsHash(rows: readonly CollectedItemRow[]): string {
@@ -335,8 +339,7 @@ type MailAttempt = {
 
 // Every collected mail ever logged under this key, refused and failed ones included.
 function mailAttempts(
-  db: DbConnection,
-  tenantId: TenantId,
+  { db, tenantId }: Collection,
   idempotencyKey: string,
 ): Promise<readonly MailAttempt[]> {
   return selectMany<MailAttempt>(db, deliveryAttemptsTable, {
@@ -345,33 +348,6 @@ function mailAttempts(
     notificationType: COLLECTED_MAIL_NOTIFICATION,
     channel: EMAIL_CHANNEL_NAME,
   });
-}
-
-function linkOf(
-  content: DeliveryJobContent,
-  tenantId: TenantId,
-  linkFor: NotificationLinkFor | undefined,
-  ctx: JobContext,
-): string | undefined {
-  return notificationLinkOf(linkSourceOf(content), tenantId, linkFor, (error) => {
-    // A broken link mapping costs the line its link, never the mail.
-    ctx.obs.log.warn("collected mail link mapping failed", { error: errorKindOf(error) });
-  });
-}
-
-type Collection = {
-  readonly ctx: JobContext;
-  readonly linkFor: NotificationLinkFor | undefined;
-  readonly db: DbConnection;
-  readonly registry: Registry;
-  readonly tenantId: TenantId;
-  readonly boundary: Temporal.Instant;
-  // Undefined for the system tenant, which has no row; the mail then names the platform.
-  readonly tenantName: string | undefined;
-};
-
-async function removeItem(db: DbConnection, row: CollectedItemRow): Promise<void> {
-  await deleteMany(db, deliveryCollectedItemsTable, { id: row.id });
 }
 
 type MailBasics = {
@@ -455,18 +431,12 @@ async function openForMail(
   basics: MailBasics,
   row: CollectedItemRow,
 ): Promise<OpenItem | undefined> {
-  const { ctx, db, registry, tenantId } = collection;
+  const { ctx, registry, tenantId, linkFor } = collection;
   const end = async (status: "skipped" | "failed", error: DeliveryErrorCode) => {
-    await appendAttemptEvent(
-      db,
-      registry,
-      row.deliveryAttemptId,
-      entryFor(logIdentity(row, tenantId), status, error, null),
-    );
-    await removeItem(db, row);
+    await endItem(collection, row, status, error);
     return undefined;
   };
-  const reason = await skipReasonNow(row, db, registry, tenantId, basics.lookups);
+  const reason = await skipReasonNow(collection, row, basics.lookups);
   if (reason === STILL_HELD) return undefined;
   if (reason !== undefined) return end("skipped", reason);
   const content = await openItem(collection, row);
@@ -476,12 +446,13 @@ async function openForMail(
     return end("skipped", "unsubscribed");
   }
   const entry = catalogEntryOf(registry, row.notificationType);
-  const line = lineOf(row, content, basics);
   return {
     row,
-    title: line.title,
-    text: line.text,
-    link: linkOf(content, tenantId, collection.linkFor, ctx),
+    ...lineOf(row, content, basics),
+    link: notificationLinkOf(linkSourceOf(content), tenantId, linkFor, (error) => {
+      // A broken link mapping costs the line its link, never the mail.
+      ctx.obs.log.warn("collected mail link mapping failed", { error: errorKindOf(error) });
+    }),
     categoryLabel: basics.context.t(`delivery.category.${entry?.category ?? ""}.label`),
   };
 }
@@ -534,7 +505,7 @@ async function collectForRecipient(
     context,
     locale: hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en",
     labelOf: createNotificationLabeller(registry, context.locale),
-    lookups: personLookups(db, registry, collection.tenantId, recipientId, rows),
+    lookups: personLookups(collection, recipientId, rows),
   };
 
   // Rows tied to a mail stay until that mail is known to be out.
@@ -573,8 +544,13 @@ async function collectForRecipient(
   await sendMail(collection, basics, recipientId, kept, idempotencyKey);
 }
 
-async function clearMailKey(db: DbConnection, ids: readonly string[]): Promise<void> {
-  await updateMany(db, deliveryCollectedItemsTable, { mailKey: null }, { id: { in: [...ids] } });
+async function clearMailKey(db: DbConnection, rows: readonly CollectedItemRow[]): Promise<void> {
+  await updateMany(
+    db,
+    deliveryCollectedItemsTable,
+    { mailKey: null },
+    { id: { in: rows.map((row) => row.id) } },
+  );
 }
 
 // What became of the mail these rows wait for. Returns the rows that need a new mail.
@@ -585,7 +561,7 @@ async function resumeMail(
   rows: readonly CollectedItemRow[],
 ): Promise<readonly CollectedItemRow[]> {
   const { db, registry, tenantId } = collection;
-  const attempts = await mailAttempts(db, tenantId, mailKey);
+  const attempts = await mailAttempts(collection, mailKey);
   // A hold meeting the queued mail is its intended end: the notices do not come back.
   // A bounce turns a sent mail into "failed": it went out all the same.
   const done =
@@ -618,10 +594,7 @@ async function resumeMail(
     // A refused or failed mail is replaced at the next collection time, not every quarter hour.
     return [];
   }
-  await clearMailKey(
-    db,
-    rows.map((row) => row.id),
-  );
+  await clearMailKey(db, rows);
   return rows.map((row) => ({ ...row, mailKey: null }));
 }
 
@@ -691,19 +664,11 @@ async function sendMail(
       // Without a mail behind the key the next run must judge the items again, not resend blindly.
       await clearMailKey(
         db,
-        kept.map((item) => item.row.id),
+        kept.map((item) => item.row),
       );
       return;
     }
-    for (const item of kept) {
-      await appendAttemptEvent(
-        db,
-        registry,
-        item.row.deliveryAttemptId,
-        entryFor(logIdentity(item.row, tenantId), "skipped", reason, null),
-      );
-      await removeItem(db, item.row);
-    }
+    for (const item of kept) await endItem(collection, item.row, "skipped", reason);
     return;
   }
   // A queued mail can still fail: its send job closes the items once it is out.
@@ -724,9 +689,9 @@ async function queueMail(
   locale: string,
   data: Readonly<Record<string, unknown>>,
 ): Promise<MailOutcome> {
-  const { ctx, db, tenantId } = collection;
+  const { ctx } = collection;
   // A repeat of the same collection finds the mail it already queued instead of sending a second one.
-  const attempts = await mailAttempts(db, tenantId, idempotencyKey);
+  const attempts = await mailAttempts(collection, idempotencyKey);
   const sent = attempts.find((attempt) => attempt.status === "sent");
   if (sent !== undefined) return { kind: "sent", attemptId: sent.id };
   if (attempts.some((attempt) => attempt.status === "queued")) return { kind: "queued" };

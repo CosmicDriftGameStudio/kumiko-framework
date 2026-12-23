@@ -84,11 +84,7 @@ import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { sealMailProof } from "./proofs.ts";
 import { quietHoursRemainingMs, quietHoursZone, readQuietHours } from "./quiet-hours.ts";
-import {
-  openRecipientAddress,
-  type RecipientAddressField,
-  recipientAddressFieldSchema,
-} from "./recipient-address-seal.ts";
+import { openRecipientAddress, recipientAddressFieldSchema } from "./recipient-address-seal.ts";
 import { deliveryAttemptsTable, deliveryCollectedItemsTable } from "./tables.ts";
 import {
   ChannelDeferredError,
@@ -146,9 +142,18 @@ const legacySendJobPayloadSchema = jobBaseSchema
 
 const sendJobPayloadSchema = z.union([currentSendJobPayloadSchema, legacySendJobPayloadSchema]);
 
+type SendJobPayload = z.infer<typeof sendJobPayloadSchema>;
 type LegacyRenderJobPayload = z.infer<typeof legacyRenderJobPayloadSchema>;
-type LegacySendJobPayload = z.infer<typeof legacySendJobPayloadSchema>;
-type LegacyRendered = LegacySendJobPayload["rendered"];
+type LegacyRendered = z.infer<typeof legacySendJobPayloadSchema>["rendered"];
+
+// One job run: its payload and everything the steps work with.
+type JobRun<TPayload extends JobBase = JobBase> = {
+  readonly p: TPayload;
+  readonly ctx: JobContext;
+  readonly db: DbConnection;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+};
 
 export function requireTenantScopedDeps(
   ctx: JobContext,
@@ -171,6 +176,11 @@ export function requireTenantScopedDeps(
     "attempt append and channel context filter by this job's tenantId; attachment lookup reads only the job tenant's FileRefs plus, for inline images, the system tenant's",
   ) as DbConnection; // @cast-boundary db-operator — DbRunner narrows to DbConnection, jobs never run inside a DbTx
   return { db, registry };
+}
+
+function startRun<TPayload extends JobBase>(p: TPayload, ctx: JobContext): JobRun<TPayload> {
+  const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
+  return { p, ctx, tenantId, ...requireTenantScopedDeps(ctx, tenantId) };
 }
 
 function resolveChannel(registry: Registry, name: string): DeliveryChannel {
@@ -203,19 +213,16 @@ function withCollectedMailFooterNote(message: ChannelMessage): ChannelMessage {
 
 // Mails of the notification catalog say why they come and where to change it.
 async function withCatalogFooterNote(
+  { p, ctx, registry, tenantId }: JobRun,
   message: ChannelMessage,
-  p: z.infer<typeof sendJobPayloadSchema>,
-  ctx: JobContext,
-  tenantId: TenantId,
 ): Promise<ChannelMessage> {
   if (p.notificationType === COLLECTED_MAIL_NOTIFICATION) {
     return withCollectedMailFooterNote(message);
   }
-  const entry = catalogEntryOf(ctx.registry, p.notificationType);
+  const entry = catalogEntryOf(registry, p.notificationType);
   // skip: not a catalog mail to a user, nothing to explain
   if (
     entry === undefined ||
-    ctx.registry === undefined ||
     p.channelName !== EMAIL_CHANNEL_NAME ||
     p.recipientIsUser !== true ||
     p.recipientId === null
@@ -226,7 +233,7 @@ async function withCatalogFooterNote(
   const substituteNames = message.data?.[SUBSTITUTE_NAMES_DATA_KEY];
   const note = await mailFooterNoteFor({
     db: requireTenantScopedDeps(ctx, tenantId).db,
-    registry: ctx.registry,
+    registry,
     tenantId,
     userId: p.recipientId,
     entry,
@@ -242,13 +249,12 @@ async function withCatalogFooterNote(
 
 // The footer is an add-on: a failing lookup (unreadable name, missing key) must not stop the mail.
 async function withCatalogFooterNoteOrPlain(
+  run: JobRun,
   message: ChannelMessage,
-  p: z.infer<typeof sendJobPayloadSchema>,
-  ctx: JobContext,
-  tenantId: TenantId,
 ): Promise<ChannelMessage> {
+  const { p, ctx } = run;
   try {
-    return await withCatalogFooterNote(message, p, ctx, tenantId);
+    return await withCatalogFooterNote(run, message);
   } catch (err) {
     ctx.obs.log.warn(`delivery.${p.channelName} footer note failed: ${errorKindOf(err)}`, {
       notificationType: p.notificationType,
@@ -278,6 +284,17 @@ export function entryFor(
   };
 }
 
+async function recordAttempt(
+  { p, db, registry }: JobRun,
+  status: DeliveryLogEntry["status"],
+  error: DeliveryErrorCode | null,
+  address: string | null,
+  confirmed?: false,
+): Promise<void> {
+  const entry = entryFor(p, status, error, address, confirmed);
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entry);
+}
+
 // Assumes ctx.services.redis is the handle the service claimed on; runProdApp wires the same
 // instance into both.
 async function releaseIdempotencyKey(ctx: JobContext, p: JobBase): Promise<void> {
@@ -298,17 +315,9 @@ async function releaseIdempotencyKey(ctx: JobContext, p: JobBase): Promise<void>
   }
 }
 
-// Only the final retry frees the key: earlier failures are retried by the runner and
-// must still dedup.
-async function releaseIdempotencyOnTerminalFailure(ctx: JobContext, p: JobBase): Promise<void> {
-  // skip: not the last attempt, the runner retries and the key must keep deduplicating
-  if (!ctx.finalAttempt) return;
-  await releaseIdempotencyKey(ctx, p);
-}
-
 // Covers every throw after the payload parsed, not just the attempt-logged ones: a
 // missing registry or unknown channel on the last attempt would otherwise hold the key
-// until its TTL.
+// until its TTL. Earlier failures are retried by the runner and must still dedup.
 async function releasingKeyOnTerminalFailure<T>(
   ctx: JobContext,
   p: JobBase,
@@ -317,7 +326,7 @@ async function releasingKeyOnTerminalFailure<T>(
   try {
     return await run();
   } catch (err) {
-    await releaseIdempotencyOnTerminalFailure(ctx, p);
+    if (ctx.finalAttempt) await releaseIdempotencyKey(ctx, p);
     throw err;
   }
 }
@@ -326,21 +335,18 @@ async function releasingKeyOnTerminalFailure<T>(
 // the stack trace in Redis in plain text, so the rethrown error carries only the code.
 // The log gets the error class only: adapter texts can carry names or phone numbers.
 async function failAttempt(
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
-  p: JobBase,
+  run: JobRun,
   address: string | null,
   code: DeliveryErrorCode,
   err: unknown,
 ): Promise<never> {
+  const { p, ctx } = run;
   ctx.obs.log.error(`delivery.${p.channelName} ${code}: ${errorKindOf(err)}`, {
     notificationType: p.notificationType,
     channel: p.channelName,
   });
   // While the runner still retries, the mail is on its way: "failed" would read as the final answer.
-  const status = ctx.finalAttempt ? "failed" : "queued";
-  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, status, code, address));
+  await recordAttempt(run, ctx.finalAttempt ? "failed" : "queued", code, address);
   throw new Error(code);
 }
 
@@ -357,11 +363,11 @@ export const deliverySendJob: JobHandlerFn = createDeliverySendJob(undefined);
 
 // Legacy payloads carry address and message as separate fields, and a send step may already hold
 // the rendered message; current payloads carry one content field.
-async function openSendContent(
-  p: z.infer<typeof sendJobPayloadSchema>,
-  tenantId: TenantId,
-  ctx: JobContext,
-): Promise<{ content: DeliveryJobContent; rendered: LegacyRendered }> {
+async function openSendContent({
+  p,
+  ctx,
+  tenantId,
+}: JobRun<SendJobPayload>): Promise<{ content: DeliveryJobContent; rendered: LegacyRendered }> {
   if ("message" in p) {
     const address = await openRecipientAddress(p, tenantId, ctx.services.configEncryption);
     return { content: { address, message: p.message }, rendered: p.rendered };
@@ -413,6 +419,14 @@ type GateSubject = Pick<
   | "deliveryAttemptId"
   | "recipientId"
 >;
+
+type GateCheck = {
+  readonly subject: GateSubject;
+  readonly db: DbConnection;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly canWait: boolean;
+};
 
 const HOLD_RECHECK_MS = 10 * 60 * 1000;
 
@@ -498,13 +512,9 @@ export async function deliveryModeNow(
 }
 
 async function preferenceGate(
-  p: JobBase,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  { p, ctx, db, registry, tenantId }: JobRun,
   recipientId: string,
   entry: NotificationCatalogEntry,
-  canWait: boolean,
 ): Promise<SendGate> {
   const mode = await deliveryModeNow(p, db, registry, tenantId, recipientId, entry);
   if (mode === "never") return "preference_disabled";
@@ -512,7 +522,7 @@ async function preferenceGate(
   if (mode === "collected") return "collected";
 
   const waitedMs = p.queuedAt === undefined ? WHEN_UNREAD_WAIT_MS : Date.now() - p.queuedAt;
-  if (waitedMs < WHEN_UNREAD_WAIT_MS && canWait) {
+  if (waitedMs < WHEN_UNREAD_WAIT_MS && ctx.canDefer) {
     return { waitMs: Math.ceil(WHEN_UNREAD_WAIT_MS - waitedMs) };
   }
   return (await wasReadInApp(db, registry, p, tenantId, recipientId)) ? "already_read" : undefined;
@@ -521,12 +531,8 @@ async function preferenceGate(
 // An operator hold keeps the mail waiting, but never longer than its own lifetime: the expiry
 // check above then ends the wait.
 async function holdGate(
-  p: GateSubject,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  { subject: p, db, registry, tenantId, canWait }: GateCheck,
   entry: NotificationCatalogEntry | undefined,
-  canWait: boolean,
 ): Promise<SendGate> {
   // skip: a code or link of one person is never held
   if (entry !== undefined && overridesOptOut(entry)) return undefined;
@@ -555,21 +561,17 @@ function remainingLifetimeMs(
 // Notices and marketing wait for the end of the person's quiet hours; alarms, security messages,
 // critical priority and the bell do not. A job that cannot wait sends at once, so the message is never lost.
 async function quietHoursGate(
-  p: JobBase,
-  db: DbConnection,
-  registry: Registry,
+  { p, ctx, db, registry }: JobRun,
   recipientId: string,
   entry: NotificationCatalogEntry,
-  canWait: boolean,
-  tenantZone: () => string,
 ): Promise<SendGate> {
-  if (!canWait || p.channelName === IN_APP_CHANNEL_NAME || p.priority === "critical") {
+  if (!ctx.canDefer || p.channelName === IN_APP_CHANNEL_NAME || p.priority === "critical") {
     return undefined;
   }
   if (entry.kind !== "notice" && entry.kind !== "marketing") return undefined;
   const own = await readQuietHours(systemTenantReadRunner(db), recipientId);
   if (own === undefined) return undefined;
-  const zone = await quietHoursZone(db, registry, recipientId, tenantZone);
+  const zone = await quietHoursZone(db, registry, recipientId, () => ctx.tz.tenant);
   const now = Temporal.Instant.fromEpochMilliseconds(Date.now());
   const quietMs = quietHoursRemainingMs(now, zone, own.quietHours);
   if (quietMs === undefined) return undefined;
@@ -580,25 +582,18 @@ async function quietHoursGate(
 }
 
 // The first wait shows its reason in the log; later rechecks write nothing.
-async function markWaitingOnce(
-  db: DbConnection,
-  registry: Registry,
-  p: JobBase,
-  mark: WaitMark,
-): Promise<void> {
-  const row = await fetchOne<{ error: string | null }>(db, deliveryAttemptsTable, {
-    id: p.deliveryAttemptId,
+async function markWaitingOnce(run: JobRun, mark: WaitMark): Promise<void> {
+  const row = await fetchOne<{ error: string | null }>(run.db, deliveryAttemptsTable, {
+    id: run.p.deliveryAttemptId,
   });
   if (row?.error === mark) return;
-  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", mark, null));
+  await recordAttempt(run, "queued", mark, null);
 }
 
 // Dropped after queueing: the sender took the message back, or the substitution it was copied for ended.
 async function isWithdrawn(
-  p: GateSubject,
-  db: DbConnection,
-  tenantId: TenantId,
-  entry: ReturnType<typeof catalogEntryOf>,
+  { subject: p, db, tenantId }: GateCheck,
+  entry: NotificationCatalogEntry | undefined,
 ): Promise<boolean> {
   if (p.queuedAt === undefined) return false;
   const notifiedAt = p.notifiedAt ?? p.queuedAt;
@@ -612,28 +607,25 @@ async function isWithdrawn(
 
 // The one order of checks for a single send and for a line of the collected mail. `userId` is only
 // set for a recipient with an account; `preference` judges the person's own choice last.
-export async function judgeBeforeSend<TVerdict>(args: {
-  readonly subject: GateSubject;
-  readonly db: DbConnection;
-  readonly registry: Registry;
-  readonly tenantId: TenantId;
-  readonly userId: string | undefined;
-  readonly canWait: boolean;
-  readonly preference: (entry: NotificationCatalogEntry, userId: string) => Promise<TVerdict>;
-  // A caller judging many messages of one person passes a memoized lookup.
-  readonly blockReason?: (
-    entry: NotificationCatalogEntry | undefined,
-    userId: string,
-  ) => Promise<SendSkipReason | undefined>;
-}): Promise<SendGate | TVerdict> {
-  const { subject, db, registry, tenantId, userId, canWait } = args;
+export async function judgeBeforeSend<TVerdict>(
+  args: GateCheck & {
+    readonly userId: string | undefined;
+    readonly preference: (entry: NotificationCatalogEntry, userId: string) => Promise<TVerdict>;
+    // A caller judging many messages of one person passes a memoized lookup.
+    readonly blockReason?: (
+      entry: NotificationCatalogEntry | undefined,
+      userId: string,
+    ) => Promise<SendSkipReason | undefined>;
+  },
+): Promise<SendGate | TVerdict> {
+  const { subject, db, registry, tenantId, userId } = args;
   const entry = catalogEntryOf(registry, subject.notificationType);
   const { queuedAt } = subject;
   if (entry !== undefined && queuedAt !== undefined && isExpired(entry, queuedAt, Date.now())) {
     return "expired";
   }
-  if (await isWithdrawn(subject, db, tenantId, entry)) return "withdrawn";
-  const held = await holdGate(subject, db, registry, tenantId, entry, canWait);
+  if (await isWithdrawn(args, entry)) return "withdrawn";
+  const held = await holdGate(args, entry);
   if (held !== undefined) return held;
   // The collected mail has no catalog entry but still goes to a person who must exist and belong.
   if (entry === undefined && subject.notificationType !== COLLECTED_MAIL_NOTIFICATION) {
@@ -649,16 +641,9 @@ export async function judgeBeforeSend<TVerdict>(args: {
 
 // Time, membership and preferences change between queueing and sending; the same gate as at
 // queueing decides again, before the sealed content is opened.
-async function reasonToSkipBeforeSend(
-  p: JobBase,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
-  canWait: boolean,
-  extensions: Readonly<Record<string, unknown>>,
-  tenantZone: () => string,
-): Promise<SendGate> {
-  if (await isDeliveryChannelStopped(extensions, tenantId, p.channelName)) {
+async function reasonToSkipBeforeSend(run: JobRun): Promise<SendGate> {
+  const { p, ctx, db, registry, tenantId } = run;
+  if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, p.channelName)) {
     return "channel_disabled";
   }
   return judgeBeforeSend({
@@ -667,10 +652,9 @@ async function reasonToSkipBeforeSend(
     registry,
     tenantId,
     userId: p.recipientIsUser === true ? (p.recipientId ?? undefined) : undefined,
-    canWait,
+    canWait: ctx.canDefer,
     preference: async (entry, userId) =>
-      (await preferenceGate(p, db, registry, tenantId, userId, entry, canWait)) ??
-      quietHoursGate(p, db, registry, userId, entry, canWait, tenantZone),
+      (await preferenceGate(run, userId, entry)) ?? quietHoursGate(run, userId, entry),
   });
 }
 
@@ -702,10 +686,7 @@ export async function settleCollectedItems(
 // The block gate at queueing already let security mails through and counted them; here only the
 // block itself is checked again, because the address may have bounced while the job waited.
 async function skipBlockedAddress(
-  p: JobBase,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  { p, db, registry, tenantId }: JobRun,
   address: string,
 ): Promise<boolean> {
   if (isSecurityMail(registry, p.notificationType, p.priority)) return false;
@@ -721,44 +702,27 @@ async function skipBlockedAddress(
 }
 
 // Either waits and comes back, or ends the job as done: a retry would only reach the same verdict.
+// Undefined (no gate, or a mail that cannot be collected) lets the send go on.
 async function stopAtGate(
-  p: JobBase,
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
-  gate: NonNullable<SendGate>,
-): Promise<JobDeferral | undefined> {
-  if (typeof gate === "object") {
-    if (gate.mark !== undefined) await markWaitingOnce(db, registry, p, gate.mark);
-    return ctx.defer(gate.waitMs);
-  }
-  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "skipped", gate, null));
-  return undefined;
-}
-
-// A collected item ends the job as done; a gate that does not apply (or a mail that cannot be
-// collected) lets the send go on.
-async function stopAtGateOrCollect(
-  p: z.infer<typeof sendJobPayloadSchema>,
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
+  run: JobRun<SendJobPayload>,
   gate: SendGate,
 ): Promise<{ readonly deferral: JobDeferral | undefined } | undefined> {
   if (gate === undefined) return undefined;
   if (gate === "collected") {
-    return (await queueForCollectedMail(p, db, registry)) ? { deferral: undefined } : undefined;
+    return (await queueForCollectedMail(run)) ? { deferral: undefined } : undefined;
   }
-  return { deferral: await stopAtGate(p, ctx, db, registry, gate) };
+  if (typeof gate === "object") {
+    if (gate.mark !== undefined) await markWaitingOnce(run, gate.mark);
+    return { deferral: run.ctx.defer(gate.waitMs) };
+  }
+  await recordAttempt(run, "skipped", gate, null);
+  return { deferral: undefined };
 }
 
 // The sealed text must exist before the mail leaves; a failed store fails the send, so the retry
 // seals again (the unique attempt id keeps it to one proof).
 async function sealProofOf(
-  p: z.infer<typeof sendJobPayloadSchema>,
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
+  { p, ctx, db, registry }: JobRun,
   address: string,
   rendered: RenderedMessage | undefined,
 ): Promise<{ readonly error: unknown } | undefined> {
@@ -785,13 +749,7 @@ async function sealProofOf(
   }
 }
 
-function sendChannelContext(
-  p: z.infer<typeof sendJobPayloadSchema>,
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
-) {
+function channelContextOf({ p, ctx, db, registry, tenantId }: JobRun) {
   const tenantCtx = buildChannelContext(
     db,
     registry,
@@ -808,31 +766,23 @@ function sendChannelContext(
       platformConfig: ctx.tenants?.config?.(SYSTEM_TENANT_ID),
     },
   );
-  const channelCtx = {
-    ...withSystemDbFor(tenantCtx, db, p.channelName),
-    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
-    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
-    deliveryAttemptId: p.deliveryAttemptId,
-  };
-  return channelCtx;
+  return withSystemDbFor(tenantCtx, db, p.channelName);
 }
 
 async function recordSendOutcome(
-  p: z.infer<typeof sendJobPayloadSchema>,
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  run: JobRun,
   address: string,
   result: Awaited<ReturnType<DeliveryChannel["send"]>>,
 ): Promise<void> {
+  const { p, ctx } = run;
   // The message is out: rethrowing here would make BullMQ retry and send it again.
   try {
-    await appendAttemptEvent(
-      db,
-      registry,
-      p.deliveryAttemptId,
-      entryFor(p, result.status, result.error ?? null, result.address ?? address, result.confirmed),
+    await recordAttempt(
+      run,
+      result.status,
+      result.error ?? null,
+      result.address ?? address,
+      result.confirmed,
     );
   } catch (err) {
     ctx.obs.log.error(
@@ -841,7 +791,7 @@ async function recordSendOutcome(
     );
   }
   if (p.notificationType === COLLECTED_MAIL_NOTIFICATION && result.status === "sent") {
-    await settleAfterSend(p, ctx, db, registry, tenantId);
+    await settleAfterSend(run);
   }
   // A soft failure ends the job successfully, so no retry follows and the caller's
   // retry must not be skipped as a duplicate.
@@ -849,36 +799,32 @@ async function recordSendOutcome(
 }
 
 async function sendStep(
-  p: z.infer<typeof sendJobPayloadSchema>,
+  p: SendJobPayload,
   ctx: JobContext,
   linkFor: NotificationLinkFor | undefined,
 ): Promise<JobDeferral | undefined> {
-  const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
-  const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
-  const gate = await reasonToSkipBeforeSend(
-    p,
-    db,
-    registry,
-    tenantId,
-    ctx.canDefer,
-    ctx.services.extensions,
-    () => ctx.tz.tenant,
-  );
-  const stopped = await stopAtGateOrCollect(p, ctx, db, registry, gate);
+  const run = startRun(p, ctx);
+  const { registry, tenantId } = run;
+  const stopped = await stopAtGate(run, await reasonToSkipBeforeSend(run));
   if (stopped !== undefined) return stopped.deferral;
   const channel = resolveChannel(registry, p.channelName);
-  const channelCtx = sendChannelContext(p, ctx, db, registry, tenantId);
+  const channelCtx = {
+    ...channelContextOf(run),
+    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
+    deliveryAttemptId: p.deliveryAttemptId,
+  };
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
   let opened: Awaited<ReturnType<typeof openSendContent>>;
   try {
-    opened = await openSendContent(p, tenantId, ctx);
+    opened = await openSendContent(run);
   } catch (err) {
-    return failAttempt(ctx, db, registry, p, null, "send_failed", err);
+    return failAttempt(run, null, "send_failed", err);
   }
   const { content } = opened;
-  if (await skipBlockedAddress(p, db, registry, tenantId, content.address)) return undefined;
-  let message = await withCatalogFooterNoteOrPlain(toMessage(content.message), p, ctx, tenantId);
+  if (await skipBlockedAddress(run, content.address)) return undefined;
+  let message = await withCatalogFooterNoteOrPlain(run, toMessage(content.message));
 
   let rendered: RenderedMessage | undefined = opened.rendered;
   const render = channel.render?.bind(channel);
@@ -899,13 +845,13 @@ async function sendStep(
         appPage,
       ));
     } catch (err) {
-      return failAttempt(ctx, db, registry, p, content.address, "render_failed", err);
+      return failAttempt(run, content.address, "render_failed", err);
     }
   }
 
-  const sealed = await sealProofOf(p, ctx, db, registry, content.address, rendered);
+  const sealed = await sealProofOf(run, content.address, rendered);
   if (sealed !== undefined) {
-    return failAttempt(ctx, db, registry, p, content.address, "send_failed", sealed.error);
+    return failAttempt(run, content.address, "send_failed", sealed.error);
   }
 
   let result: Awaited<ReturnType<typeof channel.send>>;
@@ -914,21 +860,15 @@ async function sendStep(
   } catch (err) {
     // The attempt stays queued; the gate ends it as expired if its validity runs out meanwhile.
     if (err instanceof ChannelDeferredError && ctx.canDefer) return ctx.defer(err.delayMs);
-    return failAttempt(ctx, db, registry, p, content.address, "send_failed", err);
+    return failAttempt(run, content.address, "send_failed", err);
   }
 
-  await recordSendOutcome(p, ctx, db, registry, tenantId, content.address, result);
+  await recordSendOutcome(run, content.address, result);
   return undefined;
 }
 
 // Never throws, the mail is out: items left behind are closed by the next collection run.
-async function settleAfterSend(
-  p: JobBase,
-  ctx: JobContext,
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
-): Promise<void> {
+async function settleAfterSend({ p, ctx, db, registry, tenantId }: JobRun): Promise<void> {
   if (p.notifyIdempotencyKey === undefined) return;
   try {
     await settleCollectedItems(db, registry, tenantId, p.notifyIdempotencyKey, p.deliveryAttemptId);
@@ -941,11 +881,8 @@ async function settleAfterSend(
 
 // A payload from before sealing carries plain content and keeps being sent at once: the waiting
 // table only holds sealed content.
-async function queueForCollectedMail(
-  p: z.infer<typeof sendJobPayloadSchema>,
-  db: DbConnection,
-  registry: Registry,
-): Promise<boolean> {
+async function queueForCollectedMail(run: JobRun<SendJobPayload>): Promise<boolean> {
+  const { p, db } = run;
   if ("message" in p || p.sealedContent === undefined || p.recipientId === null) return false;
   // A retry may come after the collection job took the item (the attempt is then skipped) or after
   // the provider's verdict: it must neither queue the item again nor reopen the log row. A plain
@@ -957,14 +894,7 @@ async function queueForCollectedMail(
   if (row?.status === "failed" && isProviderFeedbackFailure(row.error)) return true;
   // Event first: if it fails the retry starts over, and a failure after it leaves a retry that
   // still creates the item. The other order lets the collection job finish before the event lands.
-  if (row?.error !== "collected") {
-    await appendAttemptEvent(
-      db,
-      registry,
-      p.deliveryAttemptId,
-      entryFor(p, "queued", "collected", null),
-    );
-  }
+  if (row?.error !== "collected") await recordAttempt(run, "queued", "collected", null);
   await queueCollectedItem(db, {
     tenantId: p.tenantId,
     recipientId: p.recipientId,
@@ -993,16 +923,13 @@ function toSendRendered(rendered: RenderedMessage): LegacyRendered {
 }
 
 // A missing or rotated key must not hide the original failure, so the log row just omits the address.
-async function addressForAttemptLog(
-  p: RecipientAddressField & { readonly tenantId: string },
-  ctx: JobContext,
-): Promise<string | null> {
+async function addressForAttemptLog({
+  p,
+  ctx,
+  tenantId,
+}: JobRun<LegacyRenderJobPayload>): Promise<string | null> {
   try {
-    return await openRecipientAddress(
-      p,
-      p.tenantId as TenantId, // @cast-boundary engine-payload — job payload string is the stream tenant
-      ctx.services.configEncryption,
-    );
+    return await openRecipientAddress(p, tenantId, ctx.services.configEncryption);
   } catch {
     return null;
   }
@@ -1017,26 +944,9 @@ export const deliveryRenderJob: JobHandlerFn = async (payload, ctx) => {
 };
 
 async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Promise<void> {
-  const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
-  const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
-  const channel = resolveChannel(registry, p.channelName);
-  const tenantCtx = buildChannelContext(
-    db,
-    registry,
-    undefined,
-    tenantId,
-    ctx.services.secrets,
-    ctx.config,
-    {
-      filesForTenant: (fileTenantId) =>
-        fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
-      idempotencyKey: p.notifyIdempotencyKey,
-      log: ctx.obs.log,
-      notifyCallId: p.notifyCallId,
-      platformConfig: ctx.tenants?.config?.(SYSTEM_TENANT_ID),
-    },
-  );
-  const channelCtx = withSystemDbFor(tenantCtx, db, p.channelName);
+  const run = startRun(p, ctx);
+  const channel = resolveChannel(run.registry, p.channelName);
+  const channelCtx = channelContextOf(run);
 
   let rendered: RenderedMessage;
   try {
@@ -1045,15 +955,7 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     }
     rendered = await channel.render(toMessage(p.message), channelCtx);
   } catch (err) {
-    return failAttempt(
-      ctx,
-      db,
-      registry,
-      p,
-      await addressForAttemptLog(p, ctx),
-      "render_failed",
-      err,
-    );
+    return failAttempt(run, await addressForAttemptLog(run), "render_failed", err);
   }
   try {
     const jobRunner = ctx.services.jobRunner as JobRunner; // @cast-boundary engine-bridge — dispatch lives on the concrete runner
@@ -1063,14 +965,6 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
       { priority: deliveryPriorityRank[p.priority] },
     );
   } catch (err) {
-    return failAttempt(
-      ctx,
-      db,
-      registry,
-      p,
-      await addressForAttemptLog(p, ctx),
-      "channel_error",
-      err,
-    );
+    return failAttempt(run, await addressForAttemptLog(run), "channel_error", err);
   }
 }

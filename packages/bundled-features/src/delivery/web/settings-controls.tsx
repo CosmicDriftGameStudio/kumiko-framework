@@ -4,16 +4,17 @@ import {
   type CellView,
   DELIVERY_MODES,
   type DeliveryMode,
+  differenceLinesOf,
   isDeliveryMode,
   isOn,
   isWeaker,
-  leavesStrongerChoice,
+  lockLinesOf,
   MODE_LABEL_KEYS,
+  type TenantLine,
   teamDefaultBesideOwnChoice,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
-import { setterIsPerson } from "./settings-model.ts";
 
 const MIXED_VALUE = "mixed";
 
@@ -46,34 +47,15 @@ export function useCategoryModeLabel(): (
   return (category, mode) => (category.plainSwitch === true ? onOffLabel(mode) : modeLabel(mode));
 }
 
-/** One line per workspace with its value and, for a fixed default, who set it. */
-function DifferenceLines({
-  entries,
-  label,
-}: {
-  readonly entries: readonly CellEntry[];
-  readonly label: (mode: DeliveryMode) => string;
-}): ReactNode {
-  const t = useTranslation();
+function TenantLines({ lines }: { readonly lines: readonly TenantLine[] }): ReactNode {
   const { Text } = usePrimitives();
   return (
     <ul className="flex flex-col gap-0.5">
-      {entries.map(({ tenant, state }) => {
-        const params = { workspace: tenant.tenantName, mode: label(state.effective) };
-        const text = !state.locked
-          ? t("delivery.settings.differLine", params)
-          : setterIsPerson(state.lockedBy)
-            ? t("delivery.settings.differLineSetBy", {
-                ...params,
-                person: state.lockedBy.displayName,
-              })
-            : t("delivery.settings.differLineFixed", params);
-        return (
-          <li key={tenant.tenantId}>
-            <Text variant="small">{text}</Text>
-          </li>
-        );
-      })}
+      {lines.map((line) => (
+        <li key={line.tenantId}>
+          <Text variant="small">{line.text}</Text>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -88,47 +70,15 @@ function LockNotes({
 }): ReactNode {
   const t = useTranslation();
   const { Text } = usePrimitives();
-  const locked = entries.filter((entry) => entry.state.locked);
-  if (locked.length === 0) return null;
-  const strongerNote = leavesStrongerChoice(entries) ? (
-    <Text variant="small">{t("delivery.settings.lockedUpwards")}</Text>
-  ) : null;
-  const [only] = entries;
-  if (entries.length === 1 && only !== undefined) {
-    const { lockedBy, lockedByYou, own, effective } = only.state;
-    return (
-      <>
-        <Text variant="small">
-          {lockedByYou === true
-            ? t("delivery.settings.lockedByYou")
-            : setterIsPerson(lockedBy)
-              ? t("delivery.settings.lockedBy", { person: lockedBy.displayName })
-              : t("delivery.settings.lockedRemoved")}
-        </Text>
-        {strongerNote}
-        {own !== null && own !== effective && (
-          <Text variant="small">{t("delivery.settings.lockedLifted", { mode: label(own) })}</Text>
-        )}
-      </>
-    );
-  }
+  const { perTenant, notes } = lockLinesOf(entries, label, t);
   return (
     <>
-      <ul className="flex flex-col gap-0.5">
-        {locked.map(({ tenant, state }) => (
-          <li key={tenant.tenantId}>
-            <Text variant="small">
-              {setterIsPerson(state.lockedBy)
-                ? t("delivery.settings.lockedLine", {
-                    workspace: tenant.tenantName,
-                    person: state.lockedBy.displayName,
-                  })
-                : t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })}
-            </Text>
-          </li>
-        ))}
-      </ul>
-      {strongerNote}
+      {perTenant.length > 0 && <TenantLines lines={perTenant} />}
+      {notes.map((note) => (
+        <Text key={note} variant="small">
+          {note}
+        </Text>
+      ))}
     </>
   );
 }
@@ -263,7 +213,7 @@ export function EmailChoice({
         )}
       </ControlRow>
       {view.mode === null ? (
-        <DifferenceLines entries={entries} label={modeLabel} />
+        <TenantLines lines={differenceLinesOf(entries, modeLabel, t)} />
       ) : (
         <>
           <LockNotes entries={entries} label={modeLabel} />
@@ -319,7 +269,7 @@ export function SwitchChoice({
       {view.mode === null ? (
         <>
           <Text variant="small">{t("delivery.settings.differs")}</Text>
-          <DifferenceLines entries={entries} label={onOffLabel} />
+          <TenantLines lines={differenceLinesOf(entries, onOffLabel, t)} />
         </>
       ) : (
         <>

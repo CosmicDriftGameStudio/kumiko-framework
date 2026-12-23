@@ -48,6 +48,13 @@ async function writeInOtherTenant(
   isOperator: boolean,
 ): Promise<PreferenceTenantResult> {
   const base = { tenantId: membership.tenantId, tenantName: membership.tenantName };
+  const failed = (cause: { code: string } | { error: string }): PreferenceTenantResult => {
+    ctx.obs.log.warn("delivery.set-preference.tenant-failed", {
+      tenantId: membership.tenantId,
+      ...cause,
+    });
+    return { ...base, status: "failed" };
+  };
   try {
     const result = await ctx.dispatch.writeAs(
       createSystemUser(membership.tenantId),
@@ -56,21 +63,13 @@ async function writeInOtherTenant(
     );
     const applied = result.isSuccess ? appliedSchema.safeParse(result.data) : undefined;
     if (applied?.success !== true) {
-      ctx.obs.log.warn("delivery.set-preference.tenant-failed", {
-        tenantId: membership.tenantId,
-        code: result.isSuccess ? "unexpected_answer" : result.error.code,
-      });
-      return { ...base, status: "failed" };
+      return failed({ code: result.isSuccess ? "unexpected_answer" : result.error.code });
     }
     return applied.data.status === "locked" && applied.data.lockedBy !== null
       ? { ...base, status: "locked", lockedBy: applied.data.lockedBy }
       : { ...base, status: applied.data.status };
   } catch (error) {
-    ctx.obs.log.warn("delivery.set-preference.tenant-failed", {
-      tenantId: membership.tenantId,
-      error: error instanceof Error ? error.message : "unknown",
-    });
-    return { ...base, status: "failed" };
+    return failed({ error: error instanceof Error ? error.message : "unknown" });
   }
 }
 
@@ -156,17 +155,13 @@ export const setPreferenceWrite = defineWriteHandler({
         continue;
       }
       const base = { tenantId, tenantName: membership.tenantName };
-      if (outcome === undefined || outcome.status === "failed")
-        results.push({ ...base, status: "failed" });
-      else if (outcome.status === "written") results.push({ ...base, status: "written" });
-      else {
-        const names = await resolvePersonNames(db, [outcome.lock.setByUserId]);
-        results.push({
-          ...base,
-          status: "locked",
-          lockedBy: setterOf(names, outcome.lock.setByUserId),
-        });
+      if (outcome?.status !== "locked") {
+        results.push({ ...base, status: outcome?.status ?? "failed" });
+        continue;
       }
+      const { setByUserId } = outcome.lock;
+      const names = await resolvePersonNames(db, [setByUserId]);
+      results.push({ ...base, status: "locked", lockedBy: setterOf(names, setByUserId) });
     }
     return { isSuccess: true, data: { ...summary, results } satisfies SetPreferenceResult };
   },
