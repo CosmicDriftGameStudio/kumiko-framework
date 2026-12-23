@@ -3,15 +3,12 @@ import * as z from "zod";
 import { stubQuery, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
 function mediaFeature(downloadQuery: string) {
   return defineFeature("shop", (r) => {
-    r.queryHandler(stubQuery("media:list", { access: OPEN_TO_ALL }));
+    r.queryHandler(stubQuery("media:list"));
     r.queryHandler(
       stubQuery("media:download", {
         schema: z.object({ ids: z.array(z.string()) }),
-        access: OPEN_TO_ALL,
         result: { fileName: "a.mp4", url: "https://files.example/a.mp4" },
       }),
     );
@@ -31,7 +28,6 @@ function entityListFeature(rowAction: Record<string, unknown>) {
     r.queryHandler(
       stubQuery("item:download", {
         schema: z.object({ ids: z.array(z.string()) }),
-        access: OPEN_TO_ALL,
         result: { fileName: "a.mp4", url: "https://files.example/a.mp4" },
       }),
     );

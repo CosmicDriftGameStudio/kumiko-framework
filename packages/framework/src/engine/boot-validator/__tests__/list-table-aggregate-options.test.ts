@@ -53,7 +53,7 @@ function featureWith(kind: ScreenKind, options: ScreenOptions) {
       write: { access: { roles: ["Admin"] } },
       read: { access: OPEN_TO_ALL },
     });
-    r.queryHandler(stubQuery("order:rows", { access: OPEN_TO_ALL }));
+    r.queryHandler(stubQuery("order:rows"));
     const tableBlock = table === undefined ? {} : { table };
     const relatedList = {
       kind: "relatedList",

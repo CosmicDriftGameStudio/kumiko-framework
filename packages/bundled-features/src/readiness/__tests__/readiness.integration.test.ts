@@ -3,9 +3,8 @@
 // + secrets-metadata-lookup are exercised — including the no-read-audit
 // guarantee of the has() probe.
 
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -137,9 +136,6 @@ type StatusResult = {
   missingSecrets: ReadonlyArray<{ key: string }>;
   ready: boolean;
 };
-
-let db: DbConnection;
-
 const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
@@ -168,10 +164,6 @@ const stack = setupTestStackForSuite(() => {
       secrets: createSecretsContext({ db, masterKeyProvider, registry: registry }),
     }),
   };
-});
-
-beforeAll(() => {
-  db = stack.db;
 });
 
 function adminFor(tenantNumber: number) {
@@ -385,7 +377,8 @@ describe("readiness:query:status", () => {
       { key: REQUIRED_SECRET_KEY, value: "token-606" },
       admin,
     );
-    const secretReadEvents = () => selectMany(db, eventsTable, { type: TENANT_SECRET_READ_EVENT });
+    const secretReadEvents = () =>
+      selectMany(stack.db, eventsTable, { type: TENANT_SECRET_READ_EVENT });
     const readEventsBeforeProbe = await secretReadEvents();
 
     // Probes both branches: set secret (has → true) + missing optional.

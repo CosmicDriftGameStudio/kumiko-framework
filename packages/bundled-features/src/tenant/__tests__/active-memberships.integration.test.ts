@@ -16,7 +16,7 @@ const destroyingTenant = testTenantId(43);
 const orphanTenant = testTenantId(44);
 
 const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures()],
+  features: identityFeatures(),
 }));
 
 describe("activeMemberTenantIds", () => {

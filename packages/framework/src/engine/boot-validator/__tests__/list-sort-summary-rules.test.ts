@@ -17,7 +17,6 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
   return [];
 }
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const SUMMARY_QUERY = "shop:query:order:summary";
 const URGENCY_OPTION = { field: "urgency", dir: "desc", label: "shop:sort:urgency" };
 const NUMBER_OPTION = { field: "number", dir: "asc", label: "shop:sort:number" };
@@ -32,7 +31,6 @@ function projectionListFeature(options: {
         schema:
           options.listSchema ??
           z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
-        access: OPEN_TO_ALL,
       }),
     );
     r.screen({
@@ -63,7 +61,6 @@ function entityListFeature(
     r.queryHandler(
       stubQuery("order:summary", {
         schema: summarySchema,
-        access: OPEN_TO_ALL,
         result: { items: [] },
       }),
     );
@@ -239,7 +236,7 @@ describe("sortOptions list rules", () => {
 describe("summaryRow on a relatedList", () => {
   test("a relatedList section with summaryRow is list/summary-row-on-related-list", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler(stubQuery("item:rows", { access: OPEN_TO_ALL }));
+      r.queryHandler(stubQuery("item:rows"));
       r.screen({
         id: "item-detail",
         type: "projectionDetail",
@@ -282,7 +279,7 @@ describe("summaryRow on a relatedList", () => {
 
 function dashboardFeature(panels: readonly Record<string, unknown>[]) {
   return defineFeature("shop", (r) => {
-    r.queryHandler(stubQuery("order:now", { access: OPEN_TO_ALL, result: { rows: [] } }));
+    r.queryHandler(stubQuery("order:now", { result: { rows: [] } }));
     r.screen({ id: "help", type: "custom", renderer: { react: "HelpScreen" } } as never);
     r.screen({
       id: "orders",

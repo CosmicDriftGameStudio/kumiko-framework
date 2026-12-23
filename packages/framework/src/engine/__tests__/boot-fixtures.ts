@@ -17,18 +17,11 @@ export function validateBoot(features: Parameters<typeof validateBootRaw>[0]): v
   validateBootRaw(withBootValidatorFixture(features));
 }
 
-export function textEntity<const TField extends string>(
-  name: string,
-  fields: readonly TField[],
-  table?: string,
-) {
+export function textEntity(name: string, fields: readonly string[], table?: string) {
   return createEntity({
     name,
     ...(table !== undefined && { table }),
-    fields: Object.fromEntries(fields.map((field) => [field, plaintextText])) as Record<
-      TField,
-      typeof plaintextText
-    >,
+    fields: Object.fromEntries(fields.map((field) => [field, plaintextText])),
   });
 }
 

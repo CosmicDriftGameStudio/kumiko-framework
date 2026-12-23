@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   buildEntityTable,
   createEventStoreExecutor,
@@ -79,8 +78,6 @@ import { deletePreferencesOfUser } from "./preference-writes.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
 
 // --- Setup ---
-
-let db: DbConnection;
 let deliveryService: DeliveryService;
 const UNSUBSCRIBE_SECRET = "test-stack-unsubscribe-secret-32-chars-min!!";
 
@@ -454,9 +451,7 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  db = stack.db;
-
-  await seedNotificationTemplates(db, stack.registry);
+  await seedNotificationTemplates(stack.db, stack.registry);
 
   // Create tenant + members via real API
   await stack.http.writeOk(
@@ -495,7 +490,7 @@ describe("flow 1: handler sends notification via ctx.notify()", () => {
     expect(result).toEqual({ assigned: true });
 
     // InApp message in DB
-    const messages = await selectMany(db, inAppMessagesTable, { userId: user1.id });
+    const messages = await selectMany(stack.db, inAppMessagesTable, { userId: user1.id });
     expect(messages).toHaveLength(1);
     expect(messages[0]?.["title"]).toBe("Neuer Auftrag");
     expect(messages[0]?.["body"]).toBe("Auftrag #42 wurde dir zugewiesen");
@@ -507,7 +502,7 @@ describe("flow 1: handler sends notification via ctx.notify()", () => {
     expect(sseEvents[0]?.data["userId"]).toBe(user1.id);
 
     // DeliveryLog entries for all 3 channels
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:order-assigned",
     });
     expect(logs).toHaveLength(3);
@@ -597,7 +592,7 @@ describe("flow 3: broadcast to multiple users + markAllRead", () => {
 
     // Both users have messages in DB
     for (const user of [user1, user2]) {
-      const messages = await selectMany(db, inAppMessagesTable, {
+      const messages = await selectMany(stack.db, inAppMessagesTable, {
         userId: user.id,
         notificationType: "app:notify:announcement",
       });
@@ -613,7 +608,7 @@ describe("flow 3: broadcast to multiple users + markAllRead", () => {
   });
 
   test("delivery log has entries for all recipients and channels", async () => {
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:announcement",
     });
 
@@ -669,7 +664,7 @@ describe("flow 4: declarative notification via r.notification()", () => {
     );
 
     // user1 gets ticketAssigned, admin gets ticketCreatedAdmin
-    const user1Messages = await selectMany(db, inAppMessagesTable, {
+    const user1Messages = await selectMany(stack.db, inAppMessagesTable, {
       userId: user1.id,
       notificationType: "tickets:notify:ticket-assigned",
     });
@@ -677,7 +672,7 @@ describe("flow 4: declarative notification via r.notification()", () => {
     expect(user1Messages[0]?.["title"]).toBe("Neues Ticket");
     expect(user1Messages[0]?.["body"]).toContain("Server down");
 
-    const adminMessages = await selectMany(db, inAppMessagesTable, {
+    const adminMessages = await selectMany(stack.db, inAppMessagesTable, {
       userId: admin.id,
       notificationType: "tickets:notify:ticket-created-admin",
     });
@@ -693,7 +688,7 @@ describe("flow 4: declarative notification via r.notification()", () => {
   });
 
   test("delivery log entries for both notifications", async () => {
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       channel: "inApp",
       recipientId: user1.id,
       notificationType: "tickets:notify:ticket-assigned",
@@ -716,14 +711,14 @@ describe("flow 5: notification skipped when recipient is null", () => {
     );
 
     // No ticketAssigned notification (no assignee)
-    const assigneeNotifs = await selectMany(db, inAppMessagesTable, {
+    const assigneeNotifs = await selectMany(stack.db, inAppMessagesTable, {
       notificationType: "tickets:notify:ticket-assigned",
     });
     // Only the one from flow 4 should exist
     expect(assigneeNotifs).toHaveLength(1);
 
     // But admin still gets ticketCreatedAdmin
-    const adminMessages = await selectMany(db, inAppMessagesTable, {
+    const adminMessages = await selectMany(stack.db, inAppMessagesTable, {
       notificationType: "tickets:notify:ticket-created-admin",
     });
     expect(adminMessages).toHaveLength(2); // flow 4 + flow 5
@@ -761,14 +756,14 @@ describe("flow 6: user preferences", () => {
     stack.events.reset();
 
     // Count messages before
-    const before = await selectMany(db, inAppMessagesTable, { userId: user1.id });
+    const before = await selectMany(stack.db, inAppMessagesTable, { userId: user1.id });
     const beforeCount = before.length;
 
     // Send notification to user1 who has disabled inApp for orderAssigned
     await stack.http.writeOk("app:write:assign-order", { orderId: 99, driverId: user1.id }, admin);
 
     // No new InApp message for user1
-    const after = await selectMany(db, inAppMessagesTable, { userId: user1.id });
+    const after = await selectMany(stack.db, inAppMessagesTable, { userId: user1.id });
     expect(after.length).toBe(beforeCount);
 
     // No SSE event
@@ -776,7 +771,7 @@ describe("flow 6: user preferences", () => {
     expect(notifs).toHaveLength(0);
 
     // DeliveryLog shows skipped with preference_disabled
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:order-assigned",
       recipientId: user1.id,
       status: "skipped",
@@ -804,7 +799,7 @@ describe("flow 6: user preferences", () => {
     // Should have created a message despite disabled preference
     const notifs = stack.events.sse.filter((e) => e.type === "channel-in-app:event:delivered");
     expect(notifs).toHaveLength(1);
-    const stored = await selectMany(db, inAppMessagesTable, { userId: user1.id });
+    const stored = await selectMany(stack.db, inAppMessagesTable, { userId: user1.id });
     expect(stored.map((message) => message["title"])).toContain("CRITICAL: Order storniert");
   });
 
@@ -1022,7 +1017,7 @@ describe("flow 7: unsubscribe endpoint", () => {
     const res = await postUnsubscribe(token);
     expect(res.status).toBe(200);
 
-    const rows = await selectMany(db, notificationPreferencesTable, {
+    const rows = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user1.id,
       notificationType: "app:notify:flow7-actor-check",
       channel: "inApp",
@@ -1049,7 +1044,7 @@ describe("flow 7: unsubscribe endpoint", () => {
     });
     expect(res.status).toBe(200);
 
-    const rows = await selectMany(db, notificationPreferencesTable, {
+    const rows = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user2.id,
       notificationType: "app:notify:json-body",
       channel: "inApp",
@@ -1098,7 +1093,7 @@ describe("flow 7: unsubscribe endpoint", () => {
     );
     expect(error.code).toBe("access_denied");
 
-    const rows = await selectMany(db, notificationAddressOptOutsTable, {
+    const rows = await selectMany(stack.db, notificationAddressOptOutsTable, {
       notificationType: "app:notify:direct-call",
       channel: "email",
     });
@@ -1111,7 +1106,7 @@ describe("flow 7: unsubscribe endpoint", () => {
     );
     expect(userError.code).toBe("access_denied");
 
-    const preferenceRows = await selectMany(db, notificationPreferencesTable, {
+    const preferenceRows = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user2.id,
       notificationType: "app:notify:direct-call",
     });
@@ -1137,7 +1132,7 @@ describe("flow 7: unsubscribe endpoint", () => {
     expect(html).not.toContain("signature verification failed");
     expect(html).not.toContain("claim");
 
-    const rows = await selectMany(db, notificationPreferencesTable, {
+    const rows = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user2.id,
       notificationType: "app:notify:wrong-issuer",
       channel: "inApp",
@@ -1191,7 +1186,7 @@ describe("flow 9: email channel with renderer", () => {
   });
 
   test("delivery log has entries for both channels", async () => {
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "tickets:notify:ticket-assigned",
     });
 
@@ -1220,7 +1215,7 @@ describe("flow 10: complete end-to-end", () => {
     // --- InApp Channel ---
 
     // InApp message in DB with template-transformed data
-    const inAppMessages = await selectMany(db, inAppMessagesTable, {
+    const inAppMessages = await selectMany(stack.db, inAppMessagesTable, {
       userId: user2.id,
       notificationType: "tickets:notify:ticket-assigned",
     });
@@ -1259,7 +1254,7 @@ describe("flow 10: complete end-to-end", () => {
 
     // --- DeliveryLog ---
 
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "tickets:notify:ticket-assigned",
       recipientId: user2.id,
     });
@@ -1285,7 +1280,7 @@ describe("flow 8: tenant broadcast via to: { tenant }", () => {
     );
 
     // All 3 tenant users get a message
-    const messages = await selectMany(db, inAppMessagesTable, {
+    const messages = await selectMany(stack.db, inAppMessagesTable, {
       notificationType: "app:notify:tenant-alert",
     });
     const recipientIds = messages.map((m) => m["userId"]);
@@ -1307,7 +1302,7 @@ describe("flow 8: tenant broadcast via to: { tenant }", () => {
   });
 
   test("delivery log has entries for all recipients and channels", async () => {
-    const logs = await selectMany(db, deliveryAttemptsTable, {
+    const logs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:tenant-alert",
     });
 
@@ -1347,7 +1342,7 @@ describe("flow 12: rate limiting", () => {
     await stack.http.writeOk("app:write:assign-order", { orderId: 501, driverId: user1.id }, admin);
 
     // Email should be skipped (rate limited), but inApp + push should work
-    const emailLogs = await selectMany(db, deliveryAttemptsTable, {
+    const emailLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:order-assigned",
       recipientId: user1.id,
       channel: "email",
@@ -1448,7 +1443,7 @@ describe("flow 12c: idempotency key dedup", () => {
     expect(emails.length).toBe(1);
 
     // Dup attempt is recorded in the log for audit
-    const dupLogs = await selectMany(db, deliveryAttemptsTable, {
+    const dupLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:idem-test",
       error: "duplicate_idempotency_key",
     });
@@ -1498,7 +1493,7 @@ describe("flow 12d: channel error paths", () => {
     expect(emails.length).toBe(0);
 
     // Log shows the failure as a code, never the transport's message
-    const failedLogs = await selectMany(db, deliveryAttemptsTable, {
+    const failedLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:order-assigned",
       recipientId: user1.id,
       channel: "email",
@@ -1531,7 +1526,7 @@ describe("flow 12d: channel error paths", () => {
     );
     expect(broadcastEmails.length).toBe(1);
 
-    const failedLogs = await selectMany(db, deliveryAttemptsTable, {
+    const failedLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:announcement",
       channel: "email",
       status: "failed",
@@ -1574,7 +1569,7 @@ describe("flow 13: tenant kill switch", () => {
     expect(pushes).toHaveLength(0);
 
     // DeliveryLog shows channel_disabled
-    const pushLogs = await selectMany(db, deliveryAttemptsTable, {
+    const pushLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:order-assigned",
       recipientId: user1.id,
       channel: "push",
@@ -1596,7 +1591,7 @@ describe("flow 13: tenant kill switch", () => {
 describe("flow 14: wildcard-only preference conflicts resolve deterministically", () => {
   test("conflicting wildcards (type=*, false vs channel=*, true) → disabled wins", async () => {
     // Clean slate for user2 on this type/channel
-    await deletePreferencesOfUser(db, user2);
+    await deletePreferencesOfUser(stack.db, user2);
 
     // Wildcard A: disable inApp globally
     await stack.http.writeOk(
@@ -1627,7 +1622,7 @@ describe("flow 14: wildcard-only preference conflicts resolve deterministically"
     const inAppEvents = stack.events.sse.filter((e) => e.type === "channel-in-app:event:delivered");
     expect(inAppEvents.filter((e) => e.data["userId"] === user2.id)).toHaveLength(0);
 
-    const skipped = await selectMany(db, deliveryAttemptsTable, {
+    const skipped = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:wildcard-conflict",
       recipientId: user2.id,
       channel: "inApp",
@@ -1664,7 +1659,7 @@ describe("flow 14: wildcard-only preference conflicts resolve deterministically"
     expect(inAppEvents.filter((e) => e.data["userId"] === user2.id)).toHaveLength(1);
 
     // Clean up for later tests
-    await deletePreferencesOfUser(db, user2);
+    await deletePreferencesOfUser(stack.db, user2);
   });
 });
 
@@ -1673,7 +1668,7 @@ describe("flow 14b: preferences of several recipients are evaluated per user", (
   const NOTIFICATION_TYPE = "app:notify:batched-prefs";
 
   test("each recipient gets their own verdict; a ('*','*') row matches nothing", async () => {
-    for (const user of [user1, user2, user3]) await deletePreferencesOfUser(db, user);
+    for (const user of [user1, user2, user3]) await deletePreferencesOfUser(stack.db, user);
 
     await stack.http.writeOk(
       DeliveryHandlers.setPreference,
@@ -1698,7 +1693,7 @@ describe("flow 14b: preferences of several recipients are evaluated per user", (
       admin.tenantId,
     );
 
-    const rows = await selectMany(db, deliveryAttemptsTable, {
+    const rows = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: NOTIFICATION_TYPE,
       channel: "inApp",
     });
@@ -1710,7 +1705,7 @@ describe("flow 14b: preferences of several recipients are evaluated per user", (
     expect(outcomeOf(user2.id)).toEqual({ status: "sent", error: null });
     expect(outcomeOf(user3.id)).toEqual({ status: "skipped", error: "preference_disabled" });
 
-    for (const user of [user1, user2, user3]) await deletePreferencesOfUser(db, user);
+    for (const user of [user1, user2, user3]) await deletePreferencesOfUser(stack.db, user);
   });
 });
 
@@ -1721,7 +1716,7 @@ describe("flow 15: idempotency requires Redis", () => {
     // Build a service with no rateLimit and no idempotencyRedis.
     // sseBroker is left off — the throw happens before channel dispatch.
     const bareService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -1748,7 +1743,7 @@ describe("flow 15b: escape-hatch audit for tenant broadcast", () => {
   test("recording sink receives an acknowledge-cross-tenant event attributed to tenantUserIdsQuery", async () => {
     const recorded: import("@cosmicdrift/kumiko-framework/engine").EscapeHatchUseEvent[] = [];
     const auditedService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -1779,7 +1774,7 @@ describe("flow 15b: escape-hatch audit for tenant broadcast", () => {
     const callerTenantId = testTenantId(915502);
     const foreignTenantId = testTenantId(915503);
     const service = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -1794,7 +1789,9 @@ describe("flow 15b: escape-hatch audit for tenant broadcast", () => {
       ),
     ).rejects.toMatchObject({ details: { reason: FrameworkReasons.notifyForeignTenantBroadcast } });
 
-    const attempts = await selectMany(db, deliveryAttemptsTable, { tenantId: foreignTenantId });
+    const attempts = await selectMany(stack.db, deliveryAttemptsTable, {
+      tenantId: foreignTenantId,
+    });
     expect(attempts).toHaveLength(0);
   });
 });
@@ -1804,7 +1801,7 @@ describe("flow 15b: escape-hatch audit for tenant broadcast", () => {
 describe("flow 15c: tenantUserIdsQuery handler without r.systemScope()", () => {
   test("gets a tenant-mode db and no systemDb, and the broadcast still resolves recipients", async () => {
     const nonSystemService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: nonSystemUserIdsQueryName,
@@ -1823,7 +1820,7 @@ describe("flow 15c: tenantUserIdsQuery handler without r.systemScope()", () => {
 
     expect(capturedNonSystemQueryCtx).toEqual({ hasSystemDb: false, dbMode: "tenant" });
 
-    const messages = await selectMany(db, inAppMessagesTable, {
+    const messages = await selectMany(stack.db, inAppMessagesTable, {
       notificationType: "app:notify:tenant-alert",
       title: nonSystemBroadcastTitle,
     });
@@ -1848,7 +1845,7 @@ describe("flow 15d: tenantUserIdsQuery handler with r.systemScope()", () => {
       ),
     );
     const systemService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: systemUserIdsQueryName,
@@ -1868,7 +1865,7 @@ describe("flow 15d: tenantUserIdsQuery handler with r.systemScope()", () => {
       dbReadTenantIds: [admin.tenantId],
     });
 
-    const messages = await selectMany(db, inAppMessagesTable, {
+    const messages = await selectMany(stack.db, inAppMessagesTable, {
       notificationType: "app:notify:tenant-alert",
       title: systemBroadcastTitle,
     });
@@ -1906,7 +1903,7 @@ describe("flow 16: repeated unsubscribe clicks are idempotent", () => {
     }
 
     // Exactly one row exists, marked disabled
-    const rows = await selectMany(db, notificationPreferencesTable, {
+    const rows = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user1.id,
       notificationType: "app:notify:concurrent-unsub",
       channel: "email",
@@ -1962,7 +1959,7 @@ describe("flow 17: async send pipeline", () => {
     const queueNamePrefix = testRunQueueNamePrefix("kumiko-delivery-test");
     const jobRunner = createJobRunner({
       registry: stack.registry,
-      context: { db, configEncryption: cipher },
+      context: { db: stack.db, configEncryption: cipher },
       redisUrl,
       consumerLane: "worker",
       queueNamePrefix,
@@ -1970,7 +1967,7 @@ describe("flow 17: async send pipeline", () => {
     await jobRunner.start();
     try {
       const asyncService = createDeliveryService({
-        db,
+        db: stack.db,
         registry: stack.registry,
         channels: collectChannels(stack.registry),
         tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -1991,7 +1988,7 @@ describe("flow 17: async send pipeline", () => {
       // Email: queued → send job (renders, then sends) → sent.
       await waitFor(
         async () => {
-          const rows = await selectMany(db, deliveryAttemptsTable, {
+          const rows = await selectMany(stack.db, deliveryAttemptsTable, {
             notificationType: "app:notify:async-e2e",
             channel: "email",
           });
@@ -2008,7 +2005,7 @@ describe("flow 17: async send pipeline", () => {
       // Push: no render step, the same send job delivers it.
       await waitFor(
         async () => {
-          const rows = await selectMany(db, deliveryAttemptsTable, {
+          const rows = await selectMany(stack.db, deliveryAttemptsTable, {
             notificationType: "app:notify:async-e2e",
             channel: "push",
           });
@@ -2027,7 +2024,7 @@ describe("flow 17: async send pipeline", () => {
   test("queued channels dispatch jobs instead of sending inline; inApp stays inline", async () => {
     const { runner, dispatched } = makeStubRunner();
     const asyncService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -2053,12 +2050,12 @@ describe("flow 17: async send pipeline", () => {
     expect(emailTransport.sent.find((m) => m.to === testEmail(asyncRecipient))).toBeUndefined();
 
     // email attempt row exists as "queued"; inApp was delivered inline ("sent").
-    const emailRows = await selectMany(db, deliveryAttemptsTable, {
+    const emailRows = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:queued-dispatch",
       channel: "email",
     });
     expect(emailRows.some((r) => r["status"] === "queued")).toBe(true);
-    const inAppRows = await selectMany(db, deliveryAttemptsTable, {
+    const inAppRows = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:queued-dispatch",
       channel: "inApp",
     });
@@ -2067,7 +2064,7 @@ describe("flow 17: async send pipeline", () => {
 
   test("without a job runner, queued channels fall back to synchronous inline send", async () => {
     const inlineService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -2082,7 +2079,7 @@ describe("flow 17: async send pipeline", () => {
 
     // Sent synchronously during notify() — no job runner, no waiting.
     expect(emailTransport.sent.find((m) => m.to === testEmail(asyncRecipient))).toBeDefined();
-    const emailRows = await selectMany(db, deliveryAttemptsTable, {
+    const emailRows = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:inline-fallback",
       channel: "email",
     });
@@ -2098,7 +2095,7 @@ describe("flow 17: async send pipeline", () => {
   function makeSystemDb(tenantId: TenantId) {
     return createSystemDbView(
       createTenantDb({
-        db,
+        db: stack.db,
         tenantId,
         mode: "system",
         reason: "test reads delivery rows of any tenant",
@@ -2115,7 +2112,7 @@ describe("flow 17: async send pipeline", () => {
   test("a failing job dispatch closes the queued attempt as failed instead of leaving it queued", async () => {
     const { runner } = makeStubRunner({ failDispatch: true });
     const failingService = createDeliveryService({
-      db,
+      db: stack.db,
       registry: stack.registry,
       channels: collectChannels(stack.registry),
       tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -2131,7 +2128,7 @@ describe("flow 17: async send pipeline", () => {
     );
 
     for (const channel of ["email", "push"]) {
-      const rows = await selectMany(db, deliveryAttemptsTable, {
+      const rows = await selectMany(stack.db, deliveryAttemptsTable, {
         notificationType: "app:notify:dispatch-fails",
         channel,
       });
@@ -2151,7 +2148,7 @@ describe("flow 17: async send pipeline", () => {
     const attemptId = "00000000-0000-4000-8000-0000000000cc";
     // @cast-boundary test-seam — mirrors job-runner.ts's real systemDb shape
     const ctxWithMismatchedSystemDb = {
-      db,
+      db: stack.db,
       registry: stack.registry,
       services: { jobRunner: runner, extensions: {} },
       systemDb: makeSystemDb(admin.tenantId),
@@ -2176,7 +2173,7 @@ describe("flow 17: async send pipeline", () => {
     ).rejects.toThrow(/tenant self-check failed/);
 
     expect(dispatched).toHaveLength(0);
-    const rows = await selectMany(db, deliveryAttemptsTable, {
+    const rows = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:cross-tenant",
     });
     expect(rows).toHaveLength(0);
@@ -2203,7 +2200,7 @@ describe("flow 17: async send pipeline", () => {
     };
     // @cast-boundary test-seam — no systemDb, unlike what job-runner.ts actually wires
     const ctxWithoutSystemDb = {
-      db,
+      db: stack.db,
       registry: stack.registry,
       services: { jobRunner: runner, extensions: {} },
     } as unknown as JobContext;
@@ -2221,7 +2218,7 @@ describe("flow 18: priority → job priority mapping", () => {
     const sendWith = async (notificationType: string, priority: "critical" | "normal" | "low") => {
       const { runner, dispatched } = makeStubRunner();
       const asyncService = createDeliveryService({
-        db,
+        db: stack.db,
         registry: stack.registry,
         channels: collectChannels(stack.registry),
         tenantUserIdsQuery: TenantQueries.resolveUserIds,
@@ -2277,7 +2274,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
       admin,
       admin.tenantId,
     );
-    const sentBefore = await selectMany(db, deliveryAttemptsTable, {
+    const sentBefore = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:address-unsub-19a",
       recipientAddress: maskRecipientAddress(address),
     });
@@ -2303,7 +2300,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
     // Clicking twice must stay a no-op (one row, no crash).
     const res2 = await postUnsubscribe(token);
     expect(res2.status).toBe(200);
-    const optOutRows = await selectMany(db, notificationAddressOptOutsTable, {
+    const optOutRows = await selectMany(stack.db, notificationAddressOptOutsTable, {
       notificationType: "app:notify:address-unsub-19a",
       channel: "email",
     });
@@ -2315,7 +2312,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
       admin,
       admin.tenantId,
     );
-    const skipped = await selectMany(db, deliveryAttemptsTable, {
+    const skipped = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:address-unsub-19a",
       status: "skipped",
       error: "unsubscribed",
@@ -2330,7 +2327,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
       admin,
       admin.tenantId,
     );
-    const otherTypeLogs = await selectMany(db, deliveryAttemptsTable, {
+    const otherTypeLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:address-unsub-19b",
       recipientAddress: maskRecipientAddress(address),
     });
@@ -2347,7 +2344,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
       admin,
       admin.tenantId,
     );
-    const criticalLogs = await selectMany(db, deliveryAttemptsTable, {
+    const criticalLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:address-unsub-19a",
       recipientAddress: maskRecipientAddress(address),
       priority: "critical",
@@ -2370,7 +2367,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
     const res = await postUnsubscribe(forgedToken);
     expect(res.status).toBe(400);
 
-    const rows = await selectMany(db, notificationAddressOptOutsTable, {
+    const rows = await selectMany(stack.db, notificationAddressOptOutsTable, {
       notificationType: "app:notify:address-unsub-19c",
       channel: "email",
     });
@@ -2418,7 +2415,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
       admin,
       otherTenantId,
     );
-    const otherTenantLogs = await selectMany(db, deliveryAttemptsTable, {
+    const otherTenantLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType: "app:notify:address-unsub-19e",
       recipientAddress: maskRecipientAddress(address),
       tenantId: otherTenantId,
@@ -2491,7 +2488,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
     );
 
     expect(emailTransport.sent.some((e) => e.to === address)).toBe(false);
-    const emailLogs = await selectMany(db, deliveryAttemptsTable, {
+    const emailLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType,
       recipientId: user1.id,
       channel: "email",
@@ -2524,7 +2521,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
     );
 
     expect(emailTransport.sent.some((e) => e.to === address)).toBe(false);
-    const emailLogs = await selectMany(db, deliveryAttemptsTable, {
+    const emailLogs = await selectMany(stack.db, deliveryAttemptsTable, {
       notificationType,
       recipientId: user1.id,
       channel: "email",
@@ -2571,7 +2568,7 @@ describe("flow 19: address unsubscribe (route-based sends, no user account)", ()
       expect(res.status).toBe(200);
     }
 
-    const rows = await selectMany(db, notificationAddressOptOutsTable, {
+    const rows = await selectMany(stack.db, notificationAddressOptOutsTable, {
       tenantId: admin.tenantId,
       notificationType,
       channel: "email",
@@ -2604,7 +2601,7 @@ describe("flow 20: resubscribe endpoint", () => {
 
     const undoToken = await unsubscribeAndReadUndoToken(token);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel: "email",
@@ -2616,7 +2613,7 @@ describe("flow 20: resubscribe endpoint", () => {
     const resubBody = (await resubRes.json()) as { isSuccess?: boolean };
     expect(resubBody.isSuccess).toBe(true);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel: "email",
@@ -2627,7 +2624,7 @@ describe("flow 20: resubscribe endpoint", () => {
     // generation's stream was hard-deleted by the resubscribe above.
     const undoToken2 = await unsubscribeAndReadUndoToken(token);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel: "email",
@@ -2637,7 +2634,7 @@ describe("flow 20: resubscribe endpoint", () => {
     const resubRes2 = await postResubscribe(undoToken2);
     expect(resubRes2.status).toBe(200);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel: "email",
@@ -2667,7 +2664,7 @@ describe("flow 20: resubscribe endpoint", () => {
       notificationAddressOptOutEntity,
       { entityName: "notification-address-opt-out" },
     );
-    const tenantDb = createTenantDb({ db, tenantId: admin.tenantId });
+    const tenantDb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
     const seeded = await optOutExecutor.create(
       { id: lastGenerationId, addressHash, notificationType, channel },
       admin,
@@ -2689,7 +2686,7 @@ describe("flow 20: resubscribe endpoint", () => {
     expect(resubBody.error?.code).toBe(DeliveryErrors.resubscribeLimitReached);
 
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel,
@@ -2699,7 +2696,7 @@ describe("flow 20: resubscribe endpoint", () => {
     const unsubRes = await postUnsubscribe(token);
     expect(unsubRes.status).toBe(200);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel,
@@ -2738,7 +2735,7 @@ describe("flow 20: resubscribe endpoint", () => {
     );
 
     const undoToken = await unsubscribeAndReadUndoToken(token);
-    const disabled = await selectMany(db, notificationPreferencesTable, {
+    const disabled = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user2.id,
       notificationType: "app:notify:user-resub-20c",
       channel: "inApp",
@@ -2747,7 +2744,7 @@ describe("flow 20: resubscribe endpoint", () => {
 
     const res = await postResubscribe(undoToken);
     expect(res.status).toBe(200);
-    const enabled = await selectMany(db, notificationPreferencesTable, {
+    const enabled = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user2.id,
       notificationType: "app:notify:user-resub-20c",
       channel: "inApp",
@@ -2793,7 +2790,7 @@ describe("flow 20: resubscribe endpoint", () => {
 
     expect(res.status).toBe(400);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel: "email",
@@ -2819,7 +2816,7 @@ describe("flow 20: resubscribe endpoint", () => {
       `${DELIVERY_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(undoToken)}`,
     );
     expect(confirmPage.status).toBe(400);
-    const prefs = await selectMany(db, notificationPreferencesTable, {
+    const prefs = await selectMany(stack.db, notificationPreferencesTable, {
       userId: user2.id,
       notificationType: "app:notify:user-resub-20-purpose",
       channel: "inApp",
@@ -2847,7 +2844,7 @@ describe("flow 20: resubscribe endpoint", () => {
 
     expect(res.status).toBe(400);
     expect(
-      await selectMany(db, notificationAddressOptOutsTable, {
+      await selectMany(stack.db, notificationAddressOptOutsTable, {
         tenantId: admin.tenantId,
         notificationType,
         channel: "email",

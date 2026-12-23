@@ -1,7 +1,6 @@
 // to: { tenant, roles } narrows a tenant broadcast to members holding one of the roles.
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -56,8 +55,6 @@ const roleProbeFeature = defineFeature("role-probe", (r) => {
   );
 });
 
-let db: DbConnection;
-
 async function addRoleMember(user: { readonly id: string }, roles: readonly string[]) {
   expectSuccess(
     await stack.dispatcher.write(
@@ -69,7 +66,7 @@ async function addRoleMember(user: { readonly id: string }, roles: readonly stri
 }
 
 async function recipientsOf(title: string): Promise<readonly unknown[]> {
-  const messages = await selectMany(db, inAppMessagesTable, {
+  const messages = await selectMany(stack.db, inAppMessagesTable, {
     notificationType: NOTIFICATION_TYPE,
     title,
   });
@@ -78,7 +75,7 @@ async function recipientsOf(title: string): Promise<readonly unknown[]> {
 
 function serviceWith(tenantUserIdsQuery: string) {
   return createDeliveryService({
-    db,
+    db: stack.db,
     registry: stack.registry,
     channels: collectChannels(stack.registry),
     tenantUserIdsQuery,
@@ -113,7 +110,6 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  db = stack.db;
   await addRoleMember(maintenanceLead, ["Maintenance"]);
   await addRoleMember(maintenanceAndAuditor, ["Auditor", "Maintenance"]);
   await addRoleMember(auditorOnly, ["Auditor"]);

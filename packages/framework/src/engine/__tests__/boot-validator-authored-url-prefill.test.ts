@@ -30,7 +30,6 @@ describe("validateBoot — redirect handOff", () => {
         r.writeHandler(
           stubWrite(name, {
             schema: z.object({ code: z.string() }),
-            access: { openToAll: { reason: "test fixture" } },
           }),
         );
       }
@@ -74,7 +73,6 @@ describe("validateBoot — linkPrefillFields", () => {
       r.writeHandler(
         stubWrite("check", {
           schema: z.object({ iban: z.string() }),
-          access: { openToAll: { reason: "test fixture" } },
         }),
       );
       r.screen({

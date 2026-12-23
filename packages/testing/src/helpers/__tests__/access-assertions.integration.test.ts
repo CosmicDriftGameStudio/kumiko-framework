@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { setupTestStack, type TestStack } from "../../stack/test-stack.ts";
 import { expectRoleRestrictedHandlersDenyForeignRole } from "../access-assertions.ts";
+import { setupTestStackForSuite } from "../test-stack-for-suite.ts";
 
 const HANDLER_ROLE = "contract-role";
 

@@ -37,10 +37,10 @@ function features() {
       access: openAccess,
       liveEntities: ["banner"],
     });
-    r.queryHandler(stubQuery("banner:plain", { access: openAccess, result: { rows: [] } }));
+    r.queryHandler(stubQuery("banner:plain", { result: { rows: [] } }));
   });
   const other = defineFeature("other", (r) => {
-    r.queryHandler(stubQuery("thing:list", { access: openAccess, result: { rows: [] } }));
+    r.queryHandler(stubQuery("thing:list", { result: { rows: [] } }));
   });
   return [content, other];
 }
@@ -86,7 +86,7 @@ describe("buildAppSchema queryLiveEntities", () => {
         dispatchOnly: true,
         liveEntities: ["banner"],
       });
-      r.queryHandler(stubQuery("banner:overview", { access: openAccess, result: { rows: [] } }));
+      r.queryHandler(stubQuery("banner:overview", { result: { rows: [] } }));
     });
     const app = buildAppSchema(createRegistry([content]));
     const projected = app.features.find((f) => f.featureName === "content")?.queryLiveEntities;

@@ -4,12 +4,8 @@ import { createSystemConfig, createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
 import { stubQuery, stubWrite, validateBoot } from "./boot-fixtures.ts";
 
-const OPEN_ACCESS = {
-  openToAll: { reason: "test handler callable by any signed-in test user" },
-} as const;
-
 const catalog = defineFeature("catalog", (r) => {
-  r.queryHandler(stubQuery("model-options", { access: OPEN_ACCESS, result: { rows: [] } }));
+  r.queryHandler(stubQuery("model-options", { result: { rows: [] } }));
 });
 
 function featureWithConfigKey(key: ConfigKeyDefinition) {
@@ -71,9 +67,7 @@ describe("validateBoot — select optionsQuery on config keys", () => {
 
 function featureWithActionForm(fields: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.writeHandler(
-      stubWrite("restock", { schema: { _type: "stub" } as never, access: OPEN_ACCESS }),
-    );
+    r.writeHandler(stubWrite("restock", { schema: { _type: "stub" } as never }));
     r.screen({
       id: "restock",
       type: "actionForm",
@@ -281,8 +275,8 @@ describe("validateBoot — multiSelect optionsQuery on form fields", () => {
 
 function featureWithWriteForm(fieldDefs: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.queryHandler(stubQuery("thing", { access: OPEN_ACCESS, result: { rows: [] } }));
-    r.writeHandler(stubWrite("save", { schema: { _type: "stub" } as never, access: OPEN_ACCESS }));
+    r.queryHandler(stubQuery("thing", { result: { rows: [] } }));
+    r.writeHandler(stubWrite("save", { schema: { _type: "stub" } as never }));
     r.screen({
       id: "detail",
       type: "projectionDetail",
@@ -489,7 +483,7 @@ describe("validateBoot — multiSelect optionsAvailabilityQuery", () => {
 
   const roleForm = (optionsAvailabilityQuery: string) =>
     defineFeature("shop", (r) => {
-      r.writeHandler(stubWrite("set-roles", { access: OPEN_ACCESS }));
+      r.writeHandler(stubWrite("set-roles"));
       r.screen({
         id: "roles-form",
         type: "actionForm",

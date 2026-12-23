@@ -7,7 +7,6 @@
 // (MSPs, audit-feature, event-replays) who subscribe by name.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
@@ -31,8 +30,6 @@ type EventRow = {
   readonly payload: unknown;
 };
 type AttemptRow = { readonly notificationType: string };
-
-let db: DbConnection;
 let deliveryService: DeliveryService;
 
 const admin = TestUsers.admin;
@@ -51,17 +48,15 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(() => {
-  db = stack.db;
-
   deliveryService = createDeliveryService({
-    db,
+    db: stack.db,
     registry: stack.registry,
     channels: collectChannels(stack.registry),
   });
 });
 
 beforeEach(async () => {
-  await resetTestTables(db, [eventsTable, deliveryAttemptsTable]);
+  await resetTestTables(stack.db, [eventsTable, deliveryAttemptsTable]);
 });
 
 describe("delivery event shape", () => {
@@ -73,7 +68,7 @@ describe("delivery event shape", () => {
       admin.tenantId,
     );
 
-    const events = await selectMany<EventRow>(db, eventsTable, {
+    const events = await selectMany<EventRow>(stack.db, eventsTable, {
       aggregateType: "deliveryAttempt",
     });
 
@@ -104,7 +99,7 @@ describe("delivery event shape", () => {
       admin.tenantId,
     );
 
-    const [event] = await selectMany<EventRow>(db, eventsTable, {
+    const [event] = await selectMany<EventRow>(stack.db, eventsTable, {
       aggregateType: "deliveryAttempt",
     });
     if (!event) throw new Error("expected one event");
@@ -127,7 +122,7 @@ describe("delivery event shape", () => {
       admin.tenantId,
     );
 
-    const [event] = await selectMany<EventRow>(db, eventsTable, {
+    const [event] = await selectMany<EventRow>(stack.db, eventsTable, {
       aggregateType: "deliveryAttempt",
     });
     if (!event) throw new Error("expected one event");
@@ -137,7 +132,7 @@ describe("delivery event shape", () => {
     // + tenantSecretsTable: projection-row PK IS the event aggregateId, so
     // a replay of the same event conflicts on the PK rather than
     // duplicating the log row.
-    const [row] = await selectMany<AttemptRow>(db, deliveryAttemptsTable, {
+    const [row] = await selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
       id: event.aggregateId,
     });
     expect(row).toBeDefined();

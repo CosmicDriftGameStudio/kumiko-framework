@@ -1,7 +1,6 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
@@ -34,8 +33,6 @@ import { runTenantDestructionSweep } from "../run-tenant-destroy.ts";
 const SET_PROFILE = "compliance-profiles:write:set-profile";
 const PARALLEL_SWEEPS = 4;
 const MAX_ROUNDS = 20;
-
-let db: DbConnection;
 const tenantAdmin = TestUsers.admin;
 
 const stack = setupTestStackForSuite(() => {
@@ -54,14 +51,9 @@ const stack = setupTestStackForSuite(() => {
     },
   };
 });
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 beforeEach(async () => {
   resetTenantLifecycleGateCacheForTests();
-  await resetTestTables(db, [
+  await resetTestTables(stack.db, [
     tenantTable,
     tenantComplianceProfileTable,
     userSessionTable,
@@ -91,12 +83,12 @@ describe("tenant-lifecycle :: overlapping destruction sweeps", () => {
           runTenantDestructionSweep({ db: stack.db, registry: stack.registry, now: farFuture }),
         ),
       );
-      const rows = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+      const rows = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
       status = String(rows[0]?.["status"]);
       if (status === "destroyed" || status === "destroyFailed") break;
     }
 
-    const eventTypes = (await loadAggregate(db, tenantAdmin.tenantId, SYSTEM_TENANT_ID)).map(
+    const eventTypes = (await loadAggregate(stack.db, tenantAdmin.tenantId, SYSTEM_TENANT_ID)).map(
       (event) => event.type,
     );
     expect(eventTypes).not.toContain(TENANT_DESTRUCTION_STAGE_FAILED_EVENT_QN);

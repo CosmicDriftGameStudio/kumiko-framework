@@ -55,7 +55,7 @@ function baseFeatures() {
 // — proves V4 fires from tenant-lifecycle's own mount, not from a sibling
 // feature accidentally re-gating it.
 function minimalTenantLifecycleFeatures() {
-  return [...tenantLifecycleFeatures()];
+  return tenantLifecycleFeatures();
 }
 
 describe("GDPR-storage boot guards V2-V4 (via r.bootCheck)", () => {

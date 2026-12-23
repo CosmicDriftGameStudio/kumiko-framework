@@ -21,7 +21,6 @@ import { buildEnvConfigOverrides, type ConfigResolver, createConfigResolver } fr
 import { configValueEntity, configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
-let db: import("@cosmicdrift/kumiko-framework/db").DbConnection;
 let resolver: ConfigResolver;
 
 const tenantAdmin = createTestUser({ id: 2 });
@@ -133,13 +132,11 @@ const stack = setupTestStackForSuite(() => {
 });
 
 beforeAll(async () => {
-  db = stack.db;
-
   // Execute seeds defined in the cascade-test feature
   const seedDefs = stack.registry
     .getAllConfigSeeds()
     .filter((s) => s.key.startsWith("cascade-test:"));
-  await seedConfigValues(seedDefs, configValuesTable, configValueEntity, stack.registry, db);
+  await seedConfigValues(seedDefs, configValuesTable, configValueEntity, stack.registry, stack.db);
 });
 
 describe("getCascade", () => {
@@ -152,7 +149,7 @@ describe("getCascade", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     expect(cascade.levels.length).toBeGreaterThanOrEqual(4);
@@ -184,7 +181,7 @@ describe("getCascade", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     expect(cascade.levels.length).toBeGreaterThanOrEqual(4);
@@ -212,7 +209,7 @@ describe("getCascade", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const activeLevels = cascade.levels.filter((l) => l.isActive);
@@ -241,7 +238,7 @@ describe("getCascade", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const userLevel = cascade.levels.find((l) => l.source === "user-row");
@@ -267,7 +264,7 @@ describe("getCascade", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const userLevel = cascade.levels.find((l) => l.source === "user-row");
@@ -294,7 +291,7 @@ describe("getCascade", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     expect(cascade.levels.length).toBeGreaterThanOrEqual(3);
@@ -320,7 +317,7 @@ describe("getCascadeBatch", () => {
       keyDefs,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     expect(cascades.size).toBe(3);
@@ -335,7 +332,7 @@ describe("getCascadeBatch", () => {
       new Map(),
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(cascades.size).toBe(0);
   });
@@ -356,7 +353,7 @@ describe("getCascadeBatch", () => {
       keyDefs,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const cascade = cascades.get(USER_INHERIT_KEY);
@@ -380,7 +377,7 @@ describe("cascade levels — non-DB sources", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const computedLevel = cascade.levels.find((l) => l.source === "computed");
@@ -407,7 +404,7 @@ describe("cascade levels — non-DB sources", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const overrideLevel = cascade.levels.find((l) => l.source === "app-override");
@@ -443,7 +440,7 @@ describe("cascade levels — non-DB sources", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     // No stored rows for this key → the env-bridged override wins over the
@@ -457,7 +454,7 @@ describe("getWithSource", () => {
   async function resolveWithSource(key: string, userId: string = tenantAdmin.id) {
     const keyDef = stack.registry.getConfigKey(key);
     expect(keyDef).toBeDefined();
-    return resolver.getWithSource(key, keyDef!, tenantAdmin.tenantId, userId, db);
+    return resolver.getWithSource(key, keyDef!, tenantAdmin.tenantId, userId, stack.db);
   }
 
   test("seeded system-row matches getCascade", async () => {
@@ -467,7 +464,7 @@ describe("getWithSource", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     const result = await resolveWithSource(TENANT_KEY);
     expect(result).toEqual({ value: "SEED_TENANT", source: "system-row" });
@@ -555,7 +552,7 @@ describe("reset cycle regression", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(cascade.value).toBe(22);
     expect(cascade.source).toBe("tenant-row");
@@ -578,7 +575,7 @@ describe("clearing a query-backed select key", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(overridden.value).toBe("picked");
     expect(overridden.source).toBe("tenant-row");
@@ -594,7 +591,7 @@ describe("clearing a query-backed select key", () => {
       keyDef!,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(cleared.value).toBe("DEFAULT_SELECT");
     expect(cleared.source).toBe("default");
@@ -669,7 +666,7 @@ describe("getAll", () => {
       tenantAdmin,
     );
 
-    const all = await resolver.getAll(tenantAdmin.tenantId, tenantAdmin.id, db);
+    const all = await resolver.getAll(tenantAdmin.tenantId, tenantAdmin.id, stack.db);
     // getAll returns raw stored strings (JSON-serialized); deserialize for asserts.
     expect(JSON.parse(all.get(TENANT_KEY)?.value ?? "null")).toBe("TENANT_BULK");
     expect(JSON.parse(all.get(USER_KEY)?.value ?? "null")).toBe("USER_BULK");

@@ -28,7 +28,6 @@ describe("validateAccessDeclarations", () => {
       r.writeHandler(
         stubWrite("note:create", {
           schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "" } },
         }),
       );
     });
@@ -42,7 +41,6 @@ describe("validateAccessDeclarations", () => {
       r.writeHandler(
         stubWrite("note:create", {
           schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "TODO" } },
         }),
       );
     });
@@ -55,7 +53,6 @@ describe("validateAccessDeclarations", () => {
       r.writeHandler(
         stubWrite("note:create", {
           schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "internal signup form" } },
         }),
       );
     });
@@ -273,7 +270,6 @@ describe("validateAccessDeclarations", () => {
       r.writeHandler(
         stubWrite("note:create", {
           schema: z.object({ email: z.string() }),
-          access: { openToAll: { reason: "members share contacts" } },
         }),
       );
     });
@@ -351,9 +347,7 @@ describe("validateAccessDeclarations", () => {
   test("query handler without personalData boots fine", () => {
     const feature = defineFeature("notes", (r) => {
       r.entity(noteEntity);
-      r.queryHandler(
-        stubQuery("note:list", { access: { openToAll: { reason: "member listing" } }, result: [] }),
-      );
+      r.queryHandler(stubQuery("note:list", { result: [] }));
     });
     expect(() => validateAccessDeclarations(feature)).not.toThrow();
   });
@@ -635,7 +629,7 @@ describe("validateAccessDeclarations — owner-bound personal-data fields", () =
     const feature = defineFeature("notes", (r) => {
       r.entity(ownedNoteEntity(ownerBound));
       r.entity({ ...noteEntity, name: "memo" });
-      r.writeHandler(stubWrite("submit", { schema: createSchema, access: openToAll }));
+      r.writeHandler(stubWrite("submit", { schema: createSchema }));
     });
     expect(feature.handlerEntityMappings["submit"]).toBeUndefined();
     expect(() => validateAccessDeclarations(feature)).toThrow(/"name"/);
@@ -701,7 +695,7 @@ describe("validateAccessDeclarations — self-bound personal-data fields", () =>
     const feature = defineFeature("notes", (r) => {
       r.systemScope();
       r.entity(profileEntity(selfBound));
-      r.writeHandler(stubWrite("note:update", { schema: profileUpdate, access: openToAll }));
+      r.writeHandler(stubWrite("note:update", { schema: profileUpdate }));
     });
     expect(() => validateAccessDeclarations(feature)).toThrow(/"displayName"/);
   });
@@ -790,7 +784,6 @@ describe("validateAccessDeclarations — anonymous (roles-form) personal-data in
       r.writeHandler(
         stubWrite("note:signup", {
           schema,
-          access: { openToAll: { reason: "members share contacts" } },
         }),
       );
     });

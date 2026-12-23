@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTemplateResolverApi,
@@ -17,7 +16,6 @@ import {
   type TemplateStatus,
 } from "../web/constants.ts";
 
-let db: DbConnection;
 let api: TemplateResolverApi;
 
 // Fixed UUIDs for reproducible tests. The tenantId column uses the UUID type
@@ -81,8 +79,7 @@ const feature = createTemplateResolverFeature({
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeAll(() => {
-  db = stack.db;
-  api = createTemplateResolverApi(db, stack.registry);
+  api = createTemplateResolverApi(stack.db, stack.registry);
 });
 
 // Seeds the database directly to bypass write handlers.
@@ -101,7 +98,7 @@ async function seedTemplate(args: {
   linkedResources?: Record<string, string>;
   parentTemplateId?: string;
 }) {
-  await seedRowViaEventStore(db, templateResourcesTable, {
+  await seedRowViaEventStore(stack.db, templateResourcesTable, {
     tenantId: args.tenantId,
     slug: args.slug,
     kind: args.kind,
@@ -737,7 +734,7 @@ describe("template-resolver :: resolveLayout", () => {
       parentTemplateId: null,
     });
     const layoutWithOpenDraft = (slug: string, tenantId: string, scope: TemplateScope) =>
-      seedRowViaEventStore(db, templateResourcesTable, {
+      seedRowViaEventStore(stack.db, templateResourcesTable, {
         tenantId,
         slug,
         kind: "mail-layout",

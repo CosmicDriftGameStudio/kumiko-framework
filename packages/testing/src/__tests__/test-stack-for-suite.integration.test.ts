@@ -9,6 +9,8 @@ describe("setupTestStackForSuite", () => {
   const stack = setupTestStackForSuite(() => ({ features: [] }));
   let answerFromLaterHook: unknown;
 
+  expect(() => stack.db).toThrow("before it has started");
+
   beforeAll(async () => {
     [answerFromLaterHook] = await asRawClient(stack.db).unsafe("SELECT 1 AS answer");
     stackOfFirstBlock = stack;

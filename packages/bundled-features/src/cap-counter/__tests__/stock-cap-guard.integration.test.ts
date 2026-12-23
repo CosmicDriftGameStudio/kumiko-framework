@@ -7,7 +7,7 @@
 // hand-rolled spread order.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createTenantDb, type DbConnection } from "@cosmicdrift/kumiko-framework/db";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   createEntityExecutor,
@@ -28,18 +28,14 @@ import { capCounterEntity } from "../entity.ts";
 import { createStockCapGuard } from "../stock-cap-guard.ts";
 
 const { executor, table: capCounterTable } = createEntityExecutor(capCounterEntity);
-
-let db: DbConnection;
-
 const stack = setupTestStackForSuite(() => ({ features: [] }));
 
 beforeAll(async () => {
-  db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity, "cap-counter");
+  await unsafeCreateEntityTable(stack.db, capCounterEntity, "cap-counter");
 });
 
 beforeEach(async () => {
-  await resetTestTables(db, [capCounterTable, eventsTable]);
+  await resetTestTables(stack.db, [capCounterTable, eventsTable]);
 });
 
 function seedUser(tenantId: ReturnType<typeof testTenantId>): SessionUser {
@@ -50,7 +46,7 @@ async function seedCounterRow(tenantId: ReturnType<typeof testTenantId>): Promis
   const result = await executor.create(
     { tenantId, capName: "x", value: 0, periodStart: "2026-07-01T00:00:00Z" },
     seedUser(tenantId),
-    createTenantDb({ db, tenantId }),
+    createTenantDb({ db: stack.db, tenantId }),
   );
   if (!result.isSuccess) throw new Error(`seed failed: ${JSON.stringify(result)}`);
 }
@@ -66,16 +62,19 @@ describe("checkStockCap tenant scoping", () => {
     }
 
     const guard = createStockCapGuard(async () => ({}));
-    const failure = await guard.checkStockCap(createTenantDb({ db, tenantId: realTenant }), {
-      table: capCounterTable,
-      limit: () => 1,
-      // A where object that (accidentally or maliciously) carries its own
-      // tenantId must NOT be able to redirect the count to another tenant.
-      where: { tenantId: otherTenant, capName: "x" },
-      code: "cap-exceeded",
-      i18nKey: "cap.exceeded",
-      field: "capName",
-    });
+    const failure = await guard.checkStockCap(
+      createTenantDb({ db: stack.db, tenantId: realTenant }),
+      {
+        table: capCounterTable,
+        limit: () => 1,
+        // A where object that (accidentally or maliciously) carries its own
+        // tenantId must NOT be able to redirect the count to another tenant.
+        where: { tenantId: otherTenant, capName: "x" },
+        code: "cap-exceeded",
+        i18nKey: "cap.exceeded",
+        field: "capName",
+      },
+    );
 
     // realTenant has zero matching rows — must not see otherTenant's 5.
     expect(failure).toBeNull();
@@ -88,7 +87,7 @@ describe("checkStockCap tenant scoping", () => {
     }
 
     const guard = createStockCapGuard(async () => ({}));
-    const failure = await guard.checkStockCap(createTenantDb({ db, tenantId: tenant }), {
+    const failure = await guard.checkStockCap(createTenantDb({ db: stack.db, tenantId: tenant }), {
       table: capCounterTable,
       limit: () => 1,
       where: { capName: "x" },

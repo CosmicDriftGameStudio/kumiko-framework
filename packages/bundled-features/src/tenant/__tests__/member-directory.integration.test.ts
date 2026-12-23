@@ -58,7 +58,7 @@ async function queryDirectory(
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures()],
+  features: identityFeatures(),
 }));
 
 beforeEach(async () => {

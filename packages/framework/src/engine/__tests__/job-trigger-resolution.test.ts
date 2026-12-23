@@ -46,7 +46,7 @@ describe("job trigger resolution", () => {
 
   test("a handler QN as trigger fails boot", () => {
     const feature = defineFeature("shop", (r) => {
-      r.writeHandler(stubWrite("place-order", { access: signedInAccess, data: null }));
+      r.writeHandler(stubWrite("place-order", { data: null }));
       r.job({
         name: "on-write",
         trigger: { on: "shop:write:place-order" },
@@ -59,8 +59,8 @@ describe("job trigger resolution", () => {
 
   test("a handler short name as trigger fails boot the same way", () => {
     const feature = defineFeature("shop", (r) => {
-      r.writeHandler(stubWrite("place-order", { access: signedInAccess, data: null }));
-      r.queryHandler(stubQuery("order-report", { access: signedInAccess, result: [] }));
+      r.writeHandler(stubWrite("place-order", { data: null }));
+      r.queryHandler(stubQuery("order-report", { result: [] }));
       r.job({ name: "on-write", trigger: { on: "place-order" }, handler: async () => {} });
       r.job({ name: "on-query", trigger: { on: "order-report" }, handler: async () => {} });
     });
