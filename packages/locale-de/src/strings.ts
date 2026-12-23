@@ -1263,6 +1263,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.theme.light": "Helles Design",
   "kumiko.list.row.collapse": "{title} zuklappen",
   "kumiko.list.row.expand": "{title} aufklappen",
+  "kumiko.list.row.parent": "Gehört zu",
   "kumiko.list.bulk.selected": "{count} ausgewählt",
   "kumiko.form.selection-count": "{count} ausgewählt",
   "kumiko.list.bulk.clear": "Auswahl aufheben",

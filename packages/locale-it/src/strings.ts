@@ -1257,6 +1257,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.theme.light": "Tema chiaro",
   "kumiko.list.row.collapse": "Comprimi {title}",
   "kumiko.list.row.expand": "Espandi {title}",
+  "kumiko.list.row.parent": "Appartiene a",
   "kumiko.list.bulk.selected": "{count} selezionati",
   "kumiko.form.selection-count": "{count} selezionati",
   "kumiko.list.bulk.clear": "Annulla selezione",

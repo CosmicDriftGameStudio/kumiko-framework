@@ -24,12 +24,13 @@ import {
   timeText,
 } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
-import { useEmbeddedRows } from "./embedded-rows-context.ts";
+import { EmbeddedRowsContext, useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
 import { RowButton, rowButtonOf, useSingleFlightRowActions } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
+  ExpandedParentContext,
   RowDetailContext,
   type RowDetailEntry,
   RowsOpenOwnPageContext,
@@ -103,6 +104,7 @@ const rowStyles = createThemedStyles((colors) => {
     titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
+    metaStrong: { color: colors.foreground },
     lead: { fontSize: 14, color: colors.foreground, ...font },
     trailing: {
       flexDirection: "row",
@@ -125,6 +127,7 @@ const rowStyles = createThemedStyles((colors) => {
     },
     ruleAtBottom: { bottom: 0 },
     ruleAtTop: { top: 0 },
+    expansionAction: { alignItems: "flex-start" },
     expansion: {
       backgroundColor: colors.secondary,
       padding: 12,
@@ -164,7 +167,7 @@ function MetaLine({
   parts,
   struck,
 }: {
-  readonly parts: readonly { key: string; text: string }[];
+  readonly parts: readonly SubtitlePart[];
   readonly struck: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -175,7 +178,7 @@ function MetaLine({
       {shown.map((part, index) => (
         <Text key={part.key}>
           {index > 0 ? " · " : ""}
-          <Text>{part.text}</Text>
+          <Text style={part.strong === true ? styles.metaStrong : undefined}>{part.text}</Text>
         </Text>
       ))}
     </Text>
@@ -350,7 +353,10 @@ export function detailEntriesOf(
       return {
         field: col.field,
         label: col.label,
-        value: detailText(row, col, locale, t, nowMs) || EMPTY_VALUE_PLACEHOLDER,
+        value:
+          [detailText(row, col, locale, t, nowMs), stringValueOf(row, col.badgeDetailField).trim()]
+            .filter((text) => text !== "")
+            .join(" · ") || EMPTY_VALUE_PLACEHOLDER,
         tone:
           col.type === "select" || col.badgeToneField !== undefined
             ? statusToneOf(row, col)
@@ -417,13 +423,19 @@ function shownStatusOf(
   return system && isSettledTone(statusToneOf(row, status)) ? undefined : status;
 }
 
-type SubtitlePart = { readonly key: string; readonly text: string };
+type SubtitlePart = {
+  readonly key: string;
+  readonly text: string;
+  /** Drawn in the text color instead of muted. */
+  readonly strong?: boolean;
+};
 
 // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
 function subtitleOf({
   row,
   meta,
   status,
+  statusDetail,
   note,
   keepsParagraphs,
   text,
@@ -431,6 +443,8 @@ function subtitleOf({
   readonly row: ListRowViewModel;
   readonly meta: readonly ListColumnViewModel[];
   readonly status: ListColumnViewModel | undefined;
+  /** The status column's `badgeDetailField` text; stands on its own where a settled status is not drawn. */
+  readonly statusDetail: string;
   readonly note: string | undefined;
   /** A row that opens nothing has no other place for its long text, so its multiline columns stay paragraphs. */
   readonly keepsParagraphs: boolean;
@@ -448,6 +462,7 @@ function subtitleOf({
     parts: [
       ...(note === undefined ? [] : [{ key: "row-note", text: note }]),
       ...(status === undefined ? [] : [{ key: status.field, text: text(status) }]),
+      { key: "row-status-detail", text: statusDetail, strong: true },
       ...columns.filter((col) => !isParagraph(col)).map(metaPart),
     ],
     paragraphs: columns
@@ -504,6 +519,7 @@ function RowContent({
         !(tile.symbol !== undefined && col === roles.symbol),
     ),
     status: shownStatusOf(row, roles.status, system, editedFields),
+    statusDetail: stringValueOf(row, roles.status?.badgeDetailField).trim(),
     note: look.note,
     keepsParagraphs: embeddedRows || !opens,
     text,
@@ -594,6 +610,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetail = useContext(RowDetailContext);
+  const expandedParent = useContext(ExpandedParentContext);
   // Undefined outside a navigation: the row keeps its menu there.
   const openDetailPage =
     openDetail &&
@@ -606,7 +623,19 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
       openDetail({
         title,
         row,
-        entries: detailEntriesOf(props, row, locale, t, Date.now()),
+        entries: [
+          ...(expandedParent === undefined
+            ? []
+            : [
+                {
+                  field: "row-parent",
+                  label: t("kumiko.list.row.parent"),
+                  value: expandedParent,
+                  tone: undefined,
+                },
+              ]),
+          ...detailEntriesOf(props, row, locale, t, Date.now()),
+        ],
         actions: [...openerActions, ...entryActions],
       });
     });
@@ -756,7 +785,9 @@ export function ListRow({
   const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);
-  const button = rowButtonOf(actions, selecting);
+  const offeredButton = rowButtonOf(actions, selecting);
+  // An expandable row already gives up width for its toggle, so its button waits below the opened content.
+  const button = expansion === undefined ? offeredButton : undefined;
   const android = Platform.OS === "android";
   // Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
   const showsRowMenu = android ? !selecting : detailOpener === undefined;
@@ -825,7 +856,19 @@ export function ListRow({
       </RowSwipe>
       {expansion !== undefined && expanded && (
         <View testID={`${rowTestId}-expansion`} style={styles.expansion}>
-          {expansion.renderExpandedRow(row)}
+          <ExpandedParentContext value={title}>
+            <EmbeddedRowsContext value>{expansion.renderExpandedRow(row)}</EmbeddedRowsContext>
+          </ExpandedParentContext>
+          {offeredButton !== undefined && (
+            <View style={styles.expansionAction}>
+              <RowButton
+                key={offeredButton.id}
+                action={offeredButton}
+                row={row}
+                testId={`${rowTestId}-button-${offeredButton.id}`}
+              />
+            </View>
+          )}
         </View>
       )}
     </View>

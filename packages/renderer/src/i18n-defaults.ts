@@ -254,6 +254,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.theme.light": "Light theme",
     "kumiko.list.row.collapse": "Collapse {title}",
     "kumiko.list.row.expand": "Expand {title}",
+    "kumiko.list.row.parent": "Belongs to",
     "kumiko.list.bulk.selected": "{count} selected",
     "kumiko.form.live.changed": "Changed in the meantime: {fields}. Your input is still here.",
     "kumiko.form.live.changedNotSaved":

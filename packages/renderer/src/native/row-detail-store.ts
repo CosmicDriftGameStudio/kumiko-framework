@@ -46,3 +46,6 @@ export const RowDetailContext = createContext<((detail: RowDetail) => void) | un
 
 /** True in a list whose rows have a detail page of their own: a tap opens that page, not one drawn from the row. */
 export const RowsOpenOwnPageContext = createContext(false);
+
+/** Title of the row whose opened content holds this list; the detail page of a row in there names it. */
+export const ExpandedParentContext = createContext<string | undefined>(undefined);
