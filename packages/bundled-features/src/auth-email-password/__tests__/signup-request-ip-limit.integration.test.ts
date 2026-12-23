@@ -1,104 +1,56 @@
-// signup-request limits each client IP per hour. Over the limit the route still answers 200
-// (anti-enumeration), so the cap is only observable at the mail transport.
+// signup-request limits each client address per hour. Over the limit it still answers 200, so
+// nobody can tell known addresses from unknown ones; only the missing mail shows the limit.
 
-import { beforeAll, beforeEach, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
+import { expect, test } from "bun:test";
 import { SIGNUP_REQUEST_IP_RATE_LIMIT } from "../handlers/signup-request.write.ts";
-import { AuthHandlers } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { authStackForSuite, SIGNUP, unusedEmail } from "./auth-stage.ts";
 
-const APP_ACTIVATION_URL = "https://app.example.com/signup/complete";
-const IP_LIMIT = SIGNUP_REQUEST_IP_RATE_LIMIT.limit;
-const REFILL_SECONDS = SIGNUP_REQUEST_IP_RATE_LIMIT.windowSeconds / IP_LIMIT;
-const FIRST_IP = "10.90.0.1";
-const OTHER_IP = "10.90.0.2";
-
-const emailTransport = createInMemoryTransport();
-
+const { limit: IP_LIMIT, windowSeconds } = SIGNUP_REQUEST_IP_RATE_LIMIT;
+const REFILL_SECONDS = windowSeconds / IP_LIMIT;
 let nowMs = 1_700_000_000_000;
 
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    ...identityFeatures(),
-    ...authMailRendererFeatures(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
-    }),
-    createAuthEmailPasswordFeature({
-      signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-    }),
-  ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    configResolver: createConfigResolver(),
-  }),
-  authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
-    signup: {
-      requestHandler: AuthHandlers.signupRequest,
-      confirmHandler: AuthHandlers.signupConfirm,
-    },
-  },
+const { stack, sentMails } = authStackForSuite({
+  mails: true,
+  auth: { signup: SIGNUP },
   trustedProxyHops: 1,
   rateLimitNowMs: () => nowMs,
-}));
-
-beforeAll(async () => {
-  await seedAuthMailTemplates(stack);
 });
 
-beforeEach(async () => {
-  emailTransport.sent.length = 0;
-  await stack.redis.flushNamespace();
-});
-
-async function requestSignup(email: string, ip: string): Promise<void> {
-  const res = await stack.http.raw(
-    "POST",
-    "/api/auth/signup-request",
-    { email },
-    { "x-forwarded-for": ip },
-  );
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ isSuccess: true });
+async function requestFrom(ip: string, times = 1, email?: string): Promise<void> {
+  for (let request = 0; request < times; request++) {
+    const payload = { email: email ?? unusedEmail() };
+    const headers = { "x-forwarded-for": ip };
+    const response = await stack.http.raw("POST", "/api/auth/signup-request", payload, headers);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ isSuccess: true });
+  }
 }
 
-function emailOf(index: number): string {
-  return `visitor-${index}@example.com`;
-}
+test("one address gets its allowance at once, then nothing until the next refill", async () => {
+  const ip = "10.90.0.1";
+  await requestFrom(ip, IP_LIMIT);
+  expect(sentMails).toHaveLength(IP_LIMIT);
+  await requestFrom(ip);
+  expect(sentMails).toHaveLength(IP_LIMIT);
 
-test("one IP gets its allowance at once, then requests stay silent until the bucket refills", async () => {
-  for (let i = 0; i < IP_LIMIT; i += 1) await requestSignup(emailOf(i), FIRST_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT);
-
-  await requestSignup(emailOf(IP_LIMIT), FIRST_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT);
-
-  // Past the old one-minute window: the old limit would have refilled completely here.
+  // A window of one minute would have refilled completely here.
   nowMs += 61 * 1000;
-  await requestSignup(emailOf(IP_LIMIT + 1), FIRST_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT);
+  await requestFrom(ip);
+  expect(sentMails).toHaveLength(IP_LIMIT);
 
-  nowMs += (REFILL_SECONDS + 1) * 1000 - 61 * 1000;
-  await requestSignup(emailOf(IP_LIMIT + 2), FIRST_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT + 1);
-  await requestSignup(emailOf(IP_LIMIT + 3), FIRST_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT + 1);
+  nowMs += (REFILL_SECONDS + 1 - 61) * 1000;
+  await requestFrom(ip);
+  expect(sentMails).toHaveLength(IP_LIMIT + 1);
+  await requestFrom(ip);
+  expect(sentMails).toHaveLength(IP_LIMIT + 1);
 });
 
-test("another IP is served at once while the first one is exhausted", async () => {
-  for (let i = 0; i < IP_LIMIT + 1; i += 1) await requestSignup(emailOf(i), FIRST_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT);
+test("another address is served while the first one has used up its allowance", async () => {
+  await requestFrom("10.90.0.2", IP_LIMIT + 1);
+  expect(sentMails).toHaveLength(IP_LIMIT);
 
-  await requestSignup("other-visitor@example.com", OTHER_IP);
-  expect(emailTransport.sent).toHaveLength(IP_LIMIT + 1);
-  expect(emailTransport.sent.at(-1)?.to).toBe("other-visitor@example.com");
+  const email = unusedEmail();
+  await requestFrom("10.90.0.3", 1, email);
+  expect(sentMails).toHaveLength(IP_LIMIT + 1);
+  expect(sentMails.at(-1)?.to).toBe(email);
 });

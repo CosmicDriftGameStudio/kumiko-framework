@@ -1,162 +1,81 @@
-// Runtime on/off switch for self-signup. runtime.apply() flips the in-memory snapshot directly;
-// the set-handler/HTTP wiring is covered by feature-toggles' own tests.
+// Switching the signup off and on at runtime. `apply` flips the state in memory; that a handler
+// call does the same is up to the tests of feature-toggles.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createFeatureTogglesFeature,
   GlobalFeatureToggleRuntime,
-  globalFeatureStateTable,
 } from "@cosmicdrift/kumiko-bundled-features/feature-toggles";
 import { type FeatureDefinition, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createLateBoundHolder, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { userTable } from "../../user/schema/user.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
+import { createLateBoundHolder } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   AUTH_SELF_REGISTRATION_FEATURE,
   createAuthSelfRegistrationToggleFeature,
 } from "../self-registration-toggle.ts";
-import { AuthHandlers } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { authStackForSuite, SIGNUP, unusedEmail } from "./auth-stage.ts";
 
-const APP_ACTIVATION_URL = "https://app.example.com/signup/complete";
-
-type SignupStack = {
-  readonly stack: TestStack;
-  readonly runtime: GlobalFeatureToggleRuntime;
-  readonly transport: ReturnType<typeof createInMemoryTransport>;
-};
-
-async function bootSignupStack(...companion: FeatureDefinition[]): Promise<SignupStack> {
+function stageWithToggles(...companion: FeatureDefinition[]) {
   let effective: () => ReadonlySet<string> = () => new Set();
-  const runtimeHolder = createLateBoundHolder<GlobalFeatureToggleRuntime>("runtime");
-  const transport = createInMemoryTransport();
-  const stack = await setupTestStack({
-    features: [
-      ...identityFeatures(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({ transport, resolveEmail: async () => "unused@test.local" }),
-      createAuthEmailPasswordFeature({
-        signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-      }),
-      ...companion,
-      createFeatureTogglesFeature({ getRuntime: () => runtimeHolder.get() }),
-    ],
+  const runtime = createLateBoundHolder<GlobalFeatureToggleRuntime>("runtime");
+  const stage = authStackForSuite({
+    mails: true,
+    features: [...companion, createFeatureTogglesFeature({ getRuntime: () => runtime.get() })],
+    auth: { signup: SIGNUP },
     effectiveFeatures: () => effective(),
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
-    }),
     systemHooks: [],
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
-    },
   });
-
-  await seedAuthMailTemplates(stack);
-
-  const runtime = new GlobalFeatureToggleRuntime(stack.db, stack.registry);
-  await runtime.initialize();
-  effective = runtime.effectiveFeatures;
-  runtimeHolder.set(runtime);
-  return { stack, runtime, transport };
-}
-
-const postSignupRequest = (target: SignupStack, email: string) =>
-  target.stack.http.raw("POST", "/api/auth/signup-request", { email });
-
-async function registrationStatus(target: SignupStack): Promise<unknown> {
-  const res = await target.stack.http.raw("POST", "/api/query", {
-    type: "auth-email-password:query:signup-registration-status",
-    payload: {},
-  });
-  return res.json();
-}
-
-describe("auth-self-registration toggle", () => {
-  let app: SignupStack;
-
   beforeAll(async () => {
-    app = await bootSignupStack(createAuthSelfRegistrationToggleFeature());
+    runtime.set(new GlobalFeatureToggleRuntime(stage.stack.db, stage.stack.registry));
+    await runtime.get().initialize();
+    effective = runtime.get().effectiveFeatures;
+  });
+  // Drops what a test has applied, since nothing is stored.
+  beforeEach(() => runtime.get().refresh());
+
+  const requestSignup = async () =>
+    expect((await stage.post("signup-request", { email: unusedEmail() })).status).toBe(200);
+  const allowSignup = (allowed: boolean) =>
+    runtime.get().apply(AUTH_SELF_REGISTRATION_FEATURE, allowed);
+  return { ...stage, requestSignup, allowSignup };
+}
+
+describe("the switch for signups", () => {
+  const { sentMails, requestSignup, allowSignup, signupStatus } = stageWithToggles(
+    createAuthSelfRegistrationToggleFeature(),
+  );
+
+  test("is on by default", async () => {
+    await requestSignup();
+    expect(sentMails).toHaveLength(1);
   });
 
-  afterAll(async () => {
-    await app.stack.cleanup();
+  // While off the answer is still 200, so it gives no hint about accounts.
+  test("silently sends no mail while off, and sends again once it is back on", async () => {
+    allowSignup(false);
+    await requestSignup();
+    expect(sentMails).toEqual([]);
+
+    allowSignup(true);
+    await requestSignup();
+    expect(sentMails).toHaveLength(1);
   });
 
-  beforeEach(async () => {
-    await resetTestTables(app.stack.db, [userTable, globalFeatureStateTable, eventsTable]);
-    await app.runtime.refresh();
-    app.transport.sent.length = 0;
-    await app.stack.redis.flushNamespace();
-  });
-
-  test("default (no override) → signup-request works", async () => {
-    const res = await postSignupRequest(app, "alice@example.com");
-    expect(res.status).toBe(200);
-    expect(app.transport.sent).toHaveLength(1);
-  });
-
-  // Still 200 while off: a silent success prevents account enumeration.
-  test("runtime off → signup-request still 200 but no mail sent", async () => {
-    app.runtime.apply(AUTH_SELF_REGISTRATION_FEATURE, false);
-
-    const res = await postSignupRequest(app, "blocked@example.com");
-    expect(res.status).toBe(200);
-    expect(app.transport.sent).toHaveLength(0);
-  });
-
-  test("runtime back on → mail sends again", async () => {
-    app.runtime.apply(AUTH_SELF_REGISTRATION_FEATURE, false);
-    await postSignupRequest(app, "still-blocked@example.com");
-    expect(app.transport.sent).toHaveLength(0);
-
-    app.runtime.apply(AUTH_SELF_REGISTRATION_FEATURE, true);
-    const res = await postSignupRequest(app, "reenabled@example.com");
-    expect(res.status).toBe(200);
-    expect(app.transport.sent).toHaveLength(1);
-  });
-
-  test("status query reflects the runtime flip", async () => {
-    expect(await registrationStatus(app)).toMatchObject({ data: { enabled: true } });
-
-    app.runtime.apply(AUTH_SELF_REGISTRATION_FEATURE, false);
-    expect(await registrationStatus(app)).toMatchObject({ data: { enabled: false } });
+  test("shows in the status", async () => {
+    expect(await signupStatus()).toMatchObject({ enabled: true });
+    allowSignup(false);
+    expect(await signupStatus()).toMatchObject({ enabled: false });
   });
 });
 
-// An app that mounts feature-toggles but never composed the companion toggle feature must not go
-// signup-dead: ctx.hasFeature() is fail-closed for a name the registry never registered.
-describe("auth-self-registration toggle — companion feature NOT composed", () => {
-  let bare: SignupStack;
+// ctx.hasFeature() says no for a name that was never registered, which must not end the signup of
+// an app that has feature-toggles without this switch.
+describe("an app without the switch", () => {
+  const { sentMails, requestSignup, signupStatus } = stageWithToggles();
 
-  beforeAll(async () => {
-    bare = await bootSignupStack();
-  });
-
-  afterAll(async () => {
-    await bare.stack.cleanup();
-  });
-
-  test("signup-request still sends mail when the companion toggle feature was never composed", async () => {
-    const res = await postSignupRequest(bare, "not-toggle-aware@example.com");
-    expect(res.status).toBe(200);
-    expect(bare.transport.sent).toHaveLength(1);
-  });
-
-  test("signup-registration-status reports enabled:true with no toggle feature mounted", async () => {
-    expect(await registrationStatus(bare)).toMatchObject({ data: { enabled: true } });
+  test("has its signup open", async () => {
+    await requestSignup();
+    expect(sentMails).toHaveLength(1);
+    expect(await signupStatus()).toMatchObject({ enabled: true });
   });
 });

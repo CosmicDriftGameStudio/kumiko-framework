@@ -1,322 +1,120 @@
-// auth.postAuthLanding full-stack integration: login, signup-confirm, and
-// the invite-accept branches all consult the SAME resolver and thread the
-// same args through the real HTTP routes — plus the open-redirect / throw
-// protections from post-auth-landing.ts, proven through the wire instead of
-// just at the unit level.
-//
-// currentResolver is a module-local mutable slot behind one thin
-// authConfig.postAuthLanding indirection — beforeEach resets it to an
-// offlot-artige default rule; individual tests override it to capture args
-// or exercise the safety rails.
+// Where a new session lands: every route that creates one asks the same resolver of the app, and
+// an unsafe or failing answer is left out without failing the login.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type {
   PostAuthLandingArgs,
   PostAuthLandingResolver,
 } from "@cosmicdrift/kumiko-framework/api";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { hashPassword } from "../../shared/index.ts";
-import { tenantInvitationsTable } from "../../tenant/invitation-table.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { userTable } from "../../user/schema/user.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
-import { seedUser } from "../seeding.ts";
-import { AuthHandlers } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { PASSWORD } from "../../__tests__/account-stage.ts";
+import { authStackForSuite, bearer, INVITE, SIGNUP, unusedEmail } from "./auth-stage.ts";
 
-const APP_ACTIVATION_URL = "https://app.example.com/signup/complete";
-const APP_ACCEPT_URL = "https://app.example.com/invite/accept";
+/** An invitation leads by its tenant, everything else by the highest role. */
+const landingOfAnApp: PostAuthLandingResolver = ({ flow, tenantId, roles }) => {
+  if (flow === "invite") return `/a/invited/${tenantId}`;
+  return roles.includes("TenantAdmin") || roles.includes("Admin")
+    ? "/a/vehicle-create"
+    : "/a/profile";
+};
+let resolver = landingOfAnApp;
+let asked: PostAuthLandingArgs[] = [];
 
-const emailTransport = createInMemoryTransport();
-
-// offlot-style default rule: invite routes by the inviting tenant (not the
-// role); otherwise the highest role wins.
-function defaultResolver(args: PostAuthLandingArgs): string | undefined {
-  if (args.flow === "invite") return `/a/invited/${args.tenantId}`;
-  if (args.roles.includes("SystemAdmin")) return "/a/waitlist-list";
-  if (args.roles.includes("TenantAdmin") || args.roles.includes("Admin"))
-    return "/a/vehicle-create";
-  return "/a/profile";
-}
-
-let currentResolver: PostAuthLandingResolver = defaultResolver;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    ...identityFeatures(),
-    ...authMailRendererFeatures(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
-    }),
-    createAuthEmailPasswordFeature({
-      signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-    }),
-  ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    configResolver: createConfigResolver(),
-  }),
-  authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
-    signup: {
-      requestHandler: AuthHandlers.signupRequest,
-      confirmHandler: AuthHandlers.signupConfirm,
-    },
-    invite: {
-      acceptHandler: AuthHandlers.inviteAccept,
-      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-    },
-    postAuthLanding: (args) => currentResolver(args),
-  },
-}));
-
-beforeAll(async () => {
-  await seedAuthMailTemplates(stack);
-});
-
-beforeEach(async () => {
-  currentResolver = defaultResolver;
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantMembershipsTable,
-    tenantInvitationsTable,
-    tenantTable,
-    eventsTable,
-  ]);
-  emailTransport.sent.length = 0;
-  await stack.redis.flushNamespace();
-});
-
-function newTenantId(): TenantId {
-  return crypto.randomUUID() as TenantId;
-}
-
-async function postLogin(email: string, password: string): Promise<Response> {
-  return stack.http.raw("POST", "/api/auth/login", { email, password });
-}
-
-async function seedTenantAdmin(
-  email: string,
-  password: string,
-  roles: readonly string[],
-): Promise<TenantId> {
-  const tenantId = newTenantId();
-  await seedTenant(stack.db, { id: tenantId, key: `tenant-${tenantId.slice(0, 8)}`, name: "T" });
-  const { id: userId } = await seedUser(stack.db, {
-    email,
-    displayName: "Landing Test User",
-    passwordHash: await hashPassword(password),
-    emailVerified: true,
-  });
-  await seedTenantMembership(stack.db, { userId, tenantId, roles: [...roles] });
-  return tenantId;
-}
-
-function extractTokenFromMail(text: string): string {
-  const match = text.match(/[?&]token=([^&"'<\s\]]+)/);
-  if (!match?.[1]) throw new Error(`No token in mail text: ${text.slice(0, 200)}`);
-  return decodeURIComponent(match[1]);
-}
-
-async function requestSignupAndCaptureToken(email: string): Promise<string> {
-  emailTransport.sent.length = 0;
-  const res = await stack.http.raw("POST", "/api/auth/signup-request", { email });
-  expect(res.status).toBe(200);
-  const sent = emailTransport.sent[0];
-  if (!sent) throw new Error("signup-request fixture didn't send mail");
-  return extractTokenFromMail(sent.text ?? "");
-}
-
-async function aliceSession(): Promise<{ session: SessionUser; tenantId: TenantId }> {
-  const tenantId = newTenantId();
-  await seedTenant(stack.db, {
-    id: tenantId,
-    key: `tenant-alice-${tenantId.slice(0, 8)}`,
-    name: "A",
-  });
-  const { id: userId } = await seedUser(stack.db, {
-    email: "alice-landing@example.com",
-    displayName: "Alice",
-    passwordHash: await hashPassword("alice-landing-pw-1234"),
-    emailVerified: true,
-  });
-  await seedTenantMembership(stack.db, { userId, tenantId, roles: ["Admin"] });
-  return { session: { id: userId, tenantId, roles: ["Admin"] }, tenantId };
-}
-
-async function inviteEmail(admin: SessionUser, email: string, role: string): Promise<string> {
-  await stack.http.writeOk(AuthHandlers.inviteCreate, { email, role }, admin);
-  const sent = emailTransport.sent.at(-1);
-  if (!sent) throw new Error("invite-create didn't send a mail");
-  return extractTokenFromMail(sent.text ?? "");
-}
-
-describe("login", () => {
-  test("TenantAdmin role → /a/vehicle-create", async () => {
-    await seedTenantAdmin("landing-tenantadmin@example.com", "landing-pw-1234", ["TenantAdmin"]);
-    const res = await postLogin("landing-tenantadmin@example.com", "landing-pw-1234");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { landingPath?: string };
-    expect(body.landingPath).toBe("/a/vehicle-create");
-  });
-
-  test("plain User role → /a/profile", async () => {
-    await seedTenantAdmin("landing-user@example.com", "landing-pw-1234", ["User"]);
-    const res = await postLogin("landing-user@example.com", "landing-pw-1234");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { landingPath?: string };
-    expect(body.landingPath).toBe("/a/profile");
-  });
-});
-
-describe("signup-confirm", () => {
-  test("INITIAL_SIGNUP_ROLES path with tenantKey passed to resolver", async () => {
-    let receivedArgs: PostAuthLandingArgs | undefined;
-    currentResolver = (args) => {
-      receivedArgs = args;
-      return defaultResolver(args);
-    };
-
-    const token = await requestSignupAndCaptureToken("landing-signup@example.com");
-    const res = await stack.http.raw("POST", "/api/auth/signup-confirm", {
-      token,
-      password: "landing-signup-pw-1234",
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { tenantKey?: string; landingPath?: string };
-
-    // INITIAL_SIGNUP_ROLES grants TenantAdmin → same branch as the login test.
-    expect(body.landingPath).toBe("/a/vehicle-create");
-    expect(receivedArgs?.flow).toBe("signup");
-    expect(receivedArgs?.tenantKey).toBe(body.tenantKey);
-  });
-});
-
-describe("invite", () => {
-  test("invite-accept (Branch 1) → /a/invited/<tenantId> — resolver gets the invited role, not the session roles", async () => {
-    let receivedArgs: PostAuthLandingArgs | undefined;
-    currentResolver = (args) => {
-      if (args.flow === "invite") receivedArgs = args;
-      return defaultResolver(args);
-    };
-    const { session } = await aliceSession();
-    await seedTenantAdmin("landing-invite-carol@example.com", "landing-carol-pw-1234", ["User"]);
-    const token = await inviteEmail(session, "landing-invite-carol@example.com", "Editor");
-
-    const loginRes = await postLogin("landing-invite-carol@example.com", "landing-carol-pw-1234");
-    expect(loginRes.status).toBe(200);
-    const { token: carolJwt } = (await loginRes.json()) as { token: string };
-
-    const res = await stack.http.raw(
-      "POST",
-      "/api/auth/invite-accept",
-      { token },
-      {
-        authorization: `Bearer ${carolJwt}`,
+const { stack, post, login, signIn, signupToken, inviteToken, accountInNewTenant } =
+  authStackForSuite({
+    mails: true,
+    auth: { signup: SIGNUP, invite: INVITE },
+    authConfig: {
+      postAuthLanding: (args) => {
+        asked.push(args);
+        return resolver(args);
       },
-    );
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { tenantId?: string; landingPath?: string };
-    expect(body.tenantId).toBe(session.tenantId);
-    expect(body.landingPath).toBe(`/a/invited/${session.tenantId}`);
-    expect(receivedArgs?.roles).toEqual(["Editor"]);
-    expect(receivedArgs?.tenantId).toBe(session.tenantId);
+    },
+  });
+beforeEach(() => {
+  resolver = landingOfAnApp;
+  asked = [];
+});
+
+const newAdmin = () => accountInNewTenant({ roles: ["Admin"] });
+async function bodyOf(response: Response) {
+  expect(response.status).toBe(200);
+  return response.json();
+}
+
+test.each([
+  ["TenantAdmin", "/a/vehicle-create"],
+  ["User", "/a/profile"],
+])("a login as %s lands on %s", async (role, landingPath) => {
+  const { email } = await accountInNewTenant({ roles: [role] });
+  expect(await bodyOf(await login(email))).toMatchObject({ landingPath });
+});
+
+test("a signup lands as the admin of the new tenant, whose key the resolver gets", async () => {
+  const token = await signupToken(unusedEmail());
+  const body = await bodyOf(await post("signup-confirm", { token, password: PASSWORD }));
+  expect(body.landingPath).toBe("/a/vehicle-create");
+  expect(body.tenantKey).toBeTypeOf("string");
+  expect(asked).toEqual([expect.objectContaining({ flow: "signup", tenantKey: body.tenantKey })]);
+});
+
+describe("an accepted invitation lands in the inviting tenant", () => {
+  test("for a signed-in user, with the invited role instead of that of the session", async () => {
+    const { tenantId, ...admin } = await newAdmin();
+    const invitee = await accountInNewTenant();
+    const token = await inviteToken({ ...admin, tenantId }, invitee.email, "Editor");
+    const session = await signIn(invitee);
+    asked = [];
+
+    const path = "/api/auth/invite-accept";
+    const response = await stack.http.raw("POST", path, { token }, bearer(session.token));
+
+    const landingPath = `/a/invited/${tenantId}`;
+    expect(await bodyOf(response)).toMatchObject({ tenantId, landingPath });
+    expect(asked).toEqual([
+      expect.objectContaining({ flow: "invite", roles: ["Editor"], tenantId }),
+    ]);
   });
 
-  test("invite-signup-complete (Branch 3) → /a/invited/<tenantId>", async () => {
-    const { session } = await aliceSession();
-    const token = await inviteEmail(session, "landing-invite-new@example.com", "Editor");
-
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: "landing-invite-pw-1234",
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { tenantId?: string; landingPath?: string };
-    expect(body.landingPath).toBe(`/a/invited/${body.tenantId}`);
+  test("for an invitee with a login, not in their own tenant", async () => {
+    const admin = await newAdmin();
+    const { tenantId } = admin;
+    const { email } = await accountInNewTenant();
+    const token = await inviteToken(admin, email, "Editor");
+    const response = await post("invite-accept-with-login", { token, email, password: PASSWORD });
+    const landingPath = `/a/invited/${tenantId}`;
+    expect(await bodyOf(response)).toMatchObject({ tenantId, landingPath });
   });
 
-  test("invite-accept-with-login (Branch 2) → /a/invited/<tenantId> — uses the invited tenant, not the acceptor's own", async () => {
-    const { session } = await aliceSession();
-    const bobTenantId = await seedTenantAdmin(
-      "landing-invite-bob@example.com",
-      "landing-bob-pw-1234",
-      ["User"],
-    );
-    const token = await inviteEmail(session, "landing-invite-bob@example.com", "Editor");
-
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: "landing-invite-bob@example.com",
-      password: "landing-bob-pw-1234",
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { tenantId?: string; landingPath?: string };
-    expect(body.tenantId).not.toBe(bobTenantId);
-    expect(body.landingPath).toBe(`/a/invited/${body.tenantId}`);
+  test("for a newly registered user", async () => {
+    const admin = await newAdmin();
+    const { tenantId } = admin;
+    const token = await inviteToken(admin, unusedEmail(), "Editor");
+    const response = await post("invite-signup-complete", { token, password: PASSWORD });
+    const landingPath = `/a/invited/${tenantId}`;
+    expect(await bodyOf(response)).toMatchObject({ tenantId, landingPath });
   });
 });
 
-describe("open-redirect / throwing resolver protections", () => {
-  const unsafeCandidates: ReadonlyArray<[string, string]> = [
-    ["protocol-relative", "//evil.com"],
-    ["absolute URL", "https://evil.com"],
-    ["backslash", "/\\evil.com"],
-    ["empty string", ""],
-  ];
+const throwing: PostAuthLandingResolver = () => {
+  throw new Error("boom");
+};
+// @cast-boundary test — simulates a JS consumer bypassing the sync signature
+const rejecting = (async () => {
+  throw new Error("boom");
+}) as unknown as PostAuthLandingResolver;
 
-  for (const [label, candidate] of unsafeCandidates) {
-    test(`${label} candidate → login stays 200 with token, landingPath omitted`, async () => {
-      currentResolver = () => candidate;
-      await seedTenantAdmin("landing-unsafe@example.com", "landing-unsafe-pw-1234", ["User"]);
-
-      const res = await postLogin("landing-unsafe@example.com", "landing-unsafe-pw-1234");
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { token?: string; landingPath?: string };
-      expect(body.token).toBeTruthy();
-      expect(res.headers.get("set-cookie") ?? "").toContain("kumiko_auth=");
-      expect(body).not.toHaveProperty("landingPath");
-    });
-  }
-
-  test("rejecting async resolver → login stays 200 with token, landingPath omitted", async () => {
-    // @cast-boundary test — simulates a JS consumer bypassing the sync signature
-    currentResolver = (async () => {
-      throw new Error("boom");
-    }) as unknown as PostAuthLandingResolver;
-    await seedTenantAdmin("landing-async@example.com", "landing-async-pw-1234", ["User"]);
-
-    const res = await postLogin("landing-async@example.com", "landing-async-pw-1234");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token?: string; landingPath?: string };
-    expect(body.token).toBeTruthy();
-    expect(body).not.toHaveProperty("landingPath");
-  });
-
-  test("throwing resolver → login stays 200 with token, landingPath omitted", async () => {
-    currentResolver = () => {
-      throw new Error("boom");
-    };
-    await seedTenantAdmin("landing-throw@example.com", "landing-throw-pw-1234", ["User"]);
-
-    const res = await postLogin("landing-throw@example.com", "landing-throw-pw-1234");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token?: string; landingPath?: string };
-    expect(body.token).toBeTruthy();
-    expect(res.headers.get("set-cookie") ?? "").toContain("kumiko_auth=");
-    expect(body).not.toHaveProperty("landingPath");
-  });
+test.each<[string, PostAuthLandingResolver]>([
+  ["a protocol-relative URL", () => "//evil.com"],
+  ["an absolute URL", () => "https://evil.com"],
+  ["a backslash", () => "/\\evil.com"],
+  ["an empty string", () => ""],
+  ["an error", throwing],
+  ["a rejected promise", rejecting],
+])("a resolver answering with %s does not land anywhere, the login works", async (_label, bad) => {
+  resolver = bad;
+  const response = await login((await accountInNewTenant()).email);
+  expect(response.headers.get("set-cookie")).toContain("kumiko_auth=");
+  const body = await bodyOf(response);
+  expect(body.token).toBeTypeOf("string");
+  expect(body).not.toHaveProperty("landingPath");
 });
