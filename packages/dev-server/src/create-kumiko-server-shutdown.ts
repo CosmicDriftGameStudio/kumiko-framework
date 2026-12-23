@@ -33,7 +33,9 @@ export type DevServerStopDeps = {
   readonly watcherAbort: AbortController;
   readonly killTailwind: (() => void) | undefined;
   readonly server: BunServer | undefined;
-  readonly stack: TestStack;
+  readonly stack: Pick<TestStack, "cleanup" | "eventDispatcher"> & {
+    readonly redis: { readonly redis: Pick<TestStack["redis"]["redis"], "duplicate"> };
+  };
   readonly devJobRunners: DevJobRunners;
   readonly dbMode: DevDbMode;
   readonly ownedRedisSseBroker: RedisSseBroker | undefined;
@@ -42,7 +44,7 @@ export type DevServerStopDeps = {
 export function createDevServerStop(deps: DevServerStopDeps): () => Promise<void> {
   const { watcherAbort, killTailwind, server, stack, devJobRunners, dbMode, ownedRedisSseBroker } =
     deps;
-  return async () => {
+  const tearDown = async (): Promise<void> => {
     // Stop the watcher first so no onChange callback runs during teardown;
     // otherwise removing the temporary directory could trigger process.exit(75).
     watcherAbort.abort();
@@ -60,6 +62,12 @@ export function createDevServerStop(deps: DevServerStopDeps): () => Promise<void
       : stack.redis.redis.duplicate({ keyPrefix: "" });
     await stack.cleanup();
     if (rawRedis) await deleteEphemeralJobQueues(rawRedis, dbMode.jobQueueNamePrefix);
+  };
+  // A second call (repeated SIGINT, crash after a signal) would read a stack that is already released.
+  let stopping: Promise<void> | undefined;
+  return () => {
+    stopping ??= tearDown();
+    return stopping;
   };
 }
 

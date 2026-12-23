@@ -4,6 +4,7 @@ import { setupTestStackForSuite } from "../helpers/test-stack-for-suite.ts";
 import type { TestStack } from "../stack/index.ts";
 
 let stackOfFirstBlock: TestStack;
+let dbOfFirstBlock: TestStack["db"];
 
 describe("setupTestStackForSuite", () => {
   const stack = setupTestStackForSuite(() => ({ features: [] }));
@@ -14,6 +15,7 @@ describe("setupTestStackForSuite", () => {
   beforeAll(async () => {
     [answerFromLaterHook] = await asRawClient(stack.db).unsafe("SELECT 1 AS answer");
     stackOfFirstBlock = stack;
+    dbOfFirstBlock = stack.db;
   });
 
   test("hooks registered after it reach the started stack", () => {
@@ -23,6 +25,7 @@ describe("setupTestStackForSuite", () => {
 
 describe("after the block", () => {
   test("the stack is cleaned up", async () => {
-    await expect(asRawClient(stackOfFirstBlock.db).unsafe("SELECT 1")).rejects.toThrow();
+    await expect(asRawClient(dbOfFirstBlock).unsafe("SELECT 1")).rejects.toThrow();
+    expect(() => stackOfFirstBlock.db).toThrow("after it was cleaned up");
   });
 });

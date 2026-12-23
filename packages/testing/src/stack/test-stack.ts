@@ -278,6 +278,30 @@ export type TestStackOptions = {
 
 const DEFAULT_JWT_SECRET = "test-stack-secret-minimum-32-characters!!";
 
+const alreadyCleanedUp = async (): Promise<void> => {};
+
+// Module level on purpose, like alreadyCleanedUp: a closure created per stack would keep its
+// scope, and with it the stack, reachable.
+function throwingAfterCleanup(key: string): () => never {
+  return () => {
+    throw new Error(`TestStack: "${key}" was read after cleanup()`);
+  };
+}
+
+// `bun test --no-isolate` keeps every test module, so a file-level `let stack` held the whole
+// stack graph until the process ended (about 5 MB per test file).
+function releaseOnCleanup(stack: TestStack): TestStack {
+  const cleanup = stack.cleanup;
+  stack.cleanup = async () => {
+    await cleanup();
+    for (const key of Object.keys(stack)) {
+      if (key !== "cleanup") Object.defineProperty(stack, key, { get: throwingAfterCleanup(key) });
+    }
+    stack.cleanup = alreadyCleanedUp;
+  };
+  return stack;
+}
+
 export async function setupTestStack(options: TestStackOptions): Promise<TestStack> {
   const jwtSecret = options.jwtSecret ?? DEFAULT_JWT_SECRET;
   const enabledHooks = options.systemHooks ?? ["sse", "search"];
@@ -307,7 +331,7 @@ export async function setupTestStack(options: TestStackOptions): Promise<TestSta
     // drainJobs() closure always has one to read.
     const jobFailureTracker = createJobFailureTracker();
     jobRunner = createStackJobRunner(options, services, testDb, testRedis, jobFailureTracker);
-    return await startStackServer({
+    const stack = await startStackServer({
       options,
       jwtSecret,
       enabledHooks,
@@ -318,6 +342,7 @@ export async function setupTestStack(options: TestStackOptions): Promise<TestSta
       jobRunner,
       jobFailureTracker,
     });
+    return releaseOnCleanup(stack);
   } catch (error) {
     // Best-effort — a broken jobRunner.stop()/cleanup() must never mask the
     // real setup failure below. testDb/testRedis are created before this
