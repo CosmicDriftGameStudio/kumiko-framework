@@ -8,7 +8,7 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Native apps: the list inside an expanded row draws as one card without the empty space of a page header, the row's button stands below it, and the detail page of an inner row names the row it belongs to. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone.
+Native apps: the list inside an expanded row draws as one card without the empty space of a page header, the row's button stands below it, and the detail page of an inner row names the row it belongs to. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone. The mark that opens a row is a full-size chevron, and a form section's heading keeps clear of an outlined field on Android.
 
 <!-- kumiko-changes
 feature: renderer

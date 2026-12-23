@@ -118,7 +118,6 @@ const rowStyles = createThemedStyles((colors) => {
     // Rows end before the edge of the card; a row that opens something ends with its chevron on iOS.
     bodyAtEdge: { paddingRight: ROW_INSET },
     toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-    toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
       position: "absolute",
       right: Platform.OS === "ios" ? ROW_INSET : 0,
@@ -416,7 +415,7 @@ function ExpansionToggle({
       style={styles.toggle}
       onPress={onToggle}
     >
-      <Text style={styles.toggleText}>{expanded ? "▾" : "▸"}</Text>
+      <ControlSymbol name={expanded ? "chevron-down" : "chevron-right"} size={20} />
     </Pressable>
   );
 }

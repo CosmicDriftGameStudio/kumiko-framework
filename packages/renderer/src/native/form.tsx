@@ -263,7 +263,8 @@ const sectionStyles = createThemedStyles((colors) => {
   const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
   const radii = radiusScale(colors.radius);
   return StyleSheet.create({
-    section: { marginTop: 16, gap: 6 },
+    // On Android the label of an outlined field sits on its frame and reaches up towards the heading.
+    section: { marginTop: 16, gap: Platform.OS === "android" ? 14 : 6 },
     sectionUntitled: { marginTop: 0 },
     titleRow: {
       flexDirection: "row",
