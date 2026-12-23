@@ -3,10 +3,15 @@ import type { AccessRule } from "@cosmicdrift/kumiko-types/handlers";
 import type {
   EntityEditScreenDefinition,
   EntityListScreenDefinition,
+  ProjectionDetailScreenDefinition,
+  ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
 import { validateBoot as validateBootRaw } from "../boot-validator.ts";
+import { buildAppSchema } from "../build-app-schema.ts";
+import { defineFeature } from "../define-feature.ts";
 import { createEntity } from "../factories.ts";
+import { createRegistry } from "../registry.ts";
 import { plaintextText } from "./plaintext-fields.ts";
 
 const OPEN_TO_TEST_USERS: AccessRule = {
@@ -15,6 +20,21 @@ const OPEN_TO_TEST_USERS: AccessRule = {
 
 export function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
   validateBootRaw(withBootValidatorFixture(features));
+}
+
+type FeatureSetup = Parameters<typeof defineFeature>[1];
+
+/** Defines feature `name` and returns its boot as a thunk: `expect(booting("app", (r) => …)).toThrow(…)`. */
+export function booting(name: string, setup: FeatureSetup): () => void {
+  return () => validateBoot([defineFeature(name, setup)]);
+}
+
+/** The client schema of a single feature called `name`. */
+export function schemaOf(name: string, setup: FeatureSetup) {
+  const schema = buildAppSchema(createRegistry([defineFeature(name, setup)]));
+  const feature = schema.features.find((candidate) => candidate.featureName === name);
+  if (feature === undefined) throw new Error(`feature "${name}" is missing in the app schema`);
+  return { schema, feature };
 }
 
 export function textEntity<const TField extends string>(
@@ -70,6 +90,30 @@ export function editScreen(
     type: "entityEdit",
     entity,
     layout: { sections: [{ columns: 1, fields }] },
+    ...rest,
+  };
+}
+
+export function projectionList(
+  id: string,
+  query: string,
+  columns: ProjectionListScreenDefinition["columns"],
+  rest: Partial<ProjectionListScreenDefinition> = {},
+): ProjectionListScreenDefinition {
+  return { id, type: "projectionList", query, columns, ...rest };
+}
+
+export function projectionDetail(
+  id: string,
+  query: string,
+  fields: readonly string[],
+  rest: Partial<ProjectionDetailScreenDefinition> = {},
+): ProjectionDetailScreenDefinition {
+  return {
+    id,
+    type: "projectionDetail",
+    query,
+    layout: { sections: [{ title: "Main", fields }] },
     ...rest,
   };
 }
