@@ -56,11 +56,13 @@ const reservationTable = defineUnmanagedTable({
 // Success of the inner writes whose failure the outer handler swallows.
 let innerResults: boolean[] = [];
 let committed: string[] = [];
+let saving: string[] = [];
 let rolledBack: { readonly title: string; readonly outerCommitted: boolean }[] = [];
 let batches: Record<string, unknown>[] = [];
 beforeEach(() => {
   innerResults = [];
   committed = [];
+  saving = [];
   rolledBack = [];
   batches = [];
 });
@@ -80,6 +82,7 @@ const txFeature = defineFeature("tx", (r) => {
     phase: HookPhases.inTransaction,
     handler: async ({ data }, ctx) => {
       const title = String(data["title"]);
+      saving.push(title);
       if (title.endsWith("rejected")) throw new Error("note rejected");
       if (title !== "mid") return;
       // Hooks are typed against AppContext; at runtime it is the HandlerContext. @cast-boundary
@@ -93,6 +96,14 @@ const txFeature = defineFeature("tx", (r) => {
     target: { allOf: note },
     handler: async ({ data }) => {
       committed.push(String(data["title"]));
+    },
+  });
+
+  r.hook({
+    type: "postSave",
+    target: "save-for-caller",
+    handler: async ({ data }) => {
+      committed.push(`${data["title"]} for the caller`);
     },
   });
 
@@ -117,6 +128,7 @@ const txFeature = defineFeature("tx", (r) => {
       return notes.create(payload, user, ctx.db);
     },
   });
+  write("save-for-caller", (title, ctx) => ctx.dispatch.write(command("save"), { title }));
   r.writeHandler({
     name: "save-then-sql-error",
     schema: noted,
@@ -360,6 +372,13 @@ test("the afterCommit hook runs once for every version of a row", async () => {
     });
   }
   expect(committed).toEqual(["v1", "v2", "v3"]);
+});
+
+test("a handed-on result adds only the hooks of the outer handler", async () => {
+  await writeOk("save-for-caller", { title: "a" });
+  expect(saving).toEqual(["a"]);
+  expect(committed.toSorted()).toEqual(["a", "a for the caller"]);
+  expect(batches).toMatchObject([{ savedTitles: ["a"] }]);
 });
 
 describe("the postSaveBatch system hook", () => {

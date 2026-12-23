@@ -2,6 +2,7 @@
 // recurses through grandchildren and runs the children's hooks. Cascade and setNull bypass the
 // executor with raw queries, so a locked child has to block the parent's delete there.
 import { beforeEach, describe, expect, test } from "bun:test";
+import * as z from "zod";
 import { WritePurposes } from "../../db/event-store-executor.ts";
 import {
   createBooleanField,
@@ -82,6 +83,13 @@ const cascadeFeature = defineFeature("cascade", (r) => {
       onDelete,
     });
   }
+  r.writeHandler({
+    name: "remove-task",
+    schema: z.object({ id: z.string(), version: z.number() }),
+    ...access,
+    agent: { risk: "high" },
+    handler: ({ payload }, ctx) => ctx.dispatch.write("cascade:write:task:delete", payload),
+  });
   const target = { allOf: "task" };
   r.hook({
     type: "preDelete",
@@ -297,4 +305,11 @@ test("a delete of the child itself runs its hooks without cascadedFrom", async (
     { hook: "inTransaction", id: t, cascadedFrom: undefined },
     { hook: "afterCommit", id: t, cascadedFrom: undefined },
   ]);
+});
+
+test("a handler that hands on the result of a delete runs its hooks and cascade once", async () => {
+  const { t: id } = await plant(["task", "t"], ["subtask", "s", "t"]);
+  await stack.http.writeOk("cascade:write:remove-task", { id, version: 1 }, admin);
+  expect(taskHooks.map(({ hook }) => hook)).toEqual(["preDelete", "inTransaction", "afterCommit"]);
+  expect(await allRows()).toEqual([]);
 });
