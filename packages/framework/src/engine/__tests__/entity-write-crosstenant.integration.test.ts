@@ -11,11 +11,7 @@
 // one option, no handler-name collisions to work around.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -65,70 +61,26 @@ const ESCAPE_HATCH_REASON = "fw#2915 integration test — operator cross-tenant 
 
 type CrossTenantMode = "none" | "escapeHatch";
 
-function crossTenantOptionsFor(mode: CrossTenantMode) {
-  switch (mode) {
-    case "escapeHatch":
-      return { escapeHatch: { reason: ESCAPE_HATCH_REASON } };
-    case "none":
-      return {};
-  }
-}
-
 function buildFeature(mode: CrossTenantMode) {
+  const crossTenant =
+    mode === "escapeHatch" ? { escapeHatch: { reason: ESCAPE_HATCH_REASON } } : {};
+  // create always writes into the acting tenant, so it never carries the cross-tenant option
+  const creating = { access: { roles: ["Admin", "SystemAdmin"] } };
+  const operating = { access: { roles: ["SystemAdmin"] }, ...crossTenant };
   return defineFeature("ctwrite", (r) => {
     r.entity(thingEntity);
-    r.writeHandler(
-      // create always writes into the acting tenant, so it never carries the cross-tenant option
-      defineEntityCreateHandler("thing", thingEntity, {
-        access: { roles: ["Admin", "SystemAdmin"] },
-      }),
-    );
-    r.writeHandler(
-      defineEntityUpdateHandler("thing", thingEntity, {
-        access: { roles: ["SystemAdmin"] },
-        ...crossTenantOptionsFor(mode),
-      }),
-    );
-    r.writeHandler(
-      defineEntityDeleteHandler("thing", thingEntity, {
-        access: { roles: ["SystemAdmin"] },
-        ...crossTenantOptionsFor(mode),
-      }),
-    );
-    r.writeHandler(
-      defineEntityRestoreHandler("thing", thingEntity, {
-        access: { roles: ["SystemAdmin"] },
-        ...crossTenantOptionsFor(mode),
-      }),
-    );
+    r.writeHandler(defineEntityCreateHandler("thing", thingEntity, creating));
+    r.writeHandler(defineEntityUpdateHandler("thing", thingEntity, operating));
+    r.writeHandler(defineEntityDeleteHandler("thing", thingEntity, operating));
+    r.writeHandler(defineEntityRestoreHandler("thing", thingEntity, operating));
     r.entity(globalThingEntity);
-    r.writeHandler(
-      defineEntityCreateHandler("globalthing", globalThingEntity, {
-        access: { roles: ["Admin", "SystemAdmin"] },
-      }),
-    );
-    r.writeHandler(
-      defineEntityUpdateHandler("globalthing", globalThingEntity, {
-        access: { roles: ["SystemAdmin"] },
-        ...crossTenantOptionsFor(mode),
-      }),
-    );
-    r.queryHandler(
-      defineEntityListHandler("thing", thingEntity, {
-        access: { roles: ["SystemAdmin"] },
-        ...crossTenantOptionsFor(mode),
-      }),
-    );
+    r.writeHandler(defineEntityCreateHandler("globalthing", globalThingEntity, creating));
+    r.writeHandler(defineEntityUpdateHandler("globalthing", globalThingEntity, operating));
+    r.queryHandler(defineEntityListHandler("thing", thingEntity, operating));
   });
 }
 
 const dbName = `kumiko_test_ctwrite_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
-
-function recordingSink(events: EscapeHatchUseEvent[]) {
-  return async (event: EscapeHatchUseEvent) => {
-    events.push(event);
-  };
-}
 
 let noneStack: TestStack;
 let escapeHatchStack: TestStack;
@@ -137,16 +89,17 @@ const escapeHatchAuditEvents: EscapeHatchUseEvent[] = [];
 
 beforeAll(async () => {
   noneStack = await setupTestStack({ features: [buildFeature("none")], dbName });
-  await unsafeCreateEntityTable(noneStack.db, thingEntity, "thing");
-  await unsafeCreateEntityTable(noneStack.db, globalThingEntity, "globalthing");
-  // Second and third connections to the SAME database — persistentDb:true
-  // means their cleanup() only closes the pool; noneStack (created without
-  // that flag) owns the actual DROP DATABASE and must clean up last.
+  // Second connection to the SAME database: persistentDb:true means its cleanup() only closes
+  // the pool; noneStack owns the DROP DATABASE and must clean up last.
   escapeHatchStack = await setupTestStack({
     features: [buildFeature("escapeHatch")],
     dbName,
     persistentDb: true,
-    extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchAuditEvents) },
+    extraContext: {
+      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+        escapeHatchAuditEvents.push(event);
+      },
+    },
   });
 });
 
@@ -155,130 +108,109 @@ afterAll(async () => {
   await noneStack.cleanup();
 });
 
-async function eventTenantId(aggregateId: string, verb: string): Promise<string | undefined> {
-  const rows = await selectMany<{ type: string; tenantId: string }>(noneStack.db, eventsTable, {
-    aggregateId,
-  });
-  return rows.find((r) => r.type.includes(verb))?.tenantId;
+async function storedEvent(aggregateId: string, verb: string) {
+  const rows = await selectMany<{ type: string; tenantId: string; createdBy: string }>(
+    noneStack.db,
+    eventsTable,
+    { aggregateId },
+  );
+  return rows.find((r) => r.type.includes(verb));
 }
 
-async function eventCreatedBy(aggregateId: string, verb: string): Promise<string | undefined> {
-  const rows = await selectMany<{ type: string; createdBy: string }>(noneStack.db, eventsTable, {
-    aggregateId,
-  });
-  return rows.find((r) => r.type.includes(verb))?.createdBy;
-}
+const eventTenantId = async (aggregateId: string, verb: string) =>
+  (await storedEvent(aggregateId, verb))?.tenantId;
 
-const updatedEventTenantId = (aggregateId: string) => eventTenantId(aggregateId, "updated");
+const createThing = (label: string, user = TestUsers.otherTenant) =>
+  noneStack.http.writeOk<{ id: string }>("ctwrite:write:thing:create", { label }, user);
+
+const update = (id: string, label: string) => ({ id, version: 1, changes: { label } });
+
+const crossTenantAudits = () =>
+  escapeHatchAuditEvents.filter((e) => e.kind === "acknowledge-cross-tenant");
+
+const operatorAudit = (handler: string) => ({
+  handler,
+  kind: "acknowledge-cross-tenant" as const,
+  reason: ESCAPE_HATCH_REASON,
+  tenantId: TestUsers.systemAdmin.tenantId,
+  actor: TestUsers.systemAdmin.id,
+});
 
 describe("entity write/list handlers: none vs. escapeHatch", () => {
-  test("escapeHatch handler: SystemAdmin updates a row owned by another tenant, reported as acknowledge-cross-tenant", async () => {
+  test("escapeHatch: SystemAdmin updates a foreign row, reported as acknowledge-cross-tenant", async () => {
     escapeHatchAuditEvents.length = 0;
-    const created = await noneStack.http.writeOk<{ id: string }>(
-      "ctwrite:write:thing:create",
-      { label: "foreign-escape-hatch" },
-      TestUsers.otherTenant,
-    );
+    const created = await createThing("foreign-escape-hatch");
 
     const updated = await escapeHatchStack.http.writeOk<{ id: string; data: { label: string } }>(
       "ctwrite:write:thing:update",
-      { id: created.id, version: 1, changes: { label: "touched by operator via escapeHatch" } },
+      update(created.id, "touched by operator via escapeHatch"),
       TestUsers.systemAdmin,
     );
     expect(updated.data.label).toBe("touched by operator via escapeHatch");
 
     const rows = await selectMany(noneStack.db, thingTable, { id: created.id });
     expect(rows[0]?.["tenantId"]).toBe(testTenantId(2));
-    expect(await updatedEventTenantId(created.id)).toBe(testTenantId(2));
-    expect(await eventCreatedBy(created.id, "updated")).toBe(TestUsers.systemAdmin.id);
+    expect(await eventTenantId(created.id, "updated")).toBe(testTenantId(2));
+    expect((await storedEvent(created.id, "updated"))?.createdBy).toBe(TestUsers.systemAdmin.id);
 
-    const matches = escapeHatchAuditEvents.filter((e) => e.kind === "acknowledge-cross-tenant");
-    expect(matches).toEqual([
+    expect(crossTenantAudits()).toEqual([
       {
-        handler: "ctwrite:write:thing:update",
-        kind: "acknowledge-cross-tenant",
-        reason: ESCAPE_HATCH_REASON,
-        tenantId: TestUsers.systemAdmin.tenantId,
-        actor: TestUsers.systemAdmin.id,
+        ...operatorAudit("ctwrite:write:thing:update"),
         target: { id: created.id, tenantId: testTenantId(2) },
       },
     ]);
   });
 
-  test("escapeHatch: SystemAdmin soft-deletes and restores a foreign row, both events land on the row's tenant stream", async () => {
-    const created = await noneStack.http.writeOk<{ id: string }>(
-      "ctwrite:write:thing:create",
-      { label: "foreign-delete-restore" },
-      TestUsers.otherTenant,
-    );
+  test("escapeHatch: soft delete + restore of a foreign row land on the row's tenant stream", async () => {
+    const { id } = await createThing("foreign-delete-restore");
 
     await escapeHatchStack.http.writeOk(
       "ctwrite:write:thing:delete",
-      { id: created.id },
+      { id },
       TestUsers.systemAdmin,
     );
-    expect(await eventTenantId(created.id, "deleted")).toBe(testTenantId(2));
+    expect(await eventTenantId(id, "deleted")).toBe(testTenantId(2));
 
     await escapeHatchStack.http.writeOk(
       "ctwrite:write:thing:restore",
-      { id: created.id },
+      { id },
       TestUsers.systemAdmin,
     );
-    expect(await eventTenantId(created.id, "restored")).toBe(testTenantId(2));
+    expect(await eventTenantId(id, "restored")).toBe(testTenantId(2));
   });
 
-  test("systemStream entity: the stream stays on the system tenant, the acting tenant is not rewritten", async () => {
-    const created = await noneStack.http.writeOk<{ id: string }>(
+  test("systemStream entity: the stream stays on the system tenant", async () => {
+    const { id } = await noneStack.http.writeOk<{ id: string }>(
       "ctwrite:write:globalthing:create",
       { label: "global" },
       TestUsers.admin,
     );
     await escapeHatchStack.http.writeOk(
       "ctwrite:write:globalthing:update",
-      { id: created.id, version: 1, changes: { label: "global touched" } },
+      update(id, "global touched"),
       TestUsers.systemAdmin,
     );
-    expect(await eventTenantId(created.id, "updated")).toBe(SYSTEM_TENANT_ID);
+    expect(await eventTenantId(id, "updated")).toBe(SYSTEM_TENANT_ID);
   });
 
-  test("escapeHatch list: SystemAdmin sees rows from every tenant, reported as acknowledge-cross-tenant", async () => {
+  test("escapeHatch list: sees rows from every tenant, reported as acknowledge-cross-tenant", async () => {
     escapeHatchAuditEvents.length = 0;
-    await noneStack.http.writeOk(
-      "ctwrite:write:thing:create",
-      { label: "own-tenant-row" },
-      TestUsers.admin,
-    );
-    await noneStack.http.writeOk(
-      "ctwrite:write:thing:create",
-      { label: "other-tenant-row" },
-      TestUsers.otherTenant,
-    );
+    await createThing("own-tenant-row", TestUsers.admin);
+    await createThing("other-tenant-row");
 
-    const list = await escapeHatchStack.http.queryOk<{
-      rows: ReadonlyArray<{ tenantId: string }>;
-    }>("ctwrite:query:thing:list", {}, TestUsers.systemAdmin);
+    const list = await escapeHatchStack.http.queryOk<{ rows: ReadonlyArray<{ tenantId: string }> }>(
+      "ctwrite:query:thing:list",
+      {},
+      TestUsers.systemAdmin,
+    );
     const tenantIds = new Set(list.rows.map((r) => r.tenantId));
     expect(tenantIds.has(testTenantId(1))).toBe(true);
     expect(tenantIds.has(testTenantId(2))).toBe(true);
-
-    const matches = escapeHatchAuditEvents.filter((e) => e.kind === "acknowledge-cross-tenant");
-    expect(matches).toEqual([
-      {
-        handler: "ctwrite:query:thing:list",
-        kind: "acknowledge-cross-tenant",
-        reason: ESCAPE_HATCH_REASON,
-        tenantId: TestUsers.systemAdmin.tenantId,
-        actor: TestUsers.systemAdmin.id,
-      },
-    ]);
+    expect(crossTenantAudits()).toEqual([operatorAudit("ctwrite:query:thing:list")]);
   });
 
   test("none: list returns only the caller's own tenant rows", async () => {
-    const created = await noneStack.http.writeOk<{ id: string }>(
-      "ctwrite:write:thing:create",
-      { label: "none-mode-own-tenant" },
-      TestUsers.admin,
-    );
+    const created = await createThing("none-mode-own-tenant", TestUsers.admin);
 
     const list = await noneStack.http.queryOk<{
       rows: ReadonlyArray<{ id: string; tenantId: string }>;
@@ -288,34 +220,26 @@ describe("entity write/list handlers: none vs. escapeHatch", () => {
   });
 
   test("normal (no escapeHatch) handler cannot reach a row in another tenant", async () => {
-    const created = await noneStack.http.writeOk<{ id: string }>(
-      "ctwrite:write:thing:create",
-      { label: "foreign-untouched" },
-      TestUsers.otherTenant,
-    );
+    const { id } = await createThing("foreign-untouched");
 
     const err = await noneStack.http.writeErr(
       "ctwrite:write:thing:update",
-      { id: created.id, version: 1, changes: { label: "nope" } },
+      update(id, "nope"),
       TestUsers.systemAdmin,
     );
     expect(err.code).toBe("not_found");
 
-    const rows = await selectMany(noneStack.db, thingTable, { id: created.id });
+    const rows = await selectMany(noneStack.db, thingTable, { id });
     expect(rows[0]?.["label"]).toBe("foreign-untouched");
   });
 
   test("escapeHatch still gates on access — a role without SystemAdmin is denied", async () => {
-    const createdEscapeHatch = await noneStack.http.writeOk<{ id: string }>(
-      "ctwrite:write:thing:create",
-      { label: "foreign-denied-escape-hatch" },
-      TestUsers.otherTenant,
-    );
-    const errEscapeHatch = await escapeHatchStack.http.writeErr(
+    const { id } = await createThing("foreign-denied-escape-hatch");
+    const err = await escapeHatchStack.http.writeErr(
       "ctwrite:write:thing:update",
-      { id: createdEscapeHatch.id, version: 1, changes: { label: "nope" } },
+      update(id, "nope"),
       TestUsers.admin,
     );
-    expect(errEscapeHatch.code).toBe("access_denied");
+    expect(err.code).toBe("access_denied");
   });
 });

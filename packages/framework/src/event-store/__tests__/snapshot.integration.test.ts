@@ -83,6 +83,22 @@ async function seedAggregate(eventCount: number): Promise<string> {
   return aggId;
 }
 
+const save = (
+  aggregateId: string,
+  version: number,
+  state: CounterState,
+  tenantId: TenantId = tenant,
+) => saveSnapshot(bun.db, { aggregateId, tenantId, aggregateType: "counter", version, state });
+
+const latest = (aggregateId: string, tenantId: TenantId = tenant) =>
+  loadLatestSnapshot<CounterState>(bun.db, aggregateId, tenantId);
+
+const loadWithSnapshot = (
+  aggregateId: string,
+  options?: Parameters<typeof loadAggregateWithSnapshot>[5],
+  db: Parameters<typeof loadAggregateWithSnapshot>[0] = bun.db,
+) => loadAggregateWithSnapshot<CounterState>(db, aggregateId, tenant, reducer, initial, options);
+
 // Reduce by loading every event through the framework's loadAggregate —
 // the ground truth the snapshot path must match. Using the real API (not
 // raw SQL) keeps the invariant honest: if loadAggregate semantics drift,
@@ -99,15 +115,9 @@ async function loadFullState(aggregateId: string): Promise<CounterState> {
 describe("snapshot-store — round-trip", () => {
   test("saveSnapshot + loadLatestSnapshot roundtrip the state", async () => {
     const aggId = uuid();
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: tenant,
-      aggregateType: "counter",
-      version: 42,
-      state: { count: 100, label: "checkpoint" },
-    });
+    await save(aggId, 42, { count: 100, label: "checkpoint" });
 
-    const loaded = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
+    const loaded = await latest(aggId);
     expect(loaded).not.toBeNull();
     expect(loaded?.version).toBe(42);
     expect(loaded?.state).toEqual({ count: 100, label: "checkpoint" });
@@ -116,45 +126,18 @@ describe("snapshot-store — round-trip", () => {
 
   test("saveSnapshot is idempotent — re-snapshotting the same version upserts", async () => {
     const aggId = uuid();
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: tenant,
-      aggregateType: "counter",
-      version: 10,
-      state: { count: 10, label: "v1" },
-    });
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: tenant,
-      aggregateType: "counter",
-      version: 10,
-      state: { count: 10, label: "v2-updated" },
-    });
-    const loaded = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
-    expect(loaded?.state.label).toBe("v2-updated");
+    await save(aggId, 10, { count: 10, label: "v1" });
+    await save(aggId, 10, { count: 10, label: "v2-updated" });
+    expect((await latest(aggId))?.state.label).toBe("v2-updated");
   });
 
   test("two tenants with the same aggregate id and version keep separate snapshots", async () => {
     const otherTenant = uuid() as TenantId;
     const aggId = uuid();
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: tenant,
-      aggregateType: "counter",
-      version: 10,
-      state: { count: 1, label: "tenant-a" },
-    });
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: otherTenant,
-      aggregateType: "counter",
-      version: 10,
-      state: { count: 2, label: "tenant-b" },
-    });
-    const first = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
-    const second = await loadLatestSnapshot<CounterState>(bun.db, aggId, otherTenant);
-    expect(first?.state.label).toBe("tenant-a");
-    expect(second?.state.label).toBe("tenant-b");
+    await save(aggId, 10, { count: 1, label: "tenant-a" });
+    await save(aggId, 10, { count: 2, label: "tenant-b" }, otherTenant);
+    expect((await latest(aggId))?.state.label).toBe("tenant-a");
+    expect((await latest(aggId, otherTenant))?.state.label).toBe("tenant-b");
   });
 
   test("ensureSnapshotTenantPrimaryKey replaces the old two-column primary key", async () => {
@@ -187,15 +170,9 @@ describe("snapshot-store — round-trip", () => {
   test("loadLatestSnapshot picks the highest version when multiple exist", async () => {
     const aggId = uuid();
     for (const v of [5, 50, 20, 100, 75]) {
-      await saveSnapshot(bun.db, {
-        aggregateId: aggId,
-        tenantId: tenant,
-        aggregateType: "counter",
-        version: v,
-        state: { count: v * 2, label: `at-${v}` },
-      });
+      await save(aggId, v, { count: v * 2, label: `at-${v}` });
     }
-    const loaded = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
+    const loaded = await latest(aggId);
     expect(loaded?.version).toBe(100);
     expect(loaded?.state.label).toBe("at-100");
   });
@@ -204,26 +181,12 @@ describe("snapshot-store — round-trip", () => {
 describe("snapshot-store — loadAggregateWithSnapshot", () => {
   test("snapshot + delta replay equals full replay", async () => {
     const aggId = await seedAggregate(50);
-    // Seeded aggregate has 50 increment events — state at v40 is count=40.
-    // Snapshot MUST reflect that truth; otherwise the "snapshot + deltas =
-    // full replay" invariant is meaningless.
-    const partial = { count: 40, label: "snap-at-40" };
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: tenant,
-      aggregateType: "counter",
-      version: 40,
-      state: partial,
-    });
+    // The snapshot must reflect the truth at v40 (count=40), otherwise
+    // "snapshot + deltas = full replay" is meaningless.
+    await save(aggId, 40, { count: 40, label: "snap-at-40" });
 
     const full = await loadFullState(aggId);
-    const snapBased = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-    );
+    const snapBased = await loadWithSnapshot(aggId);
     expect(snapBased.snapshotHit).toBe(true);
     expect(snapBased.version).toBe(50);
     expect(snapBased.state.count).toBe(full.count);
@@ -233,31 +196,17 @@ describe("snapshot-store — loadAggregateWithSnapshot", () => {
   test("no snapshot → falls back to full replay (snapshotHit=false)", async () => {
     const aggId = await seedAggregate(20);
     const full = await loadFullState(aggId);
-    const snapBased = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-    );
+    const snapBased = await loadWithSnapshot(aggId);
     expect(snapBased.snapshotHit).toBe(false);
     expect(snapBased.version).toBe(20);
     expect(snapBased.state.count).toBe(full.count);
   });
 
   test("archived stream returns initial + snapshotHit=false (matches loadAggregate)", async () => {
-    // Archive semantics must be symmetric with loadAggregate — an archived
-    // stream is "gone" from the default read path, regardless of snapshot
-    // presence. Otherwise a snapshot would silently survive a GDPR-style
-    // archival and leak state that the event log hid.
+    // An archived stream is gone from the default read path regardless of snapshots;
+    // otherwise a snapshot would survive a GDPR-style archival and leak hidden state.
     const aggId = await seedAggregate(10);
-    await saveSnapshot(bun.db, {
-      aggregateId: aggId,
-      tenantId: tenant,
-      aggregateType: "counter",
-      version: 10,
-      state: { count: 10, label: "pre-archive" },
-    });
+    await save(aggId, 10, { count: 10, label: "pre-archive" });
     await archiveStream(bun.db, {
       tenantId: tenant,
       aggregateId: aggId,
@@ -265,60 +214,35 @@ describe("snapshot-store — loadAggregateWithSnapshot", () => {
       archivedBy: userId,
     });
 
-    const snapBased = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-    );
+    const snapBased = await loadWithSnapshot(aggId);
     expect(snapBased.state).toEqual(initial);
     expect(snapBased.version).toBe(0);
     expect(snapBased.snapshotHit).toBe(false);
 
     // includeArchived opt-in surfaces the snapshot + deltas for ops tooling.
-    const archived = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-      { includeArchived: true },
-    );
+    const archived = await loadWithSnapshot(aggId, { includeArchived: true });
     expect(archived.snapshotHit).toBe(true);
     expect(archived.state.count).toBe(10);
   });
 });
 
 describe("snapshot-store — auto-snapshot policy (snapshotEvery)", () => {
+  const every100 = { snapshotEvery: 100 };
+
   test("first load persists a snapshot at the folded version; second load hits it", async () => {
     const aggId = await seedAggregate(250);
 
-    const first = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-      { snapshotEvery: 100 },
-    );
+    const first = await loadWithSnapshot(aggId, every100);
     expect(first.snapshotHit).toBe(false);
     expect(first.version).toBe(250);
     expect(first.state).toEqual(await loadFullState(aggId));
 
-    const stored = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
+    const stored = await latest(aggId);
     expect(stored?.version).toBe(250);
     expect(stored?.snapshotVersion).toBe(1);
     expect(stored?.aggregateType).toBe("counter");
 
-    const second = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-      { snapshotEvery: 100 },
-    );
+    const second = await loadWithSnapshot(aggId, every100);
     expect(second.snapshotHit).toBe(true);
     expect(second.state).toEqual(first.state);
     expect(second.version).toBe(250);
@@ -326,44 +250,26 @@ describe("snapshot-store — auto-snapshot policy (snapshotEvery)", () => {
 
   test("fewer folded events than snapshotEvery → no snapshot written", async () => {
     const aggId = await seedAggregate(10);
-    await loadAggregateWithSnapshot<CounterState>(bun.db, aggId, tenant, reducer, initial, {
-      snapshotEvery: 100,
-    });
-    expect(await loadLatestSnapshot(bun.db, aggId, tenant)).toBeNull();
+    await loadWithSnapshot(aggId, every100);
+    expect(await latest(aggId)).toBeNull();
   });
 
   test("snapshotVersion bump ignores the stored snapshot and restamps on auto-save", async () => {
     const aggId = await seedAggregate(120);
-    await loadAggregateWithSnapshot<CounterState>(bun.db, aggId, tenant, reducer, initial, {
-      snapshotEvery: 100,
-    });
+    await loadWithSnapshot(aggId, every100);
 
     // Shape bump: the generation-1 snapshot must be ignored (full replay),
     // and the auto-save restamps generation 2 at the same event version.
-    const bumped = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-      { snapshotEvery: 100, snapshotVersion: 2 },
-    );
+    const generation2 = { snapshotEvery: 100, snapshotVersion: 2 };
+    const bumped = await loadWithSnapshot(aggId, generation2);
     expect(bumped.snapshotHit).toBe(false);
     expect(bumped.state).toEqual(await loadFullState(aggId));
 
-    const restamped = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
+    const restamped = await latest(aggId);
     expect(restamped?.snapshotVersion).toBe(2);
     expect(restamped?.version).toBe(120);
 
-    const third = await loadAggregateWithSnapshot<CounterState>(
-      bun.db,
-      aggId,
-      tenant,
-      reducer,
-      initial,
-      { snapshotEvery: 100, snapshotVersion: 2 },
-    );
-    expect(third.snapshotHit).toBe(true);
+    expect((await loadWithSnapshot(aggId, generation2)).snapshotHit).toBe(true);
   });
 
   test("a failing auto-save is swallowed and leaves the surrounding transaction usable", async () => {
@@ -378,14 +284,7 @@ describe("snapshot-store — auto-snapshot policy (snapshotEvery)", () => {
     );
     try {
       const outcome = await bun.db.begin(async (tx: DbTx) => {
-        const loaded = await loadAggregateWithSnapshot<CounterState>(
-          tx,
-          aggId,
-          tenant,
-          reducer,
-          initial,
-          { snapshotEvery: 100 },
-        );
+        const loaded = await loadWithSnapshot(aggId, every100, tx);
         // Without the savepoint Postgres answers this with 25P02 (transaction aborted).
         const probe = await asRawClient(tx).unsafe<{ n: number }>("SELECT 1 AS n");
         return { loaded, probeValue: probe[0]?.n };
@@ -394,7 +293,7 @@ describe("snapshot-store — auto-snapshot policy (snapshotEvery)", () => {
       expect(outcome.probeValue).toBe(1);
       expect(outcome.loaded.version).toBe(120);
       expect(outcome.loaded.state).toEqual(await loadFullState(aggId));
-      expect(await loadLatestSnapshot(bun.db, aggId, tenant)).toBeNull();
+      expect(await latest(aggId)).toBeNull();
     } finally {
       await raw.unsafe(`DROP TRIGGER kumiko_test_reject_snapshot ON kumiko_snapshots`);
       await raw.unsafe(`DROP FUNCTION kumiko_test_reject_snapshot()`);
@@ -403,10 +302,6 @@ describe("snapshot-store — auto-snapshot policy (snapshotEvery)", () => {
 
   test("invalid snapshotEvery fails loud", async () => {
     const aggId = await seedAggregate(1);
-    await expect(
-      loadAggregateWithSnapshot<CounterState>(bun.db, aggId, tenant, reducer, initial, {
-        snapshotEvery: 0,
-      }),
-    ).rejects.toThrow(/snapshotEvery/);
+    await expect(loadWithSnapshot(aggId, { snapshotEvery: 0 })).rejects.toThrow(/snapshotEvery/);
   });
 });

@@ -1,1379 +1,166 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
 import { defineEntityListHandler } from "../entity-handlers.ts";
-import { createDerivedField, createEntity, createTextField } from "../factories.ts";
+import { createDerivedField, createEntity } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
-import type { ScreenDefinition } from "../types/screen.ts";
+import type {
+  EditRelatedListSection,
+  EditSectionSpec,
+  EditWriteFormInlineSection,
+  ProjectionDetailScreenDefinition,
+  ScreenDefinition,
+} from "../types/screen.ts";
+import {
+  booting,
+  listScreen,
+  projectionDetail,
+  projectionList,
+  stubQuery,
+  stubWrite,
+  textEntity,
+  validateBoot,
+} from "./boot-fixtures.ts";
+import { plaintextText } from "./plaintext-fields.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+type Registrar = Parameters<Parameters<typeof defineFeature>[1]>[0];
+
+const DETAIL = "app:query:foo:detail";
+const LIST = "app:query:foo:list";
+const PRODUCT_LIST = listScreen("product-list", "product", ["name"]);
+const STATUS_FACET = {
+  field: "status",
+  type: "select",
+  label: "Status",
+  options: [{ value: "active", label: "Active" }],
+} as const;
+const SEARCH_SCHEMA = z.object({ search: z.string().optional() });
+const FILTERS_SCHEMA = z.object({ filters: z.array(z.object({})).optional() });
+const FILTER_SCHEMA = z.object({ filter: z.unknown().optional() });
 
 function productEntity() {
-  return createEntity({
-    name: "product",
-    table: "products",
-    fields: {
-      name: createTextField({ personal: false, reason: "test_fixture" }),
-      sku: createTextField({ personal: false, reason: "test_fixture" }),
-    },
-  });
+  return textEntity("product", ["name", "sku"], "products");
 }
 
 function derivedProductEntity() {
   return createEntity({
     name: "product",
     table: "derived_products",
-    fields: {
-      name: createTextField({ personal: false, reason: "test_fixture" }),
-    },
+    fields: { name: plaintextText },
     derivedFields: {
-      summary: createDerivedField({
-        valueType: "text",
-        derive: (row) => String(row["name"]),
-      }),
+      summary: createDerivedField({ valueType: "text", derive: (row) => String(row["name"]) }),
     },
   });
 }
 
+function shop(...screens: ScreenDefinition[]) {
+  return defineFeature("shop", (r) => {
+    r.entity(productEntity());
+    for (const screen of screens) r.screen(screen);
+  });
+}
+
+function detail(screen: Partial<ProjectionDetailScreenDefinition>) {
+  return projectionDetail("x", DETAIL, ["name"], screen);
+}
+
+function sections(...list: EditSectionSpec[]) {
+  return { layout: { sections: list } };
+}
+
+function relatedList(extra: Partial<EditRelatedListSection> = {}): EditRelatedListSection {
+  return { kind: "relatedList", title: "s", query: LIST, columns: ["name"], ...extra };
+}
+
+function writeForm(extra: Partial<EditWriteFormInlineSection> = {}): EditWriteFormInlineSection {
+  return {
+    kind: "writeForm",
+    title: "s",
+    fieldDefs: { name: plaintextText },
+    fields: ["name"],
+    handler: "app:write:save",
+    ...extra,
+  };
+}
+
+function detailFeature(
+  screen: Partial<ProjectionDetailScreenDefinition>,
+  listSchema: z.ZodType = z.object({}),
+) {
+  return defineFeature("app", (r) => {
+    r.queryHandler(stubQuery("foo:detail", { result: {} }));
+    r.queryHandler(stubQuery("foo:list", { schema: listSchema }));
+    r.writeHandler(stubWrite("save", { access: { roles: ["Admin"] }, data: null }));
+    r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
+    r.screen(detail(screen));
+  });
+}
+
+const billing = defineFeature("billing", (r) => {
+  r.entity(textEntity("invoice", ["name"], "invoices"));
+  r.screen({
+    id: "invoice-detail",
+    type: "custom",
+    renderer: { react: { __component: "stub" } },
+    detailFor: "invoice",
+  });
+});
+
 describe("r.screen() — registration", () => {
   test("stores an entityList screen on the FeatureDefinition", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "sku"],
-      });
-    });
-    expect(feature.screens["product-list"]).toBeDefined();
-    expect(feature.screens["product-list"]?.type).toBe("entityList");
+    const feature = shop(listScreen("product-list", "product", ["name", "sku"]));
+    expect(feature.screens["product-list"]).toMatchObject({ type: "entityList" });
   });
 
   test("stores a projectionList screen bound to an explicit (cross-feature) query", () => {
     const feature = defineFeature("app", (r) => {
-      r.screen({
-        id: "rent-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: [
+      r.screen(
+        projectionList("rent-list", "ledger:query:schedule:list", [
           { field: "description", label: "app:col.desc" },
           {
             field: "amount",
             label: "app:col.amount",
             renderer: { react: { __component: "EuroCell" } },
           },
-        ],
-      });
+        ]),
+      );
     });
-    const screen = feature.screens["rent-list"];
-    expect(screen?.type).toBe("projectionList");
-    if (screen?.type !== "projectionList") throw new Error("type-narrow failed");
-    expect(screen.query).toBe("ledger:query:schedule:list");
-  });
-
-  test("validateBoot rejects a projectionList with empty columns", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:list");
-        r.screen({ id: "x", type: "projectionList", query: "app:query:foo:list", columns: [] });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/empty columns list/i);
-  });
-
-  test("validateBoot rejects a projectionList with an empty query", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.screen({ id: "x", type: "projectionList", query: "", columns: ["name"] });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/empty or non-string query/i);
+    expect(feature.screens["rent-list"]).toMatchObject({
+      type: "projectionList",
+      query: "ledger:query:schedule:list",
+    });
   });
 
   test("stores a projectionDetail screen bound to an explicit query", () => {
     const feature = defineFeature("app", (r) => {
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "ledger:query:schedule:detail",
-        layout: { sections: [{ title: "app:section.basics", fields: ["description"] }] },
-      });
+      r.screen(projectionDetail("rent-detail", "ledger:query:schedule:detail", ["description"]));
     });
-    const screen = feature.screens["rent-detail"];
-    expect(screen?.type).toBe("projectionDetail");
-    if (screen?.type !== "projectionDetail") throw new Error("type-narrow failed");
-    expect(screen.query).toBe("ledger:query:schedule:detail");
-  });
-
-  test("validateBoot rejects a projectionDetail with an empty query", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "",
-          layout: { sections: [{ title: "s", fields: ["name"] }] },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/empty or non-string query/i);
-  });
-
-  test("validateBoot rejects a projectionDetail with empty sections", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: { sections: [] },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/empty sections list/i);
-  });
-
-  test("validateBoot rejects an unknown header.statusTones tone", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          header: { title: "name", status: "state", statusTones: { open: "error" as never } },
-          layout: { sections: [{ title: "s", fields: ["name"] }] },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/header\.statusTones\["open"\] is "error"/);
-  });
-
-  test("validateBoot rejects header.statusFormat without header.status", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          header: {
-            title: "name",
-            statusFormat: { format: "enumOption", keyPrefix: "app.state." },
-          },
-          layout: { sections: [{ title: "s", fields: ["name"] }] },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/header\.statusFormat without header\.status/);
-  });
-
-  test("validateBoot rejects a projectionDetail section with zero fields", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: { sections: [{ title: "s", fields: [] }] },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/zero fields/i);
-  });
-
-  test("validateBoot rejects a projectionDetail extension section with contributesToFormSubmit: true (read-only screen)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "extension",
-                title: "s",
-                component: { react: { __component: "c" } },
-                entityName: "lease",
-                contributesToFormSubmit: true,
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/no form submit to contribute to/i);
-  });
-
-  test("validateBoot rejects a projectionDetail extension section without entityName", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              { kind: "extension", title: "s", component: { react: { __component: "c" } } },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/has no entityName/i);
-  });
-
-  test("validateBoot rejects a projectionDetail extension section with no component", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [{ kind: "extension", title: "s", component: {}, entityName: "lease" }],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/has no component/i);
-  });
-
-  test("validateBoot boots a projectionDetail extension section without contributesToFormSubmit (self-persisting)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "extension",
-                title: "s",
-                component: { react: { __component: "c" } },
-                entityName: "lease",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("validateBoot rejects a projectionDetail relatedList section with an empty query", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [{ kind: "relatedList", title: "s", query: "", columns: ["name"] }],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /Screen "x".*relatedList.*empty or non-string query/,
-    );
-  });
-
-  test("validateBoot rejects a relatedList rowClick with no matching detailFor screen", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        registerStubQueryHandler(r, "foo:list");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "relatedList",
-                title: "s",
-                query: "app:query:foo:list",
-                columns: ["name"],
-                rowClick: { entity: "invoice" },
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /Add detailFor: "invoice" to the screen that shows it\./,
-    );
-  });
-
-  test("validateBoot accepts a relatedList rowClick with a detailFor screen in another feature", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "foo:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "relatedList",
-                title: "s",
-                query: "app:query:foo:list",
-                columns: ["name"],
-                rowClick: { entity: "invoice" },
-              },
-            ],
-          },
-        });
-      }),
-      defineFeature("billing", (r) => {
-        r.entity(
-          createEntity({
-            name: "invoice",
-            table: "invoices",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.screen({
-          id: "invoice-detail",
-          type: "custom",
-          renderer: { react: { __component: "stub" } },
-          detailFor: "invoice",
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("validateBoot rejects a relatedList section in a wizard layout", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        registerStubQueryHandler(r, "foo:list");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            mode: "wizard",
-            sections: [
-              { kind: "relatedList", title: "s", query: "app:query:foo:list", columns: ["name"] },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/relatedList.*wizard layout/);
-  });
-
-  test("validateBoot accepts a valid relatedList section without rowClick", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "foo:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              { kind: "relatedList", title: "s", query: "app:query:foo:list", columns: ["name"] },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  describe("relatedList search + facets", () => {
-    test("rejects searchable: true when the bound query's schema has no search parameter", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({}),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name"],
-                  searchable: true,
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).toThrow(/searchable: true.*"search"/);
+    expect(feature.screens["rent-detail"]).toMatchObject({
+      type: "projectionDetail",
+      query: "ledger:query:schedule:detail",
     });
-
-    test("accepts searchable: true when the bound query's schema accepts search", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ search: z.string().optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name"],
-                  searchable: true,
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).not.toThrow();
-    });
-
-    test("rejects facets when the bound query's schema has no filters parameter", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({}),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name", "status"],
-                  facets: [
-                    {
-                      field: "status",
-                      type: "select",
-                      label: "Status",
-                      options: [{ value: "active", label: "Active" }],
-                    },
-                  ],
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).toThrow(/declares facets but query.*"filters"/);
-    });
-
-    test("rejects a facet whose field is not a declared column", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ filters: z.array(z.object({})).optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name"],
-                  facets: [
-                    {
-                      field: "status",
-                      type: "select",
-                      label: "Status",
-                      options: [{ value: "active", label: "Active" }],
-                    },
-                  ],
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).toThrow(
-        /section "s" \(relatedList\) facet references field "status" which is not a declared column/,
-      );
-    });
-
-    test("accepts valid facets when the bound query's schema accepts filters", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ filters: z.array(z.object({})).optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name", "status"],
-                  facets: [
-                    {
-                      field: "status",
-                      type: "select",
-                      label: "Status",
-                      options: [{ value: "active", label: "Active" }],
-                    },
-                  ],
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).not.toThrow();
-    });
-  });
-
-  describe("relatedList parentFilter", () => {
-    test("rejects parentFilter combined with parentParam on the same section", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({ filter: z.unknown().optional() }),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name"],
-                  parentParam: "orderId",
-                  parentFilter: { field: "orderId" },
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).toThrow(/declares both parentFilter and parentParam/);
-    });
-
-    test("rejects parentFilter when the bound query's schema has no filter parameter", () => {
-      const features = [
-        defineFeature("app", (r) => {
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.queryHandler({
-            name: "foo:list",
-            schema: z.object({}),
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:foo:list",
-                  columns: ["name"],
-                  parentFilter: { field: "orderId" },
-                },
-              ],
-            },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).toThrow(
-        /declares parentFilter but query.*no "filter" parameter/,
-      );
-    });
-
-    test("rejects parentFilter.field that is not a declared field on the entity behind the query", () => {
-      const orderEntity = createEntity({
-        name: "order",
-        table: "orders",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      });
-      const features = [
-        defineFeature("app", (r) => {
-          r.entity(orderEntity);
-          r.queryHandler(
-            defineEntityListHandler("order", orderEntity, {
-              access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-            }),
-          );
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:order:list",
-                  columns: ["name"],
-                  parentFilter: { field: "unknownField" },
-                },
-              ],
-            },
-          });
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).toThrow(
-        /parentFilter\.field "unknownField" is not a declared field/,
-      );
-    });
-
-    test("accepts a valid parentFilter whose field is a real entity field and the query accepts filter", () => {
-      const orderEntity = createEntity({
-        name: "order",
-        table: "orders",
-        fields: {
-          name: createTextField({ personal: false, reason: "test_fixture" }),
-          orderId: createTextField({ personal: false, reason: "test_fixture" }),
-        },
-      });
-      const features = [
-        defineFeature("app", (r) => {
-          r.entity(orderEntity);
-          r.queryHandler(
-            defineEntityListHandler("order", orderEntity, {
-              access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-            }),
-          );
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "app:query:foo:detail",
-            layout: {
-              sections: [
-                {
-                  kind: "relatedList",
-                  title: "s",
-                  query: "app:query:order:list",
-                  columns: ["name"],
-                  parentFilter: { field: "orderId" },
-                },
-              ],
-            },
-          });
-          r.queryHandler({
-            name: "foo:detail",
-            schema: z.object({}),
-            handler: async () => ({}),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-        }),
-      ];
-      expect(() => validateBoot(features)).not.toThrow();
-    });
-  });
-
-  test("validateBoot rejects a relatedList section on entityEdit", () => {
-    const features = [
-      defineFeature("shop", (r) => {
-        registerStubQueryHandler(r, "foo:list");
-        r.entity(productEntity());
-        r.screen({
-          id: "product-edit",
-          type: "entityEdit",
-          entity: "product",
-          layout: {
-            sections: [
-              { kind: "relatedList", title: "s", query: "shop:query:foo:list", columns: ["name"] },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(entityEdit\) relatedList section "s".*projectionDetail-only/,
-    );
-  });
-
-  test("validateBoot rejects a relatedList section on configEdit", () => {
-    const features = [
-      defineFeature("shop", (r) => {
-        registerStubQueryHandler(r, "foo:list");
-        r.config({
-          keys: { "site-name": createTenantConfig("text", { default: "" }) },
-        });
-        r.screen({
-          id: "settings",
-          type: "configEdit",
-          scope: "tenant",
-          configKeys: { siteName: "shop:config:site-name" },
-          fields: { siteName: { type: "text" } } as never,
-          layout: {
-            sections: [
-              { kind: "relatedList", title: "s", query: "shop:query:foo:list", columns: ["name"] },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(configEdit\) relatedList section "s".*projectionDetail-only/,
-    );
-  });
-
-  test("validateBoot rejects a relatedList section on actionForm", () => {
-    const features = [
-      defineFeature("shop", (r) => {
-        registerStubQueryHandler(r, "foo:list");
-        r.writeHandler({
-          name: "restock",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.screen({
-          id: "restock",
-          type: "actionForm",
-          handler: "shop:write:restock",
-          fields: { qty: { type: "number" } } as never,
-          layout: {
-            sections: [
-              { kind: "relatedList", title: "s", query: "shop:query:foo:list", columns: ["name"] },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(actionForm\) relatedList section "s".*projectionDetail-only/,
-    );
-  });
-
-  test("validateBoot rejects a relatedList rowAction with an unregistered write-handler (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        registerStubQueryHandler(r, "foo:list");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "relatedList",
-                title: "s",
-                query: "app:query:foo:list",
-                columns: ["name"],
-                rowActions: [{ id: "sync", label: "actions.sync", handler: "app:write:missing" }],
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /relatedList\).*rowAction "sync" handler "app:write:missing".*not a registered write-handler/,
-    );
-  });
-
-  test("validateBoot accepts a relatedList rowAction bound to a registered write-handler (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.writeHandler({
-          name: "sync",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "foo:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "relatedList",
-                title: "s",
-                query: "app:query:foo:list",
-                columns: ["name"],
-                rowActions: [
-                  {
-                    id: "sync",
-                    label: "actions.sync",
-                    handler: "app:write:sync",
-                    payload: { pick: ["name"] },
-                  },
-                ],
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("validateBoot rejects a relatedList section with both rowClick and a rowActions rowClick:true entry (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("billing", (r) => {
-        r.entity(
-          createEntity({
-            name: "invoice",
-            table: "invoices",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.screen({
-          id: "invoice-detail",
-          type: "custom",
-          renderer: { react: { __component: "stub" } },
-          detailFor: "invoice",
-        });
-      }),
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        registerStubQueryHandler(r, "foo:list");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "relatedList",
-                title: "s",
-                query: "app:query:foo:list",
-                columns: ["name"],
-                rowClick: { entity: "invoice" },
-                rowActions: [
-                  {
-                    kind: "navigate",
-                    id: "open",
-                    label: "actions.open",
-                    entity: "invoice",
-                    entityId: "id",
-                    rowClick: true,
-                  },
-                ],
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /relatedList\).*has both a rowClick and 1 rowActions marked rowClick:true/,
-    );
-  });
-
-  test("validateBoot rejects a projectionDetail writeForm section with an empty fieldDefs map (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: {},
-                fields: ["name"],
-                handler: "app:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/\(writeForm\) has an empty fieldDefs map/);
-  });
-
-  test("validateBoot rejects a projectionDetail writeForm section with zero fields (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: [],
-                handler: "app:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/\(writeForm\) has zero fields/);
-  });
-
-  test("validateBoot rejects a projectionDetail writeForm field with no entry in fieldDefs (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["sku"],
-                handler: "app:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(writeForm\) field "sku" has no entry in fieldDefs/,
-    );
-  });
-
-  test("validateBoot rejects a projectionDetail writeForm section in a wizard layout (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            mode: "wizard",
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "app:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/writeForm.*wizard layout/);
-  });
-
-  test("validateBoot rejects a projectionDetail writeForm section with an unregistered write-handler (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        registerStubQueryHandler(r, "foo:detail");
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "app:write:missing",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(writeForm\) handler "app:write:missing".*not a registered write-handler/,
-    );
-  });
-
-  test("validateBoot accepts a valid projectionDetail writeForm section (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.writeHandler({
-          name: "save",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "app:write:save",
-                submitLabel: "actions.save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  // withBootValidatorFixture auto-fills every key requiredKeysFromFeature
-  // reports, so every other boot test in this file passes regardless of
-  // whether required-surface-keys.ts's writeForm branch names the right key
-  // — it would pass even for a wrong namespace. Bypass the fixture (raw
-  // validateBootRaw, no stubTranslations) to pin the actual key contract.
-  test("validateBoot requires a translation for a writeForm field's own label, namespaced under the write-form pseudo-entity (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        // Screens always require their own "screen:<id>.title" key — supplied
-        // here so the throw below isolates the one key this test is about.
-        r.translations({ keys: { "screen:x.title": { en: "X" } } });
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.writeHandler({
-          name: "save",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "app:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-
-    expect(() => validateBootRaw(features)).toThrow(
-      '[i18n] Feature "app": required translation key missing: "app:entity:__write-form-section__:field:name"',
-    );
-  });
-
-  test("translating the writeForm field's pseudo-entity key lets boot pass", () => {
-    const features = [
-      defineFeature("app", (r) => {
-        r.translations({
-          keys: {
-            "screen:x.title": { en: "X" },
-            "app:entity:__write-form-section__:field:name": { en: "Name" },
-          },
-        });
-        r.queryHandler({
-          name: "foo:detail",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.writeHandler({
-          name: "save",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.screen({
-          id: "x",
-          type: "projectionDetail",
-          query: "app:query:foo:detail",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "app:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-
-    expect(() => validateBootRaw(features)).not.toThrow();
-  });
-
-  test("validateBoot rejects a writeForm section on entityEdit (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("shop", (r) => {
-        r.entity(productEntity());
-        r.screen({
-          id: "product-edit",
-          type: "entityEdit",
-          entity: "product",
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "shop:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(entityEdit\) writeForm section "s".*projectionDetail-only/,
-    );
-  });
-
-  test("validateBoot rejects a writeForm section on configEdit (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("shop", (r) => {
-        r.config({
-          keys: { "site-name": createTenantConfig("text", { default: "" }) },
-        });
-        r.screen({
-          id: "settings",
-          type: "configEdit",
-          scope: "tenant",
-          configKeys: { siteName: "shop:config:site-name" },
-          fields: { siteName: { type: "text" } } as never,
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "shop:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(configEdit\) writeForm section "s".*projectionDetail-only/,
-    );
-  });
-
-  test("validateBoot rejects a writeForm section on actionForm (fw editable-detail-screens)", () => {
-    const features = [
-      defineFeature("shop", (r) => {
-        r.writeHandler({
-          name: "restock",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
-        r.screen({
-          id: "restock",
-          type: "actionForm",
-          handler: "shop:write:restock",
-          fields: { qty: { type: "number" } } as never,
-          layout: {
-            sections: [
-              {
-                kind: "writeForm",
-                title: "s",
-                fieldDefs: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-                fields: ["name"],
-                handler: "shop:write:save",
-              },
-            ],
-          },
-        });
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
-      /\(actionForm\) writeForm section "s".*projectionDetail-only/,
-    );
   });
 
   test("stores an entityEdit screen with sections + conditional fields", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: {
-          sections: [
-            {
-              title: "shop:section.basics",
-              columns: 2,
-              fields: ["name", { field: "sku", readOnly: { field: "sku", ne: null } }],
-            },
-          ],
-        },
-      });
+    const feature = shop({
+      id: "product-edit",
+      type: "entityEdit",
+      entity: "product",
+      layout: {
+        sections: [
+          {
+            title: "shop:section.basics",
+            columns: 2,
+            fields: ["name", { field: "sku", readOnly: { field: "sku", ne: null } }],
+          },
+        ],
+      },
     });
     const screen = feature.screens["product-edit"];
-    expect(screen?.type).toBe("entityEdit");
-    if (screen?.type !== "entityEdit") throw new Error("type-narrow failed");
+    if (screen?.type !== "entityEdit") throw new Error("not an entityEdit screen");
     expect(screen.layout.sections).toHaveLength(1);
   });
 
@@ -1387,342 +174,520 @@ describe("r.screen() — registration", () => {
       });
     });
     const screen = feature.screens["overview"];
-    expect(screen?.type).toBe("custom");
-    if (screen?.type !== "custom") throw new Error("type-narrow failed");
+    if (screen?.type !== "custom") throw new Error("not a custom screen");
     expect(screen.routes).toHaveLength(1);
   });
 
   test("rejects duplicate screen ids within the same feature", () => {
     expect(() =>
-      defineFeature("shop", (r) => {
-        r.entity(productEntity());
-        r.screen({
-          id: "product-list",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
-        r.screen({
-          id: "product-list",
-          type: "entityEdit",
-          entity: "product",
-          layout: { sections: [] },
-        });
+      shop(PRODUCT_LIST, {
+        id: "product-list",
+        type: "entityEdit",
+        entity: "product",
+        layout: { sections: [] },
       }),
     ).toThrow(/already registered/);
   });
 
   test("rejects non-kebab-case screen ids", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.entity(productEntity());
-        r.screen({
-          id: "productList",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
-      }),
-    ).toThrow(/kebab-case/);
+    expect(() => shop(listScreen("productList", "product", ["name"]))).toThrow(/kebab-case/);
   });
 
   test("accepts kebab-case screen ids", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.entity(productEntity());
-        r.screen({
-          id: "product-list",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+    expect(() => shop(PRODUCT_LIST)).not.toThrow();
+  });
+});
+
+describe("validateBoot — projectionList and projectionDetail screens", () => {
+  test.each([
+    ["empty columns", projectionList("x", "app:query:foo:list", []), /empty columns list/i],
+    ["an empty query", projectionList("x", "", ["name"]), /empty or non-string query/i],
+  ])("rejects a projectionList with %s", (_name, screen, message) => {
+    const boot = booting("app", (r) => {
+      registerStubQueryHandler(r, "foo:list");
+      r.screen(screen);
+    });
+    expect(boot).toThrow(message);
+  });
+
+  test.each<[string, Partial<ProjectionDetailScreenDefinition>, RegExp]>([
+    ["an empty query", { query: "" }, /empty or non-string query/i],
+    ["empty sections", sections(), /empty sections list/i],
+    [
+      "an unknown header.statusTones tone",
+      { header: { title: "name", status: "state", statusTones: { open: "error" as never } } },
+      /header\.statusTones\["open"\] is "error"/,
+    ],
+    [
+      "header.statusFormat without header.status",
+      { header: { title: "name", statusFormat: { format: "enumOption", keyPrefix: "app." } } },
+      /header\.statusFormat without header\.status/,
+    ],
+    ["a section with zero fields", sections({ title: "s", fields: [] }), /zero fields/i],
+    [
+      "an extension section with contributesToFormSubmit: true (read-only screen)",
+      sections({
+        kind: "extension",
+        title: "s",
+        component: { react: { __component: "c" } },
+        entityName: "lease",
+        contributesToFormSubmit: true,
       }),
-    ).not.toThrow();
+      /no form submit to contribute to/i,
+    ],
+    [
+      "an extension section without entityName",
+      sections({ kind: "extension", title: "s", component: { react: { __component: "c" } } }),
+      /has no entityName/i,
+    ],
+    [
+      "an extension section with no component",
+      sections({ kind: "extension", title: "s", component: {}, entityName: "lease" }),
+      /has no component/i,
+    ],
+    [
+      "a relatedList section with an empty query",
+      sections(relatedList({ query: "" })),
+      /Screen "x".*relatedList.*empty or non-string query/,
+    ],
+    [
+      "a relatedList rowClick with no matching detailFor screen",
+      sections(relatedList({ rowClick: { entity: "invoice" } })),
+      /Add detailFor: "invoice" to the screen that shows it\./,
+    ],
+    [
+      "a relatedList section in a wizard layout",
+      { layout: { mode: "wizard", sections: [relatedList()] } },
+      /relatedList.*wizard layout/,
+    ],
+    [
+      "searchable: true when the query schema has no search parameter",
+      sections(relatedList({ searchable: true })),
+      /searchable: true.*"search"/,
+    ],
+    [
+      "facets when the query schema has no filters parameter",
+      sections(relatedList({ columns: ["name", "status"], facets: [STATUS_FACET] })),
+      /declares facets but query.*"filters"/,
+    ],
+    [
+      "parentFilter when the query schema has no filter parameter",
+      sections(relatedList({ parentFilter: { field: "orderId" } })),
+      /declares parentFilter but query.*no "filter" parameter/,
+    ],
+    [
+      "a relatedList rowAction with an unregistered write-handler",
+      sections(
+        relatedList({
+          rowActions: [{ id: "sync", label: "actions.sync", handler: "app:write:missing" }],
+        }),
+      ),
+      /relatedList\).*rowAction "sync" handler "app:write:missing".*not a registered write-handler/,
+    ],
+    [
+      "a writeForm section with an empty fieldDefs map",
+      sections(writeForm({ fieldDefs: {} })),
+      /\(writeForm\) has an empty fieldDefs map/,
+    ],
+    [
+      "a writeForm section with zero fields",
+      sections(writeForm({ fields: [] })),
+      /\(writeForm\) has zero fields/,
+    ],
+    [
+      "a writeForm field with no entry in fieldDefs",
+      sections(writeForm({ fields: ["sku"] })),
+      /\(writeForm\) field "sku" has no entry in fieldDefs/,
+    ],
+    [
+      "a writeForm section in a wizard layout",
+      { layout: { mode: "wizard", sections: [writeForm()] } },
+      /writeForm.*wizard layout/,
+    ],
+    [
+      "a writeForm section with an unregistered write-handler",
+      sections(writeForm({ handler: "app:write:missing" })),
+      /\(writeForm\) handler "app:write:missing".*not a registered write-handler/,
+    ],
+  ])("rejects a projectionDetail with %s", (_name, screen, message) => {
+    const feature = detailFeature(screen);
+    expect(() => validateBoot([feature])).toThrow(message);
+  });
+
+  test.each<[string, EditSectionSpec, z.ZodType]>([
+    [
+      "an extension section without contributesToFormSubmit (self-persisting)",
+      {
+        kind: "extension",
+        title: "s",
+        component: { react: { __component: "c" } },
+        entityName: "lease",
+      },
+      z.object({}),
+    ],
+    ["a relatedList section without rowClick", relatedList(), z.object({})],
+    [
+      "searchable: true when the query schema accepts search",
+      relatedList({ searchable: true }),
+      SEARCH_SCHEMA,
+    ],
+    [
+      "valid facets when the query schema accepts filters",
+      relatedList({ columns: ["name", "status"], facets: [STATUS_FACET] }),
+      FILTERS_SCHEMA,
+    ],
+    [
+      "a relatedList rowAction bound to a registered write-handler",
+      relatedList({
+        rowActions: [
+          {
+            id: "sync",
+            label: "actions.sync",
+            handler: "app:write:sync",
+            payload: { pick: ["name"] },
+          },
+        ],
+      }),
+      z.object({}),
+    ],
+    ["a valid writeForm section", writeForm({ submitLabel: "actions.save" }), z.object({})],
+  ])("accepts %s", (_name, section, listSchema) => {
+    const feature = detailFeature(sections(section), listSchema);
+    expect(() => validateBoot([feature])).not.toThrow();
+  });
+
+  test("accepts a relatedList rowClick with a detailFor screen in another feature", () => {
+    const feature = detailFeature(sections(relatedList({ rowClick: { entity: "invoice" } })));
+    expect(() => validateBoot([feature, billing])).not.toThrow();
+  });
+
+  test("rejects a relatedList with both rowClick and a rowActions rowClick:true entry", () => {
+    const section = relatedList({
+      rowClick: { entity: "invoice" },
+      rowActions: [
+        {
+          kind: "navigate",
+          id: "open",
+          label: "actions.open",
+          entity: "invoice",
+          entityId: "id",
+          rowClick: true,
+        },
+      ],
+    });
+    const feature = detailFeature(sections(section));
+    expect(() => validateBoot([billing, feature])).toThrow(
+      /relatedList\).*has both a rowClick and 1 rowActions marked rowClick:true/,
+    );
+  });
+
+  test("rejects a facet whose field is not a declared column", () => {
+    const feature = detailFeature(
+      sections(relatedList({ facets: [STATUS_FACET] })),
+      FILTERS_SCHEMA,
+    );
+    expect(() => validateBoot([feature])).toThrow(
+      /section "s" \(relatedList\) facet references field "status" which is not a declared column/,
+    );
+  });
+
+  test("rejects parentFilter combined with parentParam on the same section", () => {
+    const section = relatedList({ parentParam: "orderId", parentFilter: { field: "orderId" } });
+    const feature = detailFeature(sections(section), FILTER_SCHEMA);
+    expect(() => validateBoot([feature])).toThrow(/declares both parentFilter and parentParam/);
+  });
+});
+
+describe("validateBoot — relatedList parentFilter.field against the entity behind the query", () => {
+  function parentFilterBoot(entityFields: readonly string[], field: string) {
+    const order = textEntity("order", entityFields, "orders");
+    const access = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+    return booting("app", (r) => {
+      r.entity(order);
+      r.queryHandler(defineEntityListHandler("order", order, { access }));
+      r.screen(
+        detail(sections(relatedList({ query: "app:query:order:list", parentFilter: { field } }))),
+      );
+      r.queryHandler(stubQuery("foo:detail", { result: {} }));
+    });
+  }
+
+  test("rejects a field the entity does not declare", () => {
+    expect(parentFilterBoot(["name"], "unknownField")).toThrow(
+      /parentFilter\.field "unknownField" is not a declared field/,
+    );
+  });
+
+  test("accepts a real entity field when the query accepts filter", () => {
+    expect(parentFilterBoot(["name", "orderId"], "orderId")).not.toThrow();
+  });
+});
+
+describe("validateBoot — relatedList and writeForm sections are projectionDetail-only", () => {
+  const foreignRelatedList = relatedList({ query: "shop:query:foo:list" });
+  const foreignWriteForm = writeForm({ handler: "shop:write:save" });
+
+  const entityEdit = (section: EditSectionSpec): ScreenDefinition => ({
+    id: "product-edit",
+    type: "entityEdit",
+    entity: "product",
+    layout: { sections: [section] },
+  });
+  const configEdit = (section: EditSectionSpec): ScreenDefinition => ({
+    id: "settings",
+    type: "configEdit",
+    scope: "tenant",
+    configKeys: { siteName: "shop:config:site-name" },
+    fields: { siteName: { type: "text" } } as never,
+    layout: { sections: [section] },
+  });
+  const actionForm = (section: EditSectionSpec): ScreenDefinition => ({
+    id: "restock",
+    type: "actionForm",
+    handler: "shop:write:restock",
+    fields: { qty: { type: "number" } } as never,
+    layout: { sections: [section] },
+  });
+
+  test.each([
+    [
+      "relatedList on entityEdit",
+      entityEdit(foreignRelatedList),
+      /\(entityEdit\) relatedList section "s".*projectionDetail-only/,
+    ],
+    [
+      "relatedList on configEdit",
+      configEdit(foreignRelatedList),
+      /\(configEdit\) relatedList section "s".*projectionDetail-only/,
+    ],
+    [
+      "relatedList on actionForm",
+      actionForm(foreignRelatedList),
+      /\(actionForm\) relatedList section "s".*projectionDetail-only/,
+    ],
+    [
+      "writeForm on entityEdit",
+      entityEdit(foreignWriteForm),
+      /\(entityEdit\) writeForm section "s".*projectionDetail-only/,
+    ],
+    [
+      "writeForm on configEdit",
+      configEdit(foreignWriteForm),
+      /\(configEdit\) writeForm section "s".*projectionDetail-only/,
+    ],
+    [
+      "writeForm on actionForm",
+      actionForm(foreignWriteForm),
+      /\(actionForm\) writeForm section "s".*projectionDetail-only/,
+    ],
+  ])("rejects %s", (_name, screen, message) => {
+    const boot = booting("shop", (r: Registrar) => {
+      r.entity(productEntity());
+      r.config({ keys: { "site-name": createTenantConfig("text", { default: "" }) } });
+      registerStubQueryHandler(r, "foo:list");
+      r.writeHandler(stubWrite("restock", { access: { roles: ["Admin"] }, data: null }));
+      r.screen(screen);
+    });
+    expect(boot).toThrow(message);
+  });
+});
+
+// validateBoot's fixture auto-fills every required translation key, so only the raw
+// validator can pin which key a writeForm field label asks for.
+describe("validateBoot — writeForm field label translation key", () => {
+  function translatedFeature(keys: Record<string, { en: string }>) {
+    return defineFeature("app", (r) => {
+      // Screens always require "screen:<id>.title"; supplying it isolates the field key.
+      r.translations({ keys: { "screen:x.title": { en: "X" }, ...keys } });
+      r.queryHandler(stubQuery("foo:detail", { result: {} }));
+      r.writeHandler(stubWrite("save", { access: { roles: ["Admin"] }, data: null }));
+      r.screen(detail(sections(writeForm())));
+    });
+  }
+
+  test("requires the key namespaced under the write-form pseudo-entity", () => {
+    expect(() => validateBootRaw([translatedFeature({})])).toThrow(
+      '[i18n] Feature "app": required translation key missing: "app:entity:__write-form-section__:field:name"',
+    );
+  });
+
+  test("boots once that key is translated", () => {
+    const feature = translatedFeature({
+      "app:entity:__write-form-section__:field:name": { en: "Name" },
+    });
+    expect(() => validateBootRaw([feature])).not.toThrow();
   });
 });
 
 describe("createRegistry — screen indexing", () => {
+  const idsFor = (registry: ReturnType<typeof createRegistry>, entity: string) =>
+    registry
+      .getScreensByEntity(entity)
+      .map((screen) => screen.id)
+      .sort();
+
   test("indexes screens by qualified name", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([shop(PRODUCT_LIST)]);
     expect(registry.getAllScreens().size).toBe(1);
     expect(registry.getScreen("shop:screen:product-list")).toBeDefined();
   });
 
   test("returns undefined for unknown qualified names", () => {
-    const registry = createRegistry([]);
-    expect(registry.getScreen("ghost:screen:nope")).toBeUndefined();
+    expect(createRegistry([]).getScreen("ghost:screen:nope")).toBeUndefined();
   });
 
   test("getScreenFeature maps a screen back to its owning feature", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([shop(PRODUCT_LIST)]);
     expect(registry.getScreenFeature("shop:screen:product-list")).toBe("shop");
     expect(registry.getScreenFeature("shop:screen:does-not-exist")).toBeUndefined();
   });
 
   test("same screen id from two features qualifies to different names", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
     const warehouse = defineFeature("warehouse", (r) => {
       r.entity({ ...productEntity(), name: "item", table: "items" });
-      r.screen({ id: "list", type: "entityList", entity: "item", columns: ["name"] });
+      r.screen(listScreen("list", "item", ["name"]));
     });
-    const registry = createRegistry([shop, warehouse]);
+    const registry = createRegistry([shop(listScreen("list", "product", ["name"])), warehouse]);
     expect(registry.getAllScreens().size).toBe(2);
     expect(registry.getScreen("shop:screen:list")).toBeDefined();
     expect(registry.getScreen("warehouse:screen:list")).toBeDefined();
   });
 
-  test("getScreensByEntity groups entity-bound screens", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-      r.screen({
+  test("getScreensByEntity groups entity-bound screens under their qualified ids", () => {
+    const feature = shop(
+      PRODUCT_LIST,
+      {
         id: "product-edit",
         type: "entityEdit",
         entity: "product",
         layout: { sections: [{ title: "t", fields: ["name"] }] },
-      });
+      },
       // custom screens have no entity; they must not show up in the index.
-      r.screen({ id: "overview", type: "custom", renderer: { react: { __c: true } } });
-    });
-    const registry = createRegistry([feature]);
-    const byProduct = registry.getScreensByEntity("product");
-    expect(byProduct).toHaveLength(2);
-    // Stored screens carry the qualified id — same contract as
-    // getScreen(qn).id / getAllScreens() values. Saves ui-core the reverse
-    // index when recursing through slots / field renderers by QN.
-    expect(byProduct.map((s) => s.id).sort()).toEqual([
+      { id: "overview", type: "custom", renderer: { react: { __c: true } } },
+    );
+    expect(idsFor(createRegistry([feature]), "product")).toEqual([
       "shop:screen:product-edit",
       "shop:screen:product-list",
     ]);
   });
 
-  test("getScreensByEntity aggregates screens on the same entity from two different features", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
+  test("getScreensByEntity aggregates screens from two different features", () => {
     const reporting = defineFeature("reporting", (r) => {
-      r.screen({
-        id: "product-stats",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
+      r.screen(listScreen("product-stats", "product", ["name"]));
     });
-    const registry = createRegistry([shop, reporting]);
-    const byProduct = registry.getScreensByEntity("product");
-    expect(byProduct.map((s) => s.id).sort()).toEqual([
+    const registry = createRegistry([shop(PRODUCT_LIST), reporting]);
+    expect(idsFor(registry, "product")).toEqual([
       "reporting:screen:product-stats",
       "shop:screen:product-list",
     ]);
   });
 
-  test("getScreen / getScreensByEntity return stored screens with qualified id", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
+  test("the registry exposes qualified ids, the FeatureDefinition keeps short ones", () => {
+    const feature = shop(PRODUCT_LIST);
     const registry = createRegistry([feature]);
-    // Input-side (unregistered FeatureDefinition) keeps the short form.
     expect(feature.screens["product-list"]?.id).toBe("product-list");
-    // Registry-side always exposes the qualified form.
     expect(registry.getScreen("shop:screen:product-list")?.id).toBe("shop:screen:product-list");
   });
 
   test("getScreensByEntity returns empty for unknown entities", () => {
-    const registry = createRegistry([]);
-    expect(registry.getScreensByEntity("ghost")).toHaveLength(0);
+    expect(createRegistry([]).getScreensByEntity("ghost")).toHaveLength(0);
   });
 });
 
-describe("validateBoot — screen validation", () => {
-  test("entityList with unknown entity fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "ghost",
-        columns: ["name"],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/references entity "ghost"/);
+describe("validateBoot — entity screen validation", () => {
+  const entityEdit = (layout: { sections: EditSectionSpec[] }): ScreenDefinition => ({
+    id: "edit",
+    type: "entityEdit",
+    entity: "product",
+    layout,
+  });
+
+  test.each([
+    [
+      "entityList with unknown entity",
+      listScreen("list", "ghost", ["name"]),
+      /references entity "ghost"/,
+    ],
+    [
+      "entityList with unknown field (string form)",
+      listScreen("list", "product", ["name", "mistake"]),
+      /field "mistake"/,
+    ],
+    [
+      "entityList with unknown field (object form)",
+      listScreen("list", "product", [{ field: "nonexistent" }]),
+      /field "nonexistent"/,
+    ],
+    [
+      "entityEdit with unknown field (string form)",
+      entityEdit({ sections: [{ title: "s", fields: ["name", "oops"] }] }),
+      /field "oops"/,
+    ],
+    [
+      "entityEdit with unknown field (object form)",
+      entityEdit({ sections: [{ title: "s", fields: [{ field: "ghost" }] }] }),
+      /field "ghost"/,
+    ],
+    // A blank columns list renders as a blank table, almost always an oversight.
+    ["entityList with empty columns", listScreen("list", "product", []), /empty columns list/],
+    ["entityEdit with empty sections", entityEdit({ sections: [] }), /empty sections list/],
+    [
+      "entityEdit with a section that has zero fields",
+      entityEdit({ sections: [{ title: "shop:section.empty", fields: [] }] }),
+      /zero fields/,
+    ],
+  ])("%s fails boot", (_name, screen, message) => {
+    expect(() => validateBoot([shop(screen)])).toThrow(message);
   });
 
   test("cross-feature entity-ref hint points at the real owner", () => {
-    // Entity exists, but in another feature. The hint helps the feature
-    // author realise cross-feature screen ownership isn't supported.
-    const shop = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-    });
     const ui = defineFeature("ui", (r) => {
-      r.screen({ id: "list", type: "entityList", entity: "product", columns: ["name"] });
+      r.screen(listScreen("list", "product", ["name"]));
     });
-    expect(() => validateBoot([shop, ui])).toThrow(/owned by feature "shop"/);
-  });
-
-  test("entityList with unknown field (string form) fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "mistake"],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/field "mistake"/);
-  });
-
-  test("entityList with unknown field (object form) fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: [{ field: "nonexistent" }],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/field "nonexistent"/);
+    expect(() => validateBoot([shop(), ui])).toThrow(/owned by feature "shop"/);
   });
 
   test("entityList with a derived-field column boots (derived is a valid column)", () => {
-    const feature = defineFeature("shop", (r) => {
+    const boot = booting("shop", (r) => {
       r.entity(derivedProductEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "summary"],
-      });
+      r.screen(listScreen("list", "product", ["name", "summary"]));
     });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(boot).not.toThrow();
   });
 
   test("entityList defaultSort on a derived field fails boot (server sort can't apply)", () => {
-    const feature = defineFeature("shop", (r) => {
+    const boot = booting("shop", (r) => {
       r.entity(derivedProductEntity());
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name", "summary"],
-        defaultSort: { field: "summary", dir: "asc" },
-      });
+      r.screen(
+        listScreen("list", "product", ["name", "summary"], {
+          defaultSort: { field: "summary", dir: "asc" },
+        }),
+      );
     });
-    expect(() => validateBoot([feature])).toThrow(/defaultSort references unknown field "summary"/);
-  });
-
-  test("entityEdit with unknown field (string form in sections) fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: {
-          sections: [{ title: "s", fields: ["name", "oops"] }],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/field "oops"/);
-  });
-
-  test("entityEdit with unknown field (object form in sections) fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: {
-          sections: [{ title: "s", fields: [{ field: "ghost" }] }],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/field "ghost"/);
+    expect(boot).toThrow(/defaultSort references unknown field "summary"/);
   });
 
   test("custom screen without a renderer-component (neither react nor native) fails", () => {
-    const feature = defineFeature("dashboard", (r) => {
-      const screen: ScreenDefinition = {
-        id: "empty",
-        type: "custom",
-        renderer: {},
-      };
-      r.screen(screen);
+    const boot = booting("dashboard", (r) => {
+      r.screen({ id: "empty", type: "custom", renderer: {} });
     });
-    expect(() => validateBoot([feature])).toThrow(/neither a react nor a native component/);
+    expect(boot).toThrow(/neither a react nor a native component/);
   });
 
-  test("custom screen with just react passes", () => {
-    const feature = defineFeature("dashboard", (r) => {
-      r.screen({
-        id: "ok",
-        type: "custom",
-        renderer: { react: { __component: true } },
-      });
+  test.each([
+    ["just react", { react: { __component: true } }],
+    ["just native (mobile-only feature)", { native: { __component: true } }],
+  ])("custom screen with %s passes", (_name, renderer) => {
+    const boot = booting("dashboard", (r) => {
+      r.screen({ id: "ok", type: "custom", renderer });
     });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(boot).not.toThrow();
   });
 
-  test("custom screen with just native passes (mobile-only feature)", () => {
-    const feature = defineFeature("dashboard", (r) => {
-      r.screen({
-        id: "ok",
-        type: "custom",
-        renderer: { native: { __component: true } },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("fully-populated entityEdit with sections + slots + conditionals passes boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
+  test.each<[string, ScreenDefinition]>([
+    [
+      "fully-populated entityEdit with sections + slots + conditionals",
+      {
         id: "edit",
         type: "entityEdit",
         entity: "product",
@@ -1737,15 +702,11 @@ describe("validateBoot — screen validation", () => {
         },
         slots: { header: { react: { __component: "h" } } },
         access: { roles: ["Admin"] },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("wizard entityEdit with slots.footer passes boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
+      },
+    ],
+    [
+      "wizard entityEdit with slots.footer",
+      {
         id: "edit-wizard",
         type: "entityEdit",
         entity: "product",
@@ -1757,45 +718,9 @@ describe("validateBoot — screen validation", () => {
           ],
         },
         slots: { footer: { react: { __component: "f" } } },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("entityList with empty columns fails boot", () => {
-    // Blank columns list renders as a blank table — almost always an author
-    // oversight. Locked down at boot rather than silently producing an empty
-    // UI surface.
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({ id: "list", type: "entityList", entity: "product", columns: [] });
-    });
-    expect(() => validateBoot([feature])).toThrow(/empty columns list/);
-  });
-
-  test("entityEdit with empty sections fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: { sections: [] },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/empty sections list/);
-  });
-
-  test("entityEdit with a section that has zero fields fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: { sections: [{ title: "shop:section.empty", fields: [] }] },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/zero fields/);
+      },
+    ],
+  ])("%s passes boot", (_name, screen) => {
+    expect(() => validateBoot([shop(screen)])).not.toThrow();
   });
 });

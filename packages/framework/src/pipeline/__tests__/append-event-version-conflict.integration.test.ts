@@ -1,6 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createBarrier, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import {
+  createBarrier,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { executeRawQuery } from "../../db/queries/raw-sql.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -160,16 +163,9 @@ const feature = defineFeature("avc", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 type ErrorBody = { error: { code: string; details: Record<string, unknown> } };
 

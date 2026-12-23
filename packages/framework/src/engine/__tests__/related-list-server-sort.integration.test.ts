@@ -1,10 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Routes } from "../../api/api-constants.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -98,12 +93,9 @@ type SchemaBody = {
 };
 
 describe("relatedList sort runs on the server", () => {
-  let stack: TestStack;
+  const stack = setupTestStackForSuite(() => ({ features: [offerFeature] }));
 
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [offerFeature] });
-    await unsafeCreateEntityTable(stack.db, listingEntity);
-    await unsafeCreateEntityTable(stack.db, offerEntity);
     const tenantId = TestUsers.user.tenantId;
     const listingTable = buildEntityTable(listingEntity);
     await seedRowViaEventStore(stack.db, listingTable, {
@@ -132,10 +124,6 @@ describe("relatedList sort runs on the server", () => {
       bidder: "Wagner",
       amount: { amount: 1000, currency: "EUR" },
     });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   async function offersSection(): Promise<SchemaSection | undefined> {

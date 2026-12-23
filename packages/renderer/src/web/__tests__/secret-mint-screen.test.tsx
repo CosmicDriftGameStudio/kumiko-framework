@@ -13,6 +13,7 @@ import { EmbeddedScreenProvider } from "../../context/embedded-screen-context.ts
 import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { EmbeddedFormProvider } from "../primitives/index.tsx";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
@@ -165,14 +166,7 @@ describe("KumikoScreen / secretMint submitPrefilled (web primitives)", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
-            route: { screenId: "shop:screen:rotate-token" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams,
-            setSearchParams: () => {},
-          }}
+          value={createStubNav({ route: { screenId: "shop:screen:rotate-token" }, searchParams })}
         >
           <KumikoScreen
             schema={{ featureName: "shop", entities: {}, screens: [definition] }}

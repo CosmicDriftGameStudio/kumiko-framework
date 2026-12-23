@@ -1,11 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { append } from "../../event-store/index.ts";
@@ -95,8 +90,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [noteFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, vaultEntity, "vault");
 });
 
 afterAll(async () => {

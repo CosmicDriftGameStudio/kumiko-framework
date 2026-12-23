@@ -15,11 +15,7 @@ import {
   type MasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createSecretsFeature } from "../feature.ts";
 import { rotateJob } from "../handlers/rotate.job.ts";
 import { createSecretsContext } from "../secrets-context.ts";
@@ -86,9 +82,6 @@ beforeAll(async () => {
     extraContext: ({ db, registry }) => ({
       secrets: createSecretsContext({ db, masterKeyProvider: seedProvider, registry: registry }),
     }),
-  });
-  await unsafePushTables(stack.db, {
-    tenant_secrets: tenantSecretsTable,
   });
 
   // Seed 20 V1 rows through the real write path (executor.create) instead

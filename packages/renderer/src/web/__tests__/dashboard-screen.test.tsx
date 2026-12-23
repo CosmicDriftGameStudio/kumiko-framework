@@ -1,166 +1,132 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  DashboardScreenDefinition,
+  ScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import type { Dispatcher } from "../../headless/index.ts";
-import type { ExtensionSectionProps, FeatureSchema } from "../../index.ts";
+import type { ExtensionSectionProps, FeatureSchema, KumikoScreenProps } from "../../index.ts";
 import {
   AppFeaturesProvider,
   DashboardBodyProvider,
   DispatcherProvider,
-  ExtensionSectionsProvider,
   KumikoScreen,
-  NavProvider,
   UserRolesProvider,
 } from "../../index.ts";
 import { WebDashboardBody } from "../app/dashboard-body.tsx";
-import { useBrowserNavApi } from "../app/nav.tsx";
-import { act, createMockDispatcher, render, screen, waitFor, within } from "./test-utils.tsx";
+import { BrowserNav, dashboard, failure, ok, renderDashboard } from "./_dashboard-test-helpers.tsx";
+import { act, createMockDispatcher, render, screen, within } from "./test-utils.tsx";
 
-const dashboardScreen: DashboardScreenDefinition = {
-  id: "overview",
-  type: "dashboard",
-  panels: [
-    {
-      kind: "stat",
-      id: "uptime",
-      label: "status:dashboard:uptime",
-      query: "status:query:monitor:uptime-stat",
-      valueField: "value",
-      subField: "sub",
-      toneField: "tone",
-    },
-    {
-      kind: "list",
-      id: "latest",
-      label: "status:dashboard:latest",
-      query: "status:query:incident:latest",
-      columns: [{ field: "name", label: "status:dashboard:col-name" }],
-    },
-  ],
-};
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+});
 
-const schema: FeatureSchema = {
-  featureName: "status",
+const feature = (featureName: string, ...screens: ScreenDefinition[]): FeatureSchema => ({
+  featureName,
   entities: {},
-  screens: [dashboardScreen],
+  screens,
+});
+type DashboardPanel = DashboardScreenDefinition["panels"][number];
+
+const statusScreen = dashboard(
+  "overview",
+  {
+    kind: "stat",
+    id: "uptime",
+    label: "status:dashboard:uptime",
+    query: "status:query:monitor:uptime-stat",
+    valueField: "value",
+    subField: "sub",
+    toneField: "tone",
+  },
+  {
+    kind: "list",
+    id: "latest",
+    label: "status:dashboard:latest",
+    query: "status:query:incident:latest",
+    columns: [{ field: "name", label: "status:dashboard:col-name" }],
+  },
+);
+
+const statusAnswers = {
+  "status:query:monitor:uptime-stat": () =>
+    ok({ value: "99,98 %", sub: "letzte 90 Tage", tone: "positive" }),
+  "status:query:incident:latest": () =>
+    ok({ rows: [{ id: "i1", name: "API-Ausfall" }], nextCursor: null }),
 };
 
-function makeDispatcher(): Dispatcher {
-  return createMockDispatcher({
-    query: async (type: string) => {
-      if (type === "status:query:monitor:uptime-stat") {
-        return {
-          isSuccess: true,
-          data: { value: "99,98 %", sub: "letzte 90 Tage", tone: "positive" },
-        };
-      }
-      return {
-        isSuccess: true,
-        data: { rows: [{ id: "i1", name: "API-Ausfall" }], nextCursor: null },
-      };
-    },
-  });
+const renderStatus = (screenDef = statusScreen) => renderDashboard(screenDef, statusAnswers);
+
+/** Without the helper's providers: for the placeholder and the `translate` prop. */
+function renderPlain(
+  screenDef: DashboardScreenDefinition,
+  options: { body?: boolean; translate?: KumikoScreenProps["translate"] } = {},
+) {
+  const schema = feature("status", screenDef);
+  const node = (
+    <KumikoScreen
+      schema={schema}
+      qn="status:screen:overview"
+      {...(options.translate && { translate: options.translate })}
+    />
+  );
+  render(
+    <DispatcherProvider dispatcher={createMockDispatcher()}>
+      {options.body === false ? (
+        node
+      ) : (
+        <DashboardBodyProvider value={WebDashboardBody}>{node}</DashboardBodyProvider>
+      )}
+    </DispatcherProvider>,
+  );
 }
 
 describe("KumikoScreen dashboard", () => {
   test("without a registered body → Placeholder banner", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <KumikoScreen schema={schema} qn="status:screen:overview" />
-      </DispatcherProvider>,
-    );
+    renderPlain(statusScreen, { body: false });
     screen.getByTestId("kumiko-screen-dashboard-placeholder");
   });
 
   test("WebDashboardBody renders Stat and List panels from the queries", async () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={schema} qn="status:screen:overview" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
+    renderStatus();
 
-    await waitFor(() => screen.getByText("99,98 %"));
+    await screen.findByText("99,98 %");
     screen.getByTestId("dashboard-overview");
     screen.getByText("status:dashboard:uptime");
     screen.getByText("letzte 90 Tage");
-    await waitFor(() => screen.getByText("API-Ausfall"));
+    await screen.findByText("API-Ausfall");
   });
 
-  test("showUpdatedAt=false hides the updated-at stamp; default shows it", async () => {
-    const quiet: FeatureSchema = {
-      featureName: "status",
-      entities: {},
-      screens: [{ ...dashboardScreen, showUpdatedAt: false }],
-    };
-    const view = (s: FeatureSchema) => (
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={s} qn="status:screen:overview" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>
-    );
-    const first = render(view(quiet));
-    await waitFor(() => screen.getByText("99,98 %"));
+  test("showUpdatedAt=false hides the updated-at stamp", async () => {
+    renderStatus({ ...statusScreen, showUpdatedAt: false });
+    await screen.findByText("99,98 %");
     expect(screen.queryByTestId("dashboard-overview-updated-at")).toBeNull();
-    first.unmount();
-    render(view(schema));
-    await waitFor(() => screen.getByText("99,98 %"));
+  });
+
+  test("the updated-at stamp shows by default", async () => {
+    renderStatus();
+    await screen.findByText("99,98 %");
     screen.getByTestId("dashboard-overview-updated-at");
   });
 });
 
-// screen.description exists on DashboardScreenDefinition (types/src/
-// screen.ts:713) but WebDashboardBody never read it — the panels grid
-// rendered with no room for it at all.
 describe("KumikoScreen dashboard — screen.description", () => {
   test("a plain-text description is agent-facing and does not render", async () => {
-    const screenWithDescription: DashboardScreenDefinition = {
-      ...dashboardScreen,
-      description: "Live health signals across every monitored service.",
-    };
-    const schemaWithDescription: FeatureSchema = {
-      featureName: "status",
-      entities: {},
-      screens: [screenWithDescription],
-    };
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={schemaWithDescription} qn="status:screen:overview" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
+    const description = "Live health signals across every monitored service.";
+    renderStatus({ ...statusScreen, description });
 
-    await waitFor(() => screen.getByTestId("dashboard-overview"));
+    await screen.findByTestId("dashboard-overview");
     expect(screen.queryByTestId("dashboard-overview-description")).toBeNull();
-    expect(screen.queryByText("Live health signals across every monitored service.")).toBeNull();
+    expect(screen.queryByText(description)).toBeNull();
   });
 
-  test("a description that is a known i18n key renders translated, not as the raw key", async () => {
-    const screenWithDescription: DashboardScreenDefinition = {
-      ...dashboardScreen,
-      description: "status:dashboard:explainer",
-    };
-    const schemaWithDescription: FeatureSchema = {
-      featureName: "status",
-      entities: {},
-      screens: [screenWithDescription],
-    };
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen
-            schema={schemaWithDescription}
-            qn="status:screen:overview"
-            translate={(key) =>
-              key === "status:dashboard:explainer" ? "Refreshes every 60 seconds." : key
-            }
-          />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
+  test("a description that is a known i18n key renders translated, not as the raw key", () => {
+    renderPlain(
+      { ...statusScreen, description: "status:dashboard:explainer" },
+      {
+        translate: (key) =>
+          key === "status:dashboard:explainer" ? "Refreshes every 60 seconds." : key,
+      },
     );
 
     const description = screen.getByTestId("dashboard-overview-description");
@@ -169,38 +135,39 @@ describe("KumikoScreen dashboard — screen.description", () => {
   });
 
   test("a screen without description renders no description block", async () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={schema} qn="status:screen:overview" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
+    renderStatus();
 
-    await waitFor(() => screen.getByTestId("dashboard-overview"));
+    await screen.findByTestId("dashboard-overview");
     expect(screen.queryByTestId("dashboard-overview-description")).toBeNull();
   });
 });
 
+const regionFilter = {
+  id: "region",
+  label: "widgets:dashboard:filter-region",
+  kind: "select" as const,
+  options: [
+    { value: "eu", label: "widgets:dashboard:filter-region-eu" },
+    { value: "us", label: "widgets:dashboard:filter-region-us" },
+  ],
+};
+const customPanel = {
+  kind: "custom" as const,
+  id: "custom-panel",
+  component: { react: { __component: "rich-dashboard-custom" } },
+};
+const kpiStat = {
+  kind: "stat" as const,
+  id: "kpi",
+  label: "widgets:dashboard:kpi",
+  query: "widgets:query:metrics:kpi",
+  valueField: "value",
+};
 const richScreen: DashboardScreenDefinition = {
-  id: "rich",
-  type: "dashboard",
-  filter: {
-    id: "region",
-    label: "widgets:dashboard:filter-region",
-    kind: "select",
-    options: [
-      { value: "eu", label: "widgets:dashboard:filter-region-eu" },
-      { value: "us", label: "widgets:dashboard:filter-region-us" },
-    ],
-  },
-  panels: [
+  ...dashboard(
+    "rich",
     {
-      kind: "stat",
-      id: "kpi",
-      label: "widgets:dashboard:kpi",
-      query: "widgets:query:metrics:kpi",
-      valueField: "value",
+      ...kpiStat,
       deltaField: "delta",
       deltaDirectionField: "deltaDirection",
       deltaToneField: "deltaTone",
@@ -233,24 +200,10 @@ const richScreen: DashboardScreenDefinition = {
       label: "widgets:dashboard:goal-progress",
       query: "widgets:query:metrics:goal-progress",
     },
-    {
-      kind: "custom",
-      id: "custom-panel",
-      component: { react: { __component: "rich-dashboard-custom" } },
-    },
-  ],
+    customPanel,
+  ),
+  filter: regionFilter,
 };
-
-const richSchema: FeatureSchema = {
-  featureName: "widgets",
-  entities: {},
-  screens: [richScreen],
-};
-
-function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const nav = useBrowserNavApi({ hasWorkspaces: false });
-  return <NavProvider value={nav}>{children}</NavProvider>;
-}
 
 function RegionEcho({ filterParams }: ExtensionSectionProps): ReactNode {
   return <div data-testid="custom-echo">{String(filterParams?.["region"] ?? "none")}</div>;
@@ -268,374 +221,147 @@ function KpiIcon(): ReactNode {
   return <svg data-testid="kpi-icon" />;
 }
 
-describe("KumikoScreen dashboard — neue Panel-Kinds", () => {
-  afterEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
+/** Unanswered queries resolve to `{}`. */
+const renderRich = (
+  answers: Record<string, unknown> = {},
+  extensionSections: Record<string, (props: ExtensionSectionProps) => ReactNode> = {},
+) =>
+  renderDashboard(
+    richScreen,
+    Object.fromEntries(
+      Object.entries(answers).map(([metric, data]) => [
+        `widgets:query:metrics:${metric}`,
+        () => ok(data),
+      ]),
+    ),
+    { extensionSections },
+  );
 
+describe("KumikoScreen dashboard — neue Panel-Kinds", () => {
   test("stat-group rendert Sektions-Titel + genestete Stat-Panels", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:assets") {
-          return { isSuccess: true, data: { value: "120.000 €" } };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
+    renderRich({ assets: { value: "120.000 €" } });
     screen.getByText("widgets:dashboard:net-worth");
-    await waitFor(() => screen.getByText("120.000 €"));
+    await screen.findByText("120.000 €");
   });
 
   test("feed-Panel rendert primary/trailing-Zeilen", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:upcoming") {
-          return {
-            isSuccess: true,
-            data: { rows: [{ primary: "Zinsanpassung", trailing: "Aug 2026" }] },
-          };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("Zinsanpassung"));
+    renderRich({ upcoming: { rows: [{ primary: "Zinsanpassung", trailing: "Aug 2026" }] } });
+    await screen.findByText("Zinsanpassung");
     screen.getByText("Aug 2026");
   });
 
   test("progress-list-Panel rendert Label/Wert + Fortschrittsbalken", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:goal-progress") {
-          return {
-            isSuccess: true,
-            data: { rows: [{ label: "Baudarlehen", value: "42.000 € offen", fraction: 0.71 }] },
-          };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("Baudarlehen"));
-    const bar = screen.getByRole("progressbar");
-    expect(bar.getAttribute("aria-valuenow")).toBe("71");
+    const row = { label: "Baudarlehen", value: "42.000 € offen", fraction: 0.71 };
+    renderRich({ "goal-progress": { rows: [row] } });
+    await screen.findByText("Baudarlehen");
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("71");
   });
 
   test("custom panel: registered component renders with screenId + filterParams", async () => {
-    const dispatcher = createMockDispatcher();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <ExtensionSectionsProvider value={{ "rich-dashboard-custom": CustomEcho }}>
-          <DashboardBodyProvider value={WebDashboardBody}>
-            <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-          </DashboardBodyProvider>
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("custom-echo"));
-    expect(screen.getByTestId("custom-echo").textContent).toBe("rich:none");
+    renderRich({}, { "rich-dashboard-custom": CustomEcho });
+    expect((await screen.findByTestId("custom-echo")).textContent).toBe("rich:none");
   });
 
-  test("custom panel: static params reach the component and win over a screen filter value", async () => {
+  test("custom panel: static params reach the component and win over a filter value", async () => {
     window.history.replaceState(null, "", "/rich?region=us");
-    const schema: FeatureSchema = {
-      ...richSchema,
-      screens: [
-        {
-          ...richScreen,
-          panels: [
-            {
-              kind: "custom",
-              id: "custom-panel",
-              component: { react: { __component: "rich-dashboard-custom" } },
-              params: { region: "eu" },
-            },
-          ],
-        },
-      ],
-    };
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={createMockDispatcher()}>
-          <ExtensionSectionsProvider value={{ "rich-dashboard-custom": RegionEcho }}>
-            <DashboardBodyProvider value={WebDashboardBody}>
-              <KumikoScreen schema={schema} qn="widgets:screen:rich" />
-            </DashboardBodyProvider>
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-      </BrowserNav>,
+    renderDashboard(
+      { ...richScreen, panels: [{ ...customPanel, params: { region: "eu" } }] },
+      {},
+      { extensionSections: { "rich-dashboard-custom": RegionEcho } },
     );
-    await waitFor(() => screen.getByTestId("custom-echo"));
-    expect(screen.getByTestId("custom-echo").textContent).toBe("eu");
+    expect((await screen.findByTestId("custom-echo")).textContent).toBe("eu");
   });
 
   test("custom panel: unregistered component renders nothing, does not throw", async () => {
-    const dispatcher = createMockDispatcher();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("dashboard-panel-kpi"));
+    renderRich();
+    await screen.findByTestId("dashboard-panel-kpi");
     expect(screen.queryByTestId("custom-echo")).toBeNull();
   });
 
   test("stat panel: Delta chip renders only when value+direction are provided", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:kpi") {
-          return {
-            isSuccess: true,
-            data: {
-              value: "92.753 €",
-              delta: "23 %",
-              deltaDirection: "down",
-              deltaTone: "positive",
-            },
-          };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("92.753 €"));
+    const kpi = {
+      value: "92.753 €",
+      delta: "23 %",
+      deltaDirection: "down",
+      deltaTone: "positive",
+    };
+    renderRich({ kpi });
+    await screen.findByText("92.753 €");
     screen.getByText("↓23 %");
   });
 
-  test("stat panel: registered icon renders, unregistered icon renders nothing (no crash)", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:kpi") {
-          return { isSuccess: true, data: { value: "92.753 €" } };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <ExtensionSectionsProvider value={{ "rich-dashboard-kpi-icon": KpiIcon }}>
-          <DashboardBodyProvider value={WebDashboardBody}>
-            <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-          </DashboardBodyProvider>
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("kpi-icon"));
+  test("stat panel: registered icon renders", async () => {
+    renderRich({ kpi: { value: "92.753 €" } }, { "rich-dashboard-kpi-icon": KpiIcon });
+    await screen.findByTestId("kpi-icon");
   });
 
   test("stat panel: unregistered icon renders nothing, does not throw", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:kpi") {
-          return { isSuccess: true, data: { value: "92.753 €" } };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("92.753 €"));
+    renderRich({ kpi: { value: "92.753 €" } });
+    await screen.findByText("92.753 €");
     expect(screen.queryByTestId("kpi-icon")).toBeNull();
-    // An unregistered icon must not render an empty, accent-colored
-    // chip wrapper either (StatCard gates the span on icon !== undefined).
+    // No empty accent-colored chip wrapper either (StatCard gates the span on the icon).
     const card = screen.getByTestId("dashboard-panel-kpi");
     expect(card.querySelector('[style*="123456"]')).toBeNull();
   });
 
   test("stat panel: missing deltaDirection suppresses the chip (no crash)", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === "widgets:query:metrics:kpi") {
-          return { isSuccess: true, data: { value: "92.753 €" } };
-        }
-        return { isSuccess: true, data: {} };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-        </DashboardBodyProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("92.753 €"));
-    expect(screen.queryByText("23 %")).toBeNull();
+    renderRich({ kpi: { value: "92.753 €", delta: "23 %" } });
+    await screen.findByText("92.753 €");
+    expect(screen.queryByText(/23 %/)).toBeNull();
   });
 
   test("Filter change refetches Stat AND Feed panels with a new payload", async () => {
     window.history.replaceState(null, "", "/rich");
-
-    const calls: { readonly type: string; readonly payload: unknown }[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async (type: string, payload: unknown) => {
-        calls.push({ type, payload });
-        const region = (payload as { readonly region?: string } | undefined)?.region;
-        if (type === "widgets:query:metrics:kpi") {
-          return { isSuccess: true, data: { value: region === "us" ? "38.120 $" : "92.753 €" } };
-        }
-        if (type === "widgets:query:metrics:upcoming") {
-          return {
-            isSuccess: true,
-            data: {
-              rows: [{ primary: region === "us" ? "US-Event" : "EU-Event" }],
-            },
-          };
-        }
-        return { isSuccess: true, data: {} };
-      },
+    renderDashboard(richScreen, {
+      "widgets:query:metrics:kpi": ({ region }) =>
+        ok({ value: region === "us" ? "38.120 $" : "92.753 €" }),
+      "widgets:query:metrics:upcoming": ({ region }) =>
+        ok({ rows: [{ primary: region === "us" ? "US-Event" : "EU-Event" }] }),
     });
     const user = userEvent.setup();
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <DashboardBodyProvider value={WebDashboardBody}>
-            <KumikoScreen schema={richSchema} qn="widgets:screen:rich" />
-          </DashboardBodyProvider>
-        </DispatcherProvider>
-      </BrowserNav>,
-    );
-    await waitFor(() => screen.getByText("92.753 €"));
-    await waitFor(() => screen.getByText("EU-Event"));
+    await screen.findByText("92.753 €");
+    await screen.findByText("EU-Event");
 
     await user.click(screen.getByTestId("combobox-dashboard-filter-region"));
-    const usOption = await screen.findByText("widgets:dashboard:filter-region-us");
-    await user.click(usOption);
+    await user.click(await screen.findByText("widgets:dashboard:filter-region-us"));
 
-    await waitFor(() => screen.getByText("38.120 $"));
-    await waitFor(() => screen.getByText("US-Event"));
+    await screen.findByText("38.120 $");
+    await screen.findByText("US-Event");
   });
 
-  test("Filter value prefilled from URL search param: Deep link ?tenantId=t-2 lands in the panel query", async () => {
+  const tenantFilter = (prefix: string) => ({
+    id: "tenantId",
+    label: `${prefix}:dashboard:filter-tenant`,
+    kind: "select" as const,
+    options: [{ value: "t-2", label: `${prefix}:dashboard:filter-tenant-t2` }],
+  });
+
+  test("Filter value prefilled from URL: ?tenantId=t-2 lands in the panel query", async () => {
     window.history.replaceState(null, "", "/rich?tenantId=t-2");
-
-    const calls: { readonly type: string; readonly payload: unknown }[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async (type: string, payload: unknown) => {
-        calls.push({ type, payload });
-        return { isSuccess: true, data: { value: "92.753 €" } };
-      },
-    });
-
-    const deepLinkScreen: DashboardScreenDefinition = {
-      id: "rich",
-      type: "dashboard",
-      filter: {
-        id: "tenantId",
-        label: "widgets:dashboard:filter-tenant",
-        kind: "select",
-        options: [{ value: "t-2", label: "widgets:dashboard:filter-tenant-t2" }],
-      },
-      panels: [
-        {
-          kind: "stat",
-          id: "kpi",
-          label: "widgets:dashboard:kpi",
-          query: "widgets:query:metrics:kpi",
-          valueField: "value",
-        },
-      ],
-    };
-    const deepLinkSchema: FeatureSchema = {
-      featureName: "widgets",
-      entities: {},
-      screens: [deepLinkScreen],
-    };
-
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <DashboardBodyProvider value={WebDashboardBody}>
-            <KumikoScreen schema={deepLinkSchema} qn="widgets:screen:rich" />
-          </DashboardBodyProvider>
-        </DispatcherProvider>
-      </BrowserNav>,
+    const { calls } = renderDashboard(
+      { ...dashboard("rich", kpiStat), filter: tenantFilter("widgets") },
+      { "widgets:query:metrics:kpi": () => ok({ value: "92.753 €" }) },
     );
 
-    await waitFor(() => screen.getByText("92.753 €"));
+    await screen.findByText("92.753 €");
     const kpiCall = calls.find((c) => c.type === "widgets:query:metrics:kpi");
     expect(kpiCall?.payload).toEqual({ tenantId: "t-2" });
   });
 
-  test("a stat with navigate links to the target list and ignores the dashboard filter in its payload", async () => {
+  test("a navigating stat links to the list and keeps the filter out of its payload", async () => {
     window.history.replaceState(null, "", "/overview?tenantId=t-2");
-    const calls: { readonly type: string; readonly payload: unknown }[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async (type: string, payload: unknown) => {
-        calls.push({ type, payload });
-        return {
-          isSuccess: true,
-          data: { rows: [], nextCursor: null, total: 4 },
-        };
-      },
+    const overdue = dashboard("overview", {
+      kind: "stat",
+      id: "overdue",
+      label: "work:dashboard:overdue",
+      query: "work:query:task:list",
+      valueField: "total",
+      params: { namedFilter: "overdue", limit: 1, totalCount: true },
+      navigate: { screen: "task-list", namedFilter: "overdue" },
     });
-    const navSchema: FeatureSchema = {
-      featureName: "work",
-      entities: {},
-      screens: [
-        {
-          id: "overview",
-          type: "dashboard",
-          filter: {
-            id: "tenantId",
-            label: "work:dashboard:filter-tenant",
-            kind: "select",
-            options: [{ value: "t-2", label: "work:dashboard:filter-tenant-t2" }],
-          },
-          panels: [
-            {
-              kind: "stat",
-              id: "overdue",
-              label: "work:dashboard:overdue",
-              query: "work:query:task:list",
-              valueField: "total",
-              params: { namedFilter: "overdue", limit: 1, totalCount: true },
-              navigate: { screen: "task-list", namedFilter: "overdue" },
-            },
-          ],
-        },
-      ],
-    };
-
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <DashboardBodyProvider value={WebDashboardBody}>
-            <KumikoScreen schema={navSchema} qn="work:screen:overview" />
-          </DashboardBodyProvider>
-        </DispatcherProvider>
-      </BrowserNav>,
+    const { calls } = renderDashboard(
+      { ...overdue, filter: tenantFilter("work") },
+      { "work:query:task:list": () => ok({ rows: [], nextCursor: null, total: 4 }) },
     );
 
     const link = await screen.findByTestId("dashboard-panel-overdue-link");
@@ -655,40 +381,25 @@ describe("KumikoScreen dashboard — neue Panel-Kinds", () => {
   });
 
   describe("a stat on a role-restricted named filter", () => {
-    const targetFeature: FeatureSchema = {
-      featureName: "work",
-      entities: {},
-      screens: [
-        {
-          id: "task-list",
-          type: "projectionList",
-          query: "work:query:task:list",
-          columns: ["name"],
-          namedFilters: [{ id: "audit", label: "work:audit", access: { roles: ["Auditor"] } }],
-        },
-      ],
-    };
-    const tileSchema: FeatureSchema = {
-      featureName: "work",
-      entities: {},
-      screens: [
-        {
-          id: "overview",
-          type: "dashboard",
-          panels: [
-            {
-              kind: "stat",
-              id: "audit",
-              label: "work:dashboard:audit",
-              query: "work:query:task:list",
-              valueField: "total",
-              params: { namedFilter: "audit", limit: 1, totalCount: true },
-              navigate: { screen: "task-list", namedFilter: "audit" },
-            },
-          ],
-        },
-      ],
-    };
+    const targetFeature = feature("work", {
+      id: "task-list",
+      type: "projectionList",
+      query: "work:query:task:list",
+      columns: ["name"],
+      namedFilters: [{ id: "audit", label: "work:audit", access: { roles: ["Auditor"] } }],
+    });
+    const tileSchema = feature(
+      "work",
+      dashboard("overview", {
+        kind: "stat",
+        id: "audit",
+        label: "work:dashboard:audit",
+        query: "work:query:task:list",
+        valueField: "total",
+        params: { namedFilter: "audit", limit: 1, totalCount: true },
+        navigate: { screen: "task-list", namedFilter: "audit" },
+      }),
+    );
 
     function renderTile(roles: readonly string[]) {
       const calls: string[] = [];
@@ -728,52 +439,51 @@ describe("KumikoScreen dashboard — neue Panel-Kinds", () => {
   });
 });
 
-const sessionsSchema: FeatureSchema = {
-  featureName: "sessions",
-  entities: {},
-  screens: [
-    {
-      id: "my-sessions",
-      type: "projectionList",
-      query: "sessions:query:user-session:mine",
-      columns: [{ field: "userAgent", label: "sessions.mine.col.userAgent" }],
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    },
-    {
-      id: "session-list",
-      type: "projectionList",
-      query: "sessions:query:user-session:list",
-      columns: [{ field: "userAgent", label: "sessions.list.col.userAgent" }],
-      access: { roles: ["SystemAdmin"] },
-    },
-  ],
+const signedIn = {
+  openToAll: { reason: "test handler callable by any signed-in test user" },
 };
+const sessionList = (
+  id: string,
+  query: string,
+  label: string,
+  access: typeof signedIn | { roles: string[] },
+): ScreenDefinition => ({
+  id,
+  type: "projectionList",
+  query: `sessions:query:user-session:${query}`,
+  columns: [{ field: "userAgent", label }],
+  access,
+});
+const sessionsSchema = feature(
+  "sessions",
+  sessionList("my-sessions", "mine", "sessions.mine.col.userAgent", signedIn),
+  sessionList("session-list", "list", "sessions.list.col.userAgent", {
+    roles: ["SystemAdmin"],
+  }),
+);
 
-const mfaSchema: FeatureSchema = {
-  featureName: "auth-mfa",
-  entities: {},
-  screens: [
-    {
-      id: "auth-mfa-enable",
-      type: "secretMint",
-      handler: "auth-mfa:write:enable-start",
-      fields: {},
-      layout: { sections: [] },
-      submitLabel: "mfa.enable.start",
-      reveal: { fields: [{ field: "recoveryCodes", label: "codes", display: "list" }] },
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    },
-    {
-      id: "auth-mfa-disable",
-      type: "actionForm",
-      handler: "auth-mfa:write:disable",
-      fields: { code: { type: "text", required: true } },
-      layout: { sections: [{ fields: ["code"] }] },
-      submitLabel: "mfa.disable.submit",
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    },
-  ],
-};
+const mfaSchema = feature(
+  "auth-mfa",
+  {
+    id: "auth-mfa-enable",
+    type: "secretMint",
+    handler: "auth-mfa:write:enable-start",
+    fields: {},
+    layout: { sections: [] },
+    submitLabel: "mfa.enable.start",
+    reveal: { fields: [{ field: "recoveryCodes", label: "codes", display: "list" }] },
+    access: signedIn,
+  },
+  {
+    id: "auth-mfa-disable",
+    type: "actionForm",
+    handler: "auth-mfa:write:disable",
+    fields: { code: { type: "text", required: true } },
+    layout: { sections: [{ fields: ["code"] }] },
+    submitLabel: "mfa.disable.submit",
+    access: signedIn,
+  },
+);
 
 const mfaStatus = { query: "auth-mfa:query:user-mfa:status", field: "enabled" } as const;
 
@@ -786,37 +496,35 @@ const paddedSessionsSchema: FeatureSchema = {
   ),
 };
 
-const accountSecuritySchema: FeatureSchema = {
-  featureName: "account-security",
-  entities: {},
-  screens: [
-    {
-      id: "account-security",
-      type: "dashboard",
-      panels: [
-        {
-          kind: "screen",
-          id: "mfa-enable",
-          screen: "auth-mfa:screen:auth-mfa-enable",
-          visibleWhen: { ...mfaStatus, eq: false },
-        },
-        {
-          kind: "screen",
-          id: "mfa-disable",
-          screen: "auth-mfa:screen:auth-mfa-disable",
-          visibleWhen: { ...mfaStatus, eq: true },
-        },
-        {
-          kind: "screen",
-          id: "sessions",
-          screen: "sessions:screen:my-sessions",
-          label: "account-security:panel:sessions",
-        },
-        { kind: "screen", id: "admin-sessions", screen: "sessions:screen:session-list" },
-      ],
-    },
-  ],
+const accountSecurity = (...panels: DashboardPanel[]) =>
+  feature("account-security", dashboard("account-security", ...panels));
+
+const mfaPanels: DashboardPanel[] = [
+  {
+    kind: "screen",
+    id: "mfa-enable",
+    screen: "auth-mfa:screen:auth-mfa-enable",
+    visibleWhen: { ...mfaStatus, eq: false },
+  },
+  {
+    kind: "screen",
+    id: "mfa-disable",
+    screen: "auth-mfa:screen:auth-mfa-disable",
+    visibleWhen: { ...mfaStatus, eq: true },
+  },
+];
+const sessionsPanel = {
+  kind: "screen" as const,
+  id: "sessions",
+  screen: "sessions:screen:my-sessions",
+  label: "account-security:panel:sessions",
 };
+const adminPanel = {
+  kind: "screen" as const,
+  id: "admin-sessions",
+  screen: "sessions:screen:session-list",
+};
+const accountSecuritySchema = accountSecurity(...mfaPanels, sessionsPanel, adminPanel);
 
 function renderAccountSecurity(
   mfaEnabled: boolean,
@@ -825,34 +533,17 @@ function renderAccountSecurity(
   options: { readonly statusFails?: boolean; readonly statusGate?: Promise<void> } = {},
 ): { readonly queryTypes: string[] } {
   const queryTypes: string[] = [];
+  const rows = (id: string, userAgent: string) =>
+    ok({ rows: [{ id, userAgent }], nextCursor: null });
   const dispatcher = createMockDispatcher({
     query: async (type: string) => {
       queryTypes.push(type);
       if (type === mfaStatus.query) {
         await options.statusGate;
-        if (options.statusFails === true) {
-          return {
-            isSuccess: false,
-            error: {
-              code: "internal",
-              httpStatus: 500,
-              message: "kaputt",
-              i18nKey: "errors.internal",
-            },
-          };
-        }
-        return { isSuccess: true, data: { enabled: mfaEnabled } };
+        return options.statusFails === true ? failure : ok({ enabled: mfaEnabled });
       }
-      if (type === "sessions:query:user-session:mine") {
-        return {
-          isSuccess: true,
-          data: { rows: [{ id: "s1", userAgent: "Firefox on Linux" }], nextCursor: null },
-        };
-      }
-      return {
-        isSuccess: true,
-        data: { rows: [{ id: "x", userAgent: "ADMIN ROW" }], nextCursor: null },
-      };
+      if (type === "sessions:query:user-session:mine") return rows("s1", "Firefox on Linux");
+      return rows("x", "ADMIN ROW");
     },
   });
   render(
@@ -872,72 +563,58 @@ function renderAccountSecurity(
 }
 
 describe("KumikoScreen dashboard — screen panels", () => {
-  afterEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
+  const sessionsLoaded = () => screen.findByText("Firefox on Linux");
+  const panel = (id: string) => screen.getByTestId(`dashboard-panel-${id}`);
 
   test("embeds a Cross-Feature-projectionList screen together with its label", async () => {
     renderAccountSecurity(false);
-    await waitFor(() => screen.getByText("Firefox on Linux"));
-    screen.getByTestId("dashboard-panel-sessions");
+    await sessionsLoaded();
+    panel("sessions");
     screen.getByText("account-security:panel:sessions");
   });
 
-  test("visibleWhen shows only the panel matching the query value", async () => {
-    renderAccountSecurity(false);
-    await waitFor(() => screen.getByTestId("dashboard-panel-mfa-enable"));
-    expect(screen.queryByTestId("dashboard-panel-mfa-disable")).toBeNull();
-  });
-
-  test("visibleWhen with reversed status shows the other panel", async () => {
-    renderAccountSecurity(true);
-    await waitFor(() => screen.getByTestId("dashboard-panel-mfa-disable"));
-    expect(screen.queryByTestId("dashboard-panel-mfa-enable")).toBeNull();
+  test.each([
+    { enabled: false, shown: "mfa-enable", hidden: "mfa-disable" },
+    { enabled: true, shown: "mfa-disable", hidden: "mfa-enable" },
+  ])("visibleWhen with enabled=$enabled shows only $shown", async (row) => {
+    renderAccountSecurity(row.enabled);
+    await screen.findByTestId(`dashboard-panel-${row.shown}`);
+    expect(screen.queryByTestId(`dashboard-panel-${row.hidden}`)).toBeNull();
   });
 
   test("two panels with the same visibleWhen query trigger the query only once", async () => {
     const { queryTypes } = renderAccountSecurity(false);
-    await waitFor(() => screen.getByTestId("dashboard-panel-mfa-enable"));
+    await screen.findByTestId("dashboard-panel-mfa-enable");
     expect(queryTypes.filter((type) => type === mfaStatus.query)).toHaveLength(1);
   });
 
-  test("if the visibleWhen query fails, the panel shows an error instead of disappearing", async () => {
+  test("if the visibleWhen query fails, the panel shows an error, not nothing", async () => {
     renderAccountSecurity(false, accountSecuritySchema, sessionsSchema, { statusFails: true });
-    await waitFor(() => screen.getByTestId("dashboard-panel-mfa-enable"));
-    within(screen.getByTestId("dashboard-panel-mfa-enable")).getByRole("alert");
-    screen.getByTestId("dashboard-panel-mfa-disable");
+    await screen.findByTestId("dashboard-panel-mfa-enable");
+    within(panel("mfa-enable")).getByRole("alert");
+    panel("mfa-disable");
   });
 
   describe("fallback", () => {
-    const fallbackSchema: FeatureSchema = {
-      ...accountSecuritySchema,
-      screens: [
-        {
-          id: "account-security",
-          type: "dashboard",
-          panels: [
-            {
-              kind: "screen",
-              id: "mfa",
-              screen: "auth-mfa:screen:auth-mfa-disable",
-              visibleWhen: { ...mfaStatus, eq: true },
-              fallback: "sessions:screen:my-sessions",
-            },
-          ],
-        },
-      ],
+    const fallbackPanel = {
+      kind: "screen" as const,
+      id: "mfa",
+      screen: "auth-mfa:screen:auth-mfa-disable",
+      visibleWhen: { ...mfaStatus, eq: true },
+      fallback: "sessions:screen:my-sessions",
     };
+    const fallbackSchema = accountSecurity(fallbackPanel);
 
     test("shows the fallback screen in the panel's place while visibleWhen is unmet", async () => {
       renderAccountSecurity(false, fallbackSchema);
-      await waitFor(() => screen.getByText("Firefox on Linux"));
-      within(screen.getByTestId("dashboard-panel-mfa")).getByText("Firefox on Linux");
+      await sessionsLoaded();
+      within(panel("mfa")).getByText("Firefox on Linux");
       expect(screen.queryByText("mfa.disable.submit")).toBeNull();
     });
 
     test("shows the panel itself once visibleWhen is met", async () => {
       renderAccountSecurity(true, fallbackSchema);
-      await waitFor(() => screen.getByText("mfa.disable.submit"));
+      await screen.findByText("mfa.disable.submit");
       expect(screen.queryByText("Firefox on Linux")).toBeNull();
     });
 
@@ -960,74 +637,48 @@ describe("KumikoScreen dashboard — screen panels", () => {
       expect(queryTypes).not.toContain("sessions:query:user-session:mine");
 
       openGate();
-      await waitFor(() => screen.getByText("Firefox on Linux"));
+      await sessionsLoaded();
     });
 
     test("falls back when the gate query fails instead of showing an error", async () => {
       renderAccountSecurity(true, fallbackSchema, sessionsSchema, { statusFails: true });
-      await waitFor(() => screen.getByText("Firefox on Linux"));
+      await sessionsLoaded();
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
     test("chromeless applies to the fallback as well", async () => {
-      const chromeless: FeatureSchema = {
-        ...fallbackSchema,
-        screens: fallbackSchema.screens.map((screenDef) =>
-          screenDef.type === "dashboard"
-            ? {
-                ...screenDef,
-                panels: screenDef.panels.map((panel) =>
-                  panel.kind === "screen" ? { ...panel, chromeless: true } : panel,
-                ),
-              }
-            : screenDef,
-        ),
-      };
+      const chromeless = accountSecurity({ ...fallbackPanel, chromeless: true });
       renderAccountSecurity(false, chromeless, paddedSessionsSchema);
-      await waitFor(() => screen.getByText("Firefox on Linux"));
-      expect(
-        screen.getByTestId("dashboard-panel-mfa").querySelector("[data-slot=card]"),
-      ).toBeNull();
+      await sessionsLoaded();
+      expect(panel("mfa").querySelector("[data-slot=card]")).toBeNull();
     });
   });
 
-  test("without access to the target screen, the tile disappears completely (no access banner)", async () => {
+  test("without access to the target screen, the tile disappears, no access banner", async () => {
     renderAccountSecurity(false);
-    await waitFor(() => screen.getByText("Firefox on Linux"));
+    await sessionsLoaded();
     expect(screen.queryByTestId("dashboard-panel-admin-sessions")).toBeNull();
     expect(screen.queryByText("ADMIN ROW")).toBeNull();
     expect(screen.queryByTestId("kumiko-screen-access-denied")).toBeNull();
   });
 
   test("chromeless list panel drops the card and the list's own screen padding", async () => {
-    const chromelessSchema: FeatureSchema = {
-      ...accountSecuritySchema,
-      screens: accountSecuritySchema.screens.map((screenDef) =>
-        screenDef.type === "dashboard"
-          ? {
-              ...screenDef,
-              panels: screenDef.panels.map((panel) =>
-                panel.kind === "screen" && panel.id === "sessions"
-                  ? { ...panel, chromeless: true }
-                  : panel,
-              ),
-            }
-          : screenDef,
-      ),
-    };
-    renderAccountSecurity(false, chromelessSchema, paddedSessionsSchema);
-    await waitFor(() => screen.getByText("Firefox on Linux"));
-    const panel = screen.getByTestId("dashboard-panel-sessions");
-    expect(panel.querySelector("[data-slot=card]")).toBeNull();
-    expect(panel.querySelector(".px-4")).toBeNull();
+    const chromeless = accountSecurity(
+      ...mfaPanels,
+      { ...sessionsPanel, chromeless: true },
+      adminPanel,
+    );
+    renderAccountSecurity(false, chromeless, paddedSessionsSchema);
+    await sessionsLoaded();
+    expect(panel("sessions").querySelector("[data-slot=card]")).toBeNull();
+    expect(panel("sessions").querySelector(".px-4")).toBeNull();
     screen.getByText("account-security:panel:sessions");
   });
 
   test("list panel without the option keeps card and screen padding", async () => {
     renderAccountSecurity(false, accountSecuritySchema, paddedSessionsSchema);
-    await waitFor(() => screen.getByText("Firefox on Linux"));
-    const panel = screen.getByTestId("dashboard-panel-sessions");
-    expect(panel.querySelector("[data-slot=card]")).not.toBeNull();
-    expect(panel.querySelector(".px-4")).not.toBeNull();
+    await sessionsLoaded();
+    expect(panel("sessions").querySelector("[data-slot=card]")).not.toBeNull();
+    expect(panel("sessions").querySelector(".px-4")).not.toBeNull();
   });
 });

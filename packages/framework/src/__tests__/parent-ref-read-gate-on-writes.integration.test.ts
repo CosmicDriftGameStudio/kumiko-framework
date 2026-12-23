@@ -1,13 +1,12 @@
 // A join row whose host the caller cannot read is invisible to detail, so
 // update, delete and restore must treat it as missing too.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectErrorIncludes, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  expectErrorIncludes,
+  seedRows,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { buildEntityTable } from "../db/table-builder.ts";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
@@ -82,12 +81,9 @@ const SEEDED_LINK_ID = "e0000000-0000-4000-8000-0000000000a1";
 const DELETED_HOST_LINK_ID = "e0000000-0000-4000-8000-0000000000b1";
 const LABEL = "original";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, hostEntity, "host");
-  await unsafeCreateEntityTable(stack.db, linkEntity, "link");
   await seedRows(
     stack.db,
     hostTable,
@@ -118,10 +114,6 @@ beforeAll(async () => {
     ],
     { projectionOnly: "fixture plants a projection row without its event" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function createLink(): Promise<{ id: string; version: number }> {

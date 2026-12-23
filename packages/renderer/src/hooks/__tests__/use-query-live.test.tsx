@@ -6,7 +6,7 @@ import {
   PageVisibilityProvider,
   type PageVisibilityState,
 } from "../../context/page-visibility-context.tsx";
-import type { Dispatcher, QueryResult } from "../../headless/index.ts";
+import type { QueryResult } from "../../headless/index.ts";
 import {
   LIVE_RESYNC_EVENT_TYPE,
   type LiveEventSubscriber,
@@ -46,14 +46,6 @@ function createLiveFeed(): {
   };
 }
 
-function wrapperFor(dispatcher: Dispatcher, subscribe: LiveEventSubscriber) {
-  return ({ children }: { readonly children: ReactNode }) => (
-    <DispatcherProvider dispatcher={dispatcher}>
-      <LiveEventsProvider value={subscribe}>{children}</LiveEventsProvider>
-    </DispatcherProvider>
-  );
-}
-
 function createFakePageVisibility() {
   let visibility: PageVisibilityState = "visible";
   const listeners = new Set<() => void>();
@@ -85,6 +77,40 @@ function success(n: number): QueryResult {
   return { isSuccess: true, data: { n } };
 }
 
+/** Mounts a live query; by default the n-th request answers `{ n }`. */
+async function renderLive({
+  payload = {},
+  reply = success,
+  visibility,
+}: {
+  readonly payload?: Record<string, unknown>;
+  readonly reply?: (call: number) => QueryResult | Promise<QueryResult>;
+  readonly visibility?: ReturnType<typeof createFakePageVisibility>;
+} = {}) {
+  let calls = 0;
+  const dispatcher = createMockDispatcher({
+    query: async () => {
+      calls += 1;
+      return reply(calls);
+    },
+  });
+  const feed = createLiveFeed();
+  const wrapper = ({ children }: { readonly children: ReactNode }) => {
+    const live = (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
+      </DispatcherProvider>
+    );
+    if (visibility === undefined) return live;
+    return <PageVisibilityProvider value={visibility.store}>{live}</PageVisibilityProvider>;
+  };
+  const view = renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, payload, { live: true }), {
+    wrapper,
+  });
+  await advance(0);
+  return { ...view, emit: feed.emit, calls: () => calls };
+}
+
 describe("useQuery live refetch", () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -94,75 +120,49 @@ describe("useQuery live refetch", () => {
   });
 
   test("a burst of events inside the window triggers one refetch", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return success(calls);
-      },
-    });
-    const feed = createLiveFeed();
-    const { result } = renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, {}, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
-    expect(calls).toBe(1);
+    const { result, emit, calls } = await renderLive();
+    expect(calls()).toBe(1);
 
-    for (let i = 0; i < 5; i++) feed.emit("invoice");
-    expect(calls).toBe(1);
+    for (let i = 0; i < 5; i++) emit("invoice");
+    expect(calls()).toBe(1);
     await advance(LIVE_REFETCH_COALESCE_MS);
 
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
     expect(result.current.data).toEqual({ n: 2 });
   });
 
   test("a hidden page does not refetch and catches up with one refetch when it is shown", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return success(calls);
-      },
-    });
-    const feed = createLiveFeed();
-    const { show, store, listeners } = createFakePageVisibility();
-    const Wrapper = wrapperFor(dispatcher, feed.subscribe);
-    const { unmount } = renderHook(() => useQuery(QUERY_TYPE, {}, { live: true }), {
-      wrapper: ({ children }: { readonly children: ReactNode }) => (
-        <PageVisibilityProvider value={store}>
-          <Wrapper>{children}</Wrapper>
-        </PageVisibilityProvider>
-      ),
-    });
-    await advance(0);
-    expect(calls).toBe(1);
+    const visibility = createFakePageVisibility();
+    const { show, listeners } = visibility;
+    const { emit, unmount, calls } = await renderLive({ visibility });
+    expect(calls()).toBe(1);
 
     await show("hidden");
     for (let i = 0; i < 20; i++) {
-      feed.emit("invoice", "invoice.updated");
+      emit("invoice", "invoice.updated");
       await advance(LIVE_REFETCH_COALESCE_MS);
     }
-    expect(calls).toBe(1);
+    expect(calls()).toBe(1);
 
     await show("visible");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
 
     // Nothing changed while hidden: showing the page again costs no request.
     await show("hidden");
     await show("visible");
     await advance(LIVE_REFETCH_COALESCE_MS * 4);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
 
-    feed.emit("invoice", "invoice.updated");
+    emit("invoice", "invoice.updated");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    expect(calls).toBe(3);
+    expect(calls()).toBe(3);
 
     unmount();
     expect(listeners.size).toBe(0);
   });
 
-  test.each([
+  test.each<[string, Record<string, unknown>, readonly string[], number]>([
     ["without a search term stays idle", {}, [SEARCH_INDEXED_EVENT_TYPE], 1],
     ["with a search term refetches once", { search: "acme" }, [SEARCH_INDEXED_EVENT_TYPE], 2],
     [
@@ -172,156 +172,94 @@ describe("useQuery live refetch", () => {
       2,
     ],
   ])("after a hidden phase a query %s", async (_name, payload, missedEventTypes, expectedCalls) => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return success(calls);
-      },
-    });
-    const feed = createLiveFeed();
-    const { show, store } = createFakePageVisibility();
-    const Wrapper = wrapperFor(dispatcher, feed.subscribe);
-    renderHook(() => useQuery(QUERY_TYPE, payload, { live: true }), {
-      wrapper: ({ children }: { readonly children: ReactNode }) => (
-        <PageVisibilityProvider value={store}>
-          <Wrapper>{children}</Wrapper>
-        </PageVisibilityProvider>
-      ),
-    });
-    await advance(0);
+    const visibility = createFakePageVisibility();
+    const { show } = visibility;
+    const { emit, calls } = await renderLive({ payload, visibility });
     await show("hidden");
-    for (const eventType of missedEventTypes) feed.emit("invoice", eventType);
+    for (const eventType of missedEventTypes) emit("invoice", eventType);
     await show("visible");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    expect(calls).toBe(expectedCalls);
+    expect(calls()).toBe(expectedCalls);
   });
 
   test("the index-commit signal refetches a query with a search term", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return success(calls);
-      },
-    });
-    const feed = createLiveFeed();
-    renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, { search: "acme" }, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
-    expect(calls).toBe(1);
+    const { emit, calls } = await renderLive({ payload: { search: "acme" } });
+    expect(calls()).toBe(1);
 
-    feed.emit("invoice", SEARCH_INDEXED_EVENT_TYPE);
+    emit("invoice", SEARCH_INDEXED_EVENT_TYPE);
     await advance(LIVE_REFETCH_COALESCE_MS);
 
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
   });
 
   test("the index-commit signal is ignored without a search term", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return success(calls);
-      },
-    });
-    const feed = createLiveFeed();
-    renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, { search: "  " }, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
-    expect(calls).toBe(1);
+    const { emit, calls } = await renderLive({ payload: { search: "  " } });
+    expect(calls()).toBe(1);
 
-    feed.emit("invoice", SEARCH_INDEXED_EVENT_TYPE);
+    emit("invoice", SEARCH_INDEXED_EVENT_TYPE);
     await advance(LIVE_REFETCH_COALESCE_MS);
-    expect(calls).toBe(1);
+    expect(calls()).toBe(1);
 
-    feed.emit("invoice");
+    emit("invoice");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
   });
 
   test("the live refetch runs in the background without a loading flip", async () => {
-    const dispatcher = createMockDispatcher({ query: async () => success(1) });
-    const feed = createLiveFeed();
-    const { result } = renderHook(() => useQuery(QUERY_TYPE, {}, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
+    const { result, emit } = await renderLive({ reply: () => success(1) });
 
-    feed.emit("invoice");
-    await act(async () => {
-      jest.advanceTimersByTime(LIVE_REFETCH_COALESCE_MS - 1);
-    });
+    emit("invoice");
+    await advance(LIVE_REFETCH_COALESCE_MS - 1);
     expect(result.current.loading).toBe(false);
-    feed.emit("invoice");
+    emit("invoice");
     await advance(LIVE_REFETCH_COALESCE_MS);
     expect(result.current.loading).toBe(false);
   });
 
   test("events during an in-flight refetch queue exactly one follow-up", async () => {
     const pending: Array<(result: QueryResult) => void> = [];
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        if (calls === 1) return success(calls);
-        return new Promise<QueryResult>((resolve) => pending.push(resolve));
-      },
+    const { emit, calls } = await renderLive({
+      reply: (call) =>
+        call === 1 ? success(call) : new Promise<QueryResult>((resolve) => pending.push(resolve)),
     });
-    const feed = createLiveFeed();
-    renderHook(() => useQuery(QUERY_TYPE, {}, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
 
-    feed.emit("invoice");
+    emit("invoice");
     await advance(LIVE_REFETCH_COALESCE_MS);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
 
-    feed.emit("invoice");
-    feed.emit("invoice");
-    feed.emit("invoice");
+    emit("invoice");
+    emit("invoice");
+    emit("invoice");
     await advance(LIVE_REFETCH_COALESCE_MS * 4);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
 
     await act(async () => {
       pending[0]?.(success(2));
     });
-    expect(calls).toBe(3);
+    expect(calls()).toBe(3);
 
     await act(async () => {
       pending[1]?.(success(3));
     });
     await advance(LIVE_REFETCH_COALESCE_MS * 4);
-    expect(calls).toBe(3);
+    expect(calls()).toBe(3);
   });
 
   test("a failed refetch keeps the last data and reports the error", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        if (calls === 1) return success(1);
-        return {
-          isSuccess: false,
-          error: {
-            code: "internal_error",
-            httpStatus: 500,
-            i18nKey: "errors.internal",
-            message: "boom",
-          },
-        };
+    const failure: QueryResult = {
+      isSuccess: false,
+      error: {
+        code: "internal_error",
+        httpStatus: 500,
+        i18nKey: "errors.internal",
+        message: "boom",
       },
+    };
+    const { result, emit } = await renderLive({
+      reply: (call) => (call === 1 ? success(1) : failure),
     });
-    const feed = createLiveFeed();
-    const { result } = renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, {}, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
 
-    feed.emit("invoice");
+    emit("invoice");
     await advance(LIVE_REFETCH_COALESCE_MS);
 
     expect(result.current.data).toEqual({ n: 1 });
@@ -330,23 +268,12 @@ describe("useQuery live refetch", () => {
   });
 
   test("unmounting drops a pending coalesced refetch", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return success(calls);
-      },
-    });
-    const feed = createLiveFeed();
-    const { unmount } = renderHook(() => useQuery(QUERY_TYPE, {}, { live: true }), {
-      wrapper: wrapperFor(dispatcher, feed.subscribe),
-    });
-    await advance(0);
+    const { emit, unmount, calls } = await renderLive();
 
-    feed.emit("invoice");
+    emit("invoice");
     unmount();
     await advance(LIVE_REFETCH_COALESCE_MS * 4);
 
-    expect(calls).toBe(1);
+    expect(calls()).toBe(1);
   });
 });

@@ -2,7 +2,7 @@
 // the key, park the consumer as dead after the retries, and erase the key once an operator
 // restarts the consumer with a healthy KMS.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -10,8 +10,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { getConsumerState, restartConsumer } from "@cosmicdrift/kumiko-framework/pipeline";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { SUBJECT_KEY_ERASER_CONSUMER_NAME } from "../constants.ts";
 import { createCryptoShreddingFeature } from "../feature.ts";
 
@@ -37,17 +40,10 @@ class OutageKmsAdapter extends InMemoryKmsAdapter {
   }
 }
 
-let stack: TestStack;
 let kms: OutageKmsAdapter;
 const subject = { kind: "user" as const, userId: SUBJECT_USER_ID };
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCryptoShreddingFeature()] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createCryptoShreddingFeature()] }));
 
 beforeEach(async () => {
   await resetEventStore(stack, []);

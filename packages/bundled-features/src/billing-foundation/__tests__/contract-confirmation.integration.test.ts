@@ -2,7 +2,7 @@
 // provider webhooks through the real signature extraRoute, the mail captured by
 // the in-memory email transport after the job cascade drained.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
@@ -13,41 +13,27 @@ import {
   expectSuccess,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverApi } from "../../template-resolver/api.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { TemplateResolverHandlers } from "../../template-resolver/index.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
-import { templateResourceEntity, templateResourcesTable } from "../../template-resolver/table.ts";
+import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { paymentAggregateId, subscriptionAggregateId } from "../aggregate-id.ts";
 import { findCheckoutOpened } from "../checkout-ledger.ts";
 import { CONSENT_TEXTS, consentTextVersion } from "../consumer-protection/consent-text.ts";
@@ -71,6 +57,7 @@ import {
   SubscriptionStatuses,
 } from "../web/constants.ts";
 import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
+import { priceRow } from "./ledgered-subscription.ts";
 
 const PROVIDER = "mock-confirm-provider";
 const TERMS_SLUG = "billing-terms";
@@ -127,33 +114,9 @@ const mockProviderFeature = defineFeature("test-mock-confirm-provider", (r) => {
     oneOffPriceIds: ["price_topup"],
     retrievePrices: async (_ctx, priceIds) =>
       [
-        {
-          priceId: "price_starter",
-          unitAmount: 900,
-          currency: "eur",
-          interval: "month" as const,
-          intervalCount: 1,
-          active: true,
-          metadata: {},
-        },
-        {
-          priceId: "price_pro",
-          unitAmount: 1900,
-          currency: "eur",
-          interval: "month" as const,
-          intervalCount: 1,
-          active: true,
-          metadata: {},
-        },
-        {
-          priceId: "price_topup",
-          unitAmount: 500,
-          currency: "eur",
-          interval: null,
-          intervalCount: null,
-          active: true,
-          metadata: {},
-        },
+        priceRow("price_starter", 900, "month"),
+        priceRow("price_pro", 1900, "month"),
+        priceRow("price_topup", 500, null),
       ].filter((p) => priceIds.includes(p.priceId)),
     createCheckoutSession: async (_ctx, options) => {
       lastCheckoutId = `cs_${options.priceId}`;
@@ -174,57 +137,41 @@ const mockProviderFeature = defineFeature("test-mock-confirm-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: PROVIDER, ...plugin });
 });
 
-let stack: TestStack;
 // Stored events are stamped by the database; only the handler's clock can move away from them.
 let billingClockOffsetHours = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog,
-        consumerProtection,
-        now: () => Temporal.Now.instant().add({ hours: billingClockOffsetHours }),
-      }),
-      mockProviderFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-      configResolver: configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createUserFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    extraRoutes: [createSubscriptionWebhookRoute()],
-    jobs: {
-      consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("contract-confirmation"),
-    },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, notificationPreferenceEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+    createBillingFoundationFeature({
+      baseUrl: "https://app.example.com",
+      catalog,
+      consumerProtection,
+      now: () => Temporal.Now.instant().add({ hours: billingClockOffsetHours }),
+    }),
+    mockProviderFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+    configResolver: configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  extraRoutes: [createSubscriptionWebhookRoute()],
+  jobs: {
+    consumerLane: "worker",
+    queueNamePrefix: testRunQueueNamePrefix("contract-confirmation"),
+  },
+}));
 
 beforeEach(async () => {
   emailTransport.sent.length = 0;
@@ -382,14 +329,85 @@ function isIssueReason(data: unknown, reason: string): boolean {
   return typeof data === "object" && data !== null && "reason" in data && data.reason === reason;
 }
 
+type Buyer = Awaited<ReturnType<typeof createBuyer>>;
+
+async function activate(buyer: Buyer, providerCheckoutId: string, providerEventId = "evt_1") {
+  await postWebhook(subscriptionEvent(buyer.tenantId, { providerEventId, providerCheckoutId }));
+}
+
+async function starterSubscriber(tenantNumber: number, providerEventId: string) {
+  const buyer = await createBuyer(tenantNumber);
+  const starter = await recordSubscriptionConsent(buyer, "de", "starter");
+  await postWebhook(
+    subscriptionEvent(buyer.tenantId, {
+      providerEventId,
+      tier: "starter",
+      providerCheckoutId: starter.providerCheckoutId,
+    }),
+  );
+  return { buyer, starter };
+}
+
+const switchPayload = () => ({ tier: "pro", consent: consentFor("de") });
+
+function switchToPro(buyer: Buyer) {
+  return stack.http.writeOk(SubscriptionFoundationHandlers.switchPlan, switchPayload(), buyer);
+}
+
+function refusedSwitch(buyer: Buyer) {
+  return stack.http.writeErr(SubscriptionFoundationHandlers.switchPlan, switchPayload(), buyer);
+}
+
+function planUpdate(buyer: Buyer, providerEventId: string, tier?: string) {
+  return subscriptionEvent(buyer.tenantId, {
+    providerEventId,
+    type: SubscriptionEventTypes.updated,
+    ...(tier !== undefined && { tier }),
+  });
+}
+
+function subscriptionIssued(buyer: Buyer) {
+  return issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId);
+}
+
+async function issuedForOtherConsents(buyer: Buyer, consentId: string) {
+  const issued = await subscriptionIssued(buyer);
+  return issued.filter((e) => propertyOf(e.payload, "consentId") !== consentId);
+}
+
+async function recordedConsentPayload(aggregateId: string, tenantId: string) {
+  const events = await loadAggregate(stack.db, aggregateId, tenantId as never, {
+    includeArchived: true,
+  });
+  return events.find((e) => e.type === CHECKOUT_CONSENT_RECORDED_EVENT_QN)?.payload;
+}
+
+function issueConfirmation(buyer: Buyer, consentId: string, sourceAggregateId: string) {
+  return stack.dispatcher.write(
+    SubscriptionFoundationHandlers.issueContractConfirmation,
+    { consentId, sourceAggregateId },
+    createSystemUser(buyer.tenantId),
+  );
+}
+
+function topupPayment(buyer: Buyer, providerEventId: string, providerCheckoutId: string) {
+  return {
+    kind: BillingEventKinds.payment,
+    providerEventId,
+    providerName: PROVIDER,
+    tenantId: buyer.tenantId,
+    providerCustomerId: "cus_confirm",
+    priceId: "price_topup",
+    providerCheckoutId,
+  } satisfies PaymentEvent;
+}
+
 describe("contract confirmation mail on a subscription", () => {
   test("active webhook after a recorded consent sends one German mail with plan, price, VAT note, consent texts and the full terms", async () => {
     const buyer = await createBuyer(8201);
     const { consentId, providerCheckoutId } = await recordSubscriptionConsent(buyer, "de");
 
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, { providerEventId: "evt_1", providerCheckoutId }),
-    );
+    await activate(buyer, providerCheckoutId);
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(1);
@@ -405,35 +423,19 @@ describe("contract confirmation mail on a subscription", () => {
     expect(html).toContain(TERMS_DE);
     expect(html).toContain("billing@example.com");
 
-    const issued = await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId);
+    const issued = await subscriptionIssued(buyer);
     expect(issued).toHaveLength(1);
     expect(issued[0]?.payload).toMatchObject({ consentId, locale: "de", termsTemplateVersion: 1 });
   });
 
   test("an in-app plan switch records its consent and the plan_changed webhook picks it up and sends the confirmation mail once", async () => {
-    const buyer = await createBuyer(8205);
-    const starter = await recordSubscriptionConsent(buyer, "de", "starter");
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_1",
-        tier: "starter",
-        providerCheckoutId: starter.providerCheckoutId,
-      }),
-    );
+    const { buyer, starter } = await starterSubscriber(8205, "evt_1");
     await stack.drainJobs();
     emailTransport.sent.length = 0;
 
-    const result = await stack.http.writeOk(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro", consent: consentFor("de") },
-      buyer,
-    );
-    expect(result).toEqual({ applied: true });
+    expect(await switchToPro(buyer)).toEqual({ applied: true });
 
-    const changed = subscriptionEvent(buyer.tenantId, {
-      providerEventId: "evt_2",
-      type: SubscriptionEventTypes.updated,
-    });
+    const changed = planUpdate(buyer, "evt_2");
     await postWebhook(changed);
     await postWebhook(changed);
     await stack.drainJobs();
@@ -442,131 +444,51 @@ describe("contract confirmation mail on a subscription", () => {
     const html = emailTransport.sent[0]?.html ?? "";
     expect(html).toContain("Tarif: Pro plan");
     expect(html).toContain(CONSENT_TEXTS.de.earlyPerformance);
-    const issued = await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId);
-    const switchIssued = issued.filter(
-      (e) => propertyOf(e.payload, "consentId") !== starter.consentId,
-    );
-    expect(switchIssued).toHaveLength(1);
+    expect(await issuedForOtherConsents(buyer, starter.consentId)).toHaveLength(1);
   });
 
   test("an in-app plan switch keeps its consent when a same-tier update arrives before the tier change", async () => {
-    const buyer = await createBuyer(8225);
-    const starter = await recordSubscriptionConsent(buyer, "de", "starter");
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_win_1",
-        tier: "starter",
-        providerCheckoutId: starter.providerCheckoutId,
-      }),
-    );
+    const { buyer, starter } = await starterSubscriber(8225, "evt_win_1");
     await stack.drainJobs();
     emailTransport.sent.length = 0;
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro", consent: consentFor("de") },
-      buyer,
-    );
+    await switchToPro(buyer);
 
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_win_2",
-        type: SubscriptionEventTypes.updated,
-        tier: "starter",
-      }),
-    );
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_win_3",
-        type: SubscriptionEventTypes.updated,
-      }),
-    );
+    await postWebhook(planUpdate(buyer, "evt_win_2", "starter"));
+    await postWebhook(planUpdate(buyer, "evt_win_3"));
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(1);
-    const issued = await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId);
-    expect(
-      issued.filter((e) => propertyOf(e.payload, "consentId") !== starter.consentId),
-    ).toHaveLength(1);
+    expect(await issuedForOtherConsents(buyer, starter.consentId)).toHaveLength(1);
   });
 
   test("an abandoned in-app switch consent older than a day is not attached to a later tier change", async () => {
-    const buyer = await createBuyer(8235);
-    const starter = await recordSubscriptionConsent(buyer, "de", "starter");
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_old_1",
-        tier: "starter",
-        providerCheckoutId: starter.providerCheckoutId,
-      }),
-    );
+    const { buyer, starter } = await starterSubscriber(8235, "evt_old_1");
     await stack.drainJobs();
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro", consent: consentFor("de") },
-      buyer,
-    );
+    await switchToPro(buyer);
     emailTransport.sent.length = 0;
 
     billingClockOffsetHours = 25;
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_old_2",
-        type: SubscriptionEventTypes.updated,
-      }),
-    );
+    await postWebhook(planUpdate(buyer, "evt_old_2"));
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(0);
-    const issued = await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId);
-    expect(
-      issued.filter((e) => propertyOf(e.payload, "consentId") !== starter.consentId),
-    ).toHaveLength(0);
+    expect(await issuedForOtherConsents(buyer, starter.consentId)).toHaveLength(0);
   });
 
   test("a second in-app switch is refused until the provider's webhook confirmed the first one", async () => {
-    const buyer = await createBuyer(8215);
-    const starter = await recordSubscriptionConsent(buyer, "de", "starter");
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_pending_1",
-        tier: "starter",
-        providerCheckoutId: starter.providerCheckoutId,
-      }),
-    );
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro", consent: consentFor("de") },
-      buyer,
-    );
+    const { buyer } = await starterSubscriber(8215, "evt_pending_1");
+    await switchToPro(buyer);
 
-    const refused = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro", consent: consentFor("de") },
-      buyer,
-    );
-
-    expect(JSON.stringify(refused)).toContain("planSwitchPending");
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, {
-        providerEventId: "evt_pending_2",
-        type: SubscriptionEventTypes.updated,
-      }),
-    );
-    const afterConfirmation = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro", consent: consentFor("de") },
-      buyer,
-    );
-    expect(JSON.stringify(afterConfirmation)).not.toContain("planSwitchPending");
+    expect(JSON.stringify(await refusedSwitch(buyer))).toContain("planSwitchPending");
+    await postWebhook(planUpdate(buyer, "evt_pending_2"));
+    expect(JSON.stringify(await refusedSwitch(buyer))).not.toContain("planSwitchPending");
   });
 
   test("an English consent produces the English mail with the English terms", async () => {
     const buyer = await createBuyer(8202);
     const { providerCheckoutId } = await recordSubscriptionConsent(buyer, "en");
 
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, { providerEventId: "evt_1", providerCheckoutId }),
-    );
+    await activate(buyer, providerCheckoutId);
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(1);
@@ -596,9 +518,7 @@ describe("contract confirmation mail on a subscription", () => {
     const buyer = await createBuyer(8204);
     const { providerCheckoutId } = await recordSubscriptionConsent(buyer, "en");
 
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, { providerEventId: "evt_1", providerCheckoutId }),
-    );
+    await activate(buyer, providerCheckoutId);
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(1);
@@ -635,9 +555,7 @@ describe("contract confirmation mail on a subscription", () => {
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(1);
-    expect(
-      await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId),
-    ).toHaveLength(1);
+    expect(await subscriptionIssued(buyer)).toHaveLength(1);
   });
 
   test("an event without a ledger checkout or with status incomplete sends no mail", async () => {
@@ -655,32 +573,16 @@ describe("contract confirmation mail on a subscription", () => {
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(0);
-    expect(
-      await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId),
-    ).toHaveLength(0);
+    expect(await subscriptionIssued(buyer)).toHaveLength(0);
   });
 
   test("two concurrent issue-contract-confirmation calls issue once and mail once", async () => {
     const buyer = await createBuyer(8205);
     const { consentId } = await recordSubscriptionConsent(buyer, "de");
-    const system = createSystemUser(buyer.tenantId);
-    const payload = {
-      consentId,
-      sourceAggregateId: subscriptionAggregateId(buyer.tenantId),
-    };
+    const issue = () =>
+      issueConfirmation(buyer, consentId, subscriptionAggregateId(buyer.tenantId));
 
-    const results = await Promise.all([
-      stack.dispatcher.write(
-        SubscriptionFoundationHandlers.issueContractConfirmation,
-        payload,
-        system,
-      ),
-      stack.dispatcher.write(
-        SubscriptionFoundationHandlers.issueContractConfirmation,
-        payload,
-        system,
-      ),
-    ]);
+    const results = await Promise.all([issue(), issue()]);
     await stack.drainJobs();
 
     const issuedRuns = results.filter((r) => r.isSuccess && isIssued(r.data));
@@ -693,17 +595,15 @@ describe("contract confirmation mail on a subscription", () => {
         (other?.isSuccess === true && isIssueReason(other.data, "already_issued")),
     ).toBe(true);
     expect(emailTransport.sent).toHaveLength(1);
-    expect(
-      await issuedEvents(subscriptionAggregateId(buyer.tenantId), buyer.tenantId),
-    ).toHaveLength(1);
+    expect(await subscriptionIssued(buyer)).toHaveLength(1);
   });
 
   test("an unknown consentId is a no-op success without a mail", async () => {
     const buyer = await createBuyer(8206);
-    const result = await stack.dispatcher.write(
-      SubscriptionFoundationHandlers.issueContractConfirmation,
-      { consentId: "does-not-exist", sourceAggregateId: subscriptionAggregateId(buyer.tenantId) },
-      createSystemUser(buyer.tenantId),
+    const result = await issueConfirmation(
+      buyer,
+      "does-not-exist",
+      subscriptionAggregateId(buyer.tenantId),
     );
     expectSuccess(result);
     expect(result.data).toEqual({ issued: false, reason: "consent_not_found" });
@@ -712,11 +612,8 @@ describe("contract confirmation mail on a subscription", () => {
 
   test("rejects a source aggregate that is not the caller tenant's own stream", async () => {
     const buyer = await createBuyer(8207);
-    const result = await stack.dispatcher.write(
-      SubscriptionFoundationHandlers.issueContractConfirmation,
-      { consentId: "x", sourceAggregateId: subscriptionAggregateId(testTenantId(8299)) },
-      createSystemUser(buyer.tenantId),
-    );
+    const foreignStream = subscriptionAggregateId(testTenantId(8299));
+    const result = await issueConfirmation(buyer, "x", foreignStream);
     expectError(result);
     expect(result.error.httpStatus).toBe(422);
     expect(JSON.stringify(result.error)).toContain("invalid_source_aggregate");
@@ -724,23 +621,21 @@ describe("contract confirmation mail on a subscription", () => {
 });
 
 describe("contract confirmation mail time zone", () => {
-  async function mailFor(buyer: ReturnType<typeof createTestUser>): Promise<string> {
+  async function mailFor(buyer: Buyer): Promise<string> {
     const { providerCheckoutId } = await recordSubscriptionConsent(buyer, "en");
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, { providerEventId: "evt_tz", providerCheckoutId }),
-    );
+    await activate(buyer, providerCheckoutId, "evt_tz");
     await stack.drainJobs();
     expect(emailTransport.sent).toHaveLength(1);
     return emailTransport.sent[0]?.html ?? "";
   }
 
+  function setTenantZone(buyer: Buyer, value: string) {
+    return stack.http.writeOk("config:write:set", { key: "tenant:config:timezone", value }, buyer);
+  }
+
   test("the recipient's own time zone wins", async () => {
     const buyer = await createBuyer(8210, "Asia/Tokyo");
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "tenant:config:timezone", value: "Europe/Berlin" },
-      buyer,
-    );
+    await setTenantZone(buyer, "Europe/Berlin");
     const html = await mailFor(buyer);
     expect(html).toContain("GMT+9");
     expect(html).not.toContain("UTC");
@@ -748,11 +643,7 @@ describe("contract confirmation mail time zone", () => {
 
   test("without a user zone the tenant zone is used", async () => {
     const buyer = await createBuyer(8211);
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "tenant:config:timezone", value: "Asia/Tokyo" },
-      buyer,
-    );
+    await setTenantZone(buyer, "Asia/Tokyo");
     expect(await mailFor(buyer)).toContain("GMT+9");
   });
 
@@ -777,20 +668,12 @@ describe("contract confirmation terms source", () => {
       buyer,
     );
     const { providerCheckoutId } = await recordSubscriptionConsent(buyer, "en");
-    const events = await loadAggregate(
-      stack.db,
-      subscriptionAggregateId(buyer.tenantId),
-      buyer.tenantId as never,
-      { includeArchived: true },
-    );
-    const consentEvent = events.find((e) => e.type === CHECKOUT_CONSENT_RECORDED_EVENT_QN);
-    expect(consentEvent?.payload).toMatchObject({
+    const aggregateId = subscriptionAggregateId(buyer.tenantId);
+    expect(await recordedConsentPayload(aggregateId, buyer.tenantId)).toMatchObject({
       termsHash: createHash("sha256").update(TERMS_EN).digest("hex"),
     });
 
-    await postWebhook(
-      subscriptionEvent(buyer.tenantId, { providerEventId: "evt_t", providerCheckoutId }),
-    );
+    await activate(buyer, providerCheckoutId, "evt_t");
     await stack.drainJobs();
     const html = emailTransport.sent[0]?.html ?? "";
     expect(html).toContain(TERMS_EN);
@@ -802,28 +685,13 @@ describe("contract confirmation mail on a one-off payment", () => {
   test("the oneOffItemLabel option labels the consent and the mail", async () => {
     const buyer = await createBuyer(8214);
     const { providerCheckoutId } = await openTopupCheckout(buyer);
-    const events = await loadAggregate(
-      stack.db,
-      paymentAggregateId(buyer.tenantId),
-      buyer.tenantId as never,
-      { includeArchived: true },
-    );
-    expect(
-      events.find((e) => e.type === CHECKOUT_CONSENT_RECORDED_EVENT_QN)?.payload,
-    ).toMatchObject({
+    const aggregateId = paymentAggregateId(buyer.tenantId);
+    expect(await recordedConsentPayload(aggregateId, buyer.tenantId)).toMatchObject({
       itemLabelKey: "test-mock-confirm-provider:credits.pack.label",
       itemLabelParams: { count: 500 },
     });
 
-    await postWebhook({
-      kind: BillingEventKinds.payment,
-      providerEventId: "evt_pay_item",
-      providerName: PROVIDER,
-      tenantId: buyer.tenantId,
-      providerCustomerId: "cus_confirm",
-      priceId: "price_topup",
-      providerCheckoutId,
-    } satisfies PaymentEvent);
+    await postWebhook(topupPayment(buyer, "evt_pay_item", providerCheckoutId));
     await stack.drainJobs();
     expect(emailTransport.sent[0]?.html ?? "").toContain("Item: 500 credits");
   });
@@ -832,16 +700,7 @@ describe("contract confirmation mail on a one-off payment", () => {
     const buyer = await createBuyer(8208);
     const { providerCheckoutId } = await openTopupCheckout(buyer);
 
-    const payment: PaymentEvent = {
-      kind: BillingEventKinds.payment,
-      providerEventId: "evt_pay_1",
-      providerName: PROVIDER,
-      tenantId: buyer.tenantId,
-      providerCustomerId: "cus_confirm",
-      priceId: "price_topup",
-      providerCheckoutId,
-    };
-    await postWebhook(payment);
+    await postWebhook(topupPayment(buyer, "evt_pay_1", providerCheckoutId));
     await stack.drainJobs();
 
     expect(emailTransport.sent).toHaveLength(1);

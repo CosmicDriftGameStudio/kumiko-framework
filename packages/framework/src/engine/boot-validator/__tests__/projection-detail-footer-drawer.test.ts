@@ -1,53 +1,33 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
-const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
 type FooterDrawerFixture = {
   readonly screenActionIds?: readonly string[];
-  readonly drawerId?: string;
-  readonly saveId?: string;
-  readonly savePayloadPick?: readonly string[];
   readonly drawerParams?: { readonly pick: readonly string[] };
   readonly targetFields?: Record<string, unknown>;
   readonly targetLayoutFields?: readonly unknown[];
   readonly targetLoad?: boolean;
 };
 
+const text = { type: "text" };
+
 function footerDrawerFeature(fixture: FooterDrawerFixture) {
   const {
     screenActionIds = [],
-    drawerId = "send-note",
-    saveId = "save",
-    savePayloadPick,
     drawerParams,
-    targetFields = { memo: { type: "text" } },
+    targetFields = { memo: text },
     targetLayoutFields = ["memo"],
     targetLoad = false,
   } = fixture;
   return defineFeature("shop", (r) => {
     registerStubQueryHandler(r, "order-detail");
     registerStubQueryHandler(r, "note-detail");
-    r.writeHandler({
-      name: "save",
-      schema: z.object({ id: z.string(), memo: z.string().optional() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN,
-    });
-    r.writeHandler({
-      name: "add-note",
-      schema: z.object({ memo: z.string().optional() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN,
-    });
+    const memo = z.string().optional();
+    r.writeHandler(stubWrite("save", { schema: z.object({ id: z.string(), memo }) }));
+    r.writeHandler(stubWrite("add-note", { schema: z.object({ memo }) }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -66,19 +46,18 @@ function footerDrawerFeature(fixture: FooterDrawerFixture) {
             id: "footer",
             kind: "writeForm",
             placement: "footer",
-            fieldDefs: { memo: { type: "text" } },
+            fieldDefs: { memo: text },
             fields: ["memo"],
             actions: [
               {
                 kind: "writeHandler",
-                id: saveId,
+                id: "save",
                 label: "actions.save",
                 handler: "shop:write:save",
-                ...(savePayloadPick !== undefined && { payload: { pick: [...savePayloadPick] } }),
               },
               {
                 kind: "drawer",
-                id: drawerId,
+                id: "send-note",
                 label: "actions.sendNote",
                 screen: "note-form",
                 ...(drawerParams !== undefined && { params: drawerParams }),
@@ -99,75 +78,60 @@ function footerDrawerFeature(fixture: FooterDrawerFixture) {
   });
 }
 
+const boot = (fixture: FooterDrawerFixture) => () => validateBoot([footerDrawerFeature(fixture)]);
+
 describe("footer form drawer actions", () => {
-  test("a drawer target listing every footer field boots", () => {
-    expect(() => validateBoot([footerDrawerFeature({})])).not.toThrow();
+  test.each<[string, FooterDrawerFixture]>([
+    ["a drawer target listing every footer field", {}],
+    [
+      "a footer field the target lists with visible: false",
+      { targetLayoutFields: [{ field: "memo", visible: false }] },
+    ],
+    [
+      "drawer params with a key that is no footer field",
+      {
+        drawerParams: { pick: ["orderRef"] },
+        targetFields: { memo: text, orderRef: text },
+        targetLayoutFields: ["memo", "orderRef"],
+      },
+    ],
+  ])("boots %s", (_case, fixture) => {
+    expect(boot(fixture)).not.toThrow();
   });
 
-  test("a footer field the target lists with visible: false still counts", () => {
-    expect(() =>
-      validateBoot([
-        footerDrawerFeature({ targetLayoutFields: [{ field: "memo", visible: false }] }),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("a footer drawer action reusing a screen action id is rejected like a writeHandler one", () => {
-    expect(() => validateBoot([footerDrawerFeature({ screenActionIds: ["send-note"] })])).toThrow(
+  test.each<[string, FooterDrawerFixture, RegExp]>([
+    [
+      "a drawer action reusing a screen action id",
+      { screenActionIds: ["send-note"] },
       /action "send-note" has the id of an action of the screen/,
-    );
-    expect(() => validateBoot([footerDrawerFeature({ screenActionIds: ["save"] })])).toThrow(
+    ],
+    [
+      "a writeHandler action reusing a screen action id",
+      { screenActionIds: ["save"] },
       /action "save" has the id of an action of the screen/,
-    );
-  });
-
-  test("a drawer params key equal to a footer field is rejected, other keys boot", () => {
-    expect(() =>
-      validateBoot([
-        footerDrawerFeature({
-          drawerParams: { pick: ["memo"] },
-          targetFields: { memo: { type: "text" } },
-        }),
-      ]),
-    ).toThrow(/field "memo", which action "send-note" also sends in its payload/);
-    expect(() =>
-      validateBoot([
-        footerDrawerFeature({
-          drawerParams: { pick: ["orderRef"] },
-          targetFields: { memo: { type: "text" }, orderRef: { type: "text" } },
-          targetLayoutFields: ["memo", "orderRef"],
-        }),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("a target without the footer field in its layout is rejected", () => {
-    expect(() =>
-      validateBoot([
-        footerDrawerFeature({
-          targetFields: { memo: { type: "text" }, other: { type: "text" } },
-          targetLayoutFields: ["other"],
-        }),
-      ]),
-    ).toThrow(/does not list the footer field\(s\) "memo"/);
-  });
-
-  test("a target marking the footer field sensitive or password is rejected", () => {
-    expect(() =>
-      validateBoot([
-        footerDrawerFeature({ targetFields: { memo: { type: "text", sensitive: true } } }),
-      ]),
-    ).toThrow(/marks the footer field "memo" as sensitive or password/);
-    expect(() =>
-      validateBoot([
-        footerDrawerFeature({ targetFields: { memo: { type: "text", format: "password" } } }),
-      ]),
-    ).toThrow(/marks the footer field "memo" as sensitive or password/);
-  });
-
-  test("a target with load is rejected", () => {
-    expect(() => validateBoot([footerDrawerFeature({ targetLoad: true })])).toThrow(
-      /which declares load/,
-    );
+    ],
+    [
+      "a drawer params key equal to a footer field",
+      { drawerParams: { pick: ["memo"] } },
+      /field "memo", which action "send-note" also sends in its payload/,
+    ],
+    [
+      "a target without the footer field in its layout",
+      { targetFields: { memo: text, other: text }, targetLayoutFields: ["other"] },
+      /does not list the footer field\(s\) "memo"/,
+    ],
+    [
+      "a target marking the footer field sensitive",
+      { targetFields: { memo: { type: "text", sensitive: true } } },
+      /marks the footer field "memo" as sensitive or password/,
+    ],
+    [
+      "a target marking the footer field as password",
+      { targetFields: { memo: { type: "text", format: "password" } } },
+      /marks the footer field "memo" as sensitive or password/,
+    ],
+    ["a target with load", { targetLoad: true }, /which declares load/],
+  ])("rejects %s", (_case, fixture, error) => {
+    expect(boot(fixture)).toThrow(error);
   });
 });

@@ -127,8 +127,16 @@ function mountEditor(
   const flush = async (): Promise<void> => {
     for (let round = 0; round < 4; round += 1) await act(async () => {});
   };
+  const signal = async (id: string | undefined = "task-1") => {
+    for (const emit of listeners) emit(id);
+    await act(async () => {
+      jest.advanceTimersByTime(LIVE_REFETCH_COALESCE_MS);
+    });
+    await flush();
+  };
   return {
     writes,
+    writtenVersions: () => writes.map((write) => (write.payload as { version: number }).version),
     flush,
     queries: () => detailQueries,
     failDetailQueries: () => {
@@ -148,45 +156,54 @@ function mountEditor(
       current = next;
     },
     // A colleague saved: the signal arrives, the coalescing window passes, the refetch lands.
-    signal: async (id: string | undefined = "task-1") => {
-      for (const emit of listeners) emit(id);
+    signal,
+    colleagueSaves: async (changes: Partial<Record>) => {
+      current = { ...base, version: 2, ...changes };
+      await signal();
+    },
+    save: async () => {
       await act(async () => {
-        jest.advanceTimersByTime(LIVE_REFETCH_COALESCE_MS);
+        fireEvent.click(screen.getByTestId("render-edit-submit"));
       });
       await flush();
     },
   };
 }
 
+async function openEditor(options?: Parameters<typeof mountEditor>[0]) {
+  const editor = mountEditor(options);
+  await editor.flush();
+  return editor;
+}
+
 const input = (field: string): HTMLInputElement =>
   screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
 
+const typeInto = (field: string, value: string): void => {
+  fireEvent.change(input(field), { target: { value } });
+};
+
 describe("entityEdit update: a colleague saves while the form is open", () => {
   test("a clean form takes the new value silently, same input element, no notice", async () => {
-    const editor = mountEditor();
-    await editor.flush();
+    const editor = await openEditor();
     const before = input("title");
-    editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await editor.signal();
+    await editor.colleagueSaves({ title: "Beta" });
     expect(input("title")).toBe(before);
     expect(input("title").value).toBe("Beta");
     expect(screen.queryByTestId("render-edit-live-notice")).toBeNull();
   });
 
   test("a signal for another record does not refetch", async () => {
-    const editor = mountEditor();
-    await editor.flush();
+    const editor = await openEditor();
     const queries = editor.queries();
     await editor.signal("task-2");
     expect(editor.queries()).toBe(queries);
   });
 
   test("a field only the colleague changed arrives, my typing stays, the notice names the field", async () => {
-    const editor = mountEditor();
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
-    editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await editor.signal();
+    const editor = await openEditor();
+    typeInto("count", "5");
+    await editor.colleagueSaves({ title: "Beta" });
     expect(input("title").value).toBe("Beta");
     expect(input("count").value).toBe("5");
     const notice = screen.getByTestId("render-edit-live-notice");
@@ -206,18 +223,13 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
   });
 
   test("both changed the same field: mine stays, theirs is shown, saving waits for the choice", async () => {
-    const editor = mountEditor();
-    await editor.flush();
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
-    editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await editor.signal();
+    const editor = await openEditor();
+    typeInto("title", "Mine");
+    await editor.colleagueSaves({ title: "Beta" });
     expect(input("title").value).toBe("Mine");
     expect(screen.getByTestId("render-edit-live-theirs-title").textContent).toContain("Beta");
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(0);
     expect(screen.getByTestId("render-edit-live-refused").textContent).toContain(
       "Please choose first which value applies",
@@ -228,10 +240,7 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     expect(screen.getByTestId("render-edit-live-mine-title").textContent).toBe(
       "Your value applies when you save.",
     );
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(1);
     expect(editor.writes[0]?.payload).toEqual({
       id: "task-1",
@@ -241,15 +250,10 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
   });
 
   test("dismissing the refused-save notice hides it while the conflict choice stays", async () => {
-    const editor = mountEditor();
-    await editor.flush();
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
-    editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await editor.signal();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    const editor = await openEditor();
+    typeInto("title", "Mine");
+    await editor.colleagueSaves({ title: "Beta" });
+    await editor.save();
     expect(screen.getByTestId("render-edit-live-refused").textContent).toContain(
       "Please choose first which value applies",
     );
@@ -261,169 +265,121 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
   });
 
   test("a stale save whose refetch changed no field of this form is repeated once with the new version", async () => {
-    const editor = mountEditor({ staleWrites: 1 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ staleWrites: 1 });
+    typeInto("count", "5");
     editor.setRecord({ ...base, version: 2 });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
-    expect(editor.writes.map((write) => (write.payload as { version: number }).version)).toEqual([
-      1, 2,
-    ]);
+    await editor.save();
+    expect(editor.writtenVersions()).toEqual([1, 2]);
     expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
     expect(screen.queryByTestId("render-edit-live-notice")).toBeNull();
   });
 
   test("when the repeated save is stale again, it is not repeated a third time and the normal error shows", async () => {
-    const editor = mountEditor({ staleWrites: 9 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ staleWrites: 9 });
+    typeInto("count", "5");
     editor.setRecord({ ...base, version: 2 });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(2);
     expect(screen.getByTestId("render-edit-form-error").textContent).not.toBe("");
   });
 
   test("a stale save whose refetch fails is not repeated and the conflict error shows", async () => {
-    const editor = mountEditor({ staleWrites: 1 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ staleWrites: 1 });
+    typeInto("count", "5");
     editor.failDetailQueries();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(1);
     expect(screen.getByTestId("render-edit-form-error").textContent).not.toBe("");
   });
 
   test("a live signal that replaces the refetch behind a stale save waits for the newer answer", async () => {
-    const editor = mountEditor({ staleWrites: 1 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ staleWrites: 1 });
+    typeInto("count", "5");
     editor.holdDetailAnswers();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(1);
 
-    editor.setRecord({ ...base, version: 2 });
-    await editor.signal();
+    await editor.colleagueSaves({});
     await editor.releaseHeldAnswer(0);
     expect(editor.writes).toHaveLength(1);
     await editor.releaseHeldAnswer(1);
 
-    expect(editor.writes.map((write) => (write.payload as { version: number }).version)).toEqual([
-      1, 2,
-    ]);
+    expect(editor.writtenVersions()).toEqual([1, 2]);
   });
 
   test("a refused save after a live merge saves once at once; a later foreign change saves nothing", async () => {
-    const editor = mountEditor({ staleWrites: 1 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
-    editor.setRecord({ ...base, version: 2 });
-    await editor.signal();
+    const editor = await openEditor({ staleWrites: 1 });
+    typeInto("count", "5");
+    await editor.colleagueSaves({});
     // The refetch behind the refused save answers with the identical record.
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(2);
-    editor.setRecord({ ...base, version: 3 });
-    await editor.signal();
+    await editor.colleagueSaves({ version: 3 });
     await editor.flush();
     expect(editor.writes).toHaveLength(2);
   });
 
   test("a conflict field whose server value later equals mine is settled and saving is allowed", async () => {
-    const editor = mountEditor();
-    await editor.flush();
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
-    editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await editor.signal();
+    const editor = await openEditor();
+    typeInto("title", "Mine");
+    await editor.colleagueSaves({ title: "Beta" });
     expect(screen.getByTestId("render-edit-live-theirs-title").textContent).toContain("Beta");
-    editor.setRecord({ ...base, version: 3, title: "Mine" });
-    await editor.signal();
+    await editor.colleagueSaves({ version: 3, title: "Mine" });
     expect(screen.queryByTestId("render-edit-live-theirs-title")).toBeNull();
     expect(input("title").value).toBe("Mine");
   });
 
   test("a stale save that changed a field says nothing was saved yet and does not repeat", async () => {
-    const editor = mountEditor({ staleWrites: 1 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ staleWrites: 1 });
+    typeInto("count", "5");
     editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.save();
     expect(editor.writes).toHaveLength(1);
     expect(screen.getByTestId("render-edit-live-notice").textContent).toContain("Not saved yet.");
   });
 
   test("a save of my own after the failed repeat merges and repeats again", async () => {
-    const editor = mountEditor({ staleWrites: 3 });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ staleWrites: 3 });
+    typeInto("count", "5");
     for (const expected of [2, 4]) {
-      await act(async () => {
-        fireEvent.click(screen.getByTestId("render-edit-submit"));
-      });
-      await editor.flush();
+      await editor.save();
       expect(editor.writes).toHaveLength(expected);
     }
   });
 
   test("a field both changed that is no longer on screen keeps the colleague's value", async () => {
-    const editor = mountEditor({ countNeedsAlpha: true });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
+    const editor = await openEditor({ countNeedsAlpha: true });
+    typeInto("count", "5");
+    typeInto("title", "Mine");
     expect(screen.queryByTestId("field-count")).toBeNull();
-    editor.setRecord({ ...base, version: 2, count: 9 });
-    await editor.signal();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
-    await editor.flush();
+    await editor.colleagueSaves({ count: 9 });
+    await editor.save();
     expect(editor.writes).toHaveLength(1);
     expect(editor.writes[0]?.payload).toMatchObject({ version: 2, changes: { title: "Mine" } });
     expect(editor.writes[0]?.payload).not.toHaveProperty("changes.count");
   });
 
   test("a colleague emptying a tenant-currency price does not take the form and my input away", async () => {
-    const editor = mountEditor({ tenantPrice: { amount: 100, currency: "GBP" } });
-    await editor.flush();
-    fireEvent.change(input("count"), { target: { value: "5" } });
+    const editor = await openEditor({ tenantPrice: { amount: 100, currency: "GBP" } });
+    typeInto("count", "5");
     const typed = input("count");
-    editor.setRecord({ ...base, version: 2, price: null });
-    await editor.signal();
+    await editor.colleagueSaves({ price: null });
     expect(input("count")).toBe(typed);
     expect(input("count").value).toBe("5");
   });
 
   test("taking their value sets the field and ends the choice", async () => {
-    const editor = mountEditor();
-    await editor.flush();
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
-    editor.setRecord({ ...base, version: 2, title: "Beta" });
-    await editor.signal();
+    const editor = await openEditor();
+    typeInto("title", "Mine");
+    await editor.colleagueSaves({ title: "Beta" });
     fireEvent.click(screen.getByTestId("render-edit-live-take-title"));
     expect(input("title").value).toBe("Beta");
     expect(screen.queryByTestId("render-edit-live-theirs-title")).toBeNull();
   });
 
   test("deleted meanwhile with input: the form stays, saving is off, a banner says why", async () => {
-    const editor = mountEditor();
-    await editor.flush();
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
+    const editor = await openEditor();
+    typeInto("title", "Mine");
     editor.setRecord(null);
     await editor.signal();
     expect(input("title").value).toBe("Mine");
@@ -435,19 +391,16 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
   });
 
   test("deleted meanwhile on a clean form: the not-found state as before", async () => {
-    const editor = mountEditor();
-    await editor.flush();
+    const editor = await openEditor();
     editor.setRecord(null);
     await editor.signal();
     expect(screen.queryByTestId("render-edit-form")).toBeNull();
   });
 
   test("locked meanwhile with input: values stay, a banner says why", async () => {
-    const editor = mountEditor({ lockedWhenDone: true });
-    await editor.flush();
-    fireEvent.change(input("title"), { target: { value: "Mine" } });
-    editor.setRecord({ ...base, version: 2, done: true });
-    await editor.signal();
+    const editor = await openEditor({ lockedWhenDone: true });
+    typeInto("title", "Mine");
+    await editor.colleagueSaves({ done: true });
     expect(screen.getByTestId("entity-edit-record-locked").textContent).toBe(
       defaultEnText("kumiko.form.live.locked"),
     );

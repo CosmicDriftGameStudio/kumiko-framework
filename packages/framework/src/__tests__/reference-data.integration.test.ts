@@ -1,10 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { selectMany } from "../db/query.ts";
@@ -59,18 +54,7 @@ const feature = defineFeature("refdata", (r) => {
   r.entity(tagEntity);
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, countryEntity, "country");
-  await unsafeCreateEntityTable(stack.db, statusEntity, "status");
-  await unsafeCreateEntityTable(stack.db, tagEntity, "tag");
-});
-
-afterAll(async () => {
-  await stack?.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 async function readCountries() {
   const rows = await selectMany(stack.db, countryTable);
@@ -82,177 +66,90 @@ async function readStatuses() {
   return rows.toSorted((a, b) => Number(a["sortOrder"] ?? 0) - Number(b["sortOrder"] ?? 0));
 }
 
+const seed = (entityName: string, data: ReferenceDataDef["data"], upsertKey?: string) =>
+  seedReferenceData([{ entityName, data, upsertKey }], stack.registry, stack.db);
+
+const seedStatuses = (...data: ReferenceDataDef["data"]) => seed("status", data, "slug");
+
+const rebuild = (entityName: string) =>
+  rebuildProjection(`refdata:projection:${entityName}-entity`, {
+    db: stack.db,
+    registry: stack.registry,
+  });
+
+const DE = { code: "DE", name: "Deutschland", region: "Europe" };
+const AT = { code: "AT", name: "Oesterreich", region: "Europe" };
+const JP = { code: "JP", name: "Japan", region: "Asia" };
+const GERMANY = { ...DE, name: "Germany" };
+
 describe("seedReferenceData", () => {
   test("inserts initial reference data", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "country",
-        data: [
-          { code: "DE", name: "Deutschland", region: "Europe" },
-          { code: "AT", name: "Oesterreich", region: "Europe" },
-          { code: "JP", name: "Japan", region: "Asia" },
-        ],
-      },
-    ];
-
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
-
-    expect(result).toEqual({ inserted: 3, updated: 0 });
+    expect(await seed("country", [DE, AT, JP])).toEqual({ inserted: 3, updated: 0 });
 
     const rows = await readCountries();
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toMatchObject({ code: "AT", name: "Oesterreich", region: "Europe" });
-    expect(rows[1]).toMatchObject({ code: "DE", name: "Deutschland", region: "Europe" });
-    expect(rows[2]).toMatchObject({ code: "JP", name: "Japan", region: "Asia" });
+    expect(rows).toMatchObject([AT, DE, JP]);
   });
 
   test("is idempotent — no-op when data unchanged", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "country",
-        data: [
-          { code: "DE", name: "Deutschland", region: "Europe" },
-          { code: "AT", name: "Oesterreich", region: "Europe" },
-          { code: "JP", name: "Japan", region: "Asia" },
-        ],
-      },
-    ];
-
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
-
-    expect(result).toEqual({ inserted: 0, updated: 0 });
-
-    // Data still the same
-    const rows = await readCountries();
-    expect(rows).toHaveLength(3);
+    expect(await seed("country", [DE, AT, JP])).toEqual({ inserted: 0, updated: 0 });
+    expect(await readCountries()).toHaveLength(3);
   });
 
   test("updates changed fields without duplicating rows", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "country",
-        data: [
-          { code: "DE", name: "Germany", region: "Europe" }, // name changed
-          { code: "AT", name: "Oesterreich", region: "Europe" }, // unchanged
-          { code: "JP", name: "Japan", region: "East Asia" }, // region changed
-        ],
-      },
-    ];
-
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
+    const eastAsianJapan = { ...JP, region: "East Asia" };
+    const result = await seed("country", [GERMANY, AT, eastAsianJapan]);
 
     expect(result).toEqual({ inserted: 0, updated: 2 });
-
     const rows = await readCountries();
     expect(rows).toHaveLength(3); // no duplicates
-    expect(rows[1]).toMatchObject({ code: "DE", name: "Germany", region: "Europe" });
-    expect(rows[2]).toMatchObject({ code: "JP", name: "Japan", region: "East Asia" });
+    expect(rows[1]).toMatchObject(GERMANY);
+    expect(rows[2]).toMatchObject(eastAsianJapan);
   });
 
   test("inserts new rows alongside existing ones", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "country",
-        data: [
-          { code: "DE", name: "Germany", region: "Europe" },
-          { code: "CH", name: "Schweiz", region: "Europe" }, // new
-        ],
-      },
-    ];
-
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
-
-    expect(result).toEqual({ inserted: 1, updated: 0 });
+    const CH = { code: "CH", name: "Schweiz", region: "Europe" };
+    expect(await seed("country", [GERMANY, CH])).toEqual({ inserted: 1, updated: 0 });
 
     const rows = await readCountries();
     expect(rows).toHaveLength(4);
-    expect(rows.find((r: Record<string, unknown>) => r["code"] === "CH")).toMatchObject({
-      name: "Schweiz",
-      region: "Europe",
-    });
+    expect(rows.find((r) => r["code"] === "CH")).toMatchObject(CH);
   });
 
   test("custom upsertKey — matches on specified field instead of first", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "status",
-        data: [
-          { slug: "draft", label: "Draft", sortOrder: 1 },
-          { slug: "active", label: "Active", sortOrder: 2 },
-          { slug: "archived", label: "Archived", sortOrder: 3 },
-        ],
-        upsertKey: "slug",
-      },
-    ];
+    const draft = { slug: "draft", label: "Draft", sortOrder: 1 };
+    const active = { slug: "active", label: "Active", sortOrder: 2 };
+    const archived = { slug: "archived", label: "Archived", sortOrder: 3 };
+    expect(await seedStatuses(draft, active, archived)).toEqual({ inserted: 3, updated: 0 });
 
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
-    expect(result).toEqual({ inserted: 3, updated: 0 });
-
-    // Update label via same upsertKey
-    const updateDefs: ReferenceDataDef[] = [
-      {
-        entityName: "status",
-        data: [
-          { slug: "draft", label: "Entwurf", sortOrder: 1 }, // label changed
-          { slug: "active", label: "Active", sortOrder: 2 }, // unchanged
-        ],
-        upsertKey: "slug",
-      },
-    ];
-
-    const updateResult = await seedReferenceData(updateDefs, stack.registry, stack.db);
+    const updateResult = await seedStatuses({ ...draft, label: "Entwurf" }, active);
     expect(updateResult).toEqual({ inserted: 0, updated: 1 });
 
     const rows = await readStatuses();
-    expect(rows.find((r: Record<string, unknown>) => r["slug"] === "draft")).toMatchObject({
-      label: "Entwurf",
-    });
-    expect(rows.find((r: Record<string, unknown>) => r["slug"] === "active")).toMatchObject({
-      label: "Active",
-    });
-    expect(rows.find((r: Record<string, unknown>) => r["slug"] === "archived")).toMatchObject({
-      label: "Archived",
-    });
+    for (const [slug, label] of [
+      ["draft", "Entwurf"],
+      ["active", "Active"],
+      ["archived", "Archived"],
+    ]) {
+      expect(rows.find((r) => r["slug"] === slug)).toMatchObject({ label });
+    }
   });
 
   test("skips unknown entity names gracefully", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "nonexistent",
-        data: [{ code: "X", name: "Unknown" }],
-      },
-    ];
-
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
+    const result = await seed("nonexistent", [{ code: "X", name: "Unknown" }]);
     expect(result).toEqual({ inserted: 0, updated: 0 });
   });
 
   test("stamps the system tenant and version 1 on insert, and the rows survive a rebuild", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "status",
-        data: [{ slug: "pending", label: "Pending", sortOrder: 9 }],
-        upsertKey: "slug",
-      },
-    ];
-
-    expect(await seedReferenceData(defs, stack.registry, stack.db)).toEqual({
-      inserted: 1,
-      updated: 0,
-    });
+    const result = await seedStatuses({ slug: "pending", label: "Pending", sortOrder: 9 });
+    expect(result).toEqual({ inserted: 1, updated: 0 });
 
     const before = (await readStatuses()).filter((r) => r["slug"] === "pending");
     expect(before).toHaveLength(1);
     expect(before[0]).toMatchObject({ tenantId: SYSTEM_TENANT_ID, version: 1, label: "Pending" });
 
-    await rebuildProjection("refdata:projection:status-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
-    await rebuildProjection("refdata:projection:country-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
+    await rebuild("status");
+    await rebuild("country");
 
     const after = await readStatuses();
     expect(after.filter((r) => r["slug"] === "pending")).toHaveLength(1);
@@ -263,18 +160,14 @@ describe("seedReferenceData", () => {
   });
 
   test("re-creates a soft-deleted row instead of failing the boot", async () => {
-    const defs: ReferenceDataDef[] = [{ entityName: "tag", data: [{ slug: "hot" }] }];
-    expect(await seedReferenceData(defs, stack.registry, stack.db)).toEqual({
-      inserted: 1,
-      updated: 0,
-    });
+    const seedTag = () => seed("tag", [{ slug: "hot" }]);
+    expect(await seedTag()).toEqual({ inserted: 1, updated: 0 });
 
     const [row] = await selectMany(stack.db, tagTable);
-    const systemUser = createSystemUser(SYSTEM_TENANT_ID);
     const executor = createEventStoreExecutor(tagTable, tagEntity, { entityName: "tag" });
     const deleted = await executor.delete(
       { id: String(row?.["id"]) as EntityId },
-      systemUser,
+      createSystemUser(SYSTEM_TENANT_ID),
       createTenantDb({
         db: stack.db,
         tenantId: SYSTEM_TENANT_ID,
@@ -284,10 +177,7 @@ describe("seedReferenceData", () => {
     );
     expect(deleted.isSuccess).toBe(true);
 
-    expect(await seedReferenceData(defs, stack.registry, stack.db)).toEqual({
-      inserted: 1,
-      updated: 0,
-    });
+    expect(await seedTag()).toEqual({ inserted: 1, updated: 0 });
     const live = (await selectMany(stack.db, tagTable)).filter((r) => r["isDeleted"] === false);
     expect(live).toHaveLength(1);
     expect(live[0]).toMatchObject({ slug: "hot", tenantId: SYSTEM_TENANT_ID });
@@ -295,67 +185,29 @@ describe("seedReferenceData", () => {
 
   test("adopts a row seeded without events, applies the changed value and keeps it through a rebuild", async () => {
     const legacyId = "00000000-0000-4000-8000-0000000000a1";
+    const legacy = { slug: "legacy", label: "Old label", sortOrder: 42 };
     await seedRow(
       stack.db,
       statusTable,
-      {
-        id: legacyId,
-        tenantId: SYSTEM_TENANT_ID,
-        version: 1,
-        slug: "legacy",
-        label: "Old label",
-        sortOrder: 42,
-      },
+      { id: legacyId, tenantId: SYSTEM_TENANT_ID, version: 1, ...legacy },
       { projectionOnly: "fixture plants a projection row without its event" },
     );
 
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "status",
-        data: [{ slug: "legacy", label: "New label", sortOrder: 42 }],
-        upsertKey: "slug",
-      },
-    ];
-    expect(await seedReferenceData(defs, stack.registry, stack.db)).toEqual({
-      inserted: 1,
-      updated: 0,
-    });
+    const relabelled = { ...legacy, label: "New label" };
+    expect(await seedStatuses(relabelled)).toEqual({ inserted: 1, updated: 0 });
     // Second boot: the row now has a stream, so it is a plain no-op.
-    expect(await seedReferenceData(defs, stack.registry, stack.db)).toEqual({
-      inserted: 0,
-      updated: 0,
-    });
+    expect(await seedStatuses(relabelled)).toEqual({ inserted: 0, updated: 0 });
 
-    const changed: ReferenceDataDef[] = [
-      {
-        entityName: "status",
-        data: [{ slug: "legacy", label: "Newest label", sortOrder: 42 }],
-        upsertKey: "slug",
-      },
-    ];
-    expect(await seedReferenceData(changed, stack.registry, stack.db)).toEqual({
-      inserted: 0,
-      updated: 1,
-    });
+    const result = await seedStatuses({ ...legacy, label: "Newest label" });
+    expect(result).toEqual({ inserted: 0, updated: 1 });
 
-    await rebuildProjection("refdata:projection:status-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
+    await rebuild("status");
     const rows = (await readStatuses()).filter((r) => r["slug"] === "legacy");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: legacyId, label: "Newest label" });
   });
 
   test("skips empty data arrays", async () => {
-    const defs: ReferenceDataDef[] = [
-      {
-        entityName: "country",
-        data: [],
-      },
-    ];
-
-    const result = await seedReferenceData(defs, stack.registry, stack.db);
-    expect(result).toEqual({ inserted: 0, updated: 0 });
+    expect(await seed("country", [])).toEqual({ inserted: 0, updated: 0 });
   });
 });

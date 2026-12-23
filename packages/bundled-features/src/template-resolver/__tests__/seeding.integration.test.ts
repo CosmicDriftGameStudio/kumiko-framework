@@ -1,47 +1,43 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverApi } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate, seedTextBlock } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../web/constants.ts";
-
-let stack: TestStack;
 
 const TENANT_ID = testTenantId(710) as TenantId;
 
 const feature = createTemplateResolverFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+const seed = (slug: string, locale: string, content: string, extra: { ifExists?: "update" } = {}) =>
+  seedSystemTemplate(stack.db, {
+    slug,
+    kind: "ai-prompt",
+    locale,
+    content,
+    contentFormat: "plain",
+    ...extra,
+  });
+const systemRow = (slug: string, locale: string) =>
+  fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
+    tenantId: SYSTEM_TENANT_ID,
+    slug,
+    kind: "ai-prompt",
+    locale,
+  });
+const storedRows = (tenantId: TenantId, slug: string, kind: string) =>
+  selectMany(stack.db, templateResourcesTable, { tenantId, slug, kind, locale: "de" });
 
 describe("seedSystemTemplate", () => {
   test("creates a system template, and resolveTemplate finds it for any tenant", async () => {
     const slug = `welcome-${crypto.randomUUID()}`;
-    await seedSystemTemplate(stack.db, {
-      slug,
-      kind: "ai-prompt",
-      locale: "de",
-      content: JSON.stringify({ header: "Willkommen", sections: [{ text: "Hallo" }] }),
-      contentFormat: "plain",
-    });
+    await seed(slug, "de", JSON.stringify({ header: "Willkommen", sections: [{ text: "Hallo" }] }));
 
     const api = createTemplateResolverApi(stack.db, stack.registry);
     const resolved = await api.resolveTemplate({
@@ -56,55 +52,20 @@ describe("seedSystemTemplate", () => {
 
   test('ifExists="update" overwrites content', async () => {
     const slug = `incident-${crypto.randomUUID()}`;
-    await seedSystemTemplate(stack.db, {
-      slug,
-      kind: "ai-prompt",
-      locale: "en",
-      content: "v1",
-      contentFormat: "plain",
-    });
-    await seedSystemTemplate(stack.db, {
-      slug,
-      kind: "ai-prompt",
-      locale: "en",
-      content: "v2",
-      contentFormat: "plain",
-      ifExists: "update",
-    });
+    await seed(slug, "en", "v1");
+    await seed(slug, "en", "v2", { ifExists: "update" });
 
-    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-      tenantId: SYSTEM_TENANT_ID,
-      slug,
-      kind: "ai-prompt",
-      locale: "en",
-    });
+    const row = await systemRow(slug, "en");
     expect(row?.content).toBe("v2");
     expect(row?.version).toBe(2);
   });
 
   test("default skip: second boot call without update changes nothing", async () => {
     const slug = `status-${crypto.randomUUID()}`;
-    await seedSystemTemplate(stack.db, {
-      slug,
-      kind: "ai-prompt",
-      locale: "de",
-      content: "original",
-      contentFormat: "plain",
-    });
-    await seedSystemTemplate(stack.db, {
-      slug,
-      kind: "ai-prompt",
-      locale: "de",
-      content: "would-overwrite",
-      contentFormat: "plain",
-    });
+    await seed(slug, "de", "original");
+    await seed(slug, "de", "would-overwrite");
 
-    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-      tenantId: SYSTEM_TENANT_ID,
-      slug,
-      kind: "ai-prompt",
-      locale: "de",
-    });
+    const row = await systemRow(slug, "de");
     expect(row?.content).toBe("original");
     expect(row?.version).toBe(1);
   });
@@ -127,26 +88,9 @@ describe("seedSystemTemplate :: reserved layout namespace", () => {
 describe("parallel seeds", () => {
   test("two concurrent seedSystemTemplate calls for one key resolve to one row", async () => {
     const slug = `race-${crypto.randomUUID()}`;
-    const opts = {
-      slug,
-      kind: "ai-prompt" as const,
-      locale: "de",
-      content: "x",
-      contentFormat: "plain" as const,
-      ifExists: "skip" as const,
-    };
-    const [a, b] = await Promise.all([
-      seedSystemTemplate(stack.db, opts),
-      seedSystemTemplate(stack.db, opts),
-    ]);
+    const [a, b] = await Promise.all([seed(slug, "de", "x"), seed(slug, "de", "x")]);
     expect(a.id).toBe(b.id);
-    const rows = await selectMany(stack.db, templateResourcesTable, {
-      tenantId: SYSTEM_TENANT_ID,
-      slug,
-      kind: "ai-prompt",
-      locale: "de",
-    });
-    expect(rows).toHaveLength(1);
+    expect(await storedRows(SYSTEM_TENANT_ID, slug, "ai-prompt")).toHaveLength(1);
   });
 
   test("two concurrent seedTextBlock calls for one key resolve to one row", async () => {
@@ -164,12 +108,6 @@ describe("parallel seeds", () => {
       seedTextBlock(stack.db, opts),
     ]);
     expect(a.id).toBe(b.id);
-    const rows = await selectMany(stack.db, templateResourcesTable, {
-      tenantId: TENANT_ID,
-      slug,
-      kind: TEXT_BLOCK_KIND,
-      locale: "de",
-    });
-    expect(rows).toHaveLength(1);
+    expect(await storedRows(TENANT_ID, slug, TEXT_BLOCK_KIND)).toHaveLength(1);
   });
 });

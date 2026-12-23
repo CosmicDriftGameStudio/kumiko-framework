@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher, Translate } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const baseForm: ActionFormScreenDefinition = {
@@ -44,14 +45,12 @@ function renderForm(
   return render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "set-status" },
           navigate: options.navigate ?? (() => {}),
-          replace: () => {},
           hrefFor: () => "/set-status",
           searchParams: options.searchParams ?? {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={{ featureName: "tasks", entities: {}, screens: [screenDefinition] }}
@@ -73,22 +72,42 @@ function submitDisabled(): boolean {
   return screen.getByTestId("render-edit-submit").hasAttribute("disabled");
 }
 
+// Renders the form and fills the required status field, which most cases start from.
+function renderBlocked(...args: Parameters<typeof renderForm>) {
+  const view = renderForm(...args);
+  typeInto("status", "blocked");
+  return view;
+}
+
+function confirmAs(value: string): void {
+  fireEvent.change(screen.getByTestId("action-form-type-to-confirm-input"), { target: { value } });
+}
+
+const expectSubmitEnabled = () => waitFor(() => expect(submitDisabled()).toBe(false));
+
+const starredNoteFields: ActionFormScreenDefinition["fields"] = {
+  ...baseForm.fields,
+  note: { type: "text", markRequired: true },
+};
+
+const bannerWithAction = withPreview({
+  bannerField: "banner",
+  bannerAction: { screen: "set-status", label: "Open it" },
+});
+
 describe("actionForm preview banner title and action", () => {
   test("the banner shows its title and a link that opens the declared screen in a new tab, keeping the form", async () => {
     const navigated: unknown[] = [];
-    renderForm(
-      answering({
-        count: 1,
-        banner: { tone: "warn", text: "Check the contract", title: "Heads up", showAction: true },
-      }),
-      withPreview({
-        bannerField: "banner",
-        bannerAction: { screen: "set-status", label: "Open it" },
-      }),
-      { navigate: (target) => navigated.push(target) },
-    );
+    const answer = {
+      tone: "warn",
+      text: "Check the contract",
+      title: "Heads up",
+      showAction: true,
+    };
+    renderBlocked(answering({ count: 1, banner: answer }), bannerWithAction, {
+      navigate: (target) => navigated.push(target),
+    });
 
-    typeInto("status", "blocked");
     const banner = await screen.findByTestId("action-form-preview-banner");
     expect(screen.getByTestId("action-form-preview-banner-title").textContent).toBe("Heads up");
     expect(banner.textContent).toContain("Check the contract");
@@ -101,42 +120,25 @@ describe("actionForm preview banner title and action", () => {
   });
 
   test("a declared bannerAction stays hidden while the banner does not set showAction", async () => {
-    renderForm(
-      answering({ count: 1, banner: { tone: "warn", text: "Check the contract" } }),
-      withPreview({
-        bannerField: "banner",
-        bannerAction: { screen: "set-status", label: "Open it" },
-      }),
-    );
-    typeInto("status", "blocked");
+    const data = { count: 1, banner: { tone: "warn", text: "Check the contract" } };
+    renderBlocked(answering(data), bannerWithAction);
     await screen.findByTestId("action-form-preview-banner");
     expect(screen.queryByTestId("action-form-preview-banner-action")).toBeNull();
   });
 
   test("the banner title is translated with the banner params", async () => {
-    renderForm(
-      answering({
-        count: 1,
-        banner: { text: "Full", titleI18nKey: "tasks:banner.full", params: { total: 5 } },
-      }),
-      withPreview({ bannerField: "banner" }),
-      {
-        translate: (key, params) =>
-          key === "tasks:banner.full" ? `All ${params?.["total"] ?? "?"} in use` : key,
-      },
-    );
-    typeInto("status", "blocked");
-    expect((await screen.findByTestId("action-form-preview-banner-title")).textContent).toBe(
-      "All 5 in use",
-    );
+    const banner = { text: "Full", titleI18nKey: "tasks:banner.full", params: { total: 5 } };
+    renderBlocked(answering({ count: 1, banner }), withPreview({ bannerField: "banner" }), {
+      translate: (key, params) =>
+        key === "tasks:banner.full" ? `All ${params?.["total"] ?? "?"} in use` : key,
+    });
+    const title = await screen.findByTestId("action-form-preview-banner-title");
+    expect(title.textContent).toBe("All 5 in use");
   });
 
   test("a banner without title or action has neither", async () => {
-    renderForm(
-      answering({ count: 1, banner: { text: "Plain" } }),
-      withPreview({ bannerField: "banner" }),
-    );
-    typeInto("status", "blocked");
+    const data = { count: 1, banner: { text: "Plain" } };
+    renderBlocked(answering(data), withPreview({ bannerField: "banner" }));
     await screen.findByTestId("action-form-preview-banner");
     expect(screen.queryByTestId("action-form-preview-banner-title")).toBeNull();
     expect(screen.queryByTestId("action-form-preview-banner-action")).toBeNull();
@@ -144,51 +146,42 @@ describe("actionForm preview banner title and action", () => {
 });
 
 describe("actionForm preview assist tone", () => {
-  test("a tone on the assist banner changes its look, without a tone it stays the assist look", async () => {
-    const { unmount } = renderForm(
-      answering({ count: 1, hint: { text: "Costs more", tone: "warn" } }),
+  const assistVariant = async (hint: Record<string, unknown>) => {
+    const { unmount } = renderBlocked(
+      answering({ count: 1, hint }),
       withPreview({ assistField: "hint" }),
     );
-    typeInto("status", "blocked");
-    const warned = await screen.findByTestId("action-form-preview-assist");
-    expect(warned.getAttribute("data-variant")).toBe("warning");
+    const assist = await screen.findByTestId("action-form-preview-assist");
+    const variant = assist.getAttribute("data-variant");
     unmount();
+    return variant;
+  };
 
-    renderForm(
-      answering({ count: 1, hint: { text: "Costs more" } }),
-      withPreview({ assistField: "hint" }),
-    );
-    typeInto("status", "blocked");
-    const plain = await screen.findByTestId("action-form-preview-assist");
-    expect(plain.getAttribute("data-variant")).toBe("assist");
+  test("a tone on the assist banner changes its look, without a tone it stays the assist look", async () => {
+    expect(await assistVariant({ text: "Costs more", tone: "warn" })).toBe("warning");
+    expect(await assistVariant({ text: "Costs more" })).toBe("assist");
   });
 });
 
 describe("actionForm typeToConfirm", () => {
   test("the submit stays locked until the fixed text is typed exactly", async () => {
-    renderForm(answering({ count: 1 }), { ...baseForm, typeToConfirm: "DELETE" });
+    renderBlocked(answering({ count: 1 }), { ...baseForm, typeToConfirm: "DELETE" });
 
-    typeInto("status", "blocked");
     screen.getByText("Type “DELETE” to confirm");
     expect(submitDisabled()).toBe(true);
-
-    const input = screen.getByTestId("action-form-type-to-confirm-input");
-    fireEvent.change(input, { target: { value: "delete" } });
+    confirmAs("delete");
     expect(submitDisabled()).toBe(true);
-    fireEvent.change(input, { target: { value: "DELETE" } });
-    await waitFor(() => expect(submitDisabled()).toBe(false));
+    confirmAs("DELETE");
+    await expectSubmitEnabled();
   });
 
   test("with a field the text to type is that field's current value", async () => {
-    renderForm(answering({ count: 1 }), { ...baseForm, typeToConfirm: { field: "status" } });
+    renderBlocked(answering({ count: 1 }), { ...baseForm, typeToConfirm: { field: "status" } });
 
-    typeInto("status", "blocked");
     screen.getByText("Type “blocked” to confirm");
     expect(submitDisabled()).toBe(true);
-    fireEvent.change(screen.getByTestId("action-form-type-to-confirm-input"), {
-      target: { value: "blocked" },
-    });
-    await waitFor(() => expect(submitDisabled()).toBe(false));
+    confirmAs("blocked");
+    await expectSubmitEnabled();
   });
 });
 
@@ -201,14 +194,13 @@ describe("actionForm typeToConfirm with inputField", () => {
   };
 
   test("no second input; the submit unlocks once the bound field equals the value", async () => {
-    renderForm(answering({ count: 1 }), boundForm);
+    renderBlocked(answering({ count: 1 }), boundForm);
 
-    typeInto("status", "blocked");
     expect(screen.queryByTestId("action-form-type-to-confirm-input")).toBeNull();
     typeInto("confirmName", "other");
     expect(submitDisabled()).toBe(true);
     typeInto("confirmName", "blocked");
-    await waitFor(() => expect(submitDisabled()).toBe(false));
+    await expectSubmitEnabled();
   });
 });
 
@@ -222,13 +214,10 @@ describe("actionForm typeToConfirm after a submit", () => {
         return { isSuccess: true, data: {} };
       },
     });
-    renderForm(dispatcher, { ...baseForm, typeToConfirm: "DELETE" });
+    renderBlocked(dispatcher, { ...baseForm, typeToConfirm: "DELETE" });
 
-    typeInto("status", "blocked");
-    fireEvent.change(screen.getByTestId("action-form-type-to-confirm-input"), {
-      target: { value: "DELETE" },
-    });
-    await waitFor(() => expect(submitDisabled()).toBe(false));
+    confirmAs("DELETE");
+    await expectSubmitEnabled();
     fireEvent.click(screen.getByTestId("render-edit-submit"));
     await waitFor(() => expect(writes).toHaveLength(1));
 
@@ -243,12 +232,8 @@ describe("actionForm typeToConfirm after a submit", () => {
 
 describe("actionForm markRequired", () => {
   test("draws the asterisk without blocking the submit", async () => {
-    renderForm(answering({ count: 1 }), {
-      ...baseForm,
-      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
-    });
+    renderBlocked(answering({ count: 1 }), { ...baseForm, fields: starredNoteFields });
 
-    typeInto("status", "blocked");
     screen.getByTestId("field-mark-required-note");
     expect(screen.queryByTestId("field-mark-required-status")).toBeNull();
     expect(submitDisabled()).toBe(false);
@@ -256,21 +241,13 @@ describe("actionForm markRequired", () => {
 });
 
 describe("actionForm markRequired next to a layout badge", () => {
+  const openBadge = { field: "status", badge: { label: "Open", tone: "warn" as const } };
+  const renderStarred = (layout: ActionFormScreenDefinition["layout"]) =>
+    renderForm(answering({ count: 1 }), { ...baseForm, fields: starredNoteFields, layout });
+
   test("a layout badge stays visible on every field, also beside a markRequired star", async () => {
-    renderForm(answering({ count: 1 }), {
-      ...baseForm,
-      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
-      layout: {
-        sections: [
-          {
-            fields: [
-              { field: "status", badge: { label: "Open", tone: "warn" } },
-              { field: "note", badge: { label: "Optional", tone: "neutral" } },
-            ],
-          },
-        ],
-      },
-    });
+    const noteBadge = { field: "note", badge: { label: "Optional", tone: "neutral" as const } };
+    renderStarred({ sections: [{ fields: [openBadge, noteBadge] }] });
 
     screen.getByTestId("field-badge-status");
     screen.getByTestId("field-badge-note");
@@ -278,15 +255,7 @@ describe("actionForm markRequired next to a layout badge", () => {
   });
 
   test("a layout badge on a field without markRequired stays when another field is marked", async () => {
-    renderForm(answering({ count: 1 }), {
-      ...baseForm,
-      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
-      layout: {
-        sections: [
-          { fields: [{ field: "status", badge: { label: "Open", tone: "warn" } }, "note"] },
-        ],
-      },
-    });
+    renderStarred({ sections: [{ fields: [openBadge, "note"] }] });
 
     screen.getByTestId("field-badge-status");
     screen.getByTestId("field-mark-required-note");
@@ -295,21 +264,17 @@ describe("actionForm markRequired next to a layout badge", () => {
 
 describe("actionForm markRequired with hideRequiredMarker", () => {
   test("the layout switch hides the marked asterisk as well", async () => {
-    renderForm(answering({ count: 1 }), {
+    renderBlocked(answering({ count: 1 }), {
       ...baseForm,
-      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
+      fields: starredNoteFields,
       layout: { hideRequiredMarker: true, sections: [{ fields: ["status", "note"] }] },
     });
 
-    typeInto("status", "blocked");
     expect(screen.queryByTestId("field-mark-required-note")).toBeNull();
   });
 
   test("without the switch the same field shows its asterisk", async () => {
-    renderForm(answering({ count: 1 }), {
-      ...baseForm,
-      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
-    });
+    renderForm(answering({ count: 1 }), { ...baseForm, fields: starredNoteFields });
 
     screen.getByTestId("field-mark-required-note");
   });
@@ -317,56 +282,33 @@ describe("actionForm markRequired with hideRequiredMarker", () => {
 
 describe("actionForm markRequired next to required", () => {
   test("a field that is already required gets no second asterisk", async () => {
-    renderForm(answering({ count: 1 }), {
+    renderBlocked(answering({ count: 1 }), {
       ...baseForm,
       fields: { ...baseForm.fields, note: { type: "text", required: true, markRequired: true } },
     });
-    typeInto("status", "blocked");
     expect(screen.queryByTestId("field-mark-required-note")).toBeNull();
   });
 });
 
 describe("actionForm preview lockedWhileIncomplete", () => {
-  test("a required field its layout condition hides does not hold the preview back", async () => {
-    renderForm(
-      answering({ count: 1 }),
-      withPreview(
-        { lockedWhileIncomplete: true },
-        {
-          layout: {
-            sections: [
-              {
-                fields: [{ field: "status", visible: { field: "note", eq: "show" } }, "note"],
-              },
-            ],
-          },
-        },
-      ),
-    );
-    typeInto("note", "hide");
-    await screen.findByTestId("action-form-preview");
-    expect(submitDisabled()).toBe(false);
-  });
+  const conditionalStatus = { field: "status", visible: { field: "note", eq: "show" } };
+  const readOnlyStatus = { field: "status", readOnly: true };
 
-  test("a required field its layout makes read-only does not hold the preview back", async () => {
-    renderForm(
-      answering({ count: 1 }),
-      withPreview(
-        { lockedWhileIncomplete: true },
-        { layout: { sections: [{ fields: [{ field: "status", readOnly: true }, "note"] }] } },
-      ),
-    );
-    typeInto("note", "something");
-    await screen.findByTestId("action-form-preview");
-    expect(submitDisabled()).toBe(false);
-  });
-
-  test("a required field excluded from the write does not hold the preview back", async () => {
-    renderForm(
-      answering({ count: 1 }),
-      withPreview({ lockedWhileIncomplete: true }, { writeExcludedFields: ["status"] }),
-    );
-    typeInto("note", "something");
+  test.each<[string, Partial<ActionFormScreenDefinition>, string]>([
+    [
+      "its layout condition hides",
+      { layout: { sections: [{ fields: [conditionalStatus, "note"] }] } },
+      "hide",
+    ],
+    [
+      "its layout makes read-only",
+      { layout: { sections: [{ fields: [readOnlyStatus, "note"] }] } },
+      "something",
+    ],
+    ["excluded from the write", { writeExcludedFields: ["status"] }, "something"],
+  ])("a required field %s does not hold the preview back", async (_label, extra, note) => {
+    renderForm(answering({ count: 1 }), withPreview({ lockedWhileIncomplete: true }, extra));
+    typeInto("note", note);
     await screen.findByTestId("action-form-preview");
     expect(submitDisabled()).toBe(false);
   });
@@ -384,7 +326,7 @@ describe("actionForm preview lockedWhileIncomplete", () => {
 
     typeInto("status", "blocked");
     await waitFor(() => expect(screen.queryByTestId("action-form-preview-locked")).toBeNull());
-    await waitFor(() => expect(submitDisabled()).toBe(false));
+    await expectSubmitEnabled();
   });
 
   test("true locks the submit without a reason panel", async () => {
@@ -395,7 +337,7 @@ describe("actionForm preview lockedWhileIncomplete", () => {
     expect(screen.queryByTestId("action-form-preview-locked")).toBeNull();
 
     typeInto("status", "blocked");
-    await waitFor(() => expect(submitDisabled()).toBe(false));
+    await expectSubmitEnabled();
   });
 
   test("without it an incomplete form leaves the submit alone", async () => {
@@ -419,54 +361,51 @@ describe("actionForm preview list options", () => {
     ],
   };
 
+  const noRows = { count: 0, tasks: [] };
+
   test("emptyText shows its own text at zero rows, false hides the list", async () => {
-    const empty = { count: 0, tasks: [] };
-    const { unmount } = renderForm(
-      answering(empty),
+    const { unmount } = renderBlocked(
+      answering(noRows),
       withPreview({ facts: [], list: { ...list, emptyText: "Nothing changes" } }),
     );
-    typeInto("status", "blocked");
     await screen.findByText("Nothing changes");
     unmount();
 
-    renderForm(answering(empty), withPreview({ list: { ...list, emptyText: false }, facts: [] }));
-    typeInto("status", "blocked");
+    renderBlocked(
+      answering(noRows),
+      withPreview({ list: { ...list, emptyText: false }, facts: [] }),
+    );
     await screen.findByTestId("action-form-preview");
     expect(screen.queryByText(/no[- ]entries/i)).toBeNull();
     expect(document.querySelector("table")).toBeNull();
   });
 
   test("an emptyText text shows under facts too, an empty list without it stays hidden", async () => {
-    const empty = { count: 0, tasks: [] };
-    const { unmount } = renderForm(
-      answering(empty),
+    const { unmount } = renderBlocked(
+      answering(noRows),
       withPreview({ list: { ...list, emptyText: "Nothing changes" } }),
     );
-    typeInto("status", "blocked");
     await screen.findByText("Nothing changes");
     unmount();
 
-    renderForm(answering(empty), withPreview({ list }));
-    typeInto("status", "blocked");
+    renderBlocked(answering(noRows), withPreview({ list }));
     await screen.findByTestId("action-form-preview");
     expect(document.querySelector("table")).toBeNull();
   });
 
   test("showHeader false draws the table without a header row", async () => {
-    const { unmount } = renderForm(answering(rows), withPreview({ list }));
-    typeInto("status", "blocked");
+    const { unmount } = renderBlocked(answering(rows), withPreview({ list }));
     await screen.findByText("Customer portal");
     expect(document.querySelector("thead")).not.toBeNull();
     unmount();
 
-    renderForm(answering(rows), withPreview({ list: { ...list, showHeader: false } }));
-    typeInto("status", "blocked");
+    renderBlocked(answering(rows), withPreview({ list: { ...list, showHeader: false } }));
     await screen.findByText("Customer portal");
     expect(document.querySelector("thead")).toBeNull();
   });
 
   test("display list with three columns shows the first as a type before the name", async () => {
-    renderForm(
+    renderBlocked(
       answering(rows),
       withPreview({
         display: "list",
@@ -480,7 +419,6 @@ describe("actionForm preview list options", () => {
         },
       }),
     );
-    typeInto("status", "blocked");
     const panel = await screen.findByTestId("action-form-preview");
     await waitFor(() =>
       expect([...panel.querySelectorAll("dt")].map((dt) => dt.textContent)).toContain(
@@ -505,6 +443,11 @@ describe("actionForm fieldDescriptions with a reference placeholder", () => {
     fieldDescriptions: { note: { key: "tasks:note.help", params: { name: "tenantId" } } },
   };
 
+  const prefilledOptions: Parameters<typeof renderForm>[2] = {
+    searchParams: { tenantId: "t-2" },
+    translate: (key, params) => (key === "tasks:note.help" ? `For ${params?.["name"] ?? ""}` : key),
+  };
+
   test("the help text names the chosen record instead of its id", async () => {
     const dispatcher = createMockDispatcher({
       query: async (type: string) =>
@@ -515,11 +458,7 @@ describe("actionForm fieldDescriptions with a reference placeholder", () => {
             }
           : { isSuccess: true, data: { rows: [], nextCursor: null } },
     });
-    renderForm(dispatcher, referenceForm, {
-      searchParams: { tenantId: "t-2" },
-      translate: (key, params) =>
-        key === "tasks:note.help" ? `For ${params?.["name"] ?? ""}` : key,
-    });
+    renderForm(dispatcher, referenceForm, prefilledOptions);
 
     await screen.findByText("For PublicStatus.eu");
   });
@@ -531,11 +470,7 @@ describe("actionForm fieldDescriptions with a reference placeholder", () => {
         error: { code: "internal_error", httpStatus: 500, message: "down", i18nKey: "errors.down" },
       }),
     });
-    renderForm(dispatcher, referenceForm, {
-      searchParams: { tenantId: "t-2" },
-      translate: (key, params) =>
-        key === "tasks:note.help" ? `For ${params?.["name"] ?? ""}` : key,
-    });
+    renderForm(dispatcher, referenceForm, prefilledOptions);
 
     await screen.findByText("For t-2");
   });
@@ -562,11 +497,7 @@ describe("actionForm fieldDescriptions with a reference placeholder", () => {
         },
       },
     };
-    renderForm(dispatcher, form, {
-      searchParams: { tenantId: "t-2" },
-      translate: (key, params) =>
-        key === "tasks:note.help" ? `For ${params?.["name"] ?? ""}` : key,
-    });
+    renderForm(dispatcher, form, prefilledOptions);
 
     await screen.findByText("For Picked Name");
     expect(asked).toContain("tenant:query:pick-tenant");

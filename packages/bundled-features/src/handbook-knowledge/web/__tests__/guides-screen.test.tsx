@@ -7,13 +7,12 @@ import {
   type FeatureSchema,
   kumikoDefaultTranslations,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   translationsByLocaleFromKeys,
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, WorkspaceShell } from "@cosmicdrift/kumiko-renderer/web";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
@@ -107,17 +106,14 @@ function Harness({
   const [params, setParams] = useState<Record<string, string>>(
     initialPage === undefined ? {} : { page: initialPage },
   );
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { workspaceId: "work", screenId: "lease-list" },
     navigate: (target, options) => {
       calls.push({ target, options });
       setParams({ ...options?.searchParams });
     },
-    replace: () => {},
-    hrefFor: () => "",
     searchParams: params,
-    setSearchParams: () => {},
-  };
+  });
   return <NavProvider value={nav}>{children}</NavProvider>;
 }
 

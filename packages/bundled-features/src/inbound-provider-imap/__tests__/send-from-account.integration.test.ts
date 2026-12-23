@@ -24,43 +24,23 @@ import {
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { simpleParser } from "mailparser";
 import * as z from "zod";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
   createInboundMailFoundationFeature,
   InboundMailFoundationHandlers,
   inboundCredentialSecretKey,
-  ingestFailureEntity,
   MAIL_SEND_ERRORS,
   type OutboundMailSent,
   outboundMailMessageSchema,
-  outboundMailSendEntity,
   outboundMailSendsTable,
-  quarantineEntity,
-  seenMessageEntity,
   sendMailFromAccount,
-  syncCursorEntity,
 } from "../../inbound-mail-foundation/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { ImapHandlers, SMTP_CONNECT_ERRORS } from "../constants.ts";
 import { createInboundProviderImapFeature, setImapMailHostLookup } from "../feature.ts";
@@ -159,11 +139,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createFilesFeature(),
       createInboundMailFoundationFeature(),
       createUserFeature(),
@@ -177,13 +154,6 @@ beforeAll(async () => {
     }),
   });
   secrets = createSecretsContext({ db: stack.db, masterKeyProvider, registry: stack.registry });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, syncCursorEntity);
-  await unsafeCreateEntityTable(stack.db, seenMessageEntity);
-  await unsafeCreateEntityTable(stack.db, quarantineEntity);
-  await unsafeCreateEntityTable(stack.db, ingestFailureEntity);
-  await unsafeCreateEntityTable(stack.db, outboundMailSendEntity);
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   process.env[TLS_VERIFY_ENV_VAR] = "0";
 });
@@ -229,20 +199,50 @@ async function connectMailbox(admin: Admin): Promise<string> {
   return accountId;
 }
 
+// An account without a stored credential, connected past the IMAP connect form.
+async function connectWithoutCredential(admin: Admin): Promise<string> {
+  const { accountId } = await stack.http.writeOk<{ accountId: string }>(
+    InboundMailFoundationHandlers.connectAccount,
+    {
+      provider: "imap",
+      authMethod: "password",
+      displayName: "Office",
+      address: ADDRESS,
+      scope: "shared",
+    },
+    admin,
+  );
+  return accountId;
+}
+
+async function connectError(smtpHost: string, resolve: (hostname: string) => Promise<unknown>) {
+  setImapMailHostLookup(resolve as unknown as typeof lookup);
+  return stack.http.writeErr(ImapHandlers.connectMailbox, form(smtpHost), freshAdmin());
+}
+
+type Message = z.input<typeof outboundMailMessageSchema>;
+
+const send = (admin: Admin, accountId: string, message: Message) =>
+  stack.http.writeOk<OutboundMailSent>(SEND_HANDLER, { accountId, message }, admin);
+const sendError = (admin: Admin, accountId: string, message: Message) =>
+  stack.http.writeErr(SEND_HANDLER, { accountId, message }, admin);
+
+const HELLO: Message = { to: [RECIPIENT], subject: "Hallo", text: "Test" };
+
+async function ensureSentFolder() {
+  await withMailbox(SENDER_LOGIN, async (client) => {
+    const listed = await client.list();
+    if (!listed.some((mailbox) => mailbox.path === "Sent")) await client.mailboxCreate("Sent");
+  });
+}
+
 describe("connect mailbox with sending", () => {
   greenmailTest(
     "an outgoing server that does not resolve fails the connect with its own text",
     async () => {
-      setImapMailHostLookup((async (hostname: string) => {
+      const error = await connectError("smtp.unknown-host.example", async (hostname) => {
         throw new Error(`ENOTFOUND ${hostname}`);
-      }) as unknown as typeof lookup);
-      const admin = freshAdmin();
-
-      const error = await stack.http.writeErr(
-        ImapHandlers.connectMailbox,
-        form("smtp.unknown-host.example"),
-        admin,
-      );
+      });
 
       expect(error.i18nKey).toBe(SMTP_CONNECT_ERRORS.hostUnreachable.i18nKey);
       expect(JSON.stringify(error)).not.toContain("unknown-host");
@@ -253,16 +253,9 @@ describe("connect mailbox with sending", () => {
   greenmailTest(
     "an outgoing server on a private address is blocked like an IMAP host",
     async () => {
-      setImapMailHostLookup((async () => [
+      const error = await connectError("smtp.internal.example", async () => [
         { address: "10.0.0.7", family: 4 },
-      ]) as unknown as typeof lookup);
-      const admin = freshAdmin();
-
-      const error = await stack.http.writeErr(
-        ImapHandlers.connectMailbox,
-        form("smtp.internal.example"),
-        admin,
-      );
+      ]);
 
       expect(error.i18nKey).toBe(SMTP_CONNECT_ERRORS.hostUnreachable.i18nKey);
     },
@@ -273,27 +266,17 @@ describe("sendMailFromAccount", () => {
   greenmailTest(
     "a reply goes out from the mailbox address and lands in its sent folder",
     async () => {
-      await withMailbox(SENDER_LOGIN, async (client) => {
-        const listed = await client.list();
-        if (!listed.some((mailbox) => mailbox.path === "Sent")) await client.mailboxCreate("Sent");
-      });
+      await ensureSentFolder();
       const admin = freshAdmin();
       const accountId = await connectMailbox(admin);
 
-      const sent = await stack.http.writeOk<OutboundMailSent>(
-        SEND_HANDLER,
-        {
-          accountId,
-          message: {
-            to: [RECIPIENT],
-            subject: "Re: Heizung defekt",
-            text: "Wir kümmern uns darum.",
-            inReplyTo: "original-4711@example.org",
-            references: ["original-4711@example.org"],
-          },
-        },
-        admin,
-      );
+      const sent = await send(admin, accountId, {
+        to: [RECIPIENT],
+        subject: "Re: Heizung defekt",
+        text: "Wir kümmern uns darum.",
+        inReplyTo: "original-4711@example.org",
+        references: ["original-4711@example.org"],
+      });
 
       const received = await withMailbox(RECIPIENT_LOGIN, (client) =>
         findByMessageId(client, "INBOX", sent.messageIdHeader),
@@ -318,19 +301,19 @@ describe("sendMailFromAccount", () => {
     mimeType: string,
     content: Buffer | number,
   ) {
+    const data =
+      typeof content === "number"
+        ? { filledBytes: content }
+        : { base64: content.toString("base64") };
     const stored = await stack.http.writeOk<{ id: string }>(
       STORE_FILE_HANDLER,
-      {
-        fileName,
-        mimeType,
-        ...(typeof content === "number"
-          ? { filledBytes: content }
-          : { base64: content.toString("base64") }),
-      },
+      { fileName, mimeType, ...data },
       admin,
     );
     return stored.id;
   }
+  const storePdf = (admin: Admin, fileName: string) =>
+    storeFile(admin, fileName, "application/pdf", PDF_BYTES);
 
   async function receivedMail(messageIdHeader: string) {
     const source = await withMailbox(RECIPIENT_LOGIN, (client) =>
@@ -345,23 +328,16 @@ describe("sendMailFromAccount", () => {
     async () => {
       const admin = freshAdmin();
       const accountId = await connectMailbox(admin);
-      const fileId = await storeFile(admin, "Rechnung 4711.pdf", "application/pdf", PDF_BYTES);
+      const fileId = await storePdf(admin, "Rechnung 4711.pdf");
 
-      const sent = await stack.http.writeOk<OutboundMailSent>(
-        SEND_HANDLER,
-        {
-          accountId,
-          message: {
-            to: [RECIPIENT],
-            subject: "Re: Rechnung",
-            text: "Anbei die Rechnung.",
-            inReplyTo: "original-4712@example.org",
-            references: ["original-4711@example.org", "original-4712@example.org"],
-            attachmentFileIds: [fileId],
-          },
-        },
-        admin,
-      );
+      const sent = await send(admin, accountId, {
+        to: [RECIPIENT],
+        subject: "Re: Rechnung",
+        text: "Anbei die Rechnung.",
+        inReplyTo: "original-4712@example.org",
+        references: ["original-4711@example.org", "original-4712@example.org"],
+        attachmentFileIds: [fileId],
+      });
 
       expect(sent.attachmentFileIds).toEqual([fileId]);
       const mail = await receivedMail(sent.messageIdHeader);
@@ -378,27 +354,17 @@ describe("sendMailFromAccount", () => {
   );
 
   greenmailTest("the copy in the sent folder carries the attachment", async () => {
-    await withMailbox(SENDER_LOGIN, async (client) => {
-      const listed = await client.list();
-      if (!listed.some((mailbox) => mailbox.path === "Sent")) await client.mailboxCreate("Sent");
-    });
+    await ensureSentFolder();
     const admin = freshAdmin();
     const accountId = await connectMailbox(admin);
-    const fileId = await storeFile(admin, "scan.pdf", "application/pdf", PDF_BYTES);
+    const fileId = await storePdf(admin, "scan.pdf");
 
-    const sent = await stack.http.writeOk<OutboundMailSent>(
-      SEND_HANDLER,
-      {
-        accountId,
-        message: {
-          to: [RECIPIENT],
-          subject: "Scan",
-          text: "Siehe Anhang",
-          attachmentFileIds: [fileId],
-        },
-      },
-      admin,
-    );
+    const sent = await send(admin, accountId, {
+      to: [RECIPIENT],
+      subject: "Scan",
+      text: "Siehe Anhang",
+      attachmentFileIds: [fileId],
+    });
 
     await waitFor(async () => {
       const copy = await withMailbox(SENDER_LOGIN, (client) =>
@@ -411,20 +377,17 @@ describe("sendMailFromAccount", () => {
   });
 
   greenmailTest("a file of another tenant is refused and nothing is sent", async () => {
-    const owner = freshAdmin();
-    const foreignFileId = await storeFile(owner, "secret.pdf", "application/pdf", PDF_BYTES);
+    const foreignFileId = await storePdf(freshAdmin(), "secret.pdf");
     const admin = freshAdmin();
     const accountId = await connectMailbox(admin);
     const subject = `foreign-${foreignFileId}`;
 
-    const error = await stack.http.writeErr(
-      SEND_HANDLER,
-      {
-        accountId,
-        message: { to: [RECIPIENT], subject, text: "x", attachmentFileIds: [foreignFileId] },
-      },
-      admin,
-    );
+    const error = await sendError(admin, accountId, {
+      to: [RECIPIENT],
+      subject,
+      text: "x",
+      attachmentFileIds: [foreignFileId],
+    });
 
     expect(error.i18nKey).toBe(MAIL_SEND_ERRORS.attachmentInvalid.i18nKey);
     expect(await recipientSubjects()).not.toContain(subject);
@@ -434,19 +397,12 @@ describe("sendMailFromAccount", () => {
     const admin = freshAdmin();
     const accountId = await connectMailbox(admin);
 
-    const error = await stack.http.writeErr(
-      SEND_HANDLER,
-      {
-        accountId,
-        message: {
-          to: [RECIPIENT],
-          subject: "unknown file",
-          text: "x",
-          attachmentFileIds: [crypto.randomUUID()],
-        },
-      },
-      admin,
-    );
+    const error = await sendError(admin, accountId, {
+      to: [RECIPIENT],
+      subject: "unknown file",
+      text: "x",
+      attachmentFileIds: [crypto.randomUUID()],
+    });
 
     expect(error.i18nKey).toBe(MAIL_SEND_ERRORS.attachmentInvalid.i18nKey);
   });
@@ -454,25 +410,19 @@ describe("sendMailFromAccount", () => {
   greenmailTest("attachments above the size limit are refused and nothing is sent", async () => {
     const admin = freshAdmin();
     const accountId = await connectMailbox(admin);
-    const chunk = 9 * 1024 * 1024;
-    const first = await storeFile(admin, "a.bin", "application/octet-stream", chunk);
-    const second = await storeFile(admin, "b.bin", "application/octet-stream", chunk);
-    const third = await storeFile(admin, "c.bin", "application/octet-stream", chunk);
+    const storeChunk = (name: string) =>
+      storeFile(admin, name, "application/octet-stream", 9 * 1024 * 1024);
+    const first = await storeChunk("a.bin");
+    const second = await storeChunk("b.bin");
+    const third = await storeChunk("c.bin");
     const subject = `too-large-${first}`;
 
-    const error = await stack.http.writeErr(
-      SEND_HANDLER,
-      {
-        accountId,
-        message: {
-          to: [RECIPIENT],
-          subject,
-          text: "x",
-          attachmentFileIds: [first, second, third],
-        },
-      },
-      admin,
-    );
+    const error = await sendError(admin, accountId, {
+      to: [RECIPIENT],
+      subject,
+      text: "x",
+      attachmentFileIds: [first, second, third],
+    });
 
     expect(error.i18nKey).toBe(MAIL_SEND_ERRORS.attachmentsTooLarge.i18nKey);
     expect(await recipientSubjects()).not.toContain(subject);
@@ -489,66 +439,30 @@ describe("sendMailFromAccount", () => {
       return subjects;
     });
   }
+  const receivedCount = async (subject: string) =>
+    (await recipientSubjects()).filter((s) => s === subject).length;
 
-  test("a mailbox without a stored credential answers not configured, not a rejected login", async () => {
-    const admin = freshAdmin();
-    const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-      InboundMailFoundationHandlers.connectAccount,
-      {
-        provider: "imap",
-        authMethod: "password",
-        displayName: "Office",
-        address: ADDRESS,
-        scope: "shared",
-      },
-      admin,
-    );
-
-    const error = await stack.http.writeErr(
+  test.each<[string, string]>([
+    [
+      "a mailbox without a stored credential answers not configured, not a rejected login",
       SEND_HANDLER,
-      { accountId, message: { to: [RECIPIENT], subject: "Hallo", text: "Test" } },
-      admin,
-    );
-
-    expect(error.i18nKey).toBe(MAIL_SEND_ERRORS.notConfigured.i18nKey);
-  });
-
-  test("sendMailFromAccount runs from beforeTransaction with its ctx as is", async () => {
-    const admin = freshAdmin();
-    const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-      InboundMailFoundationHandlers.connectAccount,
-      {
-        provider: "imap",
-        authMethod: "password",
-        displayName: "Office",
-        address: ADDRESS,
-        scope: "shared",
-      },
-      admin,
-    );
-
-    const error = await stack.http.writeErr(
+    ],
+    [
+      "sendMailFromAccount runs from beforeTransaction with its ctx as is",
       SEND_BEFORE_TRANSACTION_HANDLER,
-      { accountId, message: { to: [RECIPIENT], subject: "Hallo", text: "Test" } },
-      admin,
-    );
+    ],
+  ])("%s", async (_name, handler) => {
+    const admin = freshAdmin();
+    const accountId = await connectWithoutCredential(admin);
+
+    const error = await stack.http.writeErr(handler, { accountId, message: HELLO }, admin);
 
     expect(error.i18nKey).toBe(MAIL_SEND_ERRORS.notConfigured.i18nKey);
   });
 
   test("a mailbox stored without an outgoing server answers not configured", async () => {
     const admin = freshAdmin();
-    const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-      InboundMailFoundationHandlers.connectAccount,
-      {
-        provider: "imap",
-        authMethod: "password",
-        displayName: "Office",
-        address: ADDRESS,
-        scope: "shared",
-      },
-      admin,
-    );
+    const accountId = await connectWithoutCredential(admin);
     await secrets.set(
       admin.tenantId,
       inboundCredentialSecretKey(accountId),
@@ -562,14 +476,22 @@ describe("sendMailFromAccount", () => {
       { redact: () => "IMAP login", hint: "IMAP login stored before sending existed" },
     );
 
-    const error = await stack.http.writeErr(
-      SEND_HANDLER,
-      { accountId, message: { to: [RECIPIENT], subject: "Hallo", text: "Test" } },
-      admin,
-    );
+    const error = await sendError(admin, accountId, HELLO);
 
     expect(error.i18nKey).toBe(MAIL_SEND_ERRORS.notConfigured.i18nKey);
   });
+
+  const claimSend = (admin: Admin, accountId: string, idempotencyKey: string, userId = admin.id) =>
+    insertOne(stack.db, outboundMailSendsTable, {
+      id: crypto.randomUUID(),
+      tenantId: admin.tenantId,
+      idempotencyKey,
+      accountId,
+      userId,
+      status: "sending",
+      attachmentFileIds: [],
+      claimedAt: Temporal.Now.instant().toString(),
+    });
 
   greenmailTest(
     "the same idempotency key sends one mail and returns the stored result",
@@ -582,45 +504,25 @@ describe("sendMailFromAccount", () => {
         idempotencyKey: "reply-4711",
         message: { to: [RECIPIENT], subject, text: "Einmal." },
       };
+      const sendKeyed = () =>
+        stack.http.writeOk<OutboundMailSent>(SEND_BEFORE_TRANSACTION_HANDLER, payload, admin);
 
-      const first = await stack.http.writeOk<OutboundMailSent>(
-        SEND_BEFORE_TRANSACTION_HANDLER,
-        payload,
-        admin,
-      );
-      const second = await stack.http.writeOk<OutboundMailSent>(
-        SEND_BEFORE_TRANSACTION_HANDLER,
-        payload,
-        admin,
-      );
+      const first = await sendKeyed();
+      const second = await sendKeyed();
 
       expect(second.messageIdHeader).toBe(first.messageIdHeader);
-      const subjects = await recipientSubjects();
-      expect(subjects.filter((s) => s === subject)).toHaveLength(1);
+      expect(await receivedCount(subject)).toBe(1);
     },
   );
 
   test("a recorded key for a mailbox the caller cannot see answers not found", async () => {
     const admin = freshAdmin();
     const accountId = crypto.randomUUID();
-    await insertOne(stack.db, outboundMailSendsTable, {
-      id: crypto.randomUUID(),
-      tenantId: admin.tenantId,
-      idempotencyKey: "crashed-send",
-      accountId,
-      userId: admin.id,
-      status: "sending",
-      attachmentFileIds: [],
-      claimedAt: Temporal.Now.instant().toString(),
-    });
+    await claimSend(admin, accountId, "crashed-send");
 
     const error = await stack.http.writeErr(
       SEND_BEFORE_TRANSACTION_HANDLER,
-      {
-        accountId,
-        idempotencyKey: "crashed-send",
-        message: { to: [RECIPIENT], subject: "Hallo", text: "Test" },
-      },
+      { accountId, idempotencyKey: "crashed-send", message: HELLO },
       admin,
     );
 
@@ -632,16 +534,7 @@ describe("sendMailFromAccount", () => {
     async () => {
       const admin = freshAdmin();
       const accountId = await connectMailbox(admin);
-      await insertOne(stack.db, outboundMailSendsTable, {
-        id: crypto.randomUUID(),
-        tenantId: admin.tenantId,
-        idempotencyKey: "shared-key",
-        accountId,
-        userId: crypto.randomUUID(),
-        status: "sending",
-        attachmentFileIds: [],
-        claimedAt: Temporal.Now.instant().toString(),
-      });
+      await claimSend(admin, accountId, "shared-key", crypto.randomUUID());
       const subject = `Other user key ${crypto.randomUUID()}`;
 
       await stack.http.writeOk<OutboundMailSent>(
@@ -654,32 +547,18 @@ describe("sendMailFromAccount", () => {
         admin,
       );
 
-      const subjects = await recipientSubjects();
-      expect(subjects.filter((s) => s === subject)).toHaveLength(1);
+      expect(await receivedCount(subject)).toBe(1);
     },
   );
 
   greenmailTest("the caller's own pending key on that mailbox answers outcomeUnknown", async () => {
     const admin = freshAdmin();
     const accountId = await connectMailbox(admin);
-    await insertOne(stack.db, outboundMailSendsTable, {
-      id: crypto.randomUUID(),
-      tenantId: admin.tenantId,
-      idempotencyKey: "own-pending-key",
-      accountId,
-      userId: admin.id,
-      status: "sending",
-      attachmentFileIds: [],
-      claimedAt: Temporal.Now.instant().toString(),
-    });
+    await claimSend(admin, accountId, "own-pending-key");
 
     const error = await stack.http.writeErr(
       SEND_BEFORE_TRANSACTION_HANDLER,
-      {
-        accountId,
-        idempotencyKey: "own-pending-key",
-        message: { to: [RECIPIENT], subject: "Hallo", text: "Test" },
-      },
+      { accountId, idempotencyKey: "own-pending-key", message: HELLO },
       admin,
     );
 

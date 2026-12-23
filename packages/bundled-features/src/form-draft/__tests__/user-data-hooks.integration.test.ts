@@ -3,21 +3,13 @@
 // deletes the requesting user's own draft rows and must leave other users'
 // (and other tenants') rows untouched.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-
+import { describe, expect, test } from "bun:test";
 import { asRawClient, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import {
-  createFormDraftFeature,
-  FormDraftHandlers,
-  formDraftEntity,
-} from "../../form-draft/index.ts";
+import { createFormDraftFeature, FormDraftHandlers } from "../../form-draft/index.ts";
 import { formDraftDeleteHook, formDraftExportHook } from "../user-data-hooks.ts";
 
 async function countDraftRows(stack: TestStack, ownerId: string): Promise<number> {
@@ -28,18 +20,12 @@ async function countDraftRows(stack: TestStack, ownerId: string): Promise<number
   return (rows as Array<{ n: number }>)[0]?.n ?? 0;
 }
 
-let stack: TestStack;
 const owner = createTestUser({ id: 1, roles: ["TenantMember"] });
 const other = createTestUser({ id: 2, roles: ["TenantMember"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createFormDraftFeature(), createConfigFeature()] });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createFormDraftFeature(), createConfigFeature()],
+}));
 
 describe("formDraftExportHook", () => {
   test("includes only the requesting user's own drafts", async () => {

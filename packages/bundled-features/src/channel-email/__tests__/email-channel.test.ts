@@ -14,10 +14,27 @@ function channelWith(transport: ReturnType<typeof createInMemoryTransport>) {
   return createEmailChannel({ transport, resolveEmail });
 }
 
+function note(extra: Record<string, unknown> = {}): ChannelMessage {
+  return {
+    notificationType: "x",
+    title: "t",
+    body: "b",
+    data: { subject: "t", body: "b", ...extra },
+  };
+}
+
+async function deliver(message: ChannelMessage, context: ChannelContext = ctx) {
+  const transport = createInMemoryTransport();
+  await channelWith(transport).send("mieter@example.com", message, context, rendered);
+  expect(transport.sent).toHaveLength(1);
+  const [sent] = transport.sent;
+  if (!sent) throw new Error("expected a sent mail");
+  return sent;
+}
+
 describe("email channel envelope", () => {
   test("from / replyTo / headers from channel data reach the transport", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
+    const sent = await deliver({
       notificationType: "inbound-reply-sent",
       title: "Re: Wasserschaden",
       body: "Danke für Ihre Nachricht.",
@@ -28,12 +45,8 @@ describe("email channel envelope", () => {
         replyTo: "verwaltung@haus.de",
         headers: { "In-Reply-To": "<abc@mail>", References: "<abc@mail>" },
       },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
+    });
 
-    expect(transport.sent).toHaveLength(1);
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
     expect(sent.to).toBe("mieter@example.com");
     expect(sent.from).toBe("verwaltung@haus.de");
     expect(sent.replyTo).toBe("verwaltung@haus.de");
@@ -41,203 +54,81 @@ describe("email channel envelope", () => {
   });
 
   test("fromName from channel data reaches the transport", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b", fromName: "Tenant via veridom" },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
-    expect(transport.sent[0]?.fromName).toBe("Tenant via veridom");
-    expect(transport.sent[0]?.from).toBeUndefined();
+    const sent = await deliver(note({ fromName: "Tenant via veridom" }));
+    expect(sent.fromName).toBe("Tenant via veridom");
+    expect(sent.from).toBeUndefined();
   });
 
   test("no envelope keys → transport gets none and falls back to its default From", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b" },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
+    const sent = await deliver(note());
 
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
     expect(sent.from).toBeUndefined();
     expect(sent.replyTo).toBeUndefined();
     expect(sent.headers).toBeUndefined();
   });
 
   test("non-string header values are filtered out", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: {
-        subject: "t",
-        body: "b",
-        headers: { "X-Ok": "v", "X-Bad": 42 },
-      },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
+    const sent = await deliver(note({ headers: { "X-Ok": "v", "X-Bad": 42 } }));
 
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
     expect(sent.headers).toEqual({ "X-Ok": "v" });
   });
 
   test("a non-object headers value is ignored, not forwarded", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b", from: 42, headers: "not-an-object" },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
+    const sent = await deliver(note({ from: 42, headers: "not-an-object" }));
 
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
     expect(sent.from).toBeUndefined();
     expect(sent.headers).toBeUndefined();
   });
 });
 
 describe("email channel List-Unsubscribe headers", () => {
-  test("unsubscribeUrl on the framework route sets both headers", async () => {
-    const transport = createInMemoryTransport();
-    const unsubscribeUrl = "https://app.example/api/delivery/unsubscribe?token=abc";
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b", unsubscribeUrl },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
+  const unsubscribeUrl = "https://app.example/api/delivery/unsubscribe?token=abc";
+  const override = "<mailto:override@example.com>";
 
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
-    expect(sent.headers).toEqual({
-      "List-Unsubscribe": `<${unsubscribeUrl}>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-    });
-  });
-
-  test("unsubscribeUrl on an app's own path sets List-Unsubscribe without the one-click Post", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: {
-        subject: "t",
-        body: "b",
-        unsubscribeUrl: "https://app.example/subscribe/unsubscribe?token=abc",
+  test.each<[string, Record<string, unknown>, Record<string, string> | undefined]>([
+    [
+      "unsubscribeUrl on the framework route sets both headers",
+      { unsubscribeUrl },
+      {
+        "List-Unsubscribe": `<${unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
-
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
-    expect(sent.headers).toEqual({
-      "List-Unsubscribe": "<https://app.example/subscribe/unsubscribe?token=abc>",
-    });
+    ],
+    [
+      "unsubscribeUrl on an app's own path sets List-Unsubscribe without the one-click Post",
+      { unsubscribeUrl: "https://app.example/subscribe/unsubscribe?token=abc" },
+      { "List-Unsubscribe": "<https://app.example/subscribe/unsubscribe?token=abc>" },
+    ],
+    [
+      "a non-http unsubscribeUrl sets no headers",
+      { unsubscribeUrl: "javascript:alert(1)" },
+      undefined,
+    ],
+    ["an unparseable unsubscribeUrl sets no headers", { unsubscribeUrl: "not a url" }, undefined],
+    ["no unsubscribeUrl sets no headers", {}, undefined],
+    [
+      "overriding List-Unsubscribe alone drops the auto one-click Post header",
+      { unsubscribeUrl, headers: { "List-Unsubscribe": override } },
+      { "List-Unsubscribe": override },
+    ],
+    [
+      "a lowercase override replaces the auto pair instead of duplicating it",
+      { unsubscribeUrl, headers: { "list-unsubscribe": override } },
+      { "list-unsubscribe": override },
+    ],
+  ])("%s", async (_name, data, headers) => {
+    expect((await deliver(note(data))).headers).toEqual(headers);
   });
 
   test("line breaks and angle brackets in an app unsubscribeUrl cannot break out of the header", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: {
-        subject: "t",
-        body: "b",
-        unsubscribeUrl: "https://app.example/u?x=<a>\r\nBcc: victim@example.com",
-      },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
+    const sent = await deliver(
+      note({ unsubscribeUrl: "https://app.example/u?x=<a>\r\nBcc: victim@example.com" }),
+    );
 
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
     const header = sent.headers?.["List-Unsubscribe"] ?? "";
     expect(header).not.toMatch(/[\r\n]/);
     expect(header.slice(1, -1)).not.toMatch(/[<>]/);
     expect(Object.keys(sent.headers ?? {})).toEqual(["List-Unsubscribe"]);
-  });
-
-  test("a non-http unsubscribeUrl sets no headers", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b", unsubscribeUrl: "javascript:alert(1)" },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
-
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
-    expect(sent.headers).toBeUndefined();
-  });
-
-  test("an unparseable unsubscribeUrl sets no headers", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b", unsubscribeUrl: "not a url" },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
-
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
-    expect(sent.headers).toBeUndefined();
-  });
-
-  test("no unsubscribeUrl sets no headers", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b" },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
-
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
-    expect(sent.headers).toBeUndefined();
-  });
-
-  const unsubscribeUrl = "https://app.example/api/delivery/unsubscribe?token=abc";
-
-  async function sendWithHeaders(headers: Record<string, string>) {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      notificationType: "x",
-      title: "t",
-      body: "b",
-      data: { subject: "t", body: "b", unsubscribeUrl, headers },
-    };
-    await channelWith(transport).send("mieter@example.com", message, ctx, rendered);
-    const [sent] = transport.sent;
-    if (!sent) throw new Error("expected a sent mail");
-    return sent;
-  }
-
-  test("overriding List-Unsubscribe alone drops the auto one-click Post header", async () => {
-    const sent = await sendWithHeaders({ "List-Unsubscribe": "<mailto:override@example.com>" });
-    expect(sent.headers).toEqual({ "List-Unsubscribe": "<mailto:override@example.com>" });
-  });
-
-  test("a lowercase override replaces the auto pair instead of duplicating it", async () => {
-    const sent = await sendWithHeaders({ "list-unsubscribe": "<mailto:override@example.com>" });
-    expect(sent.headers).toEqual({ "list-unsubscribe": "<mailto:override@example.com>" });
   });
 });
 
@@ -316,6 +207,11 @@ describe("email channel attachments", () => {
   const withReader = (
     readAttachment: NonNullable<ChannelContext["readAttachment"]>,
   ): ChannelContext => ({ ...ctx, readAttachment });
+  const bare: ChannelMessage = { notificationType: "n", title: "t", body: "b", data: undefined };
+  const inlineLogo = {
+    ...rendered,
+    attachments: [{ kind: "inline" as const, cid: "logo", fileRefId: FILE_REF_ID }],
+  };
   const baseMessage: ChannelMessage = {
     notificationType: "n",
     title: "t",
@@ -365,9 +261,9 @@ describe("email channel attachments", () => {
     const transport = createInMemoryTransport();
     await channelWith(transport).send(
       "u@example.com",
-      { notificationType: "n", title: "t", body: "b", data: undefined },
+      bare,
       withReader(async () => ({ content: bytes, contentType: "image/png" })),
-      { ...rendered, attachments: [{ kind: "inline", cid: "logo", fileRefId: FILE_REF_ID }] },
+      inlineLogo,
     );
     expect(transport.sent[0]?.attachments?.[0]).toMatchObject({
       kind: "inline",
@@ -379,12 +275,7 @@ describe("email channel attachments", () => {
   test("a missing inline image is skipped, a missing file ends the send as failed without sending", async () => {
     const transport = createInMemoryTransport();
     const readNothing = withReader(async () => null);
-    await channelWith(transport).send(
-      "u@example.com",
-      { notificationType: "n", title: "t", body: "b", data: undefined },
-      readNothing,
-      { ...rendered, attachments: [{ kind: "inline", cid: "logo", fileRefId: FILE_REF_ID }] },
-    );
+    await channelWith(transport).send("u@example.com", bare, readNothing, inlineLogo);
     expect(transport.sent[0]?.attachments).toBeUndefined();
     const sentBefore = transport.sent.length;
     await expect(
@@ -399,26 +290,16 @@ describe("email channel attachments", () => {
     ).rejects.toThrow(/cannot read files/);
   });
 
-  test("notify data cannot create inline attachments or oversize lists", () => {
-    expect(() =>
-      fileAttachmentsFrom({
-        attachments: [{ kind: "inline", cid: "logo", fileRefId: FILE_REF_ID }],
-      }),
-    ).toThrow();
-    expect(() =>
-      fileAttachmentsFrom({
-        attachments: Array.from({ length: 21 }, () => ({
-          kind: "file",
-          fileRefId: FILE_REF_ID,
-          fileName: "a.pdf",
-        })),
-      }),
-    ).toThrow();
-    expect(() =>
-      fileAttachmentsFrom({
-        attachments: [{ kind: "file", fileRefId: FILE_REF_ID, fileName: "../etc/passwd" }],
-      }),
-    ).toThrow();
+  const fileRef = { kind: "file", fileRefId: FILE_REF_ID, fileName: "a.pdf" };
+  test.each<[string, readonly unknown[]]>([
+    ["an inline attachment", [{ kind: "inline", cid: "logo", fileRefId: FILE_REF_ID }]],
+    ["more than 20 attachments", Array.from({ length: 21 }, () => fileRef)],
+    ["a path as file name", [{ ...fileRef, fileName: "../etc/passwd" }]],
+  ])("notify data cannot carry %s", (_what, attachments) => {
+    expect(() => fileAttachmentsFrom({ attachments })).toThrow();
+  });
+
+  test("no notify data means no attachments", () => {
     expect(fileAttachmentsFrom(undefined)).toEqual([]);
   });
 });
@@ -552,40 +433,35 @@ describe("email channel placeholder addresses on .invalid", () => {
 });
 
 describe("attempt header", () => {
-  const baseMessage: ChannelMessage = { notificationType: "x", title: "t", body: "b", data: {} };
+  const ATTEMPT_ID = "11111111-1111-4111-8111-111111111111";
   const attemptCtx = {
     registry: createRegistry([]),
-    deliveryAttemptId: "11111111-1111-4111-8111-111111111111",
+    deliveryAttemptId: ATTEMPT_ID,
   } as unknown as ChannelContext;
 
-  test("the app transport mail carries the attempt id", async () => {
-    const transport = createInMemoryTransport();
-    await channelWith(transport).send("a@example.com", baseMessage, attemptCtx, rendered);
-    expect(transport.sent[0]?.headers).toEqual({
-      "X-Kumiko-Attempt": "11111111-1111-4111-8111-111111111111",
-    });
-  });
-
-  test("headers from caller data cannot set or override it, whatever the case", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      ...baseMessage,
-      data: { headers: { "x-kumiko-attempt": "forged", "In-Reply-To": "<a@b>" } },
-    };
-    await channelWith(transport).send("a@example.com", message, attemptCtx, rendered);
-    expect(transport.sent[0]?.headers).toEqual({
-      "In-Reply-To": "<a@b>",
-      "X-Kumiko-Attempt": "11111111-1111-4111-8111-111111111111",
-    });
-  });
-
-  test("without an attempt id the caller's forged header is still dropped", async () => {
-    const transport = createInMemoryTransport();
-    const message: ChannelMessage = {
-      ...baseMessage,
-      data: { headers: { "X-KUMIKO-ATTEMPT": "forged" } },
-    };
-    await channelWith(transport).send("a@example.com", message, ctx, rendered);
-    expect(transport.sent[0]?.headers ?? {}).toEqual({});
+  test.each<[string, Record<string, unknown>, ChannelContext, Record<string, string>]>([
+    [
+      "the app transport mail carries the attempt id",
+      {},
+      attemptCtx,
+      {
+        "X-Kumiko-Attempt": ATTEMPT_ID,
+      },
+    ],
+    [
+      "headers from caller data cannot set or override it, whatever the case",
+      { headers: { "x-kumiko-attempt": "forged", "In-Reply-To": "<a@b>" } },
+      attemptCtx,
+      { "In-Reply-To": "<a@b>", "X-Kumiko-Attempt": ATTEMPT_ID },
+    ],
+    [
+      "without an attempt id the caller's forged header is still dropped",
+      { headers: { "X-KUMIKO-ATTEMPT": "forged" } },
+      ctx,
+      {},
+    ],
+  ])("%s", async (_name, data, context, headers) => {
+    const message: ChannelMessage = { notificationType: "x", title: "t", body: "b", data };
+    expect((await deliver(message, context)).headers ?? {}).toEqual(headers);
   });
 });

@@ -5,7 +5,7 @@
 // cap. Mounts small test provider features instead of relying on any
 // hardcoded allowlist/cap — there is none anymore.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   buildAgentManifest,
   buildToolCatalog,
@@ -33,6 +33,7 @@ import {
   createTextField,
   defineEntityCreateHandler,
   defineFeature,
+  type JobHandlerFn,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -57,21 +58,13 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
   waitFor,
   zipWithEntries,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { documentIngestAggregateId } from "../aggregate-id.ts";
 import { documentExtractEntity, documentExtractsTable } from "../entity.ts";
 import {
@@ -95,77 +88,74 @@ const DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordproces
 
 const providerAProcessed: Array<{ readonly fileRefId: string }> = [];
 const providerBProcessed: Array<{ readonly fileRefId: string }> = [];
-
-const testProviderAFeature = defineFeature("test-document-ingest-provider-a", (r) => {
-  r.requires({ features: ["document-ingest-foundation"] });
-  r.applyExtension({
-    name: EXT_DOCUMENT_INGEST_PROVIDER,
-    entity: PROVIDER_A_NAME,
-    mimeTypes: ["application/pdf", "image/png"],
-    maxFileBytes: PROVIDER_A_MAX_BYTES,
-  });
-  r.job({
-    name: "test-provider-a-worker",
-    trigger: documentIngestProviderTrigger(PROVIDER_A_NAME),
-    runIn: "worker",
-    handler: async (rawPayload, ctx) => {
-      const payload = documentIngestRequestedPayloadSchema.parse(rawPayload);
-      // No own existence check on purpose: idempotency under redelivery and the
-      // delete→restore race is the helper's job.
-      await writeDocumentExtractForLiveFileRef({
-        tenantDb: ctx.db,
-        actor: ctx.systemUser,
-        fileRefId: payload.fileRefId,
-        storageKey: payload.storageKey,
-        pages: [{ pageNumber: 1, text: "invoice text" }],
-        meta: {
-          provider: PROVIDER_A_NAME,
-          ms: 1,
-          needsOcr: false,
-          pagesParsed: 1,
-          totalPages: 1,
-        },
-      });
-      providerAProcessed.push({ fileRefId: payload.fileRefId });
-    },
-  });
-});
-
-const testProviderBFeature = defineFeature("test-document-ingest-provider-b", (r) => {
-  r.requires({ features: ["document-ingest-foundation"] });
-  r.applyExtension({
-    name: EXT_DOCUMENT_INGEST_PROVIDER,
-    entity: PROVIDER_B_NAME,
-    mimeTypes: [DOCX_MIME_TYPE],
-    maxFileBytes: PROVIDER_B_MAX_BYTES,
-  });
-  r.job({
-    name: "test-provider-b-worker",
-    trigger: documentIngestProviderTrigger(PROVIDER_B_NAME),
-    runIn: "worker",
-    handler: async (payload) => {
-      providerBProcessed.push({ fileRefId: payload["fileRefId"] as string });
-    },
-  });
-});
-
+const INVOICE_PAGES = [{ pageNumber: 1, text: "invoice text" }];
+const PROVIDER_A_META = {
+  provider: PROVIDER_A_NAME,
+  ms: 1,
+  needsOcr: false,
+  pagesParsed: 1,
+  totalPages: 1,
+};
 const PROVIDER_XML_NAME = "test-provider-xml";
 
-const testProviderXmlFeature = defineFeature("test-document-ingest-provider-xml", (r) => {
-  r.requires({ features: ["document-ingest-foundation"] });
-  r.applyExtension({
-    name: EXT_DOCUMENT_INGEST_PROVIDER,
-    entity: PROVIDER_XML_NAME,
-    mimeTypes: ["application/xml", "text/xml"],
-    maxFileBytes: PROVIDER_B_MAX_BYTES,
+function providerFeature(
+  name: string,
+  mimeTypes: string[],
+  maxFileBytes: number,
+  handler: JobHandlerFn,
+) {
+  return defineFeature(`test-document-ingest-${name.replace("test-", "")}`, (r) => {
+    r.requires({ features: ["document-ingest-foundation"] });
+    r.applyExtension({
+      name: EXT_DOCUMENT_INGEST_PROVIDER,
+      entity: name,
+      mimeTypes,
+      maxFileBytes,
+    });
+    r.job({
+      name: `${name}-worker`,
+      trigger: documentIngestProviderTrigger(name),
+      runIn: "worker",
+      handler,
+    });
   });
-  r.job({
-    name: "test-provider-xml-worker",
-    trigger: documentIngestProviderTrigger(PROVIDER_XML_NAME),
-    runIn: "worker",
-    handler: async () => {},
-  });
-});
+}
+
+const testProviderAFeature = providerFeature(
+  PROVIDER_A_NAME,
+  ["application/pdf", "image/png"],
+  PROVIDER_A_MAX_BYTES,
+  async (rawPayload, ctx) => {
+    const payload = documentIngestRequestedPayloadSchema.parse(rawPayload);
+    // No own existence check on purpose: idempotency under redelivery and the
+    // delete→restore race is the helper's job.
+    await writeDocumentExtractForLiveFileRef({
+      tenantDb: ctx.db,
+      actor: ctx.systemUser,
+      fileRefId: payload.fileRefId,
+      storageKey: payload.storageKey,
+      pages: INVOICE_PAGES,
+      meta: PROVIDER_A_META,
+    });
+    providerAProcessed.push({ fileRefId: payload.fileRefId });
+  },
+);
+
+const testProviderBFeature = providerFeature(
+  PROVIDER_B_NAME,
+  [DOCX_MIME_TYPE],
+  PROVIDER_B_MAX_BYTES,
+  async (payload) => {
+    providerBProcessed.push({ fileRefId: payload["fileRefId"] as string });
+  },
+);
+
+const testProviderXmlFeature = providerFeature(
+  PROVIDER_XML_NAME,
+  ["application/xml", "text/xml"],
+  PROVIDER_B_MAX_BYTES,
+  async () => {},
+);
 
 const attachmentNoteEntity = createEntity({
   name: "note",
@@ -187,7 +177,6 @@ const attachmentNoteFeature = defineFeature("ingest-attachment-notes", (r) => {
 
 const ATTACHMENT_NOTE_CREATE = "ingest-attachment-notes:write:note:create";
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 const admin = TestUsers.admin;
@@ -235,15 +224,13 @@ const agentDeleteFileRefFeature = defineFeature("agent-tools-test-delete-fileref
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createDocumentIngestFoundationFeature(),
       testProviderAFeature,
       testProviderBFeature,
@@ -258,13 +245,7 @@ beforeAll(async () => {
       consumerLane: "worker",
       queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation"),
     },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, attachmentNoteEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {
@@ -288,70 +269,104 @@ async function uploadFile(
   fileName: string,
   content: Uint8Array,
   mimeType: string,
+  { target = stack, fields = {} }: { target?: typeof stack; fields?: Record<string, string> } = {},
 ): Promise<{ id: string; storageKey: string }> {
-  const token = await stack.jwt.sign(admin);
+  const token = await target.jwt.sign(admin);
   const formData = new FormData();
+  for (const [field, value] of Object.entries(fields)) formData.append(field, value);
   formData.append("file", new File([Buffer.from(content)], fileName, { type: mimeType }));
-  const res = await stack.app.request("/api/files", {
+  const res = await target.app.request("/api/files", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: formData,
   });
   expect(res.status).toBe(201);
-  const body = (await res.json()) as { id: string; storageKey: string };
-  return body;
+  return (await res.json()) as { id: string; storageKey: string };
 }
 
-async function loadIngestRequestedEvents(): Promise<{ payload: Record<string, unknown> }[]> {
-  const rows = await asRawClient(stack.db).unsafe(
-    `SELECT payload FROM kumiko_events WHERE type = $1`,
-    ["document-ingest-foundation:event:document-ingest-requested"],
-  );
-  return rows as { payload: Record<string, unknown> }[];
-}
+type IngestOutcome = "requested" | "skipped";
 
-async function loadIngestSkippedEvents(): Promise<{ payload: Record<string, unknown> }[]> {
-  const rows = await asRawClient(stack.db).unsafe(
-    `SELECT payload FROM kumiko_events WHERE type = $1`,
-    ["document-ingest-foundation:event:document-ingest-skipped"],
-  );
-  return rows as { payload: Record<string, unknown> }[];
-}
-
-async function loadIngestEventsForFileRef(
-  eventType: string,
-  fileRefId: string,
+async function loadIngestEvents(
+  outcome: IngestOutcome,
+  { fileRefId, db = stack.db }: { fileRefId?: string; db?: typeof stack.db } = {},
 ): Promise<{ payload: Record<string, unknown> }[]> {
-  const rows = await asRawClient(stack.db).unsafe(
-    `SELECT payload FROM kumiko_events WHERE type = $1 AND payload->>'fileRefId' = $2 ORDER BY id ASC`,
-    [eventType, fileRefId],
+  const rows = await asRawClient(db).unsafe(
+    `SELECT payload FROM kumiko_events WHERE type = $1 ORDER BY id ASC`,
+    [`document-ingest-foundation:event:document-ingest-${outcome}`],
   );
-  return rows as { payload: Record<string, unknown> }[];
+  const events = rows as { payload: Record<string, unknown> }[];
+  return fileRefId ? events.filter((row) => row.payload["fileRefId"] === fileRefId) : events;
 }
 
-const loadIngestRequestedEventsForFileRef = (fileRefId: string) =>
-  loadIngestEventsForFileRef(
-    "document-ingest-foundation:event:document-ingest-requested",
-    fileRefId,
-  );
-const loadIngestSkippedEventsForFileRef = (fileRefId: string) =>
-  loadIngestEventsForFileRef("document-ingest-foundation:event:document-ingest-skipped", fileRefId);
+function systemContext() {
+  const user = createSystemUser(admin.tenantId);
+  return { user, tdb: createTenantDb({ db: stack.db, tenantId: admin.tenantId }) };
+}
 
-async function seedDocumentExtract(tenantId: TenantId, fileRefId: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const tdb = createTenantDb({ db: stack.db, tenantId });
+async function deleteFileRef(fileRefId: string): Promise<void> {
+  const token = await stack.jwt.sign(admin);
+  const res = await stack.app.request(`/api/files/${fileRefId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(res.status).toBe(200);
+}
+
+async function forgetFileRef(fileRefId: string): Promise<void> {
+  const { user, tdb } = systemContext();
+  const result = await fileRefExecutor.forget({ id: fileRefId }, user, tdb);
+  if (!result.isSuccess) throw new Error(`fileRef forget failed: ${result.error.message}`);
+}
+
+async function restoreFileRef(fileRefId: string): Promise<void> {
+  const { user, tdb } = systemContext();
+  const result = await fileRefExecutor.restore({ id: fileRefId }, user, tdb);
+  if (!result.isSuccess) throw new Error(`restore failed: ${result.error.message}`);
+}
+
+async function createExtract(
+  tenantId: TenantId,
+  fileRefId: string,
+  storageKey: string,
+): Promise<string> {
   const result = await documentExtractExecutorForSeed.create(
-    {
-      fileRefId,
-      storageKey: `s3://bucket/${fileRefId}`,
-      pages: writeIngestPages([{ pageNumber: 1, text: "invoice text" }]),
-      meta: { provider: PROVIDER_A_NAME, ms: 1, needsOcr: false, pagesParsed: 1, totalPages: 1 },
-    },
-    user,
-    tdb,
+    { fileRefId, storageKey, pages: writeIngestPages(INVOICE_PAGES), meta: PROVIDER_A_META },
+    createSystemUser(tenantId),
+    createTenantDb({ db: stack.db, tenantId }),
   );
-  if (!result.isSuccess) throw new Error(`seed failed: ${result.error.message}`);
+  if (!result.isSuccess) throw new Error(`extract write failed: ${result.error.message}`);
   return String(result.data.id);
+}
+
+const seedDocumentExtract = (tenantId: TenantId, fileRefId: string) =>
+  createExtract(tenantId, fileRefId, `s3://bucket/${fileRefId}`);
+
+async function seedTwoExtracts() {
+  const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
+  const extractId = await seedDocumentExtract(admin.tenantId, fileRefId);
+  const { id: otherFileRefId } = await uploadFile("other.pdf", pdfBytes, "application/pdf");
+  const otherExtractId = await seedDocumentExtract(admin.tenantId, otherFileRefId);
+  return { fileRefId, extractId, otherExtractId };
+}
+
+const extractsFor = (fileRefId: string) =>
+  selectMany(stack.db, documentExtractsTable, { fileRefId });
+
+async function waitForExtracts(fileRefId: string, count: number): Promise<void> {
+  await waitFor(async () => {
+    await stack.eventDispatcher?.runOnce();
+    expect(await extractsFor(fileRefId)).toHaveLength(count);
+  });
+}
+
+async function loadForgetConsumer() {
+  const rows = await asRawClient(stack.db).unsafe(
+    `SELECT status, last_error, last_processed_event_id FROM kumiko_event_consumers WHERE name = $1`,
+    ["document-ingest-foundation:projection:forget-extract-with-file-ref"],
+  );
+  return (
+    rows as { status: string; last_error: string | null; last_processed_event_id: string }[]
+  )[0];
 }
 
 describe("fileRef.created → documentIngest.requested", () => {
@@ -360,7 +375,7 @@ describe("fileRef.created → documentIngest.requested", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const rows = await loadIngestRequestedEvents();
+    const rows = await loadIngestEvents("requested");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.payload).toEqual({
       fileRefId: id,
@@ -378,7 +393,7 @@ describe("fileRef.created → documentIngest.requested", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const requested = await loadIngestRequestedEventsForFileRef(id);
+    const requested = await loadIngestEvents("requested", { fileRefId: id });
     expect(requested).toHaveLength(1);
     expect(requested[0]?.payload).toMatchObject({
       mimeType: "application/xml",
@@ -391,7 +406,7 @@ describe("fileRef.created → documentIngest.requested", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    expect(await loadIngestRequestedEvents()).toHaveLength(1);
+    expect(await loadIngestEvents("requested")).toHaveLength(1);
   });
 
   test("provider's job actually receives the request via the where-filtered trigger", async () => {
@@ -411,7 +426,7 @@ describe("fileRef.created → documentIngest.requested", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const requested = await loadIngestRequestedEvents();
+    const requested = await loadIngestEvents("requested");
     expect(requested).toHaveLength(2);
     expect(requested).toEqual(
       expect.arrayContaining([
@@ -439,8 +454,8 @@ describe("fileRef.created → documentIngest.requested", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    expect(await loadIngestRequestedEvents()).toHaveLength(0);
-    const skipped = await loadIngestSkippedEvents();
+    expect(await loadIngestEvents("requested")).toHaveLength(0);
+    const skipped = await loadIngestEvents("skipped");
     expect(skipped).toHaveLength(1);
     // mimeType not pinned exactly: the upload route/File API append a
     // charset suffix ("text/plain;charset=utf-8") that isn't this MSP's
@@ -459,8 +474,8 @@ describe("fileRef.created → documentIngest.requested", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    expect(await loadIngestRequestedEvents()).toHaveLength(0);
-    const skipped = await loadIngestSkippedEvents();
+    expect(await loadIngestEvents("requested")).toHaveLength(0);
+    const skipped = await loadIngestEvents("skipped");
     expect(skipped).toHaveLength(1);
     expect(skipped[0]?.payload).toEqual({
       fileRefId: id,
@@ -474,27 +489,20 @@ describe("fileRef.created → documentIngest.requested", () => {
 });
 
 describe("ingest events live on their own stream", () => {
-  async function uploadPending(
-    fileName: string,
-    content: Uint8Array,
-    mimeType: string,
-  ): Promise<string> {
-    const token = await stack.jwt.sign(admin);
-    const formData = new FormData();
-    formData.append("entityType", "note");
-    formData.append("fieldName", "attachment");
-    formData.append("file", new File([Buffer.from(content)], fileName, { type: mimeType }));
-    const res = await stack.app.request("/api/files", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
+  async function uploadPending(fileName: string): Promise<string> {
+    const fields = { entityType: "note", fieldName: "attachment" };
+    return (await uploadFile(fileName, pngBytes, "image/png", { fields })).id;
+  }
+
+  async function requestedRowsFor(fileRefId: string): Promise<StoredEvent[]> {
+    const rows = await selectMany<StoredEvent>(stack.db, eventsTable, {
+      type: DOCUMENT_INGEST_REQUESTED_EVENT_QN,
     });
-    expect(res.status).toBe(201);
-    return ((await res.json()) as { id: string }).id;
+    return rows.filter((row) => row.payload["fileRefId"] === fileRefId);
   }
 
   test("a claimed pending upload keeps the fileRef stream free of foreign events and binds on save", async () => {
-    const id = await uploadPending("scan.png", pngBytes, "image/png");
+    const id = await uploadPending("scan.png");
 
     await stack.eventDispatcher?.runOnce();
 
@@ -503,11 +511,7 @@ describe("ingest events live on their own stream", () => {
     });
     expect([...new Set(onFileRefStream.map((row) => row.aggregateType))]).toEqual(["fileRef"]);
 
-    const requested = (
-      await selectMany<StoredEvent>(stack.db, eventsTable, {
-        type: "document-ingest-foundation:event:document-ingest-requested",
-      })
-    ).filter((row) => row.payload["fileRefId"] === id);
+    const requested = await requestedRowsFor(id);
     expect(requested.map((row) => row.aggregateId)).toEqual([
       documentIngestAggregateId(admin.tenantId, id),
     ]);
@@ -524,17 +528,10 @@ describe("ingest events live on their own stream", () => {
   });
 
   test("legacy ingest events on the fileRef stream are harmless to rebuild, retrigger and binding", async () => {
-    const id = await uploadPending("legacy.png", pngBytes, "image/png");
+    const id = await uploadPending("legacy.png");
     await stack.eventDispatcher?.runOnce();
 
-    const requestedFor = async (fileRefId: string) =>
-      (
-        await selectMany<StoredEvent>(stack.db, eventsTable, {
-          type: DOCUMENT_INGEST_REQUESTED_EVENT_QN,
-        })
-      ).filter((row) => row.payload["fileRefId"] === fileRefId);
-
-    const [derived] = await requestedFor(id);
+    const [derived] = await requestedRowsFor(id);
     if (derived === undefined) throw new Error("expected the derived requested event");
 
     // The shape the old code wrote: the requested event on the fileRef's own stream.
@@ -548,7 +545,7 @@ describe("ingest events live on their own stream", () => {
       payload: derived.payload,
       metadata: derived.metadata,
     });
-    expect(await requestedFor(id)).toHaveLength(2);
+    expect(await requestedRowsFor(id)).toHaveLength(2);
 
     // (a) the fileRef projection replays to the same row
     const [before] = await selectMany(stack.db, fileRefsTable, { id });
@@ -568,7 +565,7 @@ describe("ingest events live on their own stream", () => {
 
     // (c) a further dispatcher turn requests nothing new for this file
     await stack.eventDispatcher?.runOnce();
-    expect(await requestedFor(id)).toHaveLength(2);
+    expect(await requestedRowsFor(id)).toHaveLength(2);
 
     // (d) the save still binds although the fileRef stream carries the legacy event
     const created = await stack.http.writeOk<{ id: string }>(
@@ -580,9 +577,9 @@ describe("ingest events live on their own stream", () => {
     expect(bound?.["entityId"]).toBe(created.id);
 
     // (e) a fresh upload gets exactly one requested event, on the derived stream
-    const freshId = await uploadPending("fresh.png", pngBytes, "image/png");
+    const freshId = await uploadPending("fresh.png");
     await stack.eventDispatcher?.runOnce();
-    const fresh = await requestedFor(freshId);
+    const fresh = await requestedRowsFor(freshId);
     expect(fresh.map((row) => row.aggregateId)).toEqual([
       documentIngestAggregateId(admin.tenantId, freshId),
     ]);
@@ -621,82 +618,49 @@ describe("fileName in the ingest events is shredded with the fileRef", () => {
     ).toBe(PII_ERASED_SENTINEL);
   }
 
-  test("documentIngest.requested stores the fileName encrypted and unreadable after the fileRef key is shredded", async () => {
-    const { id } = await uploadFile("Mustermann-Erika-Lohn.pdf", pdfBytes, "application/pdf");
+  test.each<[IngestOutcome, string, Uint8Array, string]>([
+    ["requested", "Mustermann-Erika-Lohn.pdf", pdfBytes, "application/pdf"],
+    ["skipped", "Mustermann-Erika-Notiz.txt", textBytes, "text/plain"],
+  ])(
+    "documentIngest.%s stores the fileName encrypted and unreadable after the fileRef key is shredded",
+    async (outcome, fileName, content, mimeType) => {
+      const { id } = await uploadFile(fileName, content, mimeType);
 
-    await stack.eventDispatcher?.runOnce();
+      await stack.eventDispatcher?.runOnce();
 
-    const rows = await loadIngestRequestedEvents();
-    expect(rows).toHaveLength(1);
-    await expectShreddableFileName(id, rows[0]?.payload, "Mustermann-Erika-Lohn.pdf");
-  });
-
-  test("documentIngest.skipped stores the fileName encrypted and unreadable after the fileRef key is shredded", async () => {
-    const { id } = await uploadFile("Mustermann-Erika-Notiz.txt", textBytes, "text/plain");
-
-    await stack.eventDispatcher?.runOnce();
-
-    const rows = await loadIngestSkippedEvents();
-    expect(rows).toHaveLength(1);
-    await expectShreddableFileName(id, rows[0]?.payload, "Mustermann-Erika-Notiz.txt");
-  });
+      const rows = await loadIngestEvents(outcome);
+      expect(rows).toHaveLength(1);
+      await expectShreddableFileName(id, rows[0]?.payload, fileName);
+    },
+  );
 });
 
 describe("fileRef delete/forget cleanup", () => {
-  test("fileRef.deleted forgets the associated documentExtract row, leaving other fileRefs' extracts untouched", async () => {
-    const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
-    const extractId = await seedDocumentExtract(admin.tenantId, fileRefId);
-    const { id: otherFileRefId } = await uploadFile("other.pdf", pdfBytes, "application/pdf");
-    const otherExtractId = await seedDocumentExtract(admin.tenantId, otherFileRefId);
+  test.each([
+    ["deleted", deleteFileRef],
+    ["forgotten", forgetFileRef],
+  ])(
+    "fileRef.%s forgets the associated documentExtract row, leaving other fileRefs' extracts untouched",
+    async (_event, remove) => {
+      const { fileRefId, extractId, otherExtractId } = await seedTwoExtracts();
 
-    const token = await stack.jwt.sign(admin);
-    const res = await stack.app.request(`/api/files/${fileRefId}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(res.status).toBe(200);
+      await remove(fileRefId);
+      await stack.eventDispatcher?.runOnce();
 
-    await stack.eventDispatcher?.runOnce();
-
-    expect(await selectMany(stack.db, documentExtractsTable, { id: extractId })).toHaveLength(0);
-    expect(await selectMany(stack.db, documentExtractsTable, { id: otherExtractId })).toHaveLength(
-      1,
-    );
-  });
-
-  test("fileRef.forgotten forgets the associated documentExtract row, leaving other fileRefs' extracts untouched", async () => {
-    const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
-    const extractId = await seedDocumentExtract(admin.tenantId, fileRefId);
-    const { id: otherFileRefId } = await uploadFile("other.pdf", pdfBytes, "application/pdf");
-    const otherExtractId = await seedDocumentExtract(admin.tenantId, otherFileRefId);
-
-    const user = createSystemUser(admin.tenantId);
-    const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-    const result = await fileRefExecutor.forget({ id: fileRefId }, user, tdb);
-    if (!result.isSuccess) throw new Error(`fileRef forget failed: ${result.error.message}`);
-
-    await stack.eventDispatcher?.runOnce();
-
-    expect(await selectMany(stack.db, documentExtractsTable, { id: extractId })).toHaveLength(0);
-    expect(await selectMany(stack.db, documentExtractsTable, { id: otherExtractId })).toHaveLength(
-      1,
-    );
-  });
+      expect(await selectMany(stack.db, documentExtractsTable, { id: extractId })).toHaveLength(0);
+      expect(
+        await selectMany(stack.db, documentExtractsTable, { id: otherExtractId }),
+      ).toHaveLength(1);
+    },
+  );
 
   test("fileRef.forgotten shreds the extract's pages, leaving another fileRef's extract readable", async () => {
     const kms = new InMemoryKmsAdapter();
     configurePiiSubjectKms(kms);
     try {
-      const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
-      const extractId = await seedDocumentExtract(admin.tenantId, fileRefId);
-      const { id: otherFileRefId } = await uploadFile("other.pdf", pdfBytes, "application/pdf");
-      const otherExtractId = await seedDocumentExtract(admin.tenantId, otherFileRefId);
+      const { fileRefId, extractId, otherExtractId } = await seedTwoExtracts();
 
-      const user = createSystemUser(admin.tenantId);
-      const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-      const result = await fileRefExecutor.forget({ id: fileRefId }, user, tdb);
-      if (!result.isSuccess) throw new Error(`fileRef forget failed: ${result.error.message}`);
-
+      await forgetFileRef(fileRefId);
       await stack.eventDispatcher?.runOnce();
 
       const createdPages = async (aggregateId: string): Promise<string> => {
@@ -706,22 +670,12 @@ describe("fileRef delete/forget cleanup", () => {
         expect(isPiiCiphertext(pages)).toBe(true);
         return String(pages);
       };
-      expect(
-        await decryptPiiValueForSubject(
-          kms,
-          await createdPages(extractId),
-          { requestId: "t" },
-          "pages",
-        ),
-      ).toBe(PII_ERASED_SENTINEL);
-      expect(
-        await decryptPiiValueForSubject(
-          kms,
-          await createdPages(otherExtractId),
-          { requestId: "t" },
-          "pages",
-        ),
-      ).not.toBe(PII_ERASED_SENTINEL);
+      const readPages = async (aggregateId: string) => {
+        const stored = await createdPages(aggregateId);
+        return decryptPiiValueForSubject(kms, stored, { requestId: "t" }, "pages");
+      };
+      expect(await readPages(extractId)).toBe(PII_ERASED_SENTINEL);
+      expect(await readPages(otherExtractId)).not.toBe(PII_ERASED_SENTINEL);
     } finally {
       resetPiiSubjectKmsForTests();
     }
@@ -730,12 +684,7 @@ describe("fileRef delete/forget cleanup", () => {
   test("fileRef.deleted with no documentExtract row leaves the cleanup consumer healthy", async () => {
     const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
 
-    const token = await stack.jwt.sign(admin);
-    const res = await stack.app.request(`/api/files/${fileRefId}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(res.status).toBe(200);
+    await deleteFileRef(fileRefId);
 
     // fileRef.deleted is the latest event at this point (fileRef.created
     // already happened during upload) — its id is the bar the cleanup
@@ -748,13 +697,7 @@ describe("fileRef delete/forget cleanup", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const rows = await asRawClient(stack.db).unsafe(
-      `SELECT status, last_error, last_processed_event_id FROM kumiko_event_consumers WHERE name = $1`,
-      ["document-ingest-foundation:projection:forget-extract-with-file-ref"],
-    );
-    const consumer = (
-      rows as { status: string; last_error: string | null; last_processed_event_id: string }[]
-    )[0];
+    const consumer = await loadForgetConsumer();
     expect(consumer?.last_error).toBeNull();
     // bigint columns round-trip as strings through the pg driver.
     expect(Number(consumer?.last_processed_event_id)).toBeGreaterThanOrEqual(
@@ -762,24 +705,6 @@ describe("fileRef delete/forget cleanup", () => {
     );
   });
 });
-
-async function deleteFileRef(fileRefId: string): Promise<void> {
-  const token = await stack.jwt.sign(admin);
-  const res = await stack.app.request(`/api/files/${fileRefId}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  expect(res.status).toBe(200);
-}
-
-async function restoreFileRef(fileRefId: string): Promise<void> {
-  const user = createSystemUser(admin.tenantId);
-  const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-  const restoreResult = await fileRefExecutor.restore({ id: fileRefId }, user, tdb);
-  if (!restoreResult.isSuccess) {
-    throw new Error(`restore failed: ${restoreResult.error.message}`);
-  }
-}
 
 describe("fileRef.restored → re-ingest", () => {
   test("delete → runOnce → restore → waitFor re-requests ingest and produces a fresh extract", async () => {
@@ -789,23 +714,17 @@ describe("fileRef.restored → re-ingest", () => {
       "application/pdf",
     );
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
-    });
+    await waitForExtracts(fileRefId, 1);
 
     await deleteFileRef(fileRefId);
     await stack.eventDispatcher?.runOnce();
-    expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(0);
+    expect(await extractsFor(fileRefId)).toHaveLength(0);
 
     await restoreFileRef(fileRefId);
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
-    });
+    await waitForExtracts(fileRefId, 1);
 
-    const requested = await loadIngestRequestedEventsForFileRef(fileRefId);
+    const requested = await loadIngestEvents("requested", { fileRefId });
     expect(requested).toHaveLength(2);
     expect(requested[1]?.payload).toEqual({
       fileRefId,
@@ -820,10 +739,7 @@ describe("fileRef.restored → re-ingest", () => {
   test("delete → restore with no dispatcher pass in between still ends with exactly one live extract", async () => {
     const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
-    });
+    await waitForExtracts(fileRefId, 1);
 
     // No runOnce between delete and restore: the forget-extract-with-file-ref
     // consumer only sees fileRef.deleted once it next runs, by which point
@@ -838,7 +754,7 @@ describe("fileRef.restored → re-ingest", () => {
       expect(providerAProcessed.filter((p) => p.fileRefId === fileRefId)).toHaveLength(2);
     });
 
-    expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
+    expect(await extractsFor(fileRefId)).toHaveLength(1);
   });
 
   test("delete → restore reconciled in the same pass the job already won leaves the extract intact", async () => {
@@ -861,7 +777,7 @@ describe("fileRef.restored → re-ingest", () => {
     const { id: fileRefId } = await uploadFile("notes.txt", textBytes, "text/plain");
 
     await stack.eventDispatcher?.runOnce();
-    expect(await loadIngestSkippedEventsForFileRef(fileRefId)).toHaveLength(1);
+    expect(await loadIngestEvents("skipped", { fileRefId })).toHaveLength(1);
 
     await deleteFileRef(fileRefId);
 
@@ -869,7 +785,7 @@ describe("fileRef.restored → re-ingest", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const skipped = await loadIngestSkippedEventsForFileRef(fileRefId);
+    const skipped = await loadIngestEvents("skipped", { fileRefId });
     expect(skipped).toHaveLength(2);
     expect(skipped.every((row) => row.payload["reason"] === "unsupported-mime-type")).toBe(true);
   });
@@ -877,20 +793,11 @@ describe("fileRef.restored → re-ingest", () => {
   test("forget makes restore fail — no re-ingest, only the original upload's requested event survives", async () => {
     const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
-    });
-
-    const user = createSystemUser(admin.tenantId);
-    const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-    const forgetResult = await fileRefExecutor.forget({ id: fileRefId }, user, tdb);
-    if (!forgetResult.isSuccess) {
-      throw new Error(`forget failed: ${forgetResult.error.message}`);
-    }
-
+    await waitForExtracts(fileRefId, 1);
+    await forgetFileRef(fileRefId);
     await stack.eventDispatcher?.runOnce();
 
+    const { user, tdb } = systemContext();
     const restoreResult = await fileRefExecutor.restore({ id: fileRefId }, user, tdb);
     expect(restoreResult.isSuccess).toBe(false);
     // code, not instanceof: WriteResult.error is always a plain WriteErrorInfo
@@ -902,8 +809,8 @@ describe("fileRef.restored → re-ingest", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    expect(await loadIngestRequestedEventsForFileRef(fileRefId)).toHaveLength(1);
-    expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(0);
+    expect(await loadIngestEvents("requested", { fileRefId })).toHaveLength(1);
+    expect(await extractsFor(fileRefId)).toHaveLength(0);
   });
 });
 
@@ -913,10 +820,7 @@ describe("fileRef soft-delete via a mid-risk agent tool", () => {
   test("dispatchToolCall delete succeeds, the consumer forgets the extract without a gate error, restore re-ingests", async () => {
     const { id: fileRefId } = await uploadFile("invoice.pdf", pdfBytes, "application/pdf");
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
-    });
+    await waitForExtracts(fileRefId, 1);
 
     const manifest = buildAgentManifest(stack.registry, { locale: "en", roles: admin.roles });
     const catalog = buildToolCatalog(stack.registry, manifest, { mode: "edit" });
@@ -933,218 +837,94 @@ describe("fileRef soft-delete via a mid-risk agent tool", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const consumerRows = await asRawClient(stack.db).unsafe(
-      `SELECT status, last_error FROM kumiko_event_consumers WHERE name = $1`,
-      ["document-ingest-foundation:projection:forget-extract-with-file-ref"],
-    );
-    const consumer = (consumerRows as { status: string; last_error: string | null }[])[0];
-    expect(consumer?.last_error).toBeNull();
-    expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(0);
+    expect((await loadForgetConsumer())?.last_error).toBeNull();
+    expect(await extractsFor(fileRefId)).toHaveLength(0);
 
     await restoreFileRef(fileRefId);
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(1);
-    });
+    await waitForExtracts(fileRefId, 1);
   });
 });
 
 describe("orphan extract guard", () => {
-  const testMeta = {
-    provider: PROVIDER_A_NAME,
-    ms: 1,
-    needsOcr: false,
-    pagesParsed: 1,
-    totalPages: 1,
-  };
+  async function uploadAndWrite(fileName: string, before?: (fileRefId: string) => Promise<void>) {
+    const { id, storageKey } = await uploadFile(fileName, pdfBytes, "application/pdf");
+    await before?.(id);
+    const { user, tdb } = systemContext();
+    const result = await writeDocumentExtractForLiveFileRef({
+      tenantDb: tdb,
+      actor: user,
+      fileRefId: id,
+      storageKey,
+      pages: INVOICE_PAGES,
+      meta: PROVIDER_A_META,
+    });
+    return { result, rows: await extractsFor(id) };
+  }
 
   test("writeDocumentExtractForLiveFileRef writes for a live fileRef, skips (no row) for a deleted or forgotten one", async () => {
-    const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-    const actor = createSystemUser(admin.tenantId);
+    const written = await uploadAndWrite("invoice.pdf");
+    expect(written.result.kind).toBe("written");
+    expect(written.rows).toHaveLength(1);
 
-    const { id: liveFileRefId, storageKey: liveStorageKey } = await uploadFile(
-      "invoice.pdf",
-      pdfBytes,
-      "application/pdf",
-    );
-    const writtenResult = await writeDocumentExtractForLiveFileRef({
-      tenantDb: tdb,
-      actor,
-      fileRefId: liveFileRefId,
-      storageKey: liveStorageKey,
-      pages: [{ pageNumber: 1, text: "invoice text" }],
-      meta: testMeta,
-    });
-    expect(writtenResult.kind).toBe("written");
-    expect(
-      await selectMany(stack.db, documentExtractsTable, { fileRefId: liveFileRefId }),
-    ).toHaveLength(1);
+    const deleted = await uploadAndWrite("deleted.pdf", deleteFileRef);
+    expect(deleted.result).toEqual({ kind: "skipped", reason: "file_ref_deleted" });
+    expect(deleted.rows).toHaveLength(0);
 
-    const { id: deletedFileRefId, storageKey: deletedStorageKey } = await uploadFile(
-      "deleted.pdf",
-      pdfBytes,
-      "application/pdf",
-    );
-    await deleteFileRef(deletedFileRefId);
-    const skippedForDeleted = await writeDocumentExtractForLiveFileRef({
-      tenantDb: tdb,
-      actor,
-      fileRefId: deletedFileRefId,
-      storageKey: deletedStorageKey,
-      pages: [{ pageNumber: 1, text: "invoice text" }],
-      meta: testMeta,
-    });
-    expect(skippedForDeleted).toEqual({ kind: "skipped", reason: "file_ref_deleted" });
-    expect(
-      await selectMany(stack.db, documentExtractsTable, { fileRefId: deletedFileRefId }),
-    ).toHaveLength(0);
-
-    const { id: forgottenFileRefId, storageKey: forgottenStorageKey } = await uploadFile(
-      "forgotten.pdf",
-      pdfBytes,
-      "application/pdf",
-    );
-    const forgetResult = await fileRefExecutor.forget({ id: forgottenFileRefId }, actor, tdb);
-    if (!forgetResult.isSuccess) throw new Error(`forget failed: ${forgetResult.error.message}`);
-    const skippedForForgotten = await writeDocumentExtractForLiveFileRef({
-      tenantDb: tdb,
-      actor,
-      fileRefId: forgottenFileRefId,
-      storageKey: forgottenStorageKey,
-      pages: [{ pageNumber: 1, text: "invoice text" }],
-      meta: testMeta,
-    });
-    expect(skippedForForgotten).toEqual({ kind: "skipped", reason: "file_ref_deleted" });
-    expect(
-      await selectMany(stack.db, documentExtractsTable, { fileRefId: forgottenFileRefId }),
-    ).toHaveLength(0);
+    const forgotten = await uploadAndWrite("forgotten.pdf", forgetFileRef);
+    expect(forgotten.result).toEqual({ kind: "skipped", reason: "file_ref_deleted" });
+    expect(forgotten.rows).toHaveLength(0);
   });
 
-  test("a provider write bypassing the helper, landing after fileRef.deleted was already processed, still gets forgotten", async () => {
-    const { id: fileRefId, storageKey } = await uploadFile(
-      "invoice.pdf",
-      pdfBytes,
-      "application/pdf",
-    );
-    await deleteFileRef(fileRefId);
-    // forget-extract-with-file-ref has already processed fileRef.deleted at
-    // this point — a provider write landing after is exactly the race the
-    // documentExtract.created handler exists for.
-    await stack.eventDispatcher?.runOnce();
-
-    const user = createSystemUser(admin.tenantId);
-    const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-    const lateWriteResult = await documentExtractExecutorForSeed.create(
-      {
-        fileRefId,
-        storageKey,
-        pages: writeIngestPages([{ pageNumber: 1, text: "invoice text" }]),
-        meta: testMeta,
-      },
-      user,
-      tdb,
-    );
-    if (!lateWriteResult.isSuccess) {
-      throw new Error(`late write failed: ${lateWriteResult.error.message}`);
-    }
-
-    await waitFor(async () => {
+  test.each([
+    ["deleted", deleteFileRef],
+    ["forgotten", forgetFileRef],
+  ])(
+    "a provider write bypassing the helper, landing after fileRef.%s was already processed, still gets forgotten",
+    async (_event, remove) => {
+      const { id: fileRefId, storageKey } = await uploadFile(
+        "invoice.pdf",
+        pdfBytes,
+        "application/pdf",
+      );
+      await remove(fileRefId);
+      // forget-extract-with-file-ref has already processed the removal at this point — a provider
+      // write landing after is exactly the race the documentExtract.created handler exists for.
       await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(0);
-    });
-  });
 
-  test("a provider write bypassing the helper, landing after fileRef.forgotten was already processed, still gets forgotten", async () => {
-    const { id: fileRefId, storageKey } = await uploadFile(
-      "invoice.pdf",
-      pdfBytes,
-      "application/pdf",
-    );
-    const user = createSystemUser(admin.tenantId);
-    const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-    const forgetResult = await fileRefExecutor.forget({ id: fileRefId }, user, tdb);
-    if (!forgetResult.isSuccess) throw new Error(`forget failed: ${forgetResult.error.message}`);
-    await stack.eventDispatcher?.runOnce();
+      await createExtract(admin.tenantId, fileRefId, storageKey);
 
-    const lateWriteResult = await documentExtractExecutorForSeed.create(
-      {
-        fileRefId,
-        storageKey,
-        pages: writeIngestPages([{ pageNumber: 1, text: "invoice text" }]),
-        meta: testMeta,
-      },
-      user,
-      tdb,
-    );
-    if (!lateWriteResult.isSuccess) {
-      throw new Error(`late write failed: ${lateWriteResult.error.message}`);
-    }
-
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await selectMany(stack.db, documentExtractsTable, { fileRefId })).toHaveLength(0);
-    });
-  });
+      await waitForExtracts(fileRefId, 0);
+    },
+  );
 });
 
 describe("fileRef.created — no provider mounted", () => {
-  let noProviderStack: TestStack;
   let noProviderFileProvider: InMemoryFileProvider;
 
-  beforeAll(async () => {
+  const noProviderStack = setupTestStackForSuite(() => {
     noProviderFileProvider = createInMemoryFileProvider();
-    noProviderStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createDocumentIngestFoundationFeature(),
-      ],
+
+    return {
+      features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
       files: { storageProvider: noProviderFileProvider },
       jobs: {
         consumerLane: "worker",
         queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation-no-provider"),
       },
-    });
-    await unsafeCreateEntityTable(noProviderStack.db, tenantEntity);
-  });
-
-  afterAll(async () => {
-    await noProviderStack.cleanup();
+    };
   });
 
   test("pdf upload is skipped as unsupported-mime-type — mounting the feature with zero providers is valid", async () => {
-    const token = await noProviderStack.jwt.sign(admin);
-    const formData = new FormData();
-    formData.append(
-      "file",
-      new File([Buffer.from(pdfBytes)], "invoice.pdf", { type: "application/pdf" }),
-    );
-    const uploadRes = await noProviderStack.app.request("/api/files", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
-    expect(uploadRes.status).toBe(201);
+    await uploadFile("invoice.pdf", pdfBytes, "application/pdf", { target: noProviderStack });
 
     await noProviderStack.eventDispatcher?.runOnce();
 
-    const requested = await asRawClient(noProviderStack.db).unsafe(
-      `SELECT payload FROM kumiko_events WHERE type = $1`,
-      ["document-ingest-foundation:event:document-ingest-requested"],
-    );
-    expect(requested).toHaveLength(0);
-
-    const skipped = await asRawClient(noProviderStack.db).unsafe(
-      `SELECT payload FROM kumiko_events WHERE type = $1`,
-      ["document-ingest-foundation:event:document-ingest-skipped"],
-    );
+    const db = noProviderStack.db;
+    expect(await loadIngestEvents("requested", { db })).toHaveLength(0);
+    const skipped = await loadIngestEvents("skipped", { db });
     expect(skipped).toHaveLength(1);
-    expect((skipped as { payload: Record<string, unknown> }[])[0]?.payload).toMatchObject({
-      reason: "unsupported-mime-type",
-    });
+    expect(skipped[0]?.payload).toMatchObject({ reason: "unsupported-mime-type" });
   });
 });
 

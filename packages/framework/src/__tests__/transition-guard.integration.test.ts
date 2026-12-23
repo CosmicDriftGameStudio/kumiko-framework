@@ -1,10 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -83,6 +78,18 @@ const invoiceTable = buildEntityTable(invoiceEntity);
 const orderTable = buildEntityTable(orderEntity);
 const ticketTable = buildEntityTable(ticketEntity);
 
+const invoices = createEventStoreExecutor(invoiceTable, invoiceEntity, { entityName: "invoice" });
+const orders = createEventStoreExecutor(orderTable, orderEntity, { entityName: "order" });
+const tickets = createEventStoreExecutor(ticketTable, ticketEntity, { entityName: "ticket" });
+
+const access = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const statusCreateSchema = z.object({ title: z.string(), status: z.string().optional() });
+const updateSchema = z.object({
+  id: z.uuid(),
+  version: z.number().optional(),
+  changes: z.record(z.string(), z.unknown()),
+});
+
 const feature = defineFeature("txguard", (r) => {
   r.entity(invoiceEntity);
   r.entity(orderEntity);
@@ -90,244 +97,105 @@ const feature = defineFeature("txguard", (r) => {
 
   r.writeHandler({
     name: "invoice:create",
-    schema: z.object({ title: z.string(), status: z.string().optional() }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(invoiceTable, invoiceEntity, { entityName: "invoice" }).create(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    schema: statusCreateSchema,
+    handler: async (event, ctx) => invoices.create(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "invoice:update",
-    schema: z.object({
-      id: z.uuid(),
-      version: z.number().optional(),
-      changes: z.record(z.string(), z.unknown()),
-    }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(invoiceTable, invoiceEntity, { entityName: "invoice" }).update(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    schema: updateSchema,
+    handler: async (event, ctx) => invoices.update(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "order:create",
-    schema: z.object({ title: z.string(), status: z.string().optional() }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(orderTable, orderEntity, { entityName: "order" }).create(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    schema: statusCreateSchema,
+    handler: async (event, ctx) => orders.create(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "order:update",
-    schema: z.object({
-      id: z.uuid(),
-      version: z.number().optional(),
-      changes: z.record(z.string(), z.unknown()),
-    }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(orderTable, orderEntity, { entityName: "order" }).update(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    schema: updateSchema,
+    handler: async (event, ctx) => orders.update(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "ticket:create",
     schema: z.object({ title: z.string() }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(ticketTable, ticketEntity, { entityName: "ticket" }).create(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    handler: async (event, ctx) => tickets.create(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "ticket:delete",
     schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(ticketTable, ticketEntity, { entityName: "ticket" }).delete(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    handler: async (event, ctx) => tickets.delete(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "ticket:update",
-    schema: z.object({
-      id: z.uuid(),
-      version: z.number().optional(),
-      changes: z.record(z.string(), z.unknown()),
-    }),
-    handler: async (event, ctx) =>
-      createEventStoreExecutor(ticketTable, ticketEntity, { entityName: "ticket" }).update(
-        event.payload,
-        event.user,
-        ctx.db,
-      ),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    schema: updateSchema,
+    handler: async (event, ctx) => tickets.update(event.payload, event.user, ctx.db),
+    access,
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, invoiceEntity);
-  await unsafeCreateEntityTable(stack.db, orderEntity);
-  await unsafeCreateEntityTable(stack.db, ticketEntity);
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+type Entity = "invoice" | "order" | "ticket";
+type Updated = { data: { title: string; status: string } };
+
+const create = (entity: Entity, title: string) =>
+  stack.http.writeOk<{ id: string }>(`txguard:write:${entity}:create`, { title }, admin);
+const update = (entity: Entity, id: string, version: number, changes: object) =>
+  stack.http.writeOk<Updated>(`txguard:write:${entity}:update`, { id, changes, version }, admin);
+const updateErr = (entity: Entity, id: string, changes: object) =>
+  stack.http.writeErr(`txguard:write:${entity}:update`, { id, changes, version: 1 }, admin);
 
 describe("auto transition guard: per-entity transition map (cache key includes entity)", () => {
+  // A map cached by field name alone would reject one of these two moves.
   test("entity A's transitions don't leak to entity B when both have `status`", async () => {
-    // Create both rows in their default states (draft / open)
-    const invoice = await stack.http.writeOk<{ id: number }>(
-      "txguard:write:invoice:create",
-      { title: "Inv-1" },
-      admin,
-    );
-    const order = await stack.http.writeOk<{ id: number }>(
-      "txguard:write:order:create",
-      { title: "Ord-1" },
-      admin,
-    );
+    const invoice = await create("invoice", "Inv-1");
+    const order = await create("order", "Ord-1");
 
-    // Invoice: draft → sent is ALLOWED by invoice transitions.
-    // If the cache collided with order's map (open→shipped), the dispatcher
-    // would reject "sent" as not a valid target from any known state.
-    const invoiceResult = await stack.http.writeOk<{ data: { status: string } }>(
-      "txguard:write:invoice:update",
-      { id: invoice["id"], changes: { status: "sent" }, version: 1 },
-      admin,
-    );
+    const invoiceResult = await update("invoice", invoice.id, 1, { status: "sent" });
     expect(invoiceResult.data.status).toBe("sent");
 
-    // Order: open → shipped is ALLOWED by order transitions.
-    // If the cache now holds invoice's map, this would be rejected.
-    const orderResult = await stack.http.writeOk<{ data: { status: string } }>(
-      "txguard:write:order:update",
-      { id: order["id"], changes: { status: "shipped" }, version: 1 },
-      admin,
-    );
+    const orderResult = await update("order", order.id, 1, { status: "shipped" });
     expect(orderResult.data.status).toBe("shipped");
   });
 
-  test("invalid transition on entity A still rejects (guard actually fires)", async () => {
-    const invoice = await stack.http.writeOk<{ id: number }>(
-      "txguard:write:invoice:create",
-      { title: "Inv-2" },
-      admin,
-    );
-
-    // draft → paid is NOT allowed (only draft → sent, sent → paid)
-    const err = await stack.http.writeErr(
-      "txguard:write:invoice:update",
-      { id: invoice["id"], changes: { status: "paid" }, version: 1 },
-      admin,
-    );
+  test.each<[string, Entity, string, string, string]>([
+    ["invalid transition on entity A still rejects", "invoice", "Inv-2", "draft", "paid"],
+    ["invalid transition uses entity B's own map", "order", "Ord-2", "open", "delivered"],
+  ])("%s", async (_name, entity, title, from, to) => {
+    const row = await create(entity, title);
+    const err = await updateErr(entity, row.id, { status: to });
     expectErrorIncludes(err, "Invalid transition");
-    expectErrorIncludes(err, "draft");
-    expectErrorIncludes(err, "paid");
+    expectErrorIncludes(err, from);
+    expectErrorIncludes(err, to);
   });
 
   test("resending the unchanged status with other changes is no transition, also from a terminal state", async () => {
-    const invoice = await stack.http.writeOk<{ id: string }>(
-      "txguard:write:invoice:create",
-      { title: "Inv-same" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "txguard:write:invoice:update",
-      { id: invoice["id"], changes: { title: "Inv-same 2", status: "draft" }, version: 1 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "txguard:write:invoice:update",
-      { id: invoice["id"], changes: { status: "sent" }, version: 2 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "txguard:write:invoice:update",
-      { id: invoice["id"], changes: { status: "paid" }, version: 3 },
-      admin,
-    );
+    const { id } = await create("invoice", "Inv-same");
+    await update("invoice", id, 1, { title: "Inv-same 2", status: "draft" });
+    await update("invoice", id, 2, { status: "sent" });
+    await update("invoice", id, 3, { status: "paid" });
 
-    const renamed = await stack.http.writeOk<{ data: { title: string; status: string } }>(
-      "txguard:write:invoice:update",
-      { id: invoice["id"], changes: { title: "Inv-same paid", status: "paid" }, version: 4 },
-      admin,
-    );
+    const renamed = await update("invoice", id, 4, { title: "Inv-same paid", status: "paid" });
     expect(renamed.data.title).toBe("Inv-same paid");
     expect(renamed.data.status).toBe("paid");
   });
 
-  test("invalid transition uses entity B's own map, not a leaked one", async () => {
-    const order = await stack.http.writeOk<{ id: number }>(
-      "txguard:write:order:create",
-      { title: "Ord-2" },
-      admin,
-    );
-
-    // open → delivered is NOT allowed (only open → shipped, shipped → delivered)
-    const err = await stack.http.writeErr(
-      "txguard:write:order:update",
-      { id: order["id"], changes: { status: "delivered" }, version: 1 },
-      admin,
-    );
-    expectErrorIncludes(err, "Invalid transition");
-    expectErrorIncludes(err, "open");
-    expectErrorIncludes(err, "delivered");
-  });
-
   test("soft-deleted rows bypass the guard (no state-machine enforcement on zombies)", async () => {
-    const ticket = await stack.http.writeOk<{ id: string }>(
-      "txguard:write:ticket:create",
-      { title: "T-1" },
-      admin,
-    );
+    const { id } = await create("ticket", "T-1");
+    await update("ticket", id, 1, { status: "closed" });
+    await stack.http.writeOk("txguard:write:ticket:delete", { id }, admin);
 
-    // open → closed is a legal move; closed is terminal. If the guard fired on the
-    // deleted row, any status write would throw "Invalid transition: closed → <x>".
-    await stack.http.writeOk(
-      "txguard:write:ticket:update",
-      { id: ticket["id"], changes: { status: "closed" }, version: 1 },
-      admin,
-    );
-    await stack.http.writeOk("txguard:write:ticket:delete", { id: ticket["id"] }, admin);
-
-    // Attempting to move a deleted ticket to "open" would normally violate
-    // "closed → []" (no allowed targets). With the softDelete skip, the
-    // guard steps aside and the request only fails because CrudExecutor
-    // filters deleted rows from updates — giving a `not_found`, not a
-    // transition error. That distinction proves the guard skipped.
-    const err = await stack.http.writeErr(
-      "txguard:write:ticket:update",
-      { id: ticket["id"], changes: { status: "open" }, version: 1 },
-      admin,
-    );
-    // Guard was skipped → we don't see "Invalid transition", we see a different
-    // failure (soft-deleted row is filtered out of the lookup, so "not_found").
+    // "closed" is terminal, so a guard firing on the deleted row would say "Invalid transition".
+    // Skipped, the request fails only because updates filter out deleted rows.
+    const err = await updateErr("ticket", id, { status: "open" });
     expect(JSON.stringify(err)).not.toContain("Invalid transition");
     expectErrorIncludes(err, "not_found");
   });

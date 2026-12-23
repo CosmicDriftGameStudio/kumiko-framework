@@ -1,12 +1,8 @@
 // ctx.dispatch.queryAs/ctx.dispatch.writeAs to anyone but the caller itself (or a role subset) needs
 // r.systemScope() or { escapeHatch }. Real HTTP calls + setupTestStack — never createTestDispatcher.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/index.ts";
@@ -24,26 +20,37 @@ import type { HandlerContext, SessionUser } from "../../engine/types/index.ts";
 import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 
 const user = TestUsers.user;
-const otherUserNoRole: SessionUser = createTestUser({
-  id: 50,
-  tenantId: user.tenantId,
-  roles: ["User"],
-});
-const otherUserWithAdminRole: SessionUser = createTestUser({
-  id: 51,
-  tenantId: user.tenantId,
-  roles: ["Admin"],
+const colleague = (id: number, roles: string[]) =>
+  createTestUser({ id, tenantId: user.tenantId, roles });
+const otherUserNoRole = colleague(50, ["User"]);
+const otherUserWithAdminRole = colleague(51, ["Admin"]);
+const multiRoleUser = colleague(52, ["User", "Editor"]);
+
+const WHOAMI_WRITE = "idswitch-probe:write:whoami-write";
+const WHOAMI_QUERY = "idswitch-probe:query:whoami";
+
+const userOnly = { roles: ["User"] };
+const noInput = z.object({});
+
+const systemOf = (caller: SessionUser) => createSystemUser(caller.tenantId);
+
+const foreignTenantTwin = (caller: SessionUser): SessionUser => ({
+  ...caller,
+  tenantId: TestUsers.otherTenant.tenantId,
 });
 
-const multiRoleUser: SessionUser = createTestUser({
-  id: 52,
-  tenantId: user.tenantId,
-  roles: ["User", "Editor"],
-});
+const writingAs =
+  (identity: (caller: SessionUser) => SessionUser, target = WHOAMI_WRITE) =>
+  async (event: { user: SessionUser }, ctx: HandlerContext) =>
+    ctx.dispatch.writeAs(identity(event.user), target, {});
 
-function foreignTenantTwin(caller: SessionUser): SessionUser {
-  return { ...caller, tenantId: TestUsers.otherTenant.tenantId };
-}
+const queryingAs =
+  (identity: (caller: SessionUser) => SessionUser, target = WHOAMI_QUERY) =>
+  async (query: { user: SessionUser }, ctx: HandlerContext) =>
+    ctx.dispatch.queryAs(identity(query.user), target, {});
+
+const resolveOwnMembership = async (query: { user: SessionUser }, ctx: HandlerContext) =>
+  ctx.auth.resolveActiveMembership(query.user.id, query.user.tenantId);
 
 function errorReason(details: unknown): string | undefined {
   if (!details || typeof details !== "object" || !("reason" in details)) return undefined;
@@ -62,15 +69,56 @@ const hookThingExecutor = createEventStoreExecutor(hookThingTable, hookThingEnti
   entityName: "hookThing",
 });
 
+const createHookThing = async (
+  event: { payload: { label: string }; user: SessionUser },
+  ctx: HandlerContext,
+) => hookThingExecutor.create(event.payload, event.user, ctx.db);
+
 const hookNoEscapeHatchOutcomes: Array<{ readonly threw: boolean }> = [];
 const hookWithEscapeHatchOutcomes: Array<{ readonly ok: boolean }> = [];
 const hookForeignNoEscapeHatchOutcomes: Array<{ readonly threw: boolean }> = [];
-
-type AuthClaimsSwitchOutcome = {
+const authClaimsSwitchOutcomes: Array<{
   readonly selfOk: boolean;
   readonly foreignReason: string | undefined;
-};
-const authClaimsSwitchOutcomes: AuthClaimsSwitchOutcome[] = [];
+}> = [];
+
+const writeFromHook = (ctx: object, identity: SessionUser) =>
+  (ctx as unknown as HandlerContext).dispatch.writeAs(identity, WHOAMI_WRITE, {});
+
+const recordingDenialHook =
+  (outcomes: Array<{ readonly threw: boolean }>, identity: SessionUser) =>
+  async (_result: unknown, ctx: object) => {
+    try {
+      await writeFromHook(ctx, identity);
+      outcomes.push({ threw: false });
+    } catch (err) {
+      outcomes.push({ threw: true });
+      throw err;
+    }
+  };
+
+// r.step.callFeature({ as }) is gated like ctx.dispatch.writeAs by the handler's escapeHatch.
+const stepCallAsColleague = (
+  name: string,
+  hatch: Pick<Parameters<typeof defineWriteHandler>[0], "escapeHatch">,
+) =>
+  defineWriteHandler({
+    name,
+    schema: noInput,
+    access: userOnly,
+    ...hatch,
+    perform: stepsPipeline<Record<string, never>, { roles: readonly string[] }>(({ r: step }) => [
+      step.step.callFeature("inner", {
+        handler: WHOAMI_WRITE,
+        payload: () => ({}),
+        as: otherUserNoRole,
+      }),
+      step.step.return(({ steps }) => ({
+        isSuccess: true as const,
+        data: steps["inner"] as { roles: readonly string[] },
+      })),
+    ]),
+  });
 
 const probeFeature = defineFeature("idswitch-probe", (r) => {
   r.entity(hookThingEntity);
@@ -78,14 +126,10 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
 
   // --- r.authClaims hook: queryAs reaches only the claims user itself ---
   r.authClaims(async (claimsUser, ctx) => {
-    const self = await ctx.queryAs(claimsUser, "idswitch-probe:query:whoami", {});
+    const self = await ctx.queryAs(claimsUser, WHOAMI_QUERY, {});
     let foreignReason: string | undefined;
     try {
-      await ctx.queryAs(
-        { ...claimsUser, tenantId: TestUsers.otherTenant.tenantId },
-        "idswitch-probe:query:whoami",
-        {},
-      );
+      await ctx.queryAs(foreignTenantTwin(claimsUser), WHOAMI_QUERY, {});
     } catch (err) {
       foreignReason = errorReason((err as { details?: unknown }).details);
     }
@@ -93,50 +137,17 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
     return {};
   });
 
-  // --- r.step.callFeature({ as }): gated like ctx.dispatch.writeAs by the handler's escapeHatch ---
+  r.writeHandler(stepCallAsColleague("step-call-as-colleague-no-hatch", {}));
   r.writeHandler(
-    defineWriteHandler({
-      name: "step-call-as-colleague-no-hatch",
-      schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, { roles: readonly string[] }>(({ r: step }) => [
-        step.step.callFeature("inner", {
-          handler: "idswitch-probe:write:whoami-write",
-          payload: () => ({}),
-          as: otherUserNoRole,
-        }),
-        step.step.return(({ steps }) => ({
-          isSuccess: true as const,
-          data: steps["inner"] as { roles: readonly string[] },
-        })),
-      ]),
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "step-call-as-colleague-with-hatch",
-      schema: z.object({}),
-      access: { roles: ["User"] },
+    stepCallAsColleague("step-call-as-colleague-with-hatch", {
       escapeHatch: { reason: "test: step acts as a named colleague", grants: ["systemIdentity"] },
-      perform: stepsPipeline<Record<string, never>, { roles: readonly string[] }>(({ r: step }) => [
-        step.step.callFeature("inner", {
-          handler: "idswitch-probe:write:whoami-write",
-          payload: () => ({}),
-          as: otherUserNoRole,
-        }),
-        step.step.return(({ steps }) => ({
-          isSuccess: true as const,
-          data: steps["inner"] as { roles: readonly string[] },
-        })),
-      ]),
     }),
   );
 
   // --- Targets ---
   r.queryHandler({
     name: "whoami",
-    schema: z.object({}),
+    schema: noInput,
     handler: async (query) => ({
       roles: query.user.roles,
       tenantId: query.user.tenantId,
@@ -146,7 +157,7 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
 
   r.writeHandler({
     name: "whoami-write",
-    schema: z.object({}),
+    schema: noInput,
     handler: async (event) => ({
       isSuccess: true as const,
       data: { roles: event.user.roles, tenantId: event.user.tenantId },
@@ -156,7 +167,7 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
 
   r.queryHandler({
     name: "admin-only",
-    schema: z.object({}),
+    schema: noInput,
     handler: async () => ({ ok: true }),
     access: { roles: ["Admin"] },
   });
@@ -164,109 +175,72 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
   // --- ctx.auth.resolveActiveMembership: gated the same as a SYSTEM queryAs/writeAs ---
   r.queryHandler({
     name: "resolve-active-membership-no-hatch",
-    schema: z.object({}),
-    handler: async (query, ctx) =>
-      ctx.auth.resolveActiveMembership(query.user.id, query.user.tenantId),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: resolveOwnMembership,
+    access: userOnly,
   });
 
   r.queryHandler({
     name: "resolve-active-membership-with-hatch",
-    schema: z.object({}),
-    handler: async (query, ctx) =>
-      ctx.auth.resolveActiveMembership(query.user.id, query.user.tenantId),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: resolveOwnMembership,
+    access: userOnly,
     escapeHatch: { reason: "test: needs SYSTEM to resolve membership", grants: ["systemIdentity"] },
   });
 
   // --- escapeHatch.grants narrows what the declaration unlocks ---
   r.writeHandler({
     name: "write-as-system-raw-only-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(systemOf),
+    access: userOnly,
     escapeHatch: { reason: "test: raw reads only", grants: ["unsafeRaw"] },
   });
 
   r.queryHandler({
     name: "query-as-system-raw-only-hatch",
-    schema: z.object({}),
-    handler: async (query, ctx) =>
-      ctx.dispatch.queryAs(
-        createSystemUser(query.user.tenantId),
-        "idswitch-probe:query:whoami",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: queryingAs(systemOf),
+    access: userOnly,
     escapeHatch: { reason: "test: raw reads only", grants: ["unsafeRaw"] },
   });
 
   r.queryHandler({
     name: "query-as-system-identity-grant-hatch",
-    schema: z.object({}),
-    handler: async (query, ctx) =>
-      ctx.dispatch.queryAs(
-        createSystemUser(query.user.tenantId),
-        "idswitch-probe:query:whoami",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: queryingAs(systemOf),
+    access: userOnly,
     escapeHatch: { reason: "test: needs SYSTEM", grants: ["systemIdentity"] },
   });
 
   // --- Direct SYSTEM switch: gated by the CALLING handler's own escapeHatch ---
   r.writeHandler({
     name: "write-as-system-no-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(systemOf),
+    access: userOnly,
   });
 
   r.writeHandler({
     name: "write-as-system-with-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(systemOf),
+    access: userOnly,
     escapeHatch: { reason: "test: needs SYSTEM to look itself up", grants: ["systemIdentity"] },
   });
 
   r.queryHandler({
     name: "query-as-system-no-hatch",
-    schema: z.object({}),
-    handler: async (query, ctx) =>
-      ctx.dispatch.queryAs(
-        createSystemUser(query.user.tenantId),
-        "idswitch-probe:query:whoami",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: queryingAs(systemOf),
+    access: userOnly,
   });
 
   r.queryHandler({
     name: "query-as-system-with-hatch",
-    schema: z.object({}),
-    handler: async (query, ctx) =>
-      ctx.dispatch.queryAs(
-        createSystemUser(query.user.tenantId),
-        "idswitch-probe:query:whoami",
-        {},
-      ),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: queryingAs(systemOf),
+    access: userOnly,
     escapeHatch: { reason: "test: needs SYSTEM to look itself up", grants: ["systemIdentity"] },
   });
 
@@ -277,18 +251,17 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
     handler: async (query, ctx) =>
       ctx.dispatch.queryAs(
         query.payload.roles ? { ...query.user, roles: query.payload.roles } : query.user,
-        "idswitch-probe:query:whoami",
+        WHOAMI_QUERY,
         {},
       ),
-    access: { roles: ["User"] },
+    access: userOnly,
   });
 
   r.queryHandler({
     name: "query-as-normal-user",
-    schema: z.object({}),
-    handler: async (_query, ctx) =>
-      ctx.dispatch.queryAs(otherUserWithAdminRole, "idswitch-probe:query:admin-only", {}),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: queryingAs(() => otherUserWithAdminRole, "idswitch-probe:query:admin-only"),
+    access: userOnly,
   });
 
   r.queryHandler({
@@ -300,7 +273,7 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
         "idswitch-probe:query:admin-only",
         {},
       ),
-    access: { roles: ["User"] },
+    access: userOnly,
     escapeHatch: {
       reason: "test: reads admin-only data as a named colleague",
       grants: ["systemIdentity"],
@@ -309,18 +282,16 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
 
   r.writeHandler({
     name: "write-as-foreign-tenant",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(foreignTenantTwin(event.user), "idswitch-probe:write:whoami-write", {}),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(foreignTenantTwin),
+    access: userOnly,
   });
 
   r.writeHandler({
     name: "write-as-foreign-tenant-with-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(foreignTenantTwin(event.user), "idswitch-probe:write:whoami-write", {}),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(foreignTenantTwin),
+    access: userOnly,
     escapeHatch: {
       reason: "test: acts for the same user inside a second tenant",
       grants: ["systemIdentity"],
@@ -330,43 +301,31 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
   // Reached through outer-with-hatch as a colleague — must not inherit the outer grant.
   r.writeHandler({
     name: "inner-foreign-no-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(foreignTenantTwin(event.user), "idswitch-probe:write:whoami-write", {}),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(foreignTenantTwin),
+    access: userOnly,
   });
 
   r.writeHandler({
     name: "outer-as-colleague-with-hatch",
-    schema: z.object({}),
-    handler: async (_event, ctx) =>
-      ctx.dispatch.writeAs(otherUserNoRole, "idswitch-probe:write:inner-foreign-no-hatch", {}),
-    access: { roles: ["User"] },
+    schema: noInput,
+    handler: writingAs(() => otherUserNoRole, "idswitch-probe:write:inner-foreign-no-hatch"),
+    access: userOnly,
     escapeHatch: { reason: "test: outer acts as a colleague", grants: ["systemIdentity"] },
   });
 
   // --- Nested: no transitive grant ---
   r.writeHandler({
     name: "inner-no-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
+    schema: noInput,
+    handler: writingAs(systemOf),
     access: { roles: ["system"] },
   });
 
   r.writeHandler({
     name: "inner-with-hatch",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
+    schema: noInput,
+    handler: writingAs(systemOf),
     access: { roles: ["system"] },
     escapeHatch: { reason: "test: inner needs SYSTEM", grants: ["systemIdentity"] },
   });
@@ -376,13 +335,13 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
     schema: z.object({ innerHasHatch: z.boolean() }),
     handler: async (event, ctx) =>
       ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
+        systemOf(event.user),
         event.payload.innerHasHatch
           ? "idswitch-probe:write:inner-with-hatch"
           : "idswitch-probe:write:inner-no-hatch",
         {},
       ),
-    access: { roles: ["User"] },
+    access: userOnly,
     escapeHatch: { reason: "test: outer needs SYSTEM", grants: ["systemIdentity"] },
   });
 
@@ -390,16 +349,16 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
   r.writeHandler({
     name: "hook-target-with-hatch",
     schema: z.object({ label: z.string() }),
-    handler: async (event, ctx) => hookThingExecutor.create(event.payload, event.user, ctx.db),
-    access: { roles: ["User"] },
+    handler: createHookThing,
+    access: userOnly,
     escapeHatch: { reason: "test: handler needs SYSTEM", grants: ["systemIdentity"] },
   });
 
   r.writeHandler({
     name: "hook-target-without-hatch",
     schema: z.object({ label: z.string() }),
-    handler: async (event, ctx) => hookThingExecutor.create(event.payload, event.user, ctx.db),
-    access: { roles: ["User"] },
+    handler: createHookThing,
+    access: userOnly,
   });
 
   // Hook on the WITH-hatch handler, but the hook itself declares NO
@@ -407,20 +366,7 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
   r.hook({
     type: "postSave",
     target: "hook-target-with-hatch",
-    handler: async (_result, ctx) => {
-      const handlerCtx = ctx as unknown as HandlerContext;
-      try {
-        await handlerCtx.dispatch.writeAs(
-          createSystemUser(user.tenantId),
-          "idswitch-probe:write:whoami-write",
-          {},
-        );
-        hookNoEscapeHatchOutcomes.push({ threw: false });
-      } catch (err) {
-        hookNoEscapeHatchOutcomes.push({ threw: true });
-        throw err;
-      }
-    },
+    handler: recordingDenialHook(hookNoEscapeHatchOutcomes, createSystemUser(user.tenantId)),
     phase: HookPhases.inTransaction,
   });
 
@@ -430,12 +376,7 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
     type: "postSave",
     target: "hook-target-without-hatch",
     handler: async (_result, ctx) => {
-      const handlerCtx = ctx as unknown as HandlerContext;
-      const res = await handlerCtx.dispatch.writeAs(
-        createSystemUser(user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      );
+      const res = await writeFromHook(ctx, createSystemUser(user.tenantId));
       hookWithEscapeHatchOutcomes.push({ ok: res.isSuccess });
     },
     phase: HookPhases.inTransaction,
@@ -445,28 +386,15 @@ const probeFeature = defineFeature("idswitch-probe", (r) => {
   r.writeHandler({
     name: "hook-foreign-target-with-hatch",
     schema: z.object({ label: z.string() }),
-    handler: async (event, ctx) => hookThingExecutor.create(event.payload, event.user, ctx.db),
-    access: { roles: ["User"] },
+    handler: createHookThing,
+    access: userOnly,
     escapeHatch: { reason: "test: handler acts cross-tenant", grants: ["systemIdentity"] },
   });
 
   r.hook({
     type: "postSave",
     target: "hook-foreign-target-with-hatch",
-    handler: async (_result, ctx) => {
-      const handlerCtx = ctx as unknown as HandlerContext;
-      try {
-        await handlerCtx.dispatch.writeAs(
-          foreignTenantTwin(user),
-          "idswitch-probe:write:whoami-write",
-          {},
-        );
-        hookForeignNoEscapeHatchOutcomes.push({ threw: false });
-      } catch (err) {
-        hookForeignNoEscapeHatchOutcomes.push({ threw: true });
-        throw err;
-      }
-    },
+    handler: recordingDenialHook(hookForeignNoEscapeHatchOutcomes, foreignTenantTwin(user)),
     phase: HookPhases.inTransaction,
   });
 });
@@ -476,129 +404,61 @@ const systemScopeFeature = defineFeature("idswitch-probe-system", (r) => {
 
   r.writeHandler({
     name: "write-as-system",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        createSystemUser(event.user.tenantId),
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
+    schema: noInput,
+    handler: writingAs(systemOf),
     access: { roles: ["Admin"] },
   });
 
   r.writeHandler({
     name: "write-as-foreign-tenant",
-    schema: z.object({}),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(
-        { ...foreignTenantTwin(event.user), roles: ["User"] },
-        "idswitch-probe:write:whoami-write",
-        {},
-      ),
+    schema: noInput,
+    handler: writingAs((caller) => ({ ...foreignTenantTwin(caller), roles: ["User"] })),
     access: { roles: ["Admin"] },
   });
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [probeFeature, systemScopeFeature] }));
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [probeFeature, systemScopeFeature] });
-  await unsafeCreateEntityTable(stack.db, hookThingEntity);
+beforeEach(() => {
+  hookNoEscapeHatchOutcomes.length = 0;
+  hookWithEscapeHatchOutcomes.length = 0;
+  hookForeignNoEscapeHatchOutcomes.length = 0;
+  authClaimsSwitchOutcomes.length = 0;
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+type Identity = { roles: readonly string[]; tenantId: string };
 
-describe("ctx.dispatch.writeAs(SYSTEM, ...) — gated by the calling handler's escapeHatch", () => {
-  test("WITHOUT escapeHatch: fails with access_denied", async () => {
-    const err = await stack.http.writeErr(
-      "idswitch-probe:write:write-as-system-no-hatch",
-      {},
-      user,
-    );
+describe("switching to SYSTEM — gated by the calling handler's escapeHatch", () => {
+  test.each([
+    ["writeAs without escapeHatch", "writeErr", "write:write-as-system-no-hatch"],
+    ["queryAs without escapeHatch", "queryErr", "query:query-as-system-no-hatch"],
+    ["writeAs with grants: [unsafeRaw]", "writeErr", "write:write-as-system-raw-only-hatch"],
+    ["queryAs with grants: [unsafeRaw]", "queryErr", "query:query-as-system-raw-only-hatch"],
+    [
+      "ctx.auth.resolveActiveMembership without escapeHatch",
+      "queryErr",
+      "query:resolve-active-membership-no-hatch",
+    ],
+  ] as const)("%s fails with access_denied", async (_title, send, handler) => {
+    const err = await stack.http[send](`idswitch-probe:${handler}`, {}, user);
     expect(err.code).toBe("access_denied");
   });
 
-  test("WITH escapeHatch: succeeds", async () => {
-    const result = await stack.http.writeOk<{ roles: readonly string[] }>(
-      "idswitch-probe:write:write-as-system-with-hatch",
-      {},
-      user,
-    );
-    expect(result.roles).toContain("system");
-  });
-});
-
-describe("ctx.dispatch.queryAs(SYSTEM, ...) — gated by the calling handler's escapeHatch", () => {
-  test("WITHOUT escapeHatch: fails with access_denied", async () => {
-    const err = await stack.http.queryErr(
-      "idswitch-probe:query:query-as-system-no-hatch",
-      {},
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-  });
-
-  test("WITH escapeHatch: succeeds", async () => {
-    const result = await stack.http.queryOk<{ roles: readonly string[] }>(
-      "idswitch-probe:query:query-as-system-with-hatch",
-      {},
-      user,
-    );
-    expect(result.roles).toContain("system");
-  });
-});
-
-describe("escapeHatch.grants", () => {
-  test("grants: [unsafeRaw] does not unlock writeAs(SYSTEM)", async () => {
-    const err = await stack.http.writeErr(
-      "idswitch-probe:write:write-as-system-raw-only-hatch",
-      {},
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-  });
-
-  test("grants: [unsafeRaw] does not unlock queryAs(SYSTEM)", async () => {
-    const err = await stack.http.queryErr(
-      "idswitch-probe:query:query-as-system-raw-only-hatch",
-      {},
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-  });
-
-  test("grants: [systemIdentity] unlocks queryAs(SYSTEM)", async () => {
-    const result = await stack.http.queryOk<{ roles: readonly string[] }>(
-      "idswitch-probe:query:query-as-system-identity-grant-hatch",
-      {},
-      user,
-    );
+  test.each([
+    ["writeAs with escapeHatch", "writeOk", "write:write-as-system-with-hatch"],
+    ["queryAs with escapeHatch", "queryOk", "query:query-as-system-with-hatch"],
+    [
+      "queryAs with grants: [systemIdentity]",
+      "queryOk",
+      "query:query-as-system-identity-grant-hatch",
+    ],
+  ] as const)("%s succeeds", async (_title, send, handler) => {
+    const result = await stack.http[send]<Identity>(`idswitch-probe:${handler}`, {}, user);
     expect(result.roles).toContain("system");
   });
 
-  test("an escapeHatch without grants keeps unlocking everything", async () => {
-    const result = await stack.http.queryOk<{ roles: readonly string[] }>(
-      "idswitch-probe:query:query-as-system-with-hatch",
-      {},
-      user,
-    );
-    expect(result.roles).toContain("system");
-  });
-});
-
-describe("ctx.auth.resolveActiveMembership — gated like a SYSTEM queryAs/writeAs", () => {
-  test("WITHOUT escapeHatch: fails with access_denied", async () => {
-    const err = await stack.http.queryErr(
-      "idswitch-probe:query:resolve-active-membership-no-hatch",
-      {},
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-  });
-
-  test("WITH escapeHatch: the SYSTEM-identity gate lets the call through (no membershipQuery wired here, so it fails downstream instead)", async () => {
+  // No membershipQuery is wired here, so the call passes the gate and fails downstream.
+  test("ctx.auth.resolveActiveMembership with escapeHatch passes the gate", async () => {
     const err = await stack.http.queryErr(
       "idswitch-probe:query:resolve-active-membership-with-hatch",
       {},
@@ -609,37 +469,46 @@ describe("ctx.auth.resolveActiveMembership — gated like a SYSTEM queryAs/write
 });
 
 describe("ctx.dispatch.queryAs/writeAs to a non-SYSTEM identity", () => {
-  test("switching to the caller itself is free", async () => {
-    const result = await stack.http.queryOk<{ roles: readonly string[]; tenantId: string }>(
+  test.each([
+    ["the caller itself", {}, ["User", "Editor"]],
+    ["a subset of the caller's roles", { roles: ["User"] }, ["User"]],
+  ])("switching to %s is free", async (_title, payload, roles) => {
+    const result = await stack.http.queryOk<Identity>(
       "idswitch-probe:query:query-as-self",
-      {},
+      payload,
       multiRoleUser,
     );
-    expect(result.roles).toEqual(["User", "Editor"]);
+    expect(result.roles).toEqual(roles);
     expect(result.tenantId).toBe(multiRoleUser.tenantId);
   });
 
-  test("a subset of the caller's roles is free", async () => {
-    const result = await stack.http.queryOk<{ roles: readonly string[] }>(
-      "idswitch-probe:query:query-as-self",
-      { roles: ["User"] },
-      multiRoleUser,
-    );
-    expect(result.roles).toEqual(["User"]);
-  });
-
-  test("an additional role without escapeHatch is denied", async () => {
-    const err = await stack.http.queryErr(
-      "idswitch-probe:query:query-as-self",
+  test.each([
+    [
+      "an additional role without escapeHatch",
+      "queryErr",
+      "query:query-as-self",
       { roles: ["User", "Admin"] },
       multiRoleUser,
-    );
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("identity_switch_denied");
-  });
-
-  test("a foreign user id without escapeHatch is denied, even when that user could read the target", async () => {
-    const err = await stack.http.queryErr("idswitch-probe:query:query-as-normal-user", {}, user);
+    ],
+    // The target user could read admin-only; the caller still may not become them.
+    ["a foreign user id without escapeHatch", "queryErr", "query:query-as-normal-user", {}, user],
+    // outer-with-hatch -> colleague -> inner-no-hatch: the outer grant is not transitive.
+    [
+      "cross-tenant writeAs nested below a granted switch",
+      "writeErr",
+      "write:outer-as-colleague-with-hatch",
+      {},
+      user,
+    ],
+    [
+      "r.step.callFeature as a colleague without escapeHatch",
+      "writeErr",
+      "write:step-call-as-colleague-no-hatch",
+      {},
+      user,
+    ],
+  ] as const)("%s is denied", async (_title, send, handler, payload, caller) => {
+    const err = await stack.http[send](`idswitch-probe:${handler}`, payload, caller);
     expect(err.code).toBe("access_denied");
     expect(errorReason(err.details)).toBe("identity_switch_denied");
   });
@@ -653,7 +522,7 @@ describe("ctx.dispatch.queryAs/writeAs to a non-SYSTEM identity", () => {
   });
 
   test("writeAs with a foreign tenantId WITH escapeHatch runs in that tenant", async () => {
-    const result = await stack.http.writeOk<{ tenantId: string }>(
+    const result = await stack.http.writeOk<Identity>(
       "idswitch-probe:write:write-as-foreign-tenant-with-hatch",
       {},
       user,
@@ -661,7 +530,7 @@ describe("ctx.dispatch.queryAs/writeAs to a non-SYSTEM identity", () => {
     expect(result.tenantId).toBe(TestUsers.otherTenant.tenantId);
   });
 
-  test("WITH escapeHatch the target's own access check still applies: denied when the target user lacks the role", async () => {
+  test("WITH escapeHatch the target's own access check still denies a user without role", async () => {
     const err = await stack.http.queryErr(
       "idswitch-probe:query:query-as-normal-user-with-hatch",
       { granted: false },
@@ -680,35 +549,19 @@ describe("ctx.dispatch.queryAs/writeAs to a non-SYSTEM identity", () => {
     expect(result.ok).toBe(true);
   });
 
-  test("no transitive grant: outer-with-hatch -> colleague -> inner-no-hatch cross-tenant writeAs is denied", async () => {
-    const err = await stack.http.writeErr(
-      "idswitch-probe:write:outer-as-colleague-with-hatch",
+  test("r.step.callFeature as a colleague WITH escapeHatch runs", async () => {
+    const result = await stack.http.writeOk<Identity>(
+      "idswitch-probe:write:step-call-as-colleague-with-hatch",
       {},
       user,
     );
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("identity_switch_denied");
-  });
-
-  test("hook without escapeHatch does not inherit the handler's grant for a cross-tenant writeAs", async () => {
-    hookForeignNoEscapeHatchOutcomes.length = 0;
-    const err = await stack.http.writeErr(
-      "idswitch-probe:write:hook-foreign-target-with-hatch",
-      { label: "should-roll-back-foreign" },
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-    expect(hookForeignNoEscapeHatchOutcomes).toEqual([{ threw: true }]);
-    // The hook ran inside the write's transaction: its denial must undo the write.
-    expect(
-      await selectMany(stack.db, hookThingTable, { label: "should-roll-back-foreign" }),
-    ).toEqual([]);
+    expect(result.roles).toEqual(otherUserNoRole.roles);
   });
 });
 
 describe("r.systemScope() feature — no escapeHatch needed", () => {
   test("writeAs with a foreign tenantId succeeds from a systemScope handler", async () => {
-    const result = await stack.http.writeOk<{ tenantId: string }>(
+    const result = await stack.http.writeOk<Identity>(
       "idswitch-probe-system:write:write-as-foreign-tenant",
       {},
       TestUsers.admin,
@@ -717,7 +570,7 @@ describe("r.systemScope() feature — no escapeHatch needed", () => {
   });
 
   test("writeAs(SYSTEM) succeeds from a systemScope handler", async () => {
-    const result = await stack.http.writeOk<{ roles: readonly string[] }>(
+    const result = await stack.http.writeOk<Identity>(
       "idswitch-probe-system:write:write-as-system",
       {},
       TestUsers.admin,
@@ -737,7 +590,7 @@ describe("nested identity switches — no transitive grant", () => {
   });
 
   test("outer-with-hatch -> inner-with-hatch -> target: succeeds (control)", async () => {
-    const result = await stack.http.writeOk<{ roles: readonly string[] }>(
+    const result = await stack.http.writeOk<Identity>(
       "idswitch-probe:write:outer-with-hatch",
       { innerHasHatch: true },
       user,
@@ -747,20 +600,26 @@ describe("nested identity switches — no transitive grant", () => {
 });
 
 describe("hooks are gated independently of the handler they fire on", () => {
-  test("hook WITHOUT escapeHatch does not inherit the handler's grant: overall write fails", async () => {
-    hookNoEscapeHatchOutcomes.length = 0;
-    const err = await stack.http.writeErr(
-      "idswitch-probe:write:hook-target-with-hatch",
-      { label: "should-roll-back" },
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-    expect(hookNoEscapeHatchOutcomes).toEqual([{ threw: true }]);
-    expect(await selectMany(stack.db, hookThingTable, { label: "should-roll-back" })).toEqual([]);
-  });
+  // The hook runs inside the write's transaction: its denial must undo the write.
+  test.each([
+    ["SYSTEM", "hook-target-with-hatch", "should-roll-back", hookNoEscapeHatchOutcomes],
+    [
+      "cross-tenant",
+      "hook-foreign-target-with-hatch",
+      "should-roll-back-foreign",
+      hookForeignNoEscapeHatchOutcomes,
+    ],
+  ])(
+    "hook WITHOUT escapeHatch does not inherit the handler's grant for a %s writeAs",
+    async (_title, handler, label, outcomes) => {
+      const err = await stack.http.writeErr(`idswitch-probe:write:${handler}`, { label }, user);
+      expect(err.code).toBe("access_denied");
+      expect(outcomes).toEqual([{ threw: true }]);
+      expect(await selectMany(stack.db, hookThingTable, { label })).toEqual([]);
+    },
+  );
 
   test("hook WITH escapeHatch reaches SYSTEM even when the handler itself has none", async () => {
-    hookWithEscapeHatchOutcomes.length = 0;
     const result = await stack.http.writeOk<{ id: string }>(
       "idswitch-probe:write:hook-target-without-hatch",
       { label: "should-commit" },
@@ -772,34 +631,11 @@ describe("hooks are gated independently of the handler they fire on", () => {
 });
 
 describe("r.authClaims hook context — queryAs only reaches the claims user itself", () => {
-  test("queryAs(self) passes, queryAs(foreign tenant) is denied with identity_switch_denied", async () => {
-    authClaimsSwitchOutcomes.length = 0;
-
+  test("queryAs(self) passes, queryAs(foreign tenant) is denied", async () => {
     await stack.dispatcher.resolveAuthClaims(user);
 
     expect(authClaimsSwitchOutcomes).toEqual([
       { selfOk: true, foreignReason: "identity_switch_denied" },
     ]);
-  });
-});
-
-describe("r.step.callFeature({ as }) — gated by the handler's escapeHatch", () => {
-  test("a colleague as WITHOUT escapeHatch is denied with identity_switch_denied", async () => {
-    const err = await stack.http.writeErr(
-      "idswitch-probe:write:step-call-as-colleague-no-hatch",
-      {},
-      user,
-    );
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("identity_switch_denied");
-  });
-
-  test("a colleague as WITH escapeHatch runs", async () => {
-    const result = await stack.http.writeOk<{ roles: readonly string[] }>(
-      "idswitch-probe:write:step-call-as-colleague-with-hatch",
-      {},
-      user,
-    );
-    expect(result.roles).toEqual(otherUserNoRole.roles);
   });
 });

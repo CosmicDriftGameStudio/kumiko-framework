@@ -7,7 +7,6 @@ import {
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { MfaSetupComponentProps, MfaVerifyComponentProps } from "../auth-gate.tsx";
 import {
   makeSessionAuthGate,
   resolveLoginRedirect,
@@ -52,49 +51,70 @@ function renderGate(options: SessionAuthGateOptions): void {
   );
 }
 
+const user = { id: "u1", email: "u@example.com", displayName: "U", roles: [] };
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const tenantsResponse = () => json({ tenants: [], activeTenantId: "t1" });
+const meResponse = () => json({ data: { ...user, roles: "[]" } });
+
+function installFetch(respond: (url: string) => Response): void {
+  globalThis.fetch = mock(async (input: RequestInfo | URL) =>
+    respond(typeof input === "string" ? input : input.toString()),
+  ) as unknown as typeof fetch;
+}
+
 function mockBackend(opts: { readonly signedIn: boolean }): void {
-  globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-    const url = typeof input === "string" ? input : input.toString();
+  installFetch((url) => {
     if (!opts.signedIn) return new Response(null, { status: 401 });
-    if (url === "/api/auth/tenants") {
-      return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), { status: 200 });
-    }
-    if (url === "/api/query") {
-      return new Response(
-        JSON.stringify({
-          data: { id: "u1", email: "u@example.com", displayName: "U", roles: "[]" },
-        }),
-        { status: 200 },
-      );
-    }
+    if (url === "/api/auth/tenants") return tenantsResponse();
+    if (url === "/api/query") return meResponse();
     return new Response(null, { status: 200 });
-  }) as unknown as typeof fetch;
+  });
 }
 
 function mockLoginBackend(loginBody: Record<string, unknown> = {}): void {
   let loggedIn = false;
-  globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-    const url = typeof input === "string" ? input : input.toString();
-    const user = { id: "u1", email: "u@example.com", displayName: "U", roles: [] };
+  installFetch((url) => {
     if (url === "/api/auth/login") {
       loggedIn = true;
       // The server sets the csrf cookie with the session; the gate only refreshes when it is present.
       setCsrfCookie("login-mock-token");
-      if (Object.keys(loginBody).length > 0) {
-        return new Response(JSON.stringify({ isSuccess: true, ...loginBody }), { status: 200 });
-      }
-      return new Response(JSON.stringify({ isSuccess: true, token: "t", user }), { status: 200 });
+      const session = Object.keys(loginBody).length > 0 ? loginBody : { token: "t", user };
+      return json({ isSuccess: true, ...session });
     }
     if (!loggedIn) return new Response(null, { status: 401 });
-    if (url === "/api/auth/tenants") {
-      return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), { status: 200 });
-    }
-    if (url === "/api/query") {
-      return new Response(JSON.stringify({ data: { ...user, roles: "[]" } }), { status: 200 });
-    }
+    if (url === "/api/auth/tenants") return tenantsResponse();
+    if (url === "/api/query") return meResponse();
     return new Response(null, { status: 401 });
-  }) as unknown as typeof fetch;
+  });
 }
+
+async function submitLogin(): Promise<void> {
+  await waitFor(() => screen.getByLabelText(/^Email/));
+  fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
+  fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+  fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+}
+
+async function signInAt(
+  currentUrl: string,
+  options: SessionAuthGateOptions,
+  loginBody?: Record<string, unknown>,
+): Promise<void> {
+  window.history.replaceState(null, "", currentUrl);
+  mockLoginBackend(loginBody);
+  renderGate(options);
+  await submitLogin();
+}
+
+function visitSignedOut(currentUrl: string, options: SessionAuthGateOptions): void {
+  window.history.replaceState(null, "", currentUrl);
+  mockBackend({ signedIn: false });
+  renderGate(options);
+}
+
+const expectReplacedWith = (url: string) =>
+  waitFor(() => expect(replaceMock).toHaveBeenCalledWith(url));
 
 beforeEach(() => {
   replaceMock.mockClear();
@@ -115,10 +135,7 @@ afterEach(() => {
 
 describe("auth gate with loginUrl", () => {
   test("unauthenticated visit redirects to loginUrl with the current path as next", async () => {
-    window.history.replaceState(null, "", "/a/settings?tab=2");
-    mockBackend({ signedIn: false });
-
-    renderGate({ loginUrl: "https://example.com/login" });
+    visitSignedOut("/a/settings?tab=2", { loginUrl: "https://example.com/login" });
 
     await waitFor(() => expect(replaceMock).toHaveBeenCalledTimes(1));
     expect(replaceMock.mock.calls[0]?.[0]).toBe(
@@ -131,10 +148,7 @@ describe("auth gate with loginUrl", () => {
   test.each(["/login", "/login?next=%2Fa%2Fsettings"])(
     "a gate on the loginUrl page itself (%s) does not redirect",
     async (currentUrl) => {
-      window.history.replaceState(null, "", currentUrl);
-      mockBackend({ signedIn: false });
-
-      renderGate({ loginUrl: "/login" });
+      visitSignedOut(currentUrl, { loginUrl: "/login" });
 
       // No csrf cookie: the session settles unauthenticated without a fetch; act flushes that and the gate effect.
       await act(async () => {});
@@ -167,21 +181,13 @@ describe("auth gate with loginUrl", () => {
   });
 });
 
-function StubMfaVerify({ onSuccess }: MfaVerifyComponentProps): ReactNode {
-  return (
+const stubScreen =
+  (label: string) =>
+  ({ onSuccess }: { readonly onSuccess?: () => void }): ReactNode => (
     <button type="button" onClick={() => onSuccess?.()}>
-      verify-mfa
+      {label}
     </button>
   );
-}
-
-function StubMfaSetup({ onSuccess }: MfaSetupComponentProps): ReactNode {
-  return (
-    <button type="button" onClick={() => onSuccess?.()}>
-      setup-mfa
-    </button>
-  );
-}
 
 describe("auth gate login route and builder", () => {
   test("a function loginUrl gets the active locale and the current path", async () => {
@@ -213,56 +219,43 @@ describe("auth gate login route and builder", () => {
   test.each(["string", "function"] as const)(
     "on the login route (%s loginUrl) the gate renders the login screen",
     async (kind) => {
-      window.history.replaceState(null, "", "/en/login?next=%2Fa%2Fsettings");
-      mockBackend({ signedIn: false });
-
-      renderGate({ loginUrl: kind === "string" ? "/en/login" : (locale) => `/${locale}/login` });
+      visitSignedOut("/en/login?next=%2Fa%2Fsettings", {
+        loginUrl: kind === "string" ? "/en/login" : (locale) => `/${locale}/login`,
+      });
 
       await waitFor(() => screen.getByLabelText(/password/i));
       expect(replaceMock).not.toHaveBeenCalled();
     },
   );
 
+  const NEXT_ROUTE = "/login?next=%2Fa%2Fsettings%3Ftab%3D2";
+
   test("a successful login on the login route follows a valid next", async () => {
-    window.history.replaceState(null, "", "/login?next=%2Fa%2Fsettings%3Ftab%3D2");
-    mockLoginBackend();
+    await signInAt(NEXT_ROUTE, { loginUrl: "/login" });
 
-    renderGate({ loginUrl: "/login" });
-    await waitFor(() => screen.getByLabelText(/^Email/));
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
-
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/a/settings?tab=2"));
+    await expectReplacedWith("/a/settings?tab=2");
   });
 
-  async function submitLogin(): Promise<void> {
-    await waitFor(() => screen.getByLabelText(/^Email/));
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
-  }
-
   test("a successful MFA verify follows a valid next", async () => {
-    window.history.replaceState(null, "", "/login?next=%2Fa%2Fsettings%3Ftab%3D2");
-    mockLoginBackend({ mfaRequired: true, challengeToken: "ch-1" });
-
-    renderGate({ loginUrl: "/login", mfaVerifyScreen: StubMfaVerify });
-    await submitLogin();
+    await signInAt(
+      NEXT_ROUTE,
+      { loginUrl: "/login", mfaVerifyScreen: stubScreen("verify-mfa") },
+      { mfaRequired: true, challengeToken: "ch-1" },
+    );
     fireEvent.click(await screen.findByRole("button", { name: "verify-mfa" }));
 
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/a/settings?tab=2"));
+    await expectReplacedWith("/a/settings?tab=2");
   });
 
   test("a successful MFA setup refreshes the session, then follows a valid next", async () => {
-    window.history.replaceState(null, "", "/login?next=%2Fa%2Fsettings%3Ftab%3D2");
-    mockLoginBackend({ mfaSetupRequired: true, preauthSetupToken: "pre-1" });
-
-    renderGate({ loginUrl: "/login", mfaSetupScreen: StubMfaSetup });
-    await submitLogin();
+    await signInAt(
+      NEXT_ROUTE,
+      { loginUrl: "/login", mfaSetupScreen: stubScreen("setup-mfa") },
+      { mfaSetupRequired: true, preauthSetupToken: "pre-1" },
+    );
     fireEvent.click(await screen.findByRole("button", { name: "setup-mfa" }));
 
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/a/settings?tab=2"));
+    await expectReplacedWith("/a/settings?tab=2");
     screen.getByTestId("protected");
   });
 
@@ -280,14 +273,7 @@ describe("auth gate login route and builder", () => {
   });
 
   test("a successful login ignores an open-redirect next", async () => {
-    window.history.replaceState(null, "", "/login?next=%2F%2Fevil.example");
-    mockLoginBackend();
-
-    renderGate({ loginUrl: "/login" });
-    await waitFor(() => screen.getByLabelText(/^Email/));
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    await signInAt("/login?next=%2F%2Fevil.example", { loginUrl: "/login" });
 
     await act(async () => {});
     expect(replaceMock).not.toHaveBeenCalled();
@@ -295,72 +281,37 @@ describe("auth gate login route and builder", () => {
 });
 
 describe("login on a deep link without loginUrl", () => {
-  const loginBody = {
-    token: "t",
-    user: { id: "u1", email: "u@example.com", displayName: "U", roles: [] },
-    landingPath: "/home",
-  };
-
-  async function submitLogin(): Promise<void> {
-    await waitFor(() => screen.getByLabelText(/^Email/));
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
-  }
+  const loginBody = { token: "t", user, landingPath: "/home" };
 
   test("on /members the page is kept after login", async () => {
-    window.history.replaceState(null, "", "/members");
-    mockLoginBackend(loginBody);
-
-    renderGate({});
-    await submitLogin();
+    await signInAt("/members", {}, loginBody);
 
     await waitFor(() => screen.getByTestId("protected"));
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  test("on /members a next in the URL still wins", async () => {
-    window.history.replaceState(null, "", "/members?next=%2Fmembers%2F7");
-    mockLoginBackend(loginBody);
+  test.each([
+    ["on /members a next in the URL still wins", "/members?next=%2Fmembers%2F7", "/members/7"],
+    ["on / the postAuthLanding wins", "/", "/home"],
+    ["on the built-in login route the postAuthLanding wins", "/login", "/home"],
+  ])("%s", async (_, currentUrl, target) => {
+    await signInAt(currentUrl, {}, loginBody);
 
-    renderGate({});
-    await submitLogin();
-
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/members/7"));
-  });
-
-  test("on / the postAuthLanding wins", async () => {
-    window.history.replaceState(null, "", "/");
-    mockLoginBackend(loginBody);
-
-    renderGate({});
-    await submitLogin();
-
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/home"));
-  });
-
-  test("on the built-in login route the postAuthLanding wins", async () => {
-    window.history.replaceState(null, "", "/login");
-    mockLoginBackend(loginBody);
-
-    renderGate({});
-    await submitLogin();
-
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/home"));
+    await expectReplacedWith(target);
   });
 
   test("a successful MFA verify on /members keeps the page", async () => {
-    window.history.replaceState(null, "", "/members");
-    mockLoginBackend({ mfaRequired: true, challengeToken: "ch-1" });
-
-    renderGate({
-      mfaVerifyScreen: ({ onSuccess }) => (
-        <button type="button" onClick={() => onSuccess?.("/home")}>
-          verify-mfa
-        </button>
-      ),
-    });
-    await submitLogin();
+    await signInAt(
+      "/members",
+      {
+        mfaVerifyScreen: ({ onSuccess }) => (
+          <button type="button" onClick={() => onSuccess?.("/home")}>
+            verify-mfa
+          </button>
+        ),
+      },
+      { mfaRequired: true, challengeToken: "ch-1" },
+    );
     fireEvent.click(await screen.findByRole("button", { name: "verify-mfa" }));
 
     await act(async () => {});

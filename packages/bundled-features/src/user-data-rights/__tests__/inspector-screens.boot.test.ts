@@ -7,14 +7,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { computeEditViewModel } from "@cosmicdrift/kumiko-renderer/headless";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createDataRetentionFeature } from "../../data-retention/feature.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/feature.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { UserDataRightsJobs, UserDataRightsScreens } from "../web/constants.ts";
@@ -33,16 +27,10 @@ describe("user-data-rights read-only inspector screens", () => {
   // erase path). Real apps mount the defaults (which hard-require `files`)
   // alongside — so this set mirrors that.
   const features = [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuthFoundationFeature(),
+    ...identityFeatures(),
+    ...userDataRightsFeatures(),
     createPersonalAccessTokensFeature({ scopes: {} }),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
   ];
 

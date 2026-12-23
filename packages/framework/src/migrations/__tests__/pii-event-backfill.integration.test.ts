@@ -2,10 +2,10 @@
 // events re-encrypted on boot, once per annotation state (fingerprint), with
 // cheap catch-up passes afterwards.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { resetBlindIndexKeyForTests } from "../../crypto/blind-index.ts";
 import {
@@ -118,20 +118,16 @@ class FlakyKmsAdapter extends InMemoryKmsAdapter {
   }
 }
 
-let stack: TestStack;
 let registryV2: Registry;
 let kms: FlakyKmsAdapter;
 
 type EventPayloadRow = { id: string; aggregate_id: string; payload: Record<string, unknown> };
 
+const stack = setupTestStackForSuite(() => ({ features: [featureV2] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [featureV2] });
   registryV2 = stack.registry;
   await createSnapshotsTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

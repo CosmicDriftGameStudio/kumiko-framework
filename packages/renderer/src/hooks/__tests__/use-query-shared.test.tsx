@@ -52,6 +52,21 @@ function setup() {
   return { calls: fake.calls, wrapper };
 }
 
+async function respond(call: PendingCall | undefined, body: unknown = ANSWER) {
+  await act(async () => {
+    call?.respond(body);
+  });
+}
+
+function renderTwo<T>(
+  wrapper: ReturnType<typeof setup>["wrapper"],
+  read: () => ReturnType<typeof useQuery<T>>,
+) {
+  return renderHook(() => ({ first: read(), second: read() }), { wrapper });
+}
+
+const readRows = () => useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 });
+
 function Reader({ testId }: { readonly testId: string }): ReactNode {
   const { data } = useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 });
   return <output data-testid={testId}>{data === null ? "" : data.rows.join(",")}</output>;
@@ -60,31 +75,17 @@ function Reader({ testId }: { readonly testId: string }): ReactNode {
 describe("useQuery shared in-flight request", () => {
   test("two hooks with the same type and payload send one request", async () => {
     const { calls, wrapper } = setup();
-    const { result } = renderHook(
-      () => ({
-        first: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-        second: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-      }),
-      { wrapper },
-    );
+    const { result } = renderTwo(wrapper, readRows);
     await act(async () => {});
     expect(calls).toHaveLength(1);
-    await act(async () => {
-      calls[0]?.respond(ANSWER);
-    });
+    await respond(calls[0]);
     expect(result.current.first.data).toEqual({ rows: [1] });
     expect(result.current.second.data).toEqual({ rows: [1] });
   });
 
   test("refetch() while the first request is open sends a second request", async () => {
     const { calls, wrapper } = setup();
-    const { result } = renderHook(
-      () => ({
-        first: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-        second: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-      }),
-      { wrapper },
-    );
+    const { result } = renderTwo(wrapper, readRows);
     await act(async () => {});
     expect(calls).toHaveLength(1);
     await act(async () => {
@@ -107,49 +108,29 @@ describe("useQuery shared in-flight request", () => {
     view.rerender(tree(false));
     await act(async () => {});
     expect(calls[0]?.init.signal?.aborted).toBe(false);
-    await act(async () => {
-      calls[0]?.respond(ANSWER);
-    });
+    await respond(calls[0]);
     expect(view.getByTestId("a").textContent).toBe("1");
     cleanup();
   });
 
   test("a refetch from one hook updates the other hook on the same key", async () => {
     const { calls, wrapper } = setup();
-    const { result } = renderHook(
-      () => ({
-        first: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-        second: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-      }),
-      { wrapper },
-    );
+    const { result } = renderTwo(wrapper, readRows);
     await act(async () => {});
-    await act(async () => {
-      calls[0]?.respond(ANSWER);
-    });
+    await respond(calls[0]);
     await act(async () => {
       void result.current.first.refetch();
     });
     expect(calls).toHaveLength(2);
-    await act(async () => {
-      calls[1]?.respond({ data: { rows: [2] } });
-    });
+    await respond(calls[1], { data: { rows: [2] } });
     expect(result.current.second.data).toEqual({ rows: [2] });
   });
 
   test("refetch() of two hooks in the same tick sends one request", async () => {
     const { calls, wrapper } = setup();
-    const { result } = renderHook(
-      () => ({
-        first: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-        second: useQuery<{ rows: number[] }>(QUERY_TYPE, { a: 1 }),
-      }),
-      { wrapper },
-    );
+    const { result } = renderTwo(wrapper, readRows);
     await act(async () => {});
-    await act(async () => {
-      calls[0]?.respond(ANSWER);
-    });
+    await respond(calls[0]);
     await act(async () => {
       void Promise.all([result.current.first.refetch(), result.current.second.refetch()]);
     });
@@ -167,9 +148,7 @@ describe("useQuery shared in-flight request", () => {
     );
     await act(async () => {});
     expect(calls).toHaveLength(1);
-    await act(async () => {
-      calls[0]?.respond({ data: { a: 1, b: 2 } });
-    });
+    await respond(calls[0], { data: { a: 1, b: 2 } });
     expect(result.current.first.data).toBe(1);
     expect(result.current.second.data).toBe(2);
   });
@@ -178,9 +157,7 @@ describe("useQuery shared in-flight request", () => {
     const { calls, wrapper } = setup();
     const first = renderHook(() => useQuery(QUERY_TYPE, { a: 1 }), { wrapper });
     await act(async () => {});
-    await act(async () => {
-      calls[0]?.respond(ANSWER);
-    });
+    await respond(calls[0]);
     first.unmount();
     await act(async () => {});
     renderHook(() => useQuery(QUERY_TYPE, { a: 1 }), { wrapper });
@@ -221,25 +198,15 @@ describe("useQuery shared timers and live events", () => {
   test("polling of two hooks on one key sends one request per tick", async () => {
     jest.useFakeTimers();
     const { calls, wrapper } = setup();
-    renderHook(
-      () => ({
-        first: useQuery(QUERY_TYPE, { a: 1 }, { refetchIntervalMs: 1000 }),
-        second: useQuery(QUERY_TYPE, { a: 1 }, { refetchIntervalMs: 1000 }),
-      }),
-      { wrapper },
-    );
+    renderTwo(wrapper, () => useQuery(QUERY_TYPE, { a: 1 }, { refetchIntervalMs: 1000 }));
     await act(async () => {});
-    await act(async () => {
-      calls[0]?.respond(ANSWER);
-    });
+    await respond(calls[0]);
     expect(calls).toHaveLength(1);
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });
     expect(calls).toHaveLength(2);
-    await act(async () => {
-      calls[1]?.respond(ANSWER);
-    });
+    await respond(calls[1]);
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });
@@ -256,17 +223,9 @@ describe("useQuery shared timers and live events", () => {
         <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
       </DispatcherProvider>
     );
-    renderHook(
-      () => ({
-        first: useQuery("f:query:invoice:list", {}, { live: true }),
-        second: useQuery("f:query:invoice:list", {}, { live: true }),
-      }),
-      { wrapper },
-    );
+    renderTwo(wrapper, () => useQuery("f:query:invoice:list", {}, { live: true }));
     await act(async () => {});
-    await act(async () => {
-      fake.calls[0]?.respond(ANSWER);
-    });
+    await respond(fake.calls[0]);
     expect(fake.calls).toHaveLength(1);
     await act(async () => {
       feed.emit("invoice");

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
+import { textEntity } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { listQuery, ruleIdsOf } from "./record-guidance-fixtures.ts";
 
 function messageOf(features: Parameters<typeof validateBootRaw>[0]): string {
@@ -106,12 +106,7 @@ describe("list row guidance", () => {
   describe("entityList", () => {
     const entityListFeature = (screen: Record<string, unknown>) =>
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("product", ["name"]));
         r.screen({
           id: "product-list",
           type: "entityList",

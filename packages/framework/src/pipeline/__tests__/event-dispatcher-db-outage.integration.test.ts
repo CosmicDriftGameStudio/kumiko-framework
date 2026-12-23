@@ -7,20 +7,16 @@
 // outage can be simulated without touching the shared test DB other suites
 // depend on.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import net from "node:net";
 import {
+  setupTestStackForSuite,
   sharedWidgetEntity,
   sharedWidgetTable,
   testDatabaseUrl,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createDbConnection } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
@@ -44,21 +40,20 @@ const feature = defineFeature("dboutage", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 let tdb: TenantDb;
 // setupTestStack creates its own ephemeral kumiko_test_<random> DB and never
 // exposes its name/URL. Passing an explicit name here so the proxy below
 // can build the exact connection string setupTestStack itself would have.
 const testDbName = `kumiko_test_dboutage_${crypto.randomUUID().slice(0, 8)}`;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], systemHooks: [], dbName: testDbName });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  systemHooks: [],
+  dbName: testDbName,
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 
 afterEach(async () => {

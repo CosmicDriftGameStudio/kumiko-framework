@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { asRawClient } from "../../db/query.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -29,16 +25,7 @@ const decodeFeature = defineFeature("jsonb-empty", (r) => {
 const CREATE = "jsonb-empty:write:decode:create";
 
 describe('createJsonbField({ emptyValue: "array" })', () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [decodeFeature] });
-    await unsafeCreateEntityTable(stack.db, decodeEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [decodeFeature] }));
 
   async function storedRow(id: string): Promise<Record<string, unknown> | undefined> {
     const rows = await asRawClient(stack.db).unsafe<Record<string, unknown>>(

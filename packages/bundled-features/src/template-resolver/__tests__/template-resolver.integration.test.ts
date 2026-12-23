@@ -1,18 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTemplateResolverApi,
   TemplateNotFoundError,
   type TemplateResolverApi,
 } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import {
   type ContentFormat,
   FALLBACK_LOCALE,
@@ -22,8 +16,6 @@ import {
   type TemplateStatus,
 } from "../web/constants.ts";
 
-let stack: TestStack;
-let db: DbConnection;
 let api: TemplateResolverApi;
 
 // Fixed UUIDs for reproducible tests. The tenantId column uses the UUID type
@@ -84,92 +76,69 @@ const feature = createTemplateResolverFeature({
   ),
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-  api = createTemplateResolverApi(db, stack.registry);
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  api = createTemplateResolverApi(stack.db, stack.registry);
 });
 
 // Seeds the database directly to bypass write handlers.
 // Each call requires a unique (tenantId, slug, kind, locale) combination;
 // otherwise the unique constraint is violated.
-async function seedTemplate(args: {
-  tenantId: string;
-  slug: string;
-  kind: TemplateKind;
-  locale: string;
-  scope: TemplateScope;
-  status?: TemplateStatus;
-  content?: string;
-  contentFormat?: ContentFormat;
-  variableSchema?: Record<string, unknown>;
-  linkedResources?: Record<string, string>;
-  parentTemplateId?: string;
-}) {
-  await seedRowViaEventStore(db, templateResourcesTable, {
-    tenantId: args.tenantId,
-    slug: args.slug,
-    kind: args.kind,
-    locale: args.locale,
-    scope: args.scope,
-    status: args.status ?? "active",
-    content: args.content ?? `content for ${args.slug} (${args.locale})`,
-    contentFormat: args.contentFormat ?? "markdown",
-    variableSchema: JSON.stringify(args.variableSchema ?? {}),
-    linkedResources: JSON.stringify(args.linkedResources ?? {}),
-    parentTemplateId: args.parentTemplateId ?? null,
+async function seed(
+  slug: string,
+  scope: TemplateScope,
+  locale: string,
+  extra: {
+    tenantId?: string;
+    kind?: TemplateKind;
+    status?: TemplateStatus;
+    content?: string;
+    contentFormat?: ContentFormat;
+    variableSchema?: Record<string, unknown>;
+    linkedResources?: Record<string, string>;
+    parentTemplateId?: string;
+  } = {},
+) {
+  await seedRowViaEventStore(stack.db, templateResourcesTable, {
+    tenantId: extra.tenantId ?? (scope === "system" ? SYSTEM_TENANT_ID : TENANT_A),
+    slug,
+    kind: extra.kind ?? "mail",
+    locale,
+    scope,
+    status: extra.status ?? "active",
+    content: extra.content ?? `content for ${slug} (${locale})`,
+    contentFormat: extra.contentFormat ?? "markdown",
+    variableSchema: JSON.stringify(extra.variableSchema ?? {}),
+    linkedResources: JSON.stringify(extra.linkedResources ?? {}),
+    parentTemplateId: extra.parentTemplateId ?? null,
   });
 }
 
+const mail = (slug: string, locale: string, tenantId = TENANT_A) => ({
+  tenantId,
+  slug,
+  kind: "mail" as const,
+  locale,
+});
+const resolveMail = (slug: string, locale: string) => api.resolveTemplate(mail(slug, locale));
+
 describe("template-resolver :: findExact", () => {
   test("findet existierendes Template", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "exact-1",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-    });
-    const result = await api.findExact({
-      tenantId: TENANT_A,
-      slug: "exact-1",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result).not.toBeNull();
-    expect(result?.slug).toBe("exact-1");
-    expect(result?.locale).toBe("de");
-    expect(result?.tenantId).toBe(TENANT_A);
+    await seed("exact-1", "tenant", "de");
+    const result = await api.findExact(mail("exact-1", "de"));
+    expect(result).toMatchObject({ slug: "exact-1", locale: "de", tenantId: TENANT_A });
   });
 
   test("returns null when template does not exist", async () => {
-    const result = await api.findExact({
-      tenantId: TENANT_A,
-      slug: "does-not-exist",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result).toBeNull();
+    expect(await api.findExact(mail("does-not-exist", "de"))).toBeNull();
   });
 
   test("scope='system' reads from SYSTEM_TENANT_ID, not from caller tenant", async () => {
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "exact-system",
-      kind: "document-pdf",
-      locale: "de",
-      scope: "system",
-    });
+    await seed("exact-system", "system", "de", { kind: "document-pdf" });
     const result = await api.findExact({
-      tenantId: TENANT_A,
-      slug: "exact-system",
+      ...mail("exact-system", "de"),
       kind: "document-pdf",
-      locale: "de",
       scope: "system",
     });
     expect(result).not.toBeNull();
@@ -179,439 +148,135 @@ describe("template-resolver :: findExact", () => {
 
 describe("template-resolver :: resolveTemplate :: 4-step fallback", () => {
   test("Stufe 1: tenant + requested locale", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "fallback-1",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      content: "tenant-de-content",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "fallback-1",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result.content).toBe("tenant-de-content");
-    expect(result.scope).toBe("tenant");
+    await seed("fallback-1", "tenant", "de", { content: "tenant-de-content" });
+    const result = await resolveMail("fallback-1", "de");
+    expect(result).toMatchObject({ content: "tenant-de-content", scope: "tenant" });
   });
 
   test("Stage 2: system + requested locale (when there is no tenant override)", async () => {
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "fallback-2",
-      kind: "mail",
-      locale: "tr",
-      scope: "system",
-      content: "system-tr-content",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "fallback-2",
-      kind: "mail",
-      locale: "tr",
-    });
-    expect(result.content).toBe("system-tr-content");
-    expect(result.scope).toBe("system");
-    expect(result.locale).toBe("tr");
+    await seed("fallback-2", "system", "tr", { content: "system-tr-content" });
+    const result = await resolveMail("fallback-2", "tr");
+    expect(result).toMatchObject({ content: "system-tr-content", scope: "system", locale: "tr" });
   });
 
   test("Stage 3: tenant + FALLBACK_LOCALE (when requested locale is missing everywhere)", async () => {
     // No tr or system-tr row exists; only tenant-de exists.
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "fallback-3",
-      kind: "mail",
-      locale: FALLBACK_LOCALE,
-      scope: "tenant",
-      content: "tenant-fallback-content",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "fallback-3",
-      kind: "mail",
-      locale: "tr",
-    });
-    expect(result.content).toBe("tenant-fallback-content");
-    expect(result.locale).toBe(FALLBACK_LOCALE);
+    await seed("fallback-3", "tenant", FALLBACK_LOCALE, { content: "tenant-fallback-content" });
+    const result = await resolveMail("fallback-3", "tr");
+    expect(result).toMatchObject({ content: "tenant-fallback-content", locale: FALLBACK_LOCALE });
   });
 
   test("Stufe 4: system + FALLBACK_LOCALE (letzte Rettung)", async () => {
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "fallback-4",
-      kind: "mail",
-      locale: FALLBACK_LOCALE,
-      scope: "system",
+    await seed("fallback-4", "system", FALLBACK_LOCALE, { content: "system-fallback-content" });
+    const result = await resolveMail("fallback-4", "ar");
+    expect(result).toMatchObject({
       content: "system-fallback-content",
+      scope: "system",
+      locale: FALLBACK_LOCALE,
     });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "fallback-4",
-      kind: "mail",
-      locale: "ar",
-    });
-    expect(result.content).toBe("system-fallback-content");
-    expect(result.scope).toBe("system");
-    expect(result.locale).toBe(FALLBACK_LOCALE);
   });
 
   test("a regional locale takes the template of its language before FALLBACK_LOCALE", async () => {
-    for (const [tenantId, scope, locale, content] of [
-      [SYSTEM_TENANT_ID, "system", "en", "system-en"],
-      [SYSTEM_TENANT_ID, "system", FALLBACK_LOCALE, "system-de"],
-      [TENANT_A, "tenant", FALLBACK_LOCALE, "tenant-de"],
-    ] as const) {
-      await seedTemplate({
-        tenantId,
-        slug: "fallback-region",
-        kind: "mail",
-        locale,
-        scope,
-        content,
-      });
-    }
-    const resolve = (locale: string) =>
-      api.resolveTemplate({ tenantId: TENANT_A, slug: "fallback-region", kind: "mail", locale });
-    expect((await resolve("en-US")).content).toBe("system-en");
-    expect((await resolve("de-AT")).content).toBe("tenant-de");
-    expect((await resolve("tr-TR")).content).toBe("tenant-de");
+    await seed("fallback-region", "system", "en", { content: "system-en" });
+    await seed("fallback-region", "system", FALLBACK_LOCALE, { content: "system-de" });
+    await seed("fallback-region", "tenant", FALLBACK_LOCALE, { content: "tenant-de" });
+    expect((await resolveMail("fallback-region", "en-US")).content).toBe("system-en");
+    expect((await resolveMail("fallback-region", "de-AT")).content).toBe("tenant-de");
+    expect((await resolveMail("fallback-region", "tr-TR")).content).toBe("tenant-de");
   });
 
   test("Tenant override wins over system default (step 1 before step 2)", async () => {
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "priority-test",
-      kind: "mail",
-      locale: "de",
-      scope: "system",
-      content: "system-default",
-    });
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "priority-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      content: "tenant-override",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "priority-test",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result.content).toBe("tenant-override");
-    expect(result.scope).toBe("tenant");
+    await seed("priority-test", "system", "de", { content: "system-default" });
+    await seed("priority-test", "tenant", "de", { content: "tenant-override" });
+    const result = await resolveMail("priority-test", "de");
+    expect(result).toMatchObject({ content: "tenant-override", scope: "tenant" });
   });
 
   test("Requested locale wins over fallback locale (step 2 before step 4)", async () => {
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "locale-priority",
-      kind: "mail",
-      locale: "tr",
-      scope: "system",
-      content: "system-tr",
-    });
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "locale-priority",
-      kind: "mail",
-      locale: FALLBACK_LOCALE,
-      scope: "system",
-      content: "system-de",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "locale-priority",
-      kind: "mail",
-      locale: "tr",
-    });
-    expect(result.content).toBe("system-tr");
-    expect(result.locale).toBe("tr");
+    await seed("locale-priority", "system", "tr", { content: "system-tr" });
+    await seed("locale-priority", "system", FALLBACK_LOCALE, { content: "system-de" });
+    const result = await resolveMail("locale-priority", "tr");
+    expect(result).toMatchObject({ content: "system-tr", locale: "tr" });
   });
 
   test("System row in the requested locale beats the tenant row in the fallback locale (step 2 before step 3)", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "step-order",
-      kind: "mail",
-      locale: FALLBACK_LOCALE,
-      scope: "tenant",
-      content: "tenant-fallback",
-    });
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "step-order",
-      kind: "mail",
-      locale: "tr",
-      scope: "system",
-      content: "system-tr",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "step-order",
-      kind: "mail",
-      locale: "tr",
-    });
-    expect(result.content).toBe("system-tr");
-    expect(result.scope).toBe("system");
+    await seed("step-order", "tenant", FALLBACK_LOCALE, { content: "tenant-fallback" });
+    await seed("step-order", "system", "tr", { content: "system-tr" });
+    const result = await resolveMail("step-order", "tr");
+    expect(result).toMatchObject({ content: "system-tr", scope: "system" });
   });
 
   test("throws TemplateNotFoundError when nothing is found", async () => {
-    await expect(
-      api.resolveTemplate({
-        tenantId: TENANT_A,
-        slug: "completely-missing",
-        kind: "mail",
-        locale: "tr",
-      }),
-    ).rejects.toThrow(TemplateNotFoundError);
+    await expect(resolveMail("completely-missing", "tr")).rejects.toThrow(TemplateNotFoundError);
   });
 });
 
 describe("template-resolver :: fallback skips non-active rows", () => {
   test("Stage 1 tenant=draft → Stage 2 system=active wins", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-1",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      status: "draft",
-      content: "tenant-draft",
-    });
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "skip-1",
-      kind: "mail",
-      locale: "de",
-      scope: "system",
-      status: "active",
-      content: "system-active",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-1",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result.content).toBe("system-active");
-    expect(result.scope).toBe("system");
+    await seed("skip-1", "tenant", "de", { status: "draft", content: "tenant-draft" });
+    await seed("skip-1", "system", "de", { content: "system-active" });
+    const result = await resolveMail("skip-1", "de");
+    expect(result).toMatchObject({ content: "system-active", scope: "system" });
   });
 
   test("Stage 1 tenant=archived → Stage 2 system=active wins", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-2",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      status: "archived",
-    });
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "skip-2",
-      kind: "mail",
-      locale: "de",
-      scope: "system",
-      status: "active",
-      content: "system-active",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-2",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result.content).toBe("system-active");
+    await seed("skip-2", "tenant", "de", { status: "archived" });
+    await seed("skip-2", "system", "de", { content: "system-active" });
+    expect((await resolveMail("skip-2", "de")).content).toBe("system-active");
   });
 
   test("Stages 1+2 inactive → Stage 3 tenant-fallback=active wins", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-3",
-      kind: "mail",
-      locale: "tr",
-      scope: "tenant",
-      status: "draft",
-    });
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "skip-3",
-      kind: "mail",
-      locale: "tr",
-      scope: "system",
-      status: "archived",
-    });
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-3",
-      kind: "mail",
-      locale: FALLBACK_LOCALE,
-      scope: "tenant",
-      status: "active",
-      content: "tenant-fallback-active",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-3",
-      kind: "mail",
-      locale: "tr",
-    });
-    expect(result.content).toBe("tenant-fallback-active");
-    expect(result.locale).toBe(FALLBACK_LOCALE);
+    await seed("skip-3", "tenant", "tr", { status: "draft" });
+    await seed("skip-3", "system", "tr", { status: "archived" });
+    await seed("skip-3", "tenant", FALLBACK_LOCALE, { content: "tenant-fallback-active" });
+    const result = await resolveMail("skip-3", "tr");
+    expect(result).toMatchObject({ content: "tenant-fallback-active", locale: FALLBACK_LOCALE });
   });
 
   test("alle Stages inactive → throws TemplateNotFoundError", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "skip-4",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      status: "archived",
-    });
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "skip-4",
-      kind: "mail",
-      locale: "de",
-      scope: "system",
-      status: "draft",
-    });
-    await expect(
-      api.resolveTemplate({
-        tenantId: TENANT_A,
-        slug: "skip-4",
-        kind: "mail",
-        locale: "de",
-      }),
-    ).rejects.toThrow(TemplateNotFoundError);
+    await seed("skip-4", "tenant", "de", { status: "archived" });
+    await seed("skip-4", "system", "de", { status: "draft" });
+    await expect(resolveMail("skip-4", "de")).rejects.toThrow(TemplateNotFoundError);
   });
 });
 
 describe("template-resolver :: status filtering", () => {
-  test("ignoriert status='archived'", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "archived-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      status: "archived",
-      content: "archived-content",
-    });
-    await expect(
-      api.resolveTemplate({
-        tenantId: TENANT_A,
-        slug: "archived-test",
-        kind: "mail",
-        locale: "de",
-      }),
-    ).rejects.toThrow(TemplateNotFoundError);
-  });
-
-  test("ignoriert status='draft'", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "draft-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      status: "draft",
-      content: "draft-content",
-    });
-    await expect(
-      api.resolveTemplate({
-        tenantId: TENANT_A,
-        slug: "draft-test",
-        kind: "mail",
-        locale: "de",
-      }),
-    ).rejects.toThrow(TemplateNotFoundError);
+  test.each<[TemplateStatus, string, string]>([
+    ["archived", "archived-test", "archived-content"],
+    ["draft", "draft-test", "draft-content"],
+  ])("ignoriert status='%s'", async (status, slug, content) => {
+    await seed(slug, "tenant", "de", { status, content });
+    await expect(resolveMail(slug, "de")).rejects.toThrow(TemplateNotFoundError);
   });
 
   test("findet status='active'", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "active-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      status: "active",
-      content: "active-content",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "active-test",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result.content).toBe("active-content");
-    expect(result.status).toBe("active");
+    await seed("active-test", "tenant", "de", { status: "active", content: "active-content" });
+    const result = await resolveMail("active-test", "de");
+    expect(result).toMatchObject({ content: "active-content", status: "active" });
   });
 });
 
 describe("template-resolver :: tenant-isolation", () => {
   test("Tenant B cannot see Tenant A's Template via resolveTemplate", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "isolation-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      content: "tenant-a-only",
-    });
-    // Tenant B cannot find the template and falls through all 4 stages →
-    // TemplateNotFoundError
-    await expect(
-      api.resolveTemplate({
-        tenantId: TENANT_B,
-        slug: "isolation-test",
-        kind: "mail",
-        locale: "de",
-      }),
-    ).rejects.toThrow(TemplateNotFoundError);
+    await seed("isolation-test", "tenant", "de", { content: "tenant-a-only" });
+    // Tenant B falls through all 4 stages.
+    await expect(api.resolveTemplate(mail("isolation-test", "de", TENANT_B))).rejects.toThrow(
+      TemplateNotFoundError,
+    );
   });
 
   test("Tenant B cannot see Tenant A's Template via findExact", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "isolation-find",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-    });
-    const result = await api.findExact({
-      tenantId: TENANT_B,
-      slug: "isolation-find",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(result).toBeNull();
+    await seed("isolation-find", "tenant", "de");
+    expect(await api.findExact(mail("isolation-find", "de", TENANT_B))).toBeNull();
   });
 });
 
 describe("template-resolver :: JSON-Parsing", () => {
   test("variableSchema + linkedResources are parsed", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "json-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      variableSchema: { rentalTenantName: { type: "string", example: "Frau Schmidt" } },
-      linkedResources: { logo: "file_abc" },
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "json-test",
-      kind: "mail",
-      locale: "de",
-    });
+    const variableSchema = { rentalTenantName: { type: "string", example: "Frau Schmidt" } };
+    const linkedResources = { logo: "file_abc" };
+    await seed("json-test", "tenant", "de", { variableSchema, linkedResources });
+    const result = await resolveMail("json-test", "de");
     expect(result.variableSchema).toEqual({
       rentalTenantName: { type: "string", example: "Frau Schmidt" },
     });
@@ -619,19 +284,8 @@ describe("template-resolver :: JSON-Parsing", () => {
   });
 
   test("empty variableSchema + linkedResources are empty objects (not undefined)", async () => {
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "json-empty",
-      kind: "document-pdf",
-      locale: "de",
-      scope: "tenant",
-    });
-    const result = await api.resolveTemplate({
-      tenantId: TENANT_A,
-      slug: "json-empty",
-      kind: "document-pdf",
-      locale: "de",
-    });
+    await seed("json-empty", "tenant", "de", { kind: "document-pdf" });
+    const result = await api.resolveTemplate({ ...mail("json-empty", "de"), kind: "document-pdf" });
     expect(result.variableSchema).toEqual({});
     expect(result.linkedResources).toEqual({});
   });
@@ -639,104 +293,69 @@ describe("template-resolver :: JSON-Parsing", () => {
 
 describe("template-resolver :: parentTemplateId", () => {
   test("Tenant override can point parentTemplateId to system default", async () => {
-    await seedTemplate({
-      tenantId: SYSTEM_TENANT_ID,
-      slug: "parent-test",
-      kind: "mail",
-      locale: "de",
-      scope: "system",
-    });
-    const systemTemplate = await api.findExact({
-      tenantId: TENANT_A,
-      slug: "parent-test",
-      kind: "mail",
-      locale: "de",
-      scope: "system",
-    });
-    expect(systemTemplate).not.toBeNull();
+    await seed("parent-test", "system", "de");
+    const system = await api.findExact({ ...mail("parent-test", "de"), scope: "system" });
+    expect(system).not.toBeNull();
 
-    await seedTemplate({
-      tenantId: TENANT_A,
-      slug: "parent-test",
-      kind: "mail",
-      locale: "de",
-      scope: "tenant",
-      parentTemplateId: systemTemplate?.id ?? "",
-    });
-    const override = await api.findExact({
-      tenantId: TENANT_A,
-      slug: "parent-test",
-      kind: "mail",
-      locale: "de",
-    });
-    expect(override?.parentTemplateId).toBe(systemTemplate?.id);
+    await seed("parent-test", "tenant", "de", { parentTemplateId: system?.id ?? "" });
+    const override = await api.findExact(mail("parent-test", "de"));
+    expect(override?.parentTemplateId).toBe(system?.id);
   });
 });
 
 describe("template-resolver :: resolveLayout", () => {
   const layoutArgs = (slug: string, locale: string) => ({
-    tenantId: TENANT_A,
-    slug,
+    ...mail(slug, locale),
     kind: "mail-layout" as const,
-    locale,
   });
   const layout = (
     slug: string,
-    tenantId: string,
     scope: TemplateScope,
     locale: string,
-    extra: { status?: TemplateStatus; content?: string } = {},
-  ) =>
-    seedTemplate({
-      tenantId,
-      slug,
-      kind: "mail-layout",
-      locale,
-      scope,
-      contentFormat: "html",
-      ...extra,
-    });
+    extra: { tenantId?: string; status?: TemplateStatus; content?: string } = {},
+  ) => seed(slug, scope, locale, { kind: "mail-layout", contentFormat: "html", ...extra });
+  const resolved = async (slug: string, locale: string) =>
+    (await api.resolveLayout(layoutArgs(slug, locale))).content;
+  const notFound = (args: Parameters<TemplateResolverApi["resolveLayout"]>[0]) =>
+    expect(api.resolveLayout(args)).rejects.toBeInstanceOf(TemplateNotFoundError);
 
   test("a tenant layout in another locale beats the system layout in the requested locale", async () => {
-    await layout("rl-1", TENANT_A, "tenant", "en", { content: "tenant-en" });
-    await layout("rl-1", SYSTEM_TENANT_ID, "system", "de", { content: "system-de" });
+    await layout("rl-1", "tenant", "en", { content: "tenant-en" });
+    await layout("rl-1", "system", "de", { content: "system-de" });
     const found = await api.resolveLayout(layoutArgs("rl-1", "de"));
-    expect(found.scope).toBe("tenant");
-    expect(found.content).toBe("tenant-en");
+    expect(found).toMatchObject({ scope: "tenant", content: "tenant-en" });
   });
 
   test("the requested locale wins, then the fallback locale, within the tenant", async () => {
-    await layout("rl-2", TENANT_A, "tenant", "en", { content: "tenant-en" });
-    await layout("rl-2", TENANT_A, "tenant", FALLBACK_LOCALE, { content: "tenant-fallback" });
-    await layout("rl-2", TENANT_A, "tenant", "es", { content: "tenant-es" });
-    expect((await api.resolveLayout(layoutArgs("rl-2", "es"))).content).toBe("tenant-es");
-    expect((await api.resolveLayout(layoutArgs("rl-2", "fr"))).content).toBe("tenant-fallback");
-    expect((await api.resolveLayout(layoutArgs("rl-2", "es-MX"))).content).toBe("tenant-es");
+    await layout("rl-2", "tenant", "en", { content: "tenant-en" });
+    await layout("rl-2", "tenant", FALLBACK_LOCALE, { content: "tenant-fallback" });
+    await layout("rl-2", "tenant", "es", { content: "tenant-es" });
+    expect(await resolved("rl-2", "es")).toBe("tenant-es");
+    expect(await resolved("rl-2", "fr")).toBe("tenant-fallback");
+    expect(await resolved("rl-2", "es-MX")).toBe("tenant-es");
   });
 
   test("without a tenant row the system layout is used in any locale", async () => {
-    await layout("rl-3", SYSTEM_TENANT_ID, "system", "en", { content: "system-en" });
+    await layout("rl-3", "system", "en", { content: "system-en" });
     const found = await api.resolveLayout(layoutArgs("rl-3", "de"));
-    expect(found.scope).toBe("system");
-    expect(found.content).toBe("system-en");
+    expect(found).toMatchObject({ scope: "system", content: "system-en" });
   });
 
   test("another tenant's layout is never used", async () => {
-    await layout("rl-4", TENANT_B, "tenant", "de", { content: "tenant-b" });
-    await expect(api.resolveLayout(layoutArgs("rl-4", "de"))).rejects.toBeInstanceOf(
-      TemplateNotFoundError,
-    );
+    await layout("rl-4", "tenant", "de", { tenantId: TENANT_B, content: "tenant-b" });
+    await notFound(layoutArgs("rl-4", "de"));
   });
 
   test("draft and archived rows are ignored", async () => {
-    await layout("rl-5", TENANT_A, "tenant", "de", { status: "draft", content: "draft" });
-    await layout("rl-5", TENANT_A, "tenant", "en", { status: "archived", content: "archived" });
-    await layout("rl-5", SYSTEM_TENANT_ID, "system", "en", { content: "system-en" });
-    expect((await api.resolveLayout(layoutArgs("rl-5", "de"))).content).toBe("system-en");
+    await layout("rl-5", "tenant", "de", { status: "draft", content: "draft" });
+    await layout("rl-5", "tenant", "en", { status: "archived", content: "archived" });
+    await layout("rl-5", "system", "en", { content: "system-en" });
+    expect(await resolved("rl-5", "de")).toBe("system-en");
   });
 
   describe("working", () => {
     const workingArgs = (slug: string) => ({ ...layoutArgs(slug, "de"), working: true });
+    const working = async (slug: string) => (await api.resolveLayout(workingArgs(slug))).content;
     const openDraft = JSON.stringify({
       content: "open-draft",
       contentFormat: "html",
@@ -747,7 +366,7 @@ describe("template-resolver :: resolveLayout", () => {
       parentTemplateId: null,
     });
     const layoutWithOpenDraft = (slug: string, tenantId: string, scope: TemplateScope) =>
-      seedRowViaEventStore(db, templateResourcesTable, {
+      seedRowViaEventStore(stack.db, templateResourcesTable, {
         tenantId,
         slug,
         kind: "mail-layout",
@@ -762,51 +381,40 @@ describe("template-resolver :: resolveLayout", () => {
       });
 
     test("a tenant layout that exists only as a draft is found, but not without working", async () => {
-      await layout("rlw-1", TENANT_A, "tenant", "de", { status: "draft", content: "draft-only" });
-      expect((await api.resolveLayout(workingArgs("rlw-1"))).content).toBe("draft-only");
-      await expect(api.resolveLayout(layoutArgs("rlw-1", "de"))).rejects.toBeInstanceOf(
-        TemplateNotFoundError,
-      );
+      await layout("rlw-1", "tenant", "de", { status: "draft", content: "draft-only" });
+      expect(await working("rlw-1")).toBe("draft-only");
+      await notFound(layoutArgs("rlw-1", "de"));
     });
 
     test("an open draft over an active row wins with working and not without", async () => {
       await layoutWithOpenDraft("rlw-2", TENANT_A, "tenant");
-      expect((await api.resolveLayout(workingArgs("rlw-2"))).content).toBe("open-draft");
-      expect((await api.resolveLayout(layoutArgs("rlw-2", "de"))).content).toBe("active-content");
+      expect(await working("rlw-2")).toBe("open-draft");
+      expect(await resolved("rlw-2", "de")).toBe("active-content");
     });
 
     test("archived rows never count", async () => {
-      await layout("rlw-3", TENANT_A, "tenant", "de", { status: "archived", content: "archived" });
-      await expect(api.resolveLayout(workingArgs("rlw-3"))).rejects.toBeInstanceOf(
-        TemplateNotFoundError,
-      );
+      await layout("rlw-3", "tenant", "de", { status: "archived", content: "archived" });
+      await notFound(workingArgs("rlw-3"));
     });
 
     test("a system layout resolves to its active content, never to its open draft", async () => {
       await layoutWithOpenDraft("rlw-4", SYSTEM_TENANT_ID, "system");
-      expect((await api.resolveLayout(workingArgs("rlw-4"))).content).toBe("active-content");
+      expect(await working("rlw-4")).toBe("active-content");
     });
 
     test("a system draft row is not found even with working", async () => {
-      await layout("rlw-5", SYSTEM_TENANT_ID, "system", "de", {
-        status: "draft",
-        content: "system-draft",
-      });
-      await expect(api.resolveLayout(workingArgs("rlw-5"))).rejects.toBeInstanceOf(
-        TemplateNotFoundError,
-      );
+      await layout("rlw-5", "system", "de", { status: "draft", content: "system-draft" });
+      await notFound(workingArgs("rlw-5"));
     });
   });
 
   test("among several other locales the choice is stable: highest version, then locale order", async () => {
-    await layout("rl-6", TENANT_A, "tenant", "fr", { content: "tenant-fr" });
-    await layout("rl-6", TENANT_A, "tenant", "es", { content: "tenant-es" });
-    expect((await api.resolveLayout(layoutArgs("rl-6", "de"))).content).toBe("tenant-es");
+    await layout("rl-6", "tenant", "fr", { content: "tenant-fr" });
+    await layout("rl-6", "tenant", "es", { content: "tenant-es" });
+    expect(await resolved("rl-6", "de")).toBe("tenant-es");
   });
 
   test("throws TemplateNotFoundError when no scope has an active layout", async () => {
-    await expect(api.resolveLayout(layoutArgs("rl-none", "de"))).rejects.toBeInstanceOf(
-      TemplateNotFoundError,
-    );
+    await notFound(layoutArgs("rl-none", "de"));
   });
 });

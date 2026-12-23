@@ -13,8 +13,7 @@
 // without it the host-first entity would leave it behind (the redact matches
 // 0 rows after the owner column is nulled).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -24,24 +23,17 @@ import {
   EXT_USER_DATA_ORDER,
   type UserDataDeleteHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { customFieldsField } from "../../custom-fields/wire-for-entity.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -161,32 +153,15 @@ const hostFirstFeature = defineFeature(HOST_FIRST.featureName, (r) => {
 
 const FORGET_USER = "cccccccc-cccc-4ccc-8ccc-0000000000a1";
 
-let stack: TestStack;
 // biome-ignore lint/suspicious/noExplicitAny: dummy file-writer; these seeders never write binaries.
 const seed = (db: unknown) => createForgetSeeders(db as any, { write: async () => {} });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
-      cfFirstFeature,
-      hostFirstFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, cfFirstEntity);
-  await unsafeCreateEntityTable(stack.db, hostFirstEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createUserFeature(), ...userDataRightsFeatures(), cfFirstFeature, hostFirstFeature],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 async function seedAnonymizeOverride(entityName: string) {

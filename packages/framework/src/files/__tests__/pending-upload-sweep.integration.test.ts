@@ -7,11 +7,7 @@ import {
   createManualClock,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
 import {
@@ -60,7 +56,6 @@ async function bootStack(pendingUploadGraceHours: number | undefined): Promise<T
     extraContext: { clock },
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [tenant] },
   });
-  await unsafeCreateEntityTable(stack.db, dossierEntity, "dossier");
   return stack;
 }
 

@@ -2,14 +2,13 @@
 // sees the rows without a role, and a table rebuilt from events written before roles existed
 // ends up with the empty role.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateDeterministicId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { selectPoliciesForMembers } from "../db/queries/policies.ts";
@@ -19,17 +18,10 @@ import { upsertPolicy } from "../upsert-policy.ts";
 
 const actor = TestUsers.admin;
 const tenantId = actor.tenantId;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, notificationPoliciesTable]);

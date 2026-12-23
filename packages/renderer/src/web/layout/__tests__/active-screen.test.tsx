@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { type AppSchema, type FeatureSchema, type NavApi, NavProvider } from "../../../index.ts";
+import { type AppSchema, type FeatureSchema, NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import { render, screen } from "../../__tests__/test-utils.tsx";
 import {
   LAST_WORK_SCREEN_STORAGE_KEY,
@@ -47,14 +48,7 @@ function Probe() {
 }
 
 function shellAt(workspaceId: string, screenId: string) {
-  const nav: NavApi = {
-    route: { workspaceId, screenId },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const nav = createStubNav({ route: { workspaceId, screenId } });
   return (
     <NavProvider value={nav}>
       <WorkspaceShell brand={<span>Brand</span>} schema={app} user={{ id: "u", roles: ["User"] }}>

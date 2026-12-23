@@ -8,14 +8,9 @@
 //   5. A failed handler does not increase the counter (failed writes do not
 //      consume the cap quota)
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import {
-  asRawClient,
-  createTenantDb,
-  type DbConnection,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createEntityExecutor,
@@ -30,12 +25,8 @@ import {
   burst,
   createBarrier,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { capCounterAggregateId } from "../aggregate-id.ts";
 import { bookCapUsage, markCapSoftWarned, readRollingCapUsage } from "../book-cap-usage.ts";
@@ -306,34 +297,26 @@ const newsletterFeature = defineFeature("newsletter", (r) => {
 // =============================================================================
 // Setup
 // =============================================================================
-
-let stack: TestStack;
-let db: DbConnection;
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), newsletterFeature],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), newsletterFeature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity);
-  await unsafeCreateEntityTable(db, commitProbeEntity);
-  await asRawClient(db).unsafe(`
+  await asRawClient(stack.db).unsafe(`
     CREATE FUNCTION cap_commit_probe_reject_at_commit() RETURNS trigger AS $$
     BEGIN
       RAISE EXCEPTION 'rejected at commit';
     END;
     $$ LANGUAGE plpgsql`);
-  await asRawClient(db).unsafe(`
+  await asRawClient(stack.db).unsafe(`
     CREATE CONSTRAINT TRIGGER cap_commit_probe_commit_gate
     AFTER INSERT ON "${commitProbeTable.tableName}"
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION cap_commit_probe_reject_at_commit()`);
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 beforeEach(async () => {
-  await resetTestTables(db, [capCounterTable, eventsTable]);
+  await resetTestTables(stack.db, [capCounterTable, eventsTable]);
 });
 
 function adminFor(tenantNumber: number) {

@@ -3,7 +3,7 @@
 // as the promised format/size, and a second call with the same spec hits the
 // cache instead of rendering again.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { resolveRenderer } from "@cosmicdrift/kumiko-framework/derivatives";
 import { defineFeature, EXT_DERIVATIVE_RENDERER } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
@@ -15,8 +15,9 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import sharp from "sharp";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/index.ts";
@@ -49,7 +50,6 @@ const variantTestFeature = defineFeature("derivativessharptest", (r) => {
   });
 });
 
-let stack: TestStack;
 const tenantId = testTenantId(1);
 const user = createTestUser({ id: 1, tenantId, roles: ["Admin"] });
 
@@ -59,9 +59,10 @@ async function jpegBytes(width: number, height: number): Promise<Uint8Array> {
     .toBuffer();
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFileFoundationFeature(),
@@ -71,11 +72,7 @@ beforeAll(async () => {
       variantTestFeature,
     ],
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function uploadJpeg(): Promise<string> {

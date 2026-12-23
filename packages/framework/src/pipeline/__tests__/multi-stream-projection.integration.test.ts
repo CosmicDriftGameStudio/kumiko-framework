@@ -6,39 +6,37 @@
 // event-dispatcher — at-least-once delivery, strictly ordered by events.id
 // per MSP consumer, dead-letters on repeated handler failures.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
-import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
+import {
+  createEntity,
+  createTextField,
+  defineFeature,
+  type SessionUser,
+} from "../../engine/index.ts";
 import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 
 // --- Two aggregate types that feed one MSP ---
 
-const shipmentEntity = createEntity({
-  name: "msp-shipment",
-  table: "read_msp_shipments",
-  fields: {
-    customer: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
-const shipmentTable = buildEntityTable(shipmentEntity);
+function customerEntity(name: string, table: string) {
+  return createEntity({
+    name,
+    table,
+    fields: {
+      customer: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    },
+  });
+}
 
-const refundEntity = createEntity({
-  name: "msp-refund",
-  table: "read_msp_refunds",
-  fields: {
-    customer: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
+const shipmentEntity = customerEntity("msp-shipment", "read_msp_shipments");
+const shipmentTable = buildEntityTable(shipmentEntity);
+const refundEntity = customerEntity("msp-refund", "read_msp_refunds");
 const refundTable = buildEntityTable(refundEntity);
 
 // Cross-cutting MSP: one row per customer, sums shipments − refunds. Key
@@ -65,16 +63,9 @@ const mspFeature = defineFeature("msptest", (r) => {
   r.entity(shipmentEntity);
   r.entity(refundEntity);
 
-  const shipmentBilled = r.defineEvent(
-    "shipment-billed",
-    z.object({ customer: z.uuid(), cents: z.number().int() }),
-    { piiFields: "none" },
-  );
-  const refundIssued = r.defineEvent(
-    "refund-issued",
-    z.object({ customer: z.uuid(), cents: z.number().int() }),
-    { piiFields: "none" },
-  );
+  const billing = z.object({ customer: z.uuid(), cents: z.number().int() });
+  const shipmentBilled = r.defineEvent("shipment-billed", billing, { piiFields: "none" });
+  const refundIssued = r.defineEvent("refund-issued", billing, { piiFields: "none" });
 
   r.multiStreamProjection({
     name: "customer-balance",
@@ -106,63 +97,37 @@ const mspFeature = defineFeature("msptest", (r) => {
     entityName: "msp-refund",
   });
 
-  r.writeHandler({
-    name: "shipment:bill",
-    schema: z.object({ customer: z.uuid(), cents: z.number().int() }),
-    handler: async (event, ctx) => {
-      const res = await shipmentExecutor.create(
-        { customer: event.payload.customer },
-        event.user,
-        ctx.db,
-      );
-      if (!res.isSuccess) return res;
-      await ctx.events.unsafeAppend({
-        aggregateId: String(res.data.id),
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "msp-shipment",
-        type: shipmentBilled.name,
-        payload: { customer: event.payload.customer, cents: event.payload.cents },
-      });
-      return res;
-    },
-    access: { roles: ["Admin"] },
-  });
+  const billingHandler = (
+    name: string,
+    executor: typeof shipmentExecutor,
+    aggregateType: string,
+    eventType: string,
+  ) =>
+    r.writeHandler({
+      name,
+      schema: billing,
+      handler: async (event, ctx) => {
+        const res = await executor.create({ customer: event.payload.customer }, event.user, ctx.db);
+        if (!res.isSuccess) return res;
+        await ctx.events.unsafeAppend({
+          aggregateId: String(res.data.id),
+          blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
+          aggregateType,
+          type: eventType,
+          payload: { customer: event.payload.customer, cents: event.payload.cents },
+        });
+        return res;
+      },
+      access: { roles: ["Admin"] },
+    });
 
-  r.writeHandler({
-    name: "refund:issue",
-    schema: z.object({ customer: z.uuid(), cents: z.number().int() }),
-    handler: async (event, ctx) => {
-      const res = await refundExecutor.create(
-        { customer: event.payload.customer },
-        event.user,
-        ctx.db,
-      );
-      if (!res.isSuccess) return res;
-      await ctx.events.unsafeAppend({
-        aggregateId: String(res.data.id),
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "msp-refund",
-        type: refundIssued.name,
-        payload: { customer: event.payload.customer, cents: event.payload.cents },
-      });
-      return res;
-    },
-    access: { roles: ["Admin"] },
-  });
+  billingHandler("shipment:bill", shipmentExecutor, "msp-shipment", shipmentBilled.name);
+  billingHandler("refund:issue", refundExecutor, "msp-refund", refundIssued.name);
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [mspFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, shipmentEntity, "msp-shipment");
-  await unsafeCreateEntityTable(stack.db, refundEntity, "msp-refund");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [mspFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, [
@@ -172,36 +137,32 @@ afterEach(async () => {
   ]);
 });
 
+function billShipment(customer: string, cents: number, user: SessionUser = admin) {
+  return stack.http.writeOk("msptest:write:shipment:bill", { customer, cents }, user);
+}
+
+function balanceRows(where?: { customer: string }) {
+  return selectMany<BalanceRow>(stack.db, customerBalanceTable, where);
+}
+
 describe("r.multiStreamProjection — Marten MultiStreamProjection equivalent", () => {
   test("events from two aggregate types roll up into one customer row", async () => {
     const customerA = "00000000-0000-4000-8000-000000000a11";
     const customerB = "00000000-0000-4000-8000-000000000b22";
 
-    await stack.http.writeOk(
-      "msptest:write:shipment:bill",
-      { customer: customerA, cents: 1000 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "msptest:write:shipment:bill",
-      { customer: customerA, cents: 500 },
-      admin,
-    );
+    await billShipment(customerA, 1000);
+    await billShipment(customerA, 500);
     await stack.http.writeOk(
       "msptest:write:refund:issue",
       { customer: customerA, cents: 200 },
       admin,
     );
-    await stack.http.writeOk(
-      "msptest:write:shipment:bill",
-      { customer: customerB, cents: 300 },
-      admin,
-    );
+    await billShipment(customerB, 300);
 
     // Drain the dispatcher — MSPs run async.
     await stack.eventDispatcher?.runOnce();
 
-    const rows = await selectMany<BalanceRow>(stack.db, customerBalanceTable);
+    const rows = await balanceRows();
     const byCustomer = new Map(rows.map((r) => [r.customer, r]));
 
     expect(byCustomer.get(customerA)).toMatchObject({
@@ -218,7 +179,7 @@ describe("r.multiStreamProjection — Marten MultiStreamProjection equivalent", 
 
   test("MSP consumer owns a cursor — second runOnce is a no-op when caught up", async () => {
     const cust = "00000000-0000-4000-8000-000000000c33";
-    await stack.http.writeOk("msptest:write:shipment:bill", { customer: cust, cents: 42 }, admin);
+    await billShipment(cust, 42);
 
     const pass1 = await stack.eventDispatcher?.runOnce();
     const pass2 = await stack.eventDispatcher?.runOnce();
@@ -230,7 +191,7 @@ describe("r.multiStreamProjection — Marten MultiStreamProjection equivalent", 
     expect(pass2?.byConsumer[mspName]?.processed ?? 0).toBe(0);
 
     // Row state is stable across the no-op pass.
-    const [row] = await selectMany<BalanceRow>(stack.db, customerBalanceTable, { customer: cust });
+    const [row] = await balanceRows({ customer: cust });
     expect(row?.shipments).toBe(1);
     expect(row?.netCents).toBe(42);
   });
@@ -249,19 +210,11 @@ describe("r.multiStreamProjection — Marten MultiStreamProjection equivalent", 
     const customerAlpha = "00000000-0000-4000-8000-000000000aa1";
     const customerBeta = "00000000-0000-4000-8000-000000000bb2";
 
-    await stack.http.writeOk(
-      "msptest:write:shipment:bill",
-      { customer: customerAlpha, cents: 1000 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "msptest:write:shipment:bill",
-      { customer: customerBeta, cents: 2000 },
-      otherAdmin,
-    );
+    await billShipment(customerAlpha, 1000);
+    await billShipment(customerBeta, 2000, otherAdmin);
     await stack.eventDispatcher?.runOnce();
 
-    const rows = await selectMany<BalanceRow>(stack.db, customerBalanceTable);
+    const rows = await balanceRows();
     const alpha = rows.find((r) => r.customer === customerAlpha);
     const beta = rows.find((r) => r.customer === customerBeta);
 
@@ -278,12 +231,12 @@ describe("r.multiStreamProjection — Marten MultiStreamProjection equivalent", 
     // map — the handler should ignore it without throwing, even though the
     // dispatcher still routes it past the consumer.
     const cust = "00000000-0000-4000-8000-000000000d44";
-    await stack.http.writeOk("msptest:write:shipment:bill", { customer: cust, cents: 77 }, admin);
+    await billShipment(cust, 77);
     await stack.eventDispatcher?.runOnce();
 
     // Only the shipment-billed event was folded in; the auto "created"
     // event was silently skipped.
-    const [row] = await selectMany<BalanceRow>(stack.db, customerBalanceTable, { customer: cust });
+    const [row] = await balanceRows({ customer: cust });
     expect(row?.shipments).toBe(1);
   });
 });

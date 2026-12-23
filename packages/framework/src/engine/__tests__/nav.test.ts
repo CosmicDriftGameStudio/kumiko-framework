@@ -1,84 +1,64 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TreeAction } from "@cosmicdrift/kumiko-types/tree-node";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import type { FeatureDefinition } from "../types/index.ts";
+import { listScreen, textEntity, validateBoot } from "./boot-fixtures.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
+type Registrar = Parameters<Parameters<typeof defineFeature>[1]>[0];
+type NavEntry = Parameters<Registrar["nav"]>[0];
+
+function products(r: Registrar, rest: Parameters<typeof listScreen>[3] = {}) {
+  r.entity(textEntity("product", ["name"], "products"));
+  r.screen(listScreen("products", "product", ["name"], rest));
 }
 
-function productEntity() {
-  return createEntity({
-    name: "product",
-    table: "products",
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+const navs = (featureName: string, ...entries: NavEntry[]) =>
+  defineFeature(featureName, (r) => {
+    for (const entry of entries) r.nav(entry);
   });
-}
+const shopNavs = (...entries: NavEntry[]) => navs("shop", ...entries);
+const productShop = (...entries: NavEntry[]) =>
+  defineFeature("shop", (r) => {
+    products(r);
+    for (const entry of entries) r.nav(entry);
+  });
+
+const catalog: NavEntry = { id: "catalog", label: "x" };
 
 describe("r.nav() — registration", () => {
   test("stores a minimal nav entry", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "shop:nav.catalog" });
-    });
+    const feature = shopNavs({ id: "catalog", label: "shop:nav.catalog" });
     expect(feature.navs["catalog"]).toBeDefined();
     expect(feature.navs["catalog"]?.label).toBe("shop:nav.catalog");
   });
 
   test("stores a nav entry with icon, order, parent, screen, access", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-      r.nav({ id: "catalog", label: "shop:nav.catalog" });
-      r.nav({
-        id: "products",
-        label: "shop:nav.products",
-        icon: "package",
-        order: 10,
-        parent: "shop:nav:catalog",
-        screen: "shop:screen:products",
-        access: { roles: ["Admin"] },
-      });
-    });
-    const nav = feature.navs["products"];
-    expect(nav).toMatchObject({
+    const rest = {
       icon: "package",
       order: 10,
       parent: "shop:nav:catalog",
       screen: "shop:screen:products",
+    } as const;
+    const feature = productShop(catalog, {
+      id: "products",
+      label: "shop:nav.products",
+      access: { roles: ["Admin"] },
+      ...rest,
     });
+    expect(feature.navs["products"]).toMatchObject(rest);
   });
 
   test("rejects duplicate nav ids within the same feature", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.nav({ id: "catalog", label: "a" });
-        r.nav({ id: "catalog", label: "b" });
-      }),
-    ).toThrow(/already registered/);
+    expect(() => shopNavs(catalog, { id: "catalog", label: "b" })).toThrow(/already registered/);
   });
 
   test("rejects non-kebab-case nav ids", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.nav({ id: "Catalog", label: "x" });
-      }),
-    ).toThrow(/kebab-case/);
+    expect(() => shopNavs({ id: "Catalog", label: "x" })).toThrow(/kebab-case/);
   });
 
   test("accepts kebab-case nav ids", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.nav({ id: "main-catalog", label: "x" });
-      }),
-    ).not.toThrow();
+    expect(() => shopNavs({ id: "main-catalog", label: "x" })).not.toThrow();
   });
 
   test("@ts-expect-error: icon must be a registered NavIconKey, not any string", () => {
@@ -92,79 +72,37 @@ describe("r.nav() — registration", () => {
 
 describe("r.screen({ nav }) — inline nav sugar", () => {
   test("synthesizes a nav entry from the screen's id", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        nav: { label: "shop:nav.products", icon: "package", order: 5 },
-      });
-    });
+    const nav = { label: "shop:nav.products", icon: "package", order: 5 } as const;
+    const feature = defineFeature("shop", (r) => products(r, { nav }));
     expect(feature.navs["products"]).toMatchObject({
       id: "products",
-      label: "shop:nav.products",
-      icon: "package",
-      order: 5,
       screen: "shop:screen:products",
+      ...nav,
     });
   });
 
   test("supports parent like a standalone r.nav()", () => {
     const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "x" });
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        nav: { label: "y", parent: "shop:nav:catalog" },
-      });
+      r.nav(catalog);
+      products(r, { nav: { label: "y", parent: "shop:nav:catalog" } });
     });
     expect(feature.navs["products"]?.parent).toBe("shop:nav:catalog");
   });
 
   test("passes the same boot-validation as a standalone r.nav()", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        nav: { label: "y" },
-      });
-    });
+    const feature = defineFeature("shop", (r) => products(r, { nav: { label: "y" } }));
     expect(() => validateBoot([feature])).not.toThrow();
   });
 
   test("screen without nav registers no nav entry", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
-    expect(feature.navs["products"]).toBeUndefined();
+    expect(productShop().navs["products"]).toBeUndefined();
   });
 
   test("rejects when a standalone r.nav() already used the screen's id", () => {
     expect(() =>
       defineFeature("shop", (r) => {
         r.nav({ id: "products", label: "standalone" });
-        r.entity(productEntity());
-        r.screen({
-          id: "products",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-          nav: { label: "inline" },
-        });
+        products(r, { nav: { label: "inline" } });
       }),
     ).toThrow(/already registered/);
   });
@@ -172,88 +110,66 @@ describe("r.screen({ nav }) — inline nav sugar", () => {
 
 describe("createRegistry — nav indexing", () => {
   test("indexes nav entries by qualified name", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "x" });
-    });
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([shopNavs(catalog)]);
     expect(registry.getAllNavs().size).toBe(1);
     expect(registry.getNav("shop:nav:catalog")).toBeDefined();
   });
 
   test("returns undefined for unknown qualified nav names", () => {
-    const registry = createRegistry([]);
-    expect(registry.getNav("ghost:nav:nope")).toBeUndefined();
+    expect(createRegistry([]).getNav("ghost:nav:nope")).toBeUndefined();
   });
 
   test("getNavFeature maps a nav entry back to its owning feature", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "x" });
-    });
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([shopNavs(catalog)]);
     expect(registry.getNavFeature("shop:nav:catalog")).toBe("shop");
     expect(registry.getNavFeature("shop:nav:nope")).toBeUndefined();
   });
 
   test("same nav id from two features qualifies to different names", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.nav({ id: "home", label: "x" });
-    });
-    const settings = defineFeature("settings", (r) => {
-      r.nav({ id: "home", label: "y" });
-    });
-    const registry = createRegistry([shop, settings]);
+    const registry = createRegistry([
+      shopNavs({ id: "home", label: "x" }),
+      navs("settings", { id: "home", label: "y" }),
+    ]);
     expect(registry.getAllNavs().size).toBe(2);
     expect(registry.getNav("shop:nav:home")).toBeDefined();
     expect(registry.getNav("settings:nav:home")).toBeDefined();
   });
 
   test("getTopLevelNavs + getNavsByParent partition the tree cleanly", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "root", label: "r" });
-      r.nav({ id: "mid", label: "m", parent: "shop:nav:root" });
-      r.nav({ id: "leaf-a", label: "a", parent: "shop:nav:mid" });
-      r.nav({ id: "leaf-b", label: "b", parent: "shop:nav:mid" });
-      r.nav({ id: "other-root", label: "r2" });
-    });
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([
+      shopNavs(
+        { id: "root", label: "r" },
+        { id: "mid", label: "m", parent: "shop:nav:root" },
+        { id: "leaf-a", label: "a", parent: "shop:nav:mid" },
+        { id: "leaf-b", label: "b", parent: "shop:nav:mid" },
+        { id: "other-root", label: "r2" },
+      ),
+    ]);
+    const childIds = (parent: string) => registry.getNavsByParent(parent).map((n) => n.id);
 
-    // Two top-level entries (root + other-root), registration order preserved.
-    // Stored ids are qualified — caller can feed them straight back into
-    // getNavsByParent without a reverse index.
-    const tops = registry.getTopLevelNavs();
-    expect(tops.map((n) => n.id)).toEqual(["shop:nav:root", "shop:nav:other-root"]);
-
-    // Direct children of root (just `mid`).
-    const rootChildren = registry.getNavsByParent("shop:nav:root");
-    expect(rootChildren.map((n) => n.id)).toEqual(["shop:nav:mid"]);
-
-    // Direct children of mid (leaf-a + leaf-b, order preserved).
-    const midChildren = registry.getNavsByParent("shop:nav:mid");
-    expect(midChildren.map((n) => n.id)).toEqual(["shop:nav:leaf-a", "shop:nav:leaf-b"]);
-
-    // Unknown parent → empty.
+    // Registration order preserved. Stored ids are qualified, so the caller can feed them
+    // straight back into getNavsByParent without a reverse index.
+    expect(registry.getTopLevelNavs().map((n) => n.id)).toEqual([
+      "shop:nav:root",
+      "shop:nav:other-root",
+    ]);
+    expect(childIds("shop:nav:root")).toEqual(["shop:nav:mid"]);
+    expect(childIds("shop:nav:mid")).toEqual(["shop:nav:leaf-a", "shop:nav:leaf-b"]);
     expect(registry.getNavsByParent("ghost:nav:nope")).toHaveLength(0);
   });
 
   test("getNavsByParent aggregates cross-feature children under a shared parent", () => {
-    const shell = defineFeature("shell", (r) => {
-      r.nav({ id: "main", label: "x" });
-    });
-    const shop = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "y", parent: "shell:nav:main" });
-    });
-    const settings = defineFeature("settings", (r) => {
-      r.nav({ id: "general", label: "z", parent: "shell:nav:main" });
-    });
-    const registry = createRegistry([shell, shop, settings]);
+    const registry = createRegistry([
+      navs("shell", { id: "main", label: "x" }),
+      shopNavs({ id: "catalog", label: "y", parent: "shell:nav:main" }),
+      navs("settings", { id: "general", label: "z", parent: "shell:nav:main" }),
+    ]);
     const children = registry.getNavsByParent("shell:nav:main");
     expect(children.map((n) => n.id).sort()).toEqual(["settings:nav:general", "shop:nav:catalog"]);
   });
 
   test("getNav / getAllNavs / getTopLevelNavs return stored navs with qualified id", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "x" });
-    });
+    const feature = shopNavs(catalog);
     const registry = createRegistry([feature]);
     // Input-side keeps the short id; only registry-side exposes qualified.
     expect(feature.navs["catalog"]?.id).toBe("catalog");
@@ -262,102 +178,68 @@ describe("createRegistry — nav indexing", () => {
   });
 });
 
+const shell = navs("shell", { id: "main", label: "x" });
+const toProducts = { id: "shop-entry", label: "x", screen: "shop:screen:products" };
+
 describe("validateBoot — nav validation", () => {
-  test("nav referencing an unknown screen fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({
-        id: "catalog",
-        label: "x",
-        screen: "shop:screen:does-not-exist",
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/references screen "shop:screen:does-not-exist"/);
+  test.each<[string, FeatureDefinition[], RegExp]>([
+    [
+      "a nav referencing an unknown screen",
+      [shopNavs({ ...catalog, screen: "shop:screen:does-not-exist" })],
+      /references screen "shop:screen:does-not-exist"/,
+    ],
+    [
+      "a nav referencing an unknown parent",
+      [shopNavs({ id: "products", label: "x", parent: "shop:nav:does-not-exist" })],
+      /references parent "shop:nav:does-not-exist"/,
+    ],
+    [
+      "a direct parent cycle (a → a)",
+      [shopNavs({ id: "self", label: "x", parent: "shop:nav:self" })],
+      /parent cycle/,
+    ],
+    [
+      // One feature can't close the cycle: the second r.nav needs the first to exist already.
+      "a two-step parent cycle (a → b → a)",
+      [
+        navs("a", { id: "one", label: "x", parent: "b:nav:two" }),
+        navs("b", { id: "two", label: "y", parent: "a:nav:one" }),
+      ],
+      /parent cycle/,
+    ],
+  ])("%s fails boot", (_name, features, message) => {
+    expect(() => validateBoot(features)).toThrow(message);
   });
 
-  test("nav referencing an unknown parent fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({
-        id: "products",
-        label: "x",
-        parent: "shop:nav:does-not-exist",
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/references parent "shop:nav:does-not-exist"/);
-  });
-
-  test("nav with valid screen + parent refs passes boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-      r.nav({ id: "catalog", label: "x" });
-      r.nav({
-        id: "products",
-        label: "y",
-        parent: "shop:nav:catalog",
-        screen: "shop:screen:products",
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("nav can reference a screen registered by another feature", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-    });
-    const menu = defineFeature("menu", (r) => {
-      r.nav({ id: "shop-entry", label: "x", screen: "shop:screen:products" });
-    });
-    expect(() => validateBoot([shop, menu])).not.toThrow();
-  });
-
-  test("nav can reference a parent registered by another feature", () => {
-    const shell = defineFeature("shell", (r) => {
-      r.nav({ id: "main", label: "x" });
-    });
-    const shop = defineFeature("shop", (r) => {
-      r.nav({ id: "catalog", label: "y", parent: "shell:nav:main" });
-    });
-    expect(() => validateBoot([shell, shop])).not.toThrow();
-  });
-
-  test("direct parent cycle (a → a) fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "self", label: "x", parent: "shop:nav:self" });
-    });
-    expect(() => validateBoot([feature])).toThrow(/parent cycle/);
-  });
-
-  test("two-step parent cycle (a → b → a) fails boot", () => {
-    // defineFeature can't close the cycle in one feature because the second
-    // r.nav needs the first to already exist with the cycle-closing parent.
-    // Hand-build two features whose refs point at each other.
-    const a = defineFeature("a", (r) => {
-      r.nav({ id: "one", label: "x", parent: "b:nav:two" });
-    });
-    const b = defineFeature("b", (r) => {
-      r.nav({ id: "two", label: "y", parent: "a:nav:one" });
-    });
-    expect(() => validateBoot([a, b])).toThrow(/parent cycle/);
-  });
-
-  test("three-step parent chain without cycle passes", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "root", label: "r" });
-      r.nav({ id: "mid", label: "m", parent: "shop:nav:root" });
-      r.nav({ id: "leaf", label: "l", parent: "shop:nav:mid" });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+  test.each<[string, FeatureDefinition[]]>([
+    [
+      "valid screen + parent refs",
+      [
+        productShop(catalog, {
+          id: "products",
+          label: "y",
+          parent: "shop:nav:catalog",
+          screen: "shop:screen:products",
+        }),
+      ],
+    ],
+    ["a screen registered by another feature", [productShop(), navs("menu", toProducts)]],
+    [
+      "a parent registered by another feature",
+      [shell, shopNavs({ id: "catalog", label: "y", parent: "shell:nav:main" })],
+    ],
+    [
+      "a three-step parent chain without cycle",
+      [
+        shopNavs(
+          { id: "root", label: "r" },
+          { id: "mid", label: "m", parent: "shop:nav:root" },
+          { id: "leaf", label: "l", parent: "shop:nav:mid" },
+        ),
+      ],
+    ],
+  ])("passes boot with %s", (_name, features) => {
+    expect(() => validateBoot(features)).not.toThrow();
   });
 });
 
@@ -365,83 +247,43 @@ describe("validateBoot — nav validation", () => {
 // polymorphism as the node itself — the validator must reject the same
 // classes of mistake for actions that it already rejects for nodes.
 describe("validateBoot — nav action validation", () => {
-  test("createAction with neither screen nor target fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({
-        id: "catalog",
-        label: "x",
-        createAction: { icon: "plus", label: "New" } as TreeAction,
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/createAction.*must set exactly one/);
-  });
+  const create = { icon: "plus", label: "New" } as const;
+  const target = { featureId: "shop", action: "create" };
+  const toScreen = { ...create, screen: "shop:screen:products" };
 
-  test("createAction with both screen and target fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-      r.nav({
-        id: "catalog",
-        label: "x",
-        createAction: {
-          icon: "plus",
-          label: "New",
-          screen: "shop:screen:products",
-          target: { featureId: "shop", action: "create" },
-        } as unknown as TreeAction,
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/createAction.*must set exactly one/);
-  });
-
-  test("actions[] entry referencing an unregistered screen fails boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({
-        id: "catalog",
-        label: "x",
+  test.each<[string, FeatureDefinition, RegExp]>([
+    [
+      "createAction with neither screen nor target",
+      shopNavs({ ...catalog, createAction: create as TreeAction }),
+      /createAction.*must set exactly one/,
+    ],
+    [
+      "createAction with both screen and target",
+      productShop({ ...catalog, createAction: { ...toScreen, target } as unknown as TreeAction }),
+      /createAction.*must set exactly one/,
+    ],
+    [
+      "actions[] entry referencing an unregistered screen",
+      shopNavs({
+        ...catalog,
         actions: [{ icon: "edit", label: "Edit", screen: "shop:screen:does-not-exist" }],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
+      }),
       /actions\[0\] references screen "shop:screen:does-not-exist"/,
-    );
+    ],
+  ])("%s fails boot", (_name, feature, message) => {
+    expect(() => validateBoot([feature])).toThrow(message);
   });
 
-  test("createAction with a target-only action still passes boot (regression)", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({
-        id: "catalog",
-        label: "x",
-        createAction: {
-          icon: "plus",
-          label: "New",
-          target: { featureId: "shop", action: "create" },
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("createAction with a screen-only action referencing a registered screen passes boot", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(productEntity());
-      r.screen({
-        id: "products",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-      });
-      r.nav({
-        id: "catalog",
-        label: "x",
-        createAction: { icon: "plus", label: "New", screen: "shop:screen:products" },
-      });
-    });
+  test.each<[string, FeatureDefinition]>([
+    [
+      "a target-only action (regression)",
+      shopNavs({ ...catalog, createAction: { ...create, target } }),
+    ],
+    [
+      "a screen-only action to a registered screen",
+      productShop({ ...catalog, createAction: toScreen }),
+    ],
+  ])("createAction with %s passes boot", (_name, feature) => {
     expect(() => validateBoot([feature])).not.toThrow();
   });
 });
@@ -458,16 +300,14 @@ describe("nav access inversion warning", () => {
   const warnedAbout = (fragment: string): boolean =>
     warnSpy.mock.calls.some(([message]) => String(message).includes(fragment));
 
+  const sectionWithAdminLeaf = (access?: { roles: string[] }) =>
+    shopNavs(
+      { id: "section", label: "s", ...(access && { access }) },
+      { id: "leaf", label: "l", parent: "shop:nav:section", access: { roles: ["Admin"] } },
+    );
+
   test("leaf role-gate disjoint from its parent section's → warns but boot still succeeds", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "section", label: "s", access: { roles: ["Manager"] } });
-      r.nav({
-        id: "leaf",
-        label: "l",
-        parent: "shop:nav:section",
-        access: { roles: ["Admin"] },
-      });
-    });
+    const feature = sectionWithAdminLeaf({ roles: ["Manager"] });
     expect(() => validateBoot([feature])).not.toThrow();
     expect(warnedAbout('Nav entry "shop:nav:leaf" requires roles [Admin]')).toBe(true);
     const inversionCall = warnSpy.mock.calls.find(([message]) =>
@@ -476,31 +316,11 @@ describe("nav access inversion warning", () => {
     expect(inversionCall).toHaveLength(1);
   });
 
-  test("leaf role-gate overlapping its parent's → no warning", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "section", label: "s", access: { roles: ["Manager", "Admin"] } });
-      r.nav({
-        id: "leaf",
-        label: "l",
-        parent: "shop:nav:section",
-        access: { roles: ["Admin"] },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-    expect(warnedAbout("Nav entry")).toBe(false);
-  });
-
-  test("parent open to everyone (unset access) → a role-gated leaf never warns", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.nav({ id: "section", label: "s" });
-      r.nav({
-        id: "leaf",
-        label: "l",
-        parent: "shop:nav:section",
-        access: { roles: ["Admin"] },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+  test.each<[string, { roles: string[] } | undefined]>([
+    ["leaf role-gate overlapping its parent's", { roles: ["Manager", "Admin"] }],
+    ["parent open to everyone (unset access)", undefined],
+  ])("%s → no warning", (_name, access) => {
+    expect(() => validateBoot([sectionWithAdminLeaf(access)])).not.toThrow();
     expect(warnedAbout("Nav entry")).toBe(false);
   });
 });

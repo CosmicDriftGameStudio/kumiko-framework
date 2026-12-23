@@ -1,27 +1,21 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as jose from "jose";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
@@ -85,7 +79,6 @@ function* deterministicSids(): Generator<string> {
   }
 }
 
-let stack: TestStack;
 let store: FakeStore;
 let sidStream: Generator<string>;
 
@@ -95,7 +88,7 @@ const encryptionKey = randomBytes(32).toString("base64");
 const TENANT_A: TenantId = "00000000-0000-4000-8000-0000000000a1";
 const TENANT_B: TenantId = "00000000-0000-4000-8000-0000000000b1";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
@@ -103,13 +96,8 @@ beforeAll(async () => {
   sidStream = deterministicSids();
   const callbacks = createSessionCallbacks(store, sidStream);
 
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-    ],
+  return {
+    features: [...identityFeatures(), createAuthEmailPasswordFeature()],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
       membershipQuery: "tenant:query:memberships",
@@ -126,12 +114,10 @@ beforeAll(async () => {
     // by sessionCreator, so the resolver needs a trusted hop to read
     // x-forwarded-for at all.
     trustedProxyHops: 1,
-  });
+  };
+});
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-
+beforeAll(async () => {
   // Prime request-helper's per-user sid cache for systemAdmin (the seed
   // actor every test's seedUser() call authenticates as) here, once,
   // before any test's observation window opens — otherwise whichever
@@ -150,10 +136,6 @@ beforeAll(async () => {
   store.live.clear();
   store.created.length = 0;
   store.revoked.length = 0;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

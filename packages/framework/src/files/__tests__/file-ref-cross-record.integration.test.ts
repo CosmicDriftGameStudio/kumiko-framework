@@ -10,11 +10,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import {
   createEntity,
@@ -63,7 +59,6 @@ beforeAll(async () => {
     features: [createFilesFeature(), folderFeature],
     files: { storageProvider: createLocalProvider(storagePath) },
   });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
 });
 
 afterAll(async () => {

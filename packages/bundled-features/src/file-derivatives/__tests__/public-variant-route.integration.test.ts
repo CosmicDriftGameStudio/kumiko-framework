@@ -6,7 +6,7 @@
 // the requestContext fix that makes `rateLimit: {per: "ip"}` actually
 // gate an r.httpRoute handler invoked via systemQuery.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createEntity,
   createImageField,
@@ -25,12 +25,8 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import type {
   DerivativeRendererPlugin,
   VariantSpec,
@@ -137,10 +133,9 @@ const HOST_B = "tenant-b.example.com";
 
 const userA = createTestUser({ id: 1, tenantId: TENANT_A, roles: ["Admin"] });
 
-let stack: TestStack;
 let storageReads = 0;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   const memoryProvider = createInMemoryFileProvider();
   const countingProvider: typeof memoryProvider = {
@@ -150,7 +145,8 @@ beforeAll(async () => {
       return memoryProvider.read(key);
     },
   };
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFileFoundationFeature(),
@@ -165,9 +161,10 @@ beforeAll(async () => {
       widgetPredicateFeature,
     ],
     files: { storageProvider: countingProvider },
-  });
-  await unsafeCreateEntityTable(stack.db, widgetEntity, "widget");
-  await unsafeCreateEntityTable(stack.db, noPredicateEntity, "nopredicate");
+  };
+});
+
+beforeAll(async () => {
   const createRecord = async (entityName: string): Promise<string> =>
     (
       await stack.http.writeOk<{ id: string }>(
@@ -179,10 +176,6 @@ beforeAll(async () => {
   publicWidgetId = await createRecord("widget");
   otherWidgetId = await createRecord("widget");
   noPredicateId = await createRecord("nopredicate");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

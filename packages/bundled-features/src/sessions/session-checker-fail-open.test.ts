@@ -15,187 +15,117 @@ import { createSessionCallbacks } from "./session-callbacks.ts";
 
 type FetchOne = typeof bunDb.fetchOne;
 
+const sid = "00000000-0000-4000-8000-00000000sid1";
+const userId = "00000000-0000-4000-8000-00000000user";
+const tenantId = "00000000-0000-4000-8000-000000tenant";
+
 const farFutureMs = () => Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds;
 
-describe("sessionChecker fail-closed on lookup errors and missing membership", () => {
-  const tenantId = "00000000-0000-4000-8000-000000tenant";
+function sessionRow() {
+  return { userId, tenantId, revokedAt: null, expiresAt: { epochMilliseconds: farFutureMs() } };
+}
 
-  function sessionRow(userId: string) {
-    return {
-      userId,
-      tenantId,
-      revokedAt: null,
-      expiresAt: { epochMilliseconds: farFutureMs() },
-    };
+const activeUser = { status: USER_STATUS.Active, isDeleted: false, roles: null };
+const supportUser = { ...activeUser, roles: JSON.stringify(["Support"]) };
+const userMembership = { roles: JSON.stringify(["User"]) };
+
+// Per table: the row to answer with; an Error is thrown instead.
+type Rows = { session: unknown; user: unknown; membership: unknown };
+
+function lookupIn(rows: Rows) {
+  return (table: unknown): unknown => {
+    const row =
+      table === userSessionTable
+        ? rows.session
+        : table === userTable
+          ? rows.user
+          : table === tenantMembershipsTable
+            ? rows.membership
+            : new Error("unexpected table in sessionChecker spy");
+    if (row instanceof Error) throw row;
+    return row;
+  };
+}
+
+function spyFetchOne(lookup: (table: unknown) => unknown) {
+  return spyOn(bunDb, "fetchOne").mockImplementation((async (_db: unknown, table: unknown) =>
+    lookup(table)) as FetchOne);
+}
+
+function sessionChecker() {
+  return createSessionCallbacks({ db: {} as DbConnection }).sessionChecker(sid, userId);
+}
+
+async function checkWith(rows: Partial<Rows>) {
+  const spy = spyFetchOne(
+    lookupIn({ session: sessionRow(), user: activeUser, membership: { roles: null }, ...rows }),
+  );
+  try {
+    return await sessionChecker();
+  } finally {
+    spy.mockRestore();
   }
+}
 
+function expectLiveWithBothRoles(result: Awaited<ReturnType<typeof sessionChecker>>) {
+  if (typeof result === "string") {
+    throw new Error(`expected object result, got bare string "${result}"`);
+  }
+  expect(result.status).toBe("live");
+  expect([...result.roles].sort()).toEqual(["Support", "User"]);
+}
+
+describe("sessionChecker fail-closed on lookup errors and missing membership", () => {
   test("read_users THROW → rejects (not live with frozen JWT roles)", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const sid = "00000000-0000-4000-8000-00000000sid1";
-    const userId = "00000000-0000-4000-8000-00000000user";
-
     const originalFetchOne = bunDb.fetchOne;
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) return sessionRow(userId);
-      if (table === userTable) throw new Error("simulated pool exhaustion");
-      if (table === tenantMembershipsTable) return { roles: null };
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
 
-    try {
-      await expect(cbs.sessionChecker(sid, userId)).rejects.toThrow("simulated pool exhaustion");
-    } finally {
-      spy.mockRestore();
-      // Sanity: restore must put the real export back (guards against spy leak).
-      expect(bunDb.fetchOne).toBe(originalFetchOne);
-    }
+    await expect(checkWith({ user: new Error("simulated pool exhaustion") })).rejects.toThrow(
+      "simulated pool exhaustion",
+    );
+
+    // Sanity: restore must put the real export back (guards against spy leak).
+    expect(bunDb.fetchOne).toBe(originalFetchOne);
   });
 
   test("read_users row hard-gone (not soft-deleted) → live (unknown principal keeps JWT roles)", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const sid = "00000000-0000-4000-8000-00000000sid3";
-    const userId = "00000000-0000-4000-8000-00000000usr3";
-
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) return sessionRow(userId);
-      if (table === userTable) return undefined;
-      if (table === tenantMembershipsTable) return { roles: null };
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
-
-    try {
-      expect(await cbs.sessionChecker(sid, userId)).toBe("live");
-    } finally {
-      spy.mockRestore();
-    }
+    expect(await checkWith({ user: undefined })).toBe("live");
   });
 
   test("control: Restricted user without throw → blocked (spy must hit userTable)", async () => {
     // Pins that the spy really serves the user row, so the other tests exercise
     // the paths they claim to.
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const sid = "00000000-0000-4000-8000-00000000sid2";
-    const userId = "00000000-0000-4000-8000-00000000usr2";
+    const user = { ...activeUser, status: USER_STATUS.Restricted };
 
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) return sessionRow(userId);
-      if (table === userTable) {
-        return { status: USER_STATUS.Restricted, isDeleted: false, roles: null };
-      }
-      if (table === tenantMembershipsTable) return { roles: null };
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
-
-    try {
-      expect(await cbs.sessionChecker(sid, userId)).toBe("blocked");
-    } finally {
-      spy.mockRestore();
-    }
+    expect(await checkWith({ user })).toBe("blocked");
   });
 
   test("membership lookup THROW → rejects (not live)", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const sid = "00000000-0000-4000-8000-00000000sid3";
-    const userId = "00000000-0000-4000-8000-00000000usr3";
+    const membership = new Error("simulated pool exhaustion");
 
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) return sessionRow(userId);
-      if (table === userTable) {
-        return { status: USER_STATUS.Active, isDeleted: false, roles: null };
-      }
-      if (table === tenantMembershipsTable) throw new Error("simulated pool exhaustion");
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
-
-    try {
-      await expect(cbs.sessionChecker(sid, userId)).rejects.toThrow("simulated pool exhaustion");
-    } finally {
-      spy.mockRestore();
-    }
+    await expect(checkWith({ membership })).rejects.toThrow("simulated pool exhaustion");
   });
 
   test("active user without membership in the session's tenant → not_a_member", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const sid = "00000000-0000-4000-8000-00000000sid6";
-    const userId = "00000000-0000-4000-8000-00000000usr6";
-
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) return sessionRow(userId);
-      if (table === userTable) {
-        return { status: USER_STATUS.Active, isDeleted: false, roles: null };
-      }
-      if (table === tenantMembershipsTable) return undefined;
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
-
-    try {
-      expect(await cbs.sessionChecker(sid, userId)).toBe("not_a_member");
-    } finally {
-      spy.mockRestore();
-    }
+    expect(await checkWith({ membership: undefined })).toBe("not_a_member");
   });
 });
 
 describe("sessionChecker lastSeenAt refresh stays fail-open", () => {
   test("updateMany THROW on refresh → live with roles (not 500)", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const sid = "00000000-0000-4000-8000-00000000sid5";
-    const userId = "00000000-0000-4000-8000-00000000usr5";
-    const tenantId = "00000000-0000-4000-8000-000000tenan5";
-
     const originalUpdateMany = bunDb.updateMany;
-    const fetchSpy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) {
-        return {
-          userId,
-          tenantId,
-          revokedAt: null,
-          expiresAt: { epochMilliseconds: farFutureMs() },
-          lastSeenAt: null,
-        };
-      }
-      if (table === userTable) {
-        return {
-          status: USER_STATUS.Active,
-          isDeleted: false,
-          roles: JSON.stringify(["Support"]),
-        };
-      }
-      if (table === tenantMembershipsTable) return { roles: JSON.stringify(["User"]) };
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
     const updateSpy = spyOn(bunDb, "updateMany").mockImplementation(async () => {
       throw new Error("simulated write failure");
     });
 
     try {
-      const result = await cbs.sessionChecker(sid, userId);
-      if (typeof result === "string") {
-        throw new Error(`expected object result, got bare string "${result}"`);
-      }
-      expect(result.status).toBe("live");
-      expect([...result.roles].sort()).toEqual(["Support", "User"]);
+      const result = await checkWith({
+        session: { ...sessionRow(), lastSeenAt: null },
+        user: supportUser,
+        membership: userMembership,
+      });
+      expectLiveWithBothRoles(result);
       expect(updateSpy).toHaveBeenCalledTimes(1);
     } finally {
-      fetchSpy.mockRestore();
       updateSpy.mockRestore();
       expect(bunDb.updateMany).toBe(originalUpdateMany);
     }
@@ -204,100 +134,43 @@ describe("sessionChecker lastSeenAt refresh stays fail-open", () => {
 
 describe("sessionChecker role re-derivation", () => {
   test("live session composes global + tenant-membership roles fresh from the DB", async () => {
-    const db = {} as DbConnection;
-    const cbs = createSessionCallbacks({ db });
-    const sid = "00000000-0000-4000-8000-00000000sid4";
-    const userId = "00000000-0000-4000-8000-00000000usr4";
-    const tenantId = "00000000-0000-4000-8000-000000tenan2";
-
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) {
-        return {
-          userId,
-          tenantId,
-          revokedAt: null,
-          expiresAt: { epochMilliseconds: farFutureMs() },
-        };
-      }
-      if (table === userTable) {
-        return {
-          status: USER_STATUS.Active,
-          isDeleted: false,
-          roles: JSON.stringify(["Support"]),
-        };
-      }
-      if (table === tenantMembershipsTable) {
-        return { roles: JSON.stringify(["User"]) };
-      }
-      throw new Error("unexpected table in sessionChecker spy");
-    }) as FetchOne);
-
-    try {
-      const result = await cbs.sessionChecker(sid, userId);
-      if (typeof result === "string") {
-        throw new Error(`expected object result, got bare string "${result}"`);
-      }
-      expect(result.status).toBe("live");
-      expect([...result.roles].sort()).toEqual(["Support", "User"]);
-    } finally {
-      spy.mockRestore();
-    }
+    expectLiveWithBothRoles(await checkWith({ user: supportUser, membership: userMembership }));
   });
 });
 
 describe("sessionChecker lookup overlap", () => {
-  const sid = "00000000-0000-4000-8000-0000000sid10";
-  const userId = "00000000-0000-4000-8000-0000000usr10";
-  const tenantId = "00000000-0000-4000-8000-00000tenan10";
-
   type Outcome = "ok" | "null" | "throw";
 
-  function sessionRow() {
+  // lastSeenAt is current, so no refresh write happens.
+  function rowsFor(user: Outcome, membership: Outcome): Rows {
     return {
-      userId,
-      tenantId,
-      revokedAt: null,
-      expiresAt: { epochMilliseconds: Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds },
-      lastSeenAt: { epochMilliseconds: Temporal.Now.instant().epochMilliseconds },
+      session: {
+        ...sessionRow(),
+        lastSeenAt: { epochMilliseconds: Temporal.Now.instant().epochMilliseconds },
+      },
+      user: { ok: supportUser, null: undefined, throw: new Error("user lookup failed") }[user],
+      membership: {
+        ok: userMembership,
+        null: undefined,
+        throw: new Error("membership lookup failed"),
+      }[membership],
     };
   }
 
-  function lookupFor(
-    table: unknown,
-    user: Outcome,
-    membership: Outcome,
-  ): Record<string, unknown> | undefined {
-    if (table === userSessionTable) return sessionRow();
-    if (table === userTable) {
-      if (user === "throw") throw new Error("user lookup failed");
-      return user === "null"
-        ? undefined
-        : { status: USER_STATUS.Active, isDeleted: false, roles: JSON.stringify(["Support"]) };
-    }
-    if (table === tenantMembershipsTable) {
-      if (membership === "throw") throw new Error("membership lookup failed");
-      return membership === "null" ? undefined : { roles: JSON.stringify(["User"]) };
-    }
-    throw new Error("unexpected table in sessionChecker spy");
-  }
-
   test("user and membership lookups start together after the session read", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
+    const lookup = lookupIn(rowsFor("ok", "ok"));
     const started: unknown[] = [];
     const releases = new Map<unknown, () => void>();
 
     const spy = spyOn(bunDb, "fetchOne").mockImplementation(((_db: unknown, table: unknown) => {
       started.push(table);
-      return new Promise<Record<string, unknown> | undefined>((resolve) => {
-        releases.set(table, () => resolve(lookupFor(table, "ok", "ok")));
+      return new Promise((resolve) => {
+        releases.set(table, () => resolve(lookup(table)));
       });
     }) as FetchOne);
 
     try {
-      const pending = cbs.sessionChecker(sid, userId);
+      const pending = sessionChecker();
       expect(started).toEqual([userSessionTable]);
 
       releases.get(userSessionTable)?.();
@@ -308,87 +181,68 @@ describe("sessionChecker lookup overlap", () => {
 
       releases.get(tenantMembershipsTable)?.();
       releases.get(userTable)?.();
-      const result = await pending;
-      if (typeof result === "string") throw new Error(`expected object, got "${result}"`);
-      expect([...result.roles].sort()).toEqual(["Support", "User"]);
+      expectLiveWithBothRoles(await pending);
     } finally {
       spy.mockRestore();
     }
   });
 
-  const outcomes: readonly Outcome[] = ["ok", "null", "throw"];
-  for (const user of outcomes) {
-    for (const membership of outcomes) {
-      const throws = user === "throw" || membership === "throw";
-      const expectation = throws
-        ? "rejects"
-        : user === "null"
-          ? "live (unknown principal)"
-          : membership === "null"
-            ? "not_a_member"
-            : "live with roles";
-      test(`user=${user} membership=${membership} → ${expectation}`, async () => {
-        const cbs = createSessionCallbacks({ db: {} as DbConnection });
-        const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-          _db: unknown,
-          table: unknown,
-        ) => lookupFor(table, user, membership)) as FetchOne);
-        try {
-          if (throws) {
-            await expect(cbs.sessionChecker(sid, userId)).rejects.toThrow("lookup failed");
-          } else if (user === "null") {
-            expect(await cbs.sessionChecker(sid, userId)).toBe("live");
-          } else if (membership === "null") {
-            expect(await cbs.sessionChecker(sid, userId)).toBe("not_a_member");
-          } else {
-            const result = await cbs.sessionChecker(sid, userId);
-            if (typeof result === "string") throw new Error(`expected object, got "${result}"`);
-            expect([...result.roles].sort()).toEqual(["Support", "User"]);
-          }
-        } finally {
-          spy.mockRestore();
-        }
-      });
+  test.each<[Outcome, Outcome, "rejects" | "live" | "not_a_member" | "live with roles"]>([
+    ["ok", "ok", "live with roles"],
+    ["ok", "null", "not_a_member"],
+    ["ok", "throw", "rejects"],
+    // An unknown principal is live, whatever the membership says.
+    ["null", "ok", "live"],
+    ["null", "null", "live"],
+    ["null", "throw", "rejects"],
+    ["throw", "ok", "rejects"],
+    ["throw", "null", "rejects"],
+    ["throw", "throw", "rejects"],
+  ])("user=%s membership=%s → %s", async (user, membership, expected) => {
+    const pending = checkWith(rowsFor(user, membership));
+
+    if (expected === "rejects") {
+      await expect(pending).rejects.toThrow("lookup failed");
+    } else if (expected === "live with roles") {
+      expectLiveWithBothRoles(await pending);
+    } else {
+      expect(await pending).toBe(expected);
+    }
+  });
+
+  async function expectNoUnhandledRejection(
+    lookup: (table: unknown) => unknown,
+    assertion: (pending: ReturnType<typeof sessionChecker>) => Promise<void>,
+  ) {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const spy = spyFetchOne(lookup);
+    try {
+      await assertion(sessionChecker());
+      await Bun.sleep(5);
+      expect(unhandled).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
     }
   }
 
   test("session miss rejects as missing even when parallel lookups throw, without unhandled rejection", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const unhandled: unknown[] = [];
-    const onUnhandled = (reason: unknown) => unhandled.push(reason);
-    process.on("unhandledRejection", onUnhandled);
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async (
-      _db: unknown,
-      table: unknown,
-    ) => {
-      if (table === userSessionTable) return undefined;
-      throw new Error("parallel lookup failed");
-    }) as FetchOne);
-    try {
-      expect(await cbs.sessionChecker(sid, userId)).toBe("missing");
-      await Bun.sleep(5);
-      expect(unhandled).toEqual([]);
-    } finally {
-      spy.mockRestore();
-      process.off("unhandledRejection", onUnhandled);
-    }
+    const failed = new Error("parallel lookup failed");
+
+    await expectNoUnhandledRejection(
+      lookupIn({ session: undefined, user: failed, membership: failed }),
+      async (pending) => expect(await pending).toBe("missing"),
+    );
   });
 
   test("session read throw propagates and leaves the user lookup handled", async () => {
-    const cbs = createSessionCallbacks({ db: {} as DbConnection });
-    const unhandled: unknown[] = [];
-    const onUnhandled = (reason: unknown) => unhandled.push(reason);
-    process.on("unhandledRejection", onUnhandled);
-    const spy = spyOn(bunDb, "fetchOne").mockImplementation((async () => {
-      throw new Error("pool down");
-    }) as FetchOne);
-    try {
-      await expect(cbs.sessionChecker(sid, userId)).rejects.toThrow("pool down");
-      await Bun.sleep(5);
-      expect(unhandled).toEqual([]);
-    } finally {
-      spy.mockRestore();
-      process.off("unhandledRejection", onUnhandled);
-    }
+    await expectNoUnhandledRejection(
+      () => {
+        throw new Error("pool down");
+      },
+      async (pending) => expect(pending).rejects.toThrow("pool down"),
+    );
   });
 });

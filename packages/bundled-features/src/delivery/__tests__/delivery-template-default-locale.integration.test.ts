@@ -1,6 +1,6 @@
 // The app default language applies to recipients without a stored locale when no tenant setting does.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -9,19 +9,10 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryTestContext } from "../testing.ts";
@@ -61,36 +52,16 @@ const probe = defineFeature("locale-probe", (r) => {
 const tenantId: TenantId = testTenantId(62);
 const system = createSystemUser(tenantId);
 
-let stack: TestStack;
 let deliveryService: DeliveryService;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      probe,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, { defaultLocale: "de" });
-      deliveryService = scopedForTest(ctx.deliveryService);
-      return ctx;
-    },
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), createDeliveryFeature(), createChannelInAppFeature(), probe],
+  extraContext: (deps) => {
+    const ctx = createDeliveryTestContext(deps, { defaultLocale: "de" });
+    deliveryService = scopedForTest(ctx.deliveryService);
+    return ctx;
+  },
+}));
 
 describe("defaultLocale option", () => {
   test("a recipient without a locale gets the app default language", async () => {

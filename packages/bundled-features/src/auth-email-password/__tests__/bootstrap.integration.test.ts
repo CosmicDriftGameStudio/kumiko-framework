@@ -4,7 +4,7 @@
 // idempotent re-runs, and the security negatives around the system-only
 // invite variant (a TenantAdmin can never hand out global roles).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -24,27 +24,20 @@ import {
   getSetCookieValue,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createTenantFeature, TenantQueries } from "../../tenant/index.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
+import { TenantQueries } from "../../tenant/index.ts";
+import { tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import {
   type BootstrapPlan,
   BootstrapPlanError,
@@ -97,58 +90,43 @@ const configProbeFeature = defineFeature("bootstrap-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 let tenantAId: TenantId;
 let tenantBId: TenantId;
 let seededTenantIds: TenantId[];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      configProbeFeature,
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver({ cipher: configCipher }),
-      configEncryption: configCipher,
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    configProbeFeature,
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-        infoHandler: AuthQueries.inviteInfo,
-      },
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
+    }),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver({ cipher: configCipher }),
+    configEncryption: configCipher,
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    invite: {
+      acceptHandler: AuthHandlers.inviteAccept,
+      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
+      infoHandler: AuthQueries.inviteInfo,
     },
-  });
+  },
+}));
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

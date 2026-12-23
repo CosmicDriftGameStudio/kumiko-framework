@@ -1,15 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { LayoutSourceResponse, OverviewResponse } from "../index.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -56,8 +51,6 @@ const MJML_LAYOUT =
 const TENANT_LAYOUT =
   "<div data-header><p>Nordlicht Kopf</p></div><div data-content></div><div data-signature><p>Mit freundlichen Grüßen</p></div><div data-footer><p>Impressum</p></div>";
 
-let stack: TestStack;
-
 function base(slug: string, kind: string, extra: Record<string, unknown> = {}) {
   return {
     slug,
@@ -89,11 +82,11 @@ async function layoutSource(user: typeof adminA, payload: Record<string, unknown
   )) as LayoutSourceResponse;
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), billing],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }), billing],
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   const write = (handler: string, payload: Record<string, unknown>, user: typeof adminA) =>
     stack.http.writeOk(handler, payload, user);
 
@@ -154,10 +147,6 @@ beforeAll(async () => {
     base("default", "mail-layout", { content: TENANT_LAYOUT, meta: {} }),
     adminA,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: overview", () => {

@@ -10,14 +10,9 @@
 //      it hits the events-table. Mismatches throw ValidationError.
 //   3. r.defineEvent returns `{ name: qualifiedName, schema }` — callers
 //      pass `def.name` to ctx.events.append without building the qn manually.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -40,100 +35,56 @@ const neighborFeature = defineFeature("neighbor", (r) => {
   foreignEventName = foreign.name;
 });
 
+const blindAppendReason = "test fixture appends an independent fact; ordering is not under test";
+const userIdPayload = z.object({ userId: z.uuid() });
+
 const emitterFeature = defineFeature("emitter", (r) => {
   r.entity(sharedWidgetEntity);
 
-  const welcome = r.defineEvent("user.welcomed", z.object({ userId: z.uuid(), email: z.email() }), {
-    piiFields: "none",
-  });
+  const welcomePayload = z.object({ userId: z.uuid(), email: z.email() });
+  const welcome = r.defineEvent("user.welcomed", welcomePayload, { piiFields: "none" });
   welcomeEventName = welcome.name;
 
-  r.writeHandler({
-    name: "emit:valid",
-    schema: z.object({ userId: z.uuid(), email: z.email() }),
-    handler: async (cmd, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: cmd.payload.userId,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "user",
-        type: welcome.name,
-        payload: cmd.payload,
-      });
-      return { isSuccess: true, data: { kind: "save", id: cmd.payload.userId } };
-    },
-    access: { roles: ["Admin"] },
-  });
+  type Append = (userId: string, payload: unknown) => { type: string; payload: unknown };
+  function emit(name: string, schema: z.ZodType<{ userId: string }>, append: Append) {
+    r.writeHandler({
+      name,
+      schema,
+      handler: async (cmd, ctx) => {
+        const { userId } = cmd.payload;
+        await ctx.events.unsafeAppend({
+          aggregateId: userId,
+          blindAppendReason,
+          aggregateType: "user",
+          ...append(userId, cmd.payload),
+        });
+        return { isSuccess: true, data: { kind: "save", id: userId } };
+      },
+      access: { roles: ["Admin"] },
+    });
+  }
 
-  r.writeHandler({
-    name: "emit:unknown-event-name",
-    schema: z.object({ userId: z.uuid() }),
-    handler: async (cmd, ctx) => {
-      // Deliberately NOT passing welcome.name — "emitter:event:not-registered"
-      // was never registered. ctx.events.append must reject at the append site.
-      await ctx.events.unsafeAppend({
-        aggregateId: cmd.payload.userId,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "user",
-        type: "emitter:event:not-registered",
-        payload: { userId: cmd.payload.userId },
-      });
-      return { isSuccess: true, data: { kind: "save", id: cmd.payload.userId } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  r.writeHandler({
-    name: "emit:array-payload",
-    schema: z.object({ userId: z.uuid() }),
-    handler: async (cmd, ctx) => {
-      // System events skip schema validation, so only the object-shape guard stands between an array and the log.
-      await ctx.events.unsafeAppend({
-        aggregateId: cmd.payload.userId,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "user",
-        type: "kumiko:system:test-array-payload",
-        payload: [cmd.payload.userId],
-      });
-      return { isSuccess: true, data: { kind: "save", id: cmd.payload.userId } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  r.writeHandler({
-    name: "emit:bad-payload",
-    schema: z.object({ userId: z.uuid() }),
-    handler: async (cmd, ctx) => {
-      // userId is correct but email is missing / not an email string.
-      await ctx.events.unsafeAppend({
-        aggregateId: cmd.payload.userId,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "user",
-        type: welcome.name,
-        payload: { userId: cmd.payload.userId, email: "not-an-email" },
-      });
-      return { isSuccess: true, data: { kind: "save", id: cmd.payload.userId } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  r.writeHandler({
-    name: "emit:foreign-event",
-    schema: z.object({ userId: z.uuid() }),
-    handler: async (cmd, ctx) => {
-      // "neighbor:event:neighbor-signal" is owned by the neighbor feature.
-      // The ownership guard in appendDomainEventCore must reject this append
-      // at emit-site — cross-feature emission silently breaks encapsulation.
-      await ctx.events.unsafeAppend({
-        aggregateId: cmd.payload.userId,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "user",
-        type: foreignEventName,
-        payload: { userId: cmd.payload.userId },
-      });
-      return { isSuccess: true, data: { kind: "save", id: cmd.payload.userId } };
-    },
-    access: { roles: ["Admin"] },
-  });
+  emit("emit:valid", welcomePayload, (_userId, payload) => ({ type: welcome.name, payload }));
+  // Deliberately NOT welcome.name: this type was never registered and must be rejected at append.
+  emit("emit:unknown-event-name", userIdPayload, (userId) => ({
+    type: "emitter:event:not-registered",
+    payload: { userId },
+  }));
+  // System events skip schema validation, so only the object-shape guard stands between an array and the log.
+  emit("emit:array-payload", userIdPayload, (userId) => ({
+    type: "kumiko:system:test-array-payload",
+    payload: [userId],
+  }));
+  emit("emit:bad-payload", userIdPayload, (userId) => ({
+    type: welcome.name,
+    payload: { userId, email: "not-an-email" },
+  }));
+  // Owned by the neighbor feature: cross-feature emission silently breaks encapsulation,
+  // so the ownership guard in appendDomainEventCore must reject it at emit-site.
+  emit("emit:foreign-event", userIdPayload, (userId) => ({
+    type: foreignEventName,
+    payload: { userId },
+  }));
 });
 
 type StoredEventRow = {
@@ -144,23 +95,20 @@ type StoredEventRow = {
 };
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [emitterFeature, neighborFeature],
-    systemHooks: [],
-  });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [emitterFeature, neighborFeature],
+  systemHooks: [],
+}));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_widgets"]);
 });
+
+const send = (name: string, payload: object) =>
+  stack.http.write(`emitter:write:emit:${name}`, payload, admin);
+const storedEvents = (where?: { type: string }) =>
+  selectMany<StoredEventRow>(stack.db, eventsTable, where);
 
 // --- Tests ---
 
@@ -174,16 +122,10 @@ describe("E.3 — r.defineEvent return + registry wiring", () => {
 describe("E.3 — ctx.events.append strict validation", () => {
   test("valid append lands in the events-table with the qualified type on the aggregate stream", async () => {
     const userId = generateId();
-    const res = await stack.http.write(
-      "emitter:write:emit:valid",
-      { userId, email: "welcome@test.de" },
-      admin,
-    );
+    const res = await send("valid", { userId, email: "welcome@test.de" });
     expect(res.status).toBe(200);
 
-    const stored = await selectMany<StoredEventRow>(stack.db, eventsTable, {
-      type: welcomeEventName,
-    });
+    const stored = await storedEvents({ type: welcomeEventName });
     expect(stored).toHaveLength(1);
     expect(stored[0]?.payload).toEqual({ userId, email: "welcome@test.de" });
     expect(stored[0]?.aggregateType).toBe("user");
@@ -192,54 +134,17 @@ describe("E.3 — ctx.events.append strict validation", () => {
     expect(stored[0]?.version).toBe(1);
   });
 
-  test("unknown event name throws InternalError; nothing lands in the log", async () => {
-    const userId = generateId();
-    const res = await stack.http.write("emitter:write:emit:unknown-event-name", { userId }, admin);
-    // Non-Kumiko throw inside a handler → wrapped as InternalError → 500.
-    expect(res.status).toBe(500);
+  // A non-Kumiko throw inside a handler is wrapped as InternalError (500);
+  // ValidationError is a first-class Kumiko error (400). Either way the TX rolls back.
+  test.each<[string, string, number, { type: string } | undefined]>([
+    ["unknown event name (InternalError)", "unknown-event-name", 500, undefined],
+    ["payload mismatch (ValidationError)", "bad-payload", 400, { type: welcomeEventName }],
+    ["array payload on a system event", "array-payload", 500, undefined],
+    ["event owned by another feature", "foreign-event", 500, { type: foreignEventName }],
+  ])("%s is rejected; nothing lands in the log", async (_case, handler, status, filter) => {
+    const res = await send(handler, { userId: generateId() });
+    expect(res.status).toBe(status);
 
-    const stored = await selectMany<StoredEventRow>(stack.db, eventsTable);
-    // TX rolled back: no event landed.
-    expect(stored).toHaveLength(0);
-  });
-
-  test("payload mismatch throws ValidationError; event not persisted", async () => {
-    const userId = generateId();
-    const res = await stack.http.write("emitter:write:emit:bad-payload", { userId }, admin);
-    // ValidationError is a first-class Kumiko error → 400.
-    expect(res.status).toBe(400);
-
-    const stored = await selectMany<StoredEventRow>(stack.db, eventsTable, {
-      type: welcomeEventName,
-    });
-    expect(stored).toHaveLength(0);
-  });
-});
-
-describe("E.3 — payload shape guard", () => {
-  test("an array payload on a system event is rejected as InternalError; nothing lands in the log", async () => {
-    const userId = generateId();
-    const res = await stack.http.write("emitter:write:emit:array-payload", { userId }, admin);
-    expect(res.status).toBe(500);
-
-    const stored = await selectMany<StoredEventRow>(stack.db, eventsTable);
-    expect(stored).toHaveLength(0);
-  });
-});
-
-describe("E.3 — cross-feature ownership guard", () => {
-  test("emitter cannot ctx.events.append an event owned by another feature", async () => {
-    // neighbor:event:neighbor-signal is a registered event — but it lives
-    // in the neighbor feature, not the emitter. Without the guard the
-    // append would succeed silently, attaching a "foreign" event onto the
-    // emitter's aggregate stream and undermining feature encapsulation.
-    const userId = generateId();
-    const res = await stack.http.write("emitter:write:emit:foreign-event", { userId }, admin);
-    expect(res.status).toBe(500);
-
-    const stored = await selectMany<StoredEventRow>(stack.db, eventsTable, {
-      type: foreignEventName,
-    });
-    expect(stored).toHaveLength(0);
+    expect(await storedEvents(filter)).toHaveLength(0);
   });
 });

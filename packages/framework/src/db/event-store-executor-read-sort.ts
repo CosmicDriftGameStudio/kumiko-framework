@@ -28,6 +28,12 @@ import type { TenantDb } from "./tenant-db.ts";
 // cursor carries the label that was ordered by instead of the FK's UUID.
 const SORT_LABEL_ALIAS = "__kumiko_sort_label";
 
+// ICU root collation: case-insensitive first pass, umlauts next to their base letter. Postgres'
+// default "C" collation (CNPG) orders by bytes, so "WZ-IT" would precede "alloq".
+// ponytail: an index on a text column is built under the column's default collation, so this
+// ORDER BY no longer rides it (sorts the filtered set); fix with a matching `COLLATE` index.
+export const TEXT_SORT_COLLATION = `COLLATE "und-x-icu"`;
+
 // Where-rules qualify with the table name they get; the target may be the outer entity itself.
 const TARGET_ALIAS = "t";
 
@@ -39,6 +45,7 @@ export type ListSort =
   | {
       readonly kind: "column";
       readonly field: string;
+      readonly textOrder: boolean;
       readonly descending: boolean;
       readonly nulls: SortNulls | undefined;
     }
@@ -117,6 +124,8 @@ export function buildReferenceSortExpr(
   );
   if (ownership.kind === "empty") return undefined;
   const labelCol = physicalColumnName(targetTable, descriptor.labelField);
+  const labelCollation =
+    targetEntity.fields[descriptor.labelField]?.type === "text" ? ` ${TEXT_SORT_COLLATION}` : "";
   const tenantScoped = targetTable["tenantId"] !== undefined && db.mode === "tenant";
   const tenantCol = tenantScoped ? physicalColumnName(targetTable, "tenantId") : "";
   const tenantId = db.mode === "tenant" ? db.tenantId : undefined;
@@ -143,7 +152,7 @@ export function buildReferenceSortExpr(
       ownershipClause = ` AND ${shifted.sqlText}`;
     }
     return (
-      `(SELECT t.${quoteIdent(labelCol)} FROM ${quoteIdent(targetTableName)} t ` +
+      `(SELECT t.${quoteIdent(labelCol)}${labelCollation} FROM ${quoteIdent(targetTableName)} t ` +
       `WHERE t."id" = ${outerColumnSql}${tenantClause}${ownershipClause}${deletedClause})`
     );
   };
@@ -210,7 +219,13 @@ export function resolveListSort(request: {
   const descending = payload.sortDirection === "desc";
   const nulls = declaredSortNulls(entity.fields[field]);
   if (entity.fields[field]?.type !== "reference") {
-    return { kind: "column", field, descending, nulls };
+    return {
+      kind: "column",
+      field,
+      textOrder: entity.fields[field]?.type === "text",
+      descending,
+      nulls,
+    };
   }
 
   // A reference column stores a UUID, so it is never sorted by
@@ -235,7 +250,9 @@ export function resolveListSort(request: {
 }
 
 export function renderSortSql(sort: SortedListSort, where: ListWhere): string {
-  return sort.kind === "expression" ? sort.sql(where.params) : where.colSql(sort.field);
+  if (sort.kind === "expression") return sort.sql(where.params);
+  const column = where.colSql(sort.field);
+  return sort.textOrder ? `${column} ${TEXT_SORT_COLLATION}` : column;
 }
 
 export function renderListOrderBy(

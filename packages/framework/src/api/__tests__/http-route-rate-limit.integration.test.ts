@@ -4,17 +4,8 @@
 // systemQuery wiring). Proves the fix: repeated calls through the same
 // httpRoute, same client IP, DO hit the limit.
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  spyOn,
-  test,
-} from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
@@ -53,17 +44,11 @@ const ipLimitedFeature = defineFeature("rl-http", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // trustedProxyHops: 1 — this suite's whole point is isolating buckets by
   // the literal x-forwarded-for value below; the
   // new hops=0 default ignores that header outright.
-  stack = await setupTestStack({ features: [ipLimitedFeature], trustedProxyHops: 1 });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  return { features: [ipLimitedFeature], trustedProxyHops: 1 };
 });
 
 beforeEach(async () => {
@@ -105,15 +90,7 @@ describe("r.httpRoute → systemQuery propagates requestContext for per-ip rate 
 });
 
 describe("r.httpRoute → systemQuery: default trustedProxyHops=0 never fail-opens", () => {
-  let defaultHopsStack: TestStack;
-
-  beforeAll(async () => {
-    defaultHopsStack = await setupTestStack({ features: [ipLimitedFeature] });
-  });
-
-  afterAll(async () => {
-    await defaultHopsStack.cleanup();
-  });
+  const defaultHopsStack = setupTestStackForSuite(() => ({ features: [ipLimitedFeature] }));
 
   beforeEach(async () => {
     await defaultHopsStack.redis.flushNamespace();

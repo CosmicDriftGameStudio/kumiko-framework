@@ -114,55 +114,37 @@ describe("readClaim() — type-narrowed claim access", () => {
   });
 
   test("number type", () => {
-    const handle: ClaimKeyHandle<"number"> = {
-      name: "drivers:region-id",
-      type: "number",
-    };
+    const handle: ClaimKeyHandle<"number"> = { name: "drivers:region-id", type: "number" };
     const user = userWithClaims({ "drivers:region-id": 7 });
     expect(readClaim(user, handle)).toBe(7);
   });
 
   test("boolean type", () => {
-    const handle: ClaimKeyHandle<"boolean"> = {
-      name: "flags:is-beta",
-      type: "boolean",
-    };
+    const handle: ClaimKeyHandle<"boolean"> = { name: "flags:is-beta", type: "boolean" };
     const user = userWithClaims({ "flags:is-beta": true });
     expect(readClaim(user, handle)).toBe(true);
   });
 
   test("string[] type", () => {
-    const handle: ClaimKeyHandle<"string[]"> = {
-      name: "flags:enabled",
-      type: "string[]",
-    };
+    const handle: ClaimKeyHandle<"string[]"> = { name: "flags:enabled", type: "string[]" };
     const user = userWithClaims({ "flags:enabled": ["dark-mode", "new-checkout"] });
     expect(readClaim(user, handle)).toEqual(["dark-mode", "new-checkout"]);
   });
 
   test("object type", () => {
-    const handle: ClaimKeyHandle<"object"> = {
-      name: "drivers:metadata",
-      type: "object",
-    };
+    const handle: ClaimKeyHandle<"object"> = { name: "drivers:metadata", type: "object" };
     const user = userWithClaims({ "drivers:metadata": { level: 5, tags: ["a"] } });
     expect(readClaim(user, handle)).toEqual({ level: 5, tags: ["a"] });
   });
 
   test("undefined when user has no claims at all", () => {
-    const handle: ClaimKeyHandle<"string"> = {
-      name: "drivers:team-id",
-      type: "string",
-    };
+    const handle: ClaimKeyHandle<"string"> = { name: "drivers:team-id", type: "string" };
     // baseUser has no `claims` field at all.
     expect(readClaim(baseUser, handle)).toBeUndefined();
   });
 
   test("undefined when claims is set but the specific key is missing", () => {
-    const handle: ClaimKeyHandle<"string"> = {
-      name: "drivers:team-id",
-      type: "string",
-    };
+    const handle: ClaimKeyHandle<"string"> = { name: "drivers:team-id", type: "string" };
     const user = userWithClaims({ "other:key": "x" });
     expect(readClaim(user, handle)).toBeUndefined();
   });
@@ -171,10 +153,7 @@ describe("readClaim() — type-narrowed claim access", () => {
     // A feature that returned null instead of an actual string shouldn't
     // surface as "null" through the typed helper — the contract is
     // "present or undefined".
-    const handle: ClaimKeyHandle<"string"> = {
-      name: "drivers:team-id",
-      type: "string",
-    };
+    const handle: ClaimKeyHandle<"string"> = { name: "drivers:team-id", type: "string" };
     const user = userWithClaims({ "drivers:team-id": null });
     expect(readClaim(user, handle)).toBeUndefined();
   });
@@ -196,6 +175,27 @@ describe("readClaim() — type-narrowed claim access", () => {
 // value. This test wires all three against a single feature definition so
 // any such drift surfaces as a failing unit test, not a broken sample.
 
+// Runs the resolver directly — same code path the Dispatcher walks.
+async function resolveClaims(feature: Parameters<typeof createRegistry>[0][number]) {
+  const { resolveAuthClaims } = await import("../../pipeline/auth-claims-resolver.ts");
+  const user: SessionUser = {
+    id: "user-1",
+    tenantId: "22222222-0000-4000-8000-000000000001",
+    roles: ["User"],
+  };
+  const claims = await resolveAuthClaims({
+    user,
+    hooks: createRegistry([feature]).getAuthClaimsHooks(),
+    contextFactory: () => ({
+      db: {} as never,
+      queryAs: async () => {
+        throw new Error("unused");
+      },
+    }),
+  });
+  return { claims, userWithClaims: { ...user, claims } };
+}
+
 describe("round-trip: claimKey ↔ authClaims return ↔ readClaim", () => {
   test("value set by the hook is retrievable via the handle from the same feature", async () => {
     // Arrange a feature that declares a claim AND produces a value for it.
@@ -213,28 +213,9 @@ describe("round-trip: claimKey ↔ authClaims return ↔ readClaim", () => {
       return { Claims: { teamId } as const };
     });
 
-    // Run the resolver directly — same code path the Dispatcher walks.
-    const { resolveAuthClaims } = await import("../../pipeline/auth-claims-resolver.ts");
-    const reg = createRegistry([feature]);
-    const user: SessionUser = {
-      id: "user-1",
-      tenantId: "22222222-0000-4000-8000-000000000001",
-      roles: ["User"],
-    };
-
-    const claims = await resolveAuthClaims({
-      user,
-      hooks: reg.getAuthClaimsHooks(),
-      contextFactory: () => ({
-        db: {} as never,
-        queryAs: async () => {
-          throw new Error("unused");
-        },
-      }),
-    });
+    const { userWithClaims } = await resolveClaims(feature);
 
     // readClaim on the SAME handle produced at registration finds the value.
-    const userWithClaims: SessionUser = { ...user, claims };
     const teamId = readClaim(userWithClaims, feature.exports.Claims.teamId);
     expect(teamId).toBe("team-alpha");
   });
@@ -249,27 +230,9 @@ describe("round-trip: claimKey ↔ authClaims return ↔ readClaim", () => {
       return { Claims: { regionId } as const };
     });
 
-    const { resolveAuthClaims } = await import("../../pipeline/auth-claims-resolver.ts");
-    const reg = createRegistry([feature]);
-    const user: SessionUser = {
-      id: "user-1",
-      tenantId: "22222222-0000-4000-8000-000000000001",
-      roles: ["User"],
-    };
-
-    const claims = await resolveAuthClaims({
-      user,
-      hooks: reg.getAuthClaimsHooks(),
-      contextFactory: () => ({
-        db: {} as never,
-        queryAs: async () => {
-          throw new Error("unused");
-        },
-      }),
-    });
+    const { claims, userWithClaims } = await resolveClaims(feature);
 
     expect(claims["driverOrders:regionId"]).toBe(42);
-    const userWithClaims: SessionUser = { ...user, claims };
     expect(readClaim(userWithClaims, feature.exports.Claims.regionId)).toBe(42);
   });
 });

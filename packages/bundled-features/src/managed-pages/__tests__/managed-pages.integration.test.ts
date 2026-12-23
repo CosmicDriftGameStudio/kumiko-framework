@@ -1,15 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   BRANDING_QN,
   BRANDING_TOKENS_QUERY_QN,
@@ -18,10 +12,9 @@ import {
 } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createManagedPagesFeature } from "../feature.ts";
 import { seedPage } from "../seeding.ts";
-import { type PageRow, pageEntity, pagesTable } from "../table.ts";
+import { type PageRow, pagesTable } from "../table.ts";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
@@ -37,78 +30,102 @@ const otherAdmin = createTestUser({
 });
 const normalUser = createTestUser({ id: 12 });
 
-let stack: TestStack;
 // Frozen only by the rate-limit test: no token refills while the 61 requests run.
 let frozenNowMs: number | undefined;
 
 // Host → tenant: a.* → A, b.* → B, otherwise no tenant (404). This models
 // publicstatus' and studios' subdomain resolution.
-const managed = createManagedPagesFeature({
-  resolveApexTenant: (host) => {
-    if (host.startsWith("a.")) return TENANT_A;
-    if (host.startsWith("b.")) return TENANT_B;
-    return null;
-  },
-});
+function tenantByHost(host: string): string | null {
+  if (host.startsWith("a.")) return TENANT_A;
+  if (host.startsWith("b.")) return TENANT_B;
+  return null;
+}
+
+const knownTenant = async (id: string) => id === TENANT_A || id === TENANT_B;
+
+const managed = createManagedPagesFeature({ resolveApexTenant: tenantByHost });
 
 // managed-pages requires config + branding — both must be in the stack and `ctx.config` wired.
 const configFeature = createConfigFeature();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // No defaultTenantId: it enables single-tenant mode and would reject the
   // per-page X-Tenant (≠ default) with 400 tenant_mismatch. Multi-tenant mode
   // uses the X-Tenant header (clientTenant wins), and tenantExists validates it.
   // This mirrors publicstatus' host-based tenantResolver without a fixed default.
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [configFeature, createBrandingFeature(), managed],
     rateLimitNowMs: () => frozenNowMs ?? Date.now(),
-    anonymousAccess: {
-      tenantExists: async (id) => id === TENANT_A || id === TENANT_B,
-    },
+    anonymousAccess: { tenantExists: knownTenant },
     // Wire ctx.config() so the branding query resolves the (X-Tenant) tenant's
     // branding cascade. Branding keys are not encrypted → no encryption needed.
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
+  };
+});
 
-  await seedPage(stack.db, {
-    tenantId: TENANT_A,
-    slug: "about",
-    lang: "en",
-    title: "About A",
-    body: "# Hello from **A**",
-    published: true,
-  });
-  await seedPage(stack.db, {
-    tenantId: TENANT_A,
-    slug: "secret",
-    lang: "en",
-    title: "Secret A",
-    body: "draft only",
-    published: false,
-  });
-  await seedPage(stack.db, {
-    tenantId: TENANT_B,
-    slug: "about",
-    lang: "en",
-    title: "About B",
-    body: "# Hello from **B**",
-    published: true,
-  });
+async function seed(
+  slug: string,
+  title: string,
+  body: string,
+  { tenantId = TENANT_A, published = true, db = stack.db } = {},
+): Promise<void> {
+  await seedPage(db, { tenantId, slug, lang: "en", title, body, published });
+}
+
+async function htmlOf(url: string, app = stack.app): Promise<string> {
+  return (await app.request(url)).text();
+}
+
+async function publicRead(slug: string) {
+  return stack.http.queryOk<{ title: string } | null>(
+    "managed-pages:query:by-slug",
+    { slug, lang: "en" },
+    tenantAdmin,
+  );
+}
+
+async function pageIdBySlug(slug: string): Promise<string> {
+  const list = await stack.http.queryOk<{ rows: Array<{ id: string; slug: string }> }>(
+    "managed-pages:query:page:list",
+    {},
+    tenantAdmin,
+  );
+  const id = list.rows.find((row) => row.slug === slug)?.id;
+  if (!id) throw new Error(`${slug} page not listed`);
+  return id;
+}
+
+async function pageDetail(id: string) {
+  return stack.http.queryOk<{ title: string; published: boolean; version: number }>(
+    "managed-pages:query:page:detail",
+    { id },
+    tenantAdmin,
+  );
+}
+
+async function expectHostsServeOwnTenant(app = stack.app) {
+  const a = await htmlOf("http://a.example.com/p/about", app);
+  const b = await htmlOf("http://b.example.com/p/about", app);
+  expect(a).toContain("About A");
+  expect(a).not.toContain("About B");
+  expect(b).toContain("About B");
+  expect(b).not.toContain("About A");
+}
+
+beforeAll(async () => {
+  await seed("about", "About A", "# Hello from **A**");
+  await seed("secret", "Secret A", "draft only", { published: false });
+  await seed("about", "About B", "# Hello from **B**", { tenantId: TENANT_B });
 });
 
 afterEach(async () => {
   frozenNowMs = undefined;
   await stack.redis.flushNamespace();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("managed-pages :: server-render route rate limit", () => {
@@ -144,30 +161,18 @@ describe("managed-pages :: server-render route", () => {
     expect(html).toContain('lang="en"');
   });
 
-  test("Draft (unpublished) → 404 for anonymous visitors", async () => {
-    const res = await stack.app.request("http://a.example.com/p/secret");
-    expect(res.status).toBe(404);
-  });
-
-  test("unbekannter Slug → 404", async () => {
-    const res = await stack.app.request("http://a.example.com/p/nope");
-    expect(res.status).toBe(404);
-  });
-
-  test("Host without Tenant (resolveApexTenant null) → 404", async () => {
-    const res = await stack.app.request("http://unknown.example.com/p/about");
-    expect(res.status).toBe(404);
+  test.each<[string, string]>([
+    ["Draft (unpublished) for anonymous visitors", "http://a.example.com/p/secret"],
+    ["unbekannter Slug", "http://a.example.com/p/nope"],
+    ["Host without Tenant (resolveApexTenant null)", "http://unknown.example.com/p/about"],
+  ])("%s → 404", async (_name, url) => {
+    expect((await stack.app.request(url)).status).toBe(404);
   });
 });
 
 describe("managed-pages :: Cross-Tenant-Isolation", () => {
   test("the same slug serves the respective tenant content per host", async () => {
-    const a = await (await stack.app.request("http://a.example.com/p/about")).text();
-    const b = await (await stack.app.request("http://b.example.com/p/about")).text();
-    expect(a).toContain("About A");
-    expect(a).not.toContain("About B");
-    expect(b).toContain("About B");
-    expect(b).not.toContain("About A");
+    await expectHostsServeOwnTenant();
   });
 });
 
@@ -205,14 +210,7 @@ describe("managed-pages :: Cache + Security-Header", () => {
 
 describe("managed-pages :: XSS hardening", () => {
   test("<script> in Page body is escaped", async () => {
-    await seedPage(stack.db, {
-      tenantId: TENANT_A,
-      slug: "xss",
-      lang: "en",
-      title: "XSS",
-      body: "## Test\n\n<script>window.x=1</script>\n\nok",
-      published: true,
-    });
+    await seed("xss", "XSS", "## Test\n\n<script>window.x=1</script>\n\nok");
     const res = await stack.app.request("http://a.example.com/p/xss");
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -239,50 +237,22 @@ describe("managed-pages :: Convention-CRUD (Admin-Authoring)", () => {
 
     // Retrieve the ID from the list so this test does not depend on the create
     // response shape.
-    const list = await stack.http.queryOk<{ rows: Array<{ id: string; slug: string }> }>(
-      "managed-pages:query:page:list",
-      {},
-      tenantAdmin,
-    );
-    const row = list.rows.find((r) => r.slug === "crud");
-    expect(row).toBeTruthy();
-    const id = row!.id;
-
-    const detail = await stack.http.queryOk<{ title: string; published: boolean; version: number }>(
-      "managed-pages:query:page:detail",
-      { id },
-      tenantAdmin,
-    );
+    const id = await pageIdBySlug("crud");
+    const detail = await pageDetail(id);
     expect(detail).toMatchObject({ title: "CRUD", published: false });
 
     // The published-only public query does not expose drafts.
-    const draftRead = await stack.http.queryOk<unknown>(
-      "managed-pages:query:by-slug",
-      { slug: "crud", lang: "en" },
-      tenantAdmin,
-    );
-    expect(draftRead).toBeFalsy();
+    expect(await publicRead("crud")).toBeFalsy();
 
     await stack.http.writeOk(
       "managed-pages:write:page:update",
       { id, version: detail.version, changes: { published: true, title: "CRUD v2" } },
       tenantAdmin,
     );
-
-    const pubRead = await stack.http.queryOk<{ title: string }>(
-      "managed-pages:query:by-slug",
-      { slug: "crud", lang: "en" },
-      tenantAdmin,
-    );
-    expect(pubRead).toMatchObject({ title: "CRUD v2" });
+    expect(await publicRead("crud")).toMatchObject({ title: "CRUD v2" });
 
     await stack.http.writeOk("managed-pages:write:page:delete", { id }, tenantAdmin);
-    const afterDelete = await stack.http.queryOk<unknown>(
-      "managed-pages:query:page:detail",
-      { id },
-      tenantAdmin,
-    );
-    expect(afterDelete).toBeFalsy();
+    expect(await pageDetail(id)).toBeFalsy();
   });
 
   test("regular User cannot create (access_denied)", async () => {
@@ -311,29 +281,21 @@ describe("managed-pages :: Convention-CRUD (Admin-Authoring)", () => {
 
 describe("managed-pages :: set (Provisioning-API)", () => {
   test("idempotenter slug-keyed Upsert + preserve-on-omit (published)", async () => {
-    const first = await stack.http.writeOk<{ isNew: boolean }>(
-      "managed-pages:write:set",
-      { slug: "prov", lang: "en", title: "Prov v1", body: "a", published: true },
-      tenantAdmin,
-    );
-    expect(first).toMatchObject({ isNew: true });
+    const set = (input: { title: string; body: string; published?: boolean }) =>
+      stack.http.writeOk<{ isNew: boolean }>(
+        "managed-pages:write:set",
+        { slug: "prov", lang: "en", ...input },
+        tenantAdmin,
+      );
 
+    expect(await set({ title: "Prov v1", body: "a", published: true })).toMatchObject({
+      isNew: true,
+    });
     // The second call updates the same slug+lang; omitting published preserves its value.
-    const second = await stack.http.writeOk<{ isNew: boolean }>(
-      "managed-pages:write:set",
-      { slug: "prov", lang: "en", title: "Prov v2", body: "b" },
-      tenantAdmin,
-    );
-    expect(second).toMatchObject({ isNew: false });
+    expect(await set({ title: "Prov v2", body: "b" })).toMatchObject({ isNew: false });
 
-    // Verify that published was preserved when omitted: the public query returns
-    // the page with its updated title.
-    const read = await stack.http.queryOk<{ title: string }>(
-      "managed-pages:query:by-slug",
-      { slug: "prov", lang: "en" },
-      tenantAdmin,
-    );
-    expect(read).toMatchObject({ title: "Prov v2" });
+    // published survived the omission: the public query returns the new title.
+    expect(await publicRead("prov")).toMatchObject({ title: "Prov v2" });
   });
 });
 
@@ -380,7 +342,7 @@ describe("managed-pages :: set with tenantIdOverride (cross-tenant, SystemAdmin)
     expect(events[0]?.createdBy).toBe(sysAdmin.id);
 
     // End-to-end: it renders under a.* (TENANT_A) and is absent under b.*.
-    const aHtml = await (await stack.app.request("http://a.example.com/p/sys-cross")).text();
+    const aHtml = await htmlOf("http://a.example.com/p/sys-cross");
     expect(aHtml).toContain("Cross-tenant by system");
     const bRes = await stack.app.request("http://b.example.com/p/sys-cross");
     expect(bRes.status).toBe(404);
@@ -406,18 +368,13 @@ describe("managed-pages :: set with tenantIdOverride (cross-tenant, SystemAdmin)
 
   test("(c) SystemAdmin override on an EXISTING page updates it — no version_conflict", async () => {
     // First override-write creates the row under TENANT_A.
-    await stack.http.writeOk(
-      "managed-pages:write:set",
-      {
-        slug: "sys-rebase",
-        lang: "en",
-        title: "v1",
-        body: "a",
-        published: true,
-        tenantIdOverride: TENANT_A,
-      },
-      sysAdmin,
-    );
+    const set = (input: { title: string; body: string; published?: boolean }) =>
+      stack.http.writeOk<{ isNew: boolean }>(
+        "managed-pages:write:set",
+        { slug: "sys-rebase", lang: "en", ...input, tenantIdOverride: TENANT_A },
+        sysAdmin,
+      );
+    await set({ title: "v1", body: "a", published: true });
 
     // Second override-write must hit the UPDATE path. Two prior bugs broke this:
     // (1) the existing-check used the tenant-scoped ctx.db → blind to the target
@@ -425,49 +382,32 @@ describe("managed-pages :: set with tenantIdOverride (cross-tenant, SystemAdmin)
     // getStreamVersion ran against the executor's tenant → version_conflict.
     // The fix reads the existing row through the unscoped runner AND rebases the
     // executor user to the override tenant.
-    const second = await stack.http.writeOk<{ isNew: boolean }>(
-      "managed-pages:write:set",
-      { slug: "sys-rebase", lang: "en", title: "v2", body: "b", tenantIdOverride: TENANT_A },
-      sysAdmin,
-    );
-    expect(second).toMatchObject({ isNew: false });
+    expect(await set({ title: "v2", body: "b" })).toMatchObject({ isNew: false });
 
-    const html = await (await stack.app.request("http://a.example.com/p/sys-rebase")).text();
+    const html = await htmlOf("http://a.example.com/p/sys-rebase");
     expect(html).toContain("v2");
   });
 });
 
 describe("managed-pages :: by-tenant-published (Discovery-Query)", () => {
-  // tenantAdmin/otherAdmin operate under the default test tenant + a third
-  // tenant (see file header) — neither is TENANT_A/TENANT_B, so this needs
-  // its own explicit-tenantId users (same pattern as adminA/adminB below).
+  // tenantAdmin/otherAdmin operate under other tenants than TENANT_A/TENANT_B.
   const pageAdminA = createTestUser({ id: 14, roles: ["TenantAdmin"], tenantId: TENANT_A });
   const pageAdminB = createTestUser({ id: 15, roles: ["TenantAdmin"], tenantId: TENANT_B });
+  type Pages = { pages: Array<{ slug: string; lang: string; title: string }> };
+  const published = (payload: Record<string, unknown>, user: typeof pageAdminA) =>
+    stack.http.queryOk<Pages>("managed-pages:query:by-tenant-published", payload, user);
 
   test("lists only published Pages for the Tenant, SQL-filtered (Drafts omitted)", async () => {
-    const res = await stack.http.queryOk<{
-      pages: Array<{ slug: string; lang: string; title: string }>;
-    }>("managed-pages:query:by-tenant-published", {}, pageAdminA);
-    const slugs = res.pages.map((p) => p.slug);
+    const slugs = (await published({}, pageAdminA)).pages.map((p) => p.slug);
     expect(slugs).toContain("about");
     expect(slugs).not.toContain("secret");
   });
 
-  test("Cross-Tenant-Isolation: TENANT_B sees only its own Slugs, none from TENANT_A", async () => {
-    const res = await stack.http.queryOk<{ pages: Array<{ slug: string; title: string }> }>(
-      "managed-pages:query:by-tenant-published",
-      {},
-      pageAdminB,
-    );
-    expect(res.pages).toEqual([expect.objectContaining({ slug: "about", title: "About B" })]);
-  });
-
-  test("an override in the payload is no field: the caller still lists only its own tenant", async () => {
-    const res = await stack.http.queryOk<{ pages: Array<{ slug: string; title: string }> }>(
-      "managed-pages:query:by-tenant-published",
-      { tenantIdOverride: TENANT_A },
-      pageAdminB,
-    );
+  test.each<[string, Record<string, unknown>]>([
+    ["TENANT_B sees only its own Slugs, none from TENANT_A", {}],
+    ["an override in the payload is no field", { tenantIdOverride: TENANT_A }],
+  ])("Cross-Tenant-Isolation: %s", async (_name, payload) => {
+    const res = await published(payload, pageAdminB);
     expect(res.pages).toEqual([expect.objectContaining({ slug: "about", title: "About B" })]);
   });
 });
@@ -477,30 +417,10 @@ describe("managed-pages :: by-tenant-published ordering and columns", () => {
   const sortAdmin = createTestUser({ id: 16, roles: ["TenantAdmin"], tenantId: TENANT_SORT });
 
   test("returns published pages sorted by slug with only the discovery columns", async () => {
-    await seedPage(stack.db, {
-      tenantId: TENANT_SORT,
-      slug: "zeta",
-      lang: "en",
-      title: "Zeta",
-      body: "z",
-      published: true,
-    });
-    await seedPage(stack.db, {
-      tenantId: TENANT_SORT,
-      slug: "alpha",
-      lang: "en",
-      title: "Alpha",
-      body: "a",
-      published: true,
-    });
-    await seedPage(stack.db, {
-      tenantId: TENANT_SORT,
-      slug: "hidden",
-      lang: "en",
-      title: "Hidden",
-      body: "h",
-      published: false,
-    });
+    const tenantId = TENANT_SORT;
+    await seed("zeta", "Zeta", "z", { tenantId });
+    await seed("alpha", "Alpha", "a", { tenantId });
+    await seed("hidden", "Hidden", "h", { tenantId, published: false });
     const res = await stack.http.queryOk<{ pages: Array<Record<string, unknown>> }>(
       "managed-pages:query:by-tenant-published",
       {},
@@ -512,36 +432,35 @@ describe("managed-pages :: by-tenant-published ordering and columns", () => {
 });
 
 describe("managed-pages :: page field rules on every write path", () => {
-  test("create rejects a slug that is not kebab-case", async () => {
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:create",
-      { slug: "Foo Bar", lang: "en", title: "x", body: "x" },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "slug");
-  });
+  const create = "managed-pages:write:page:create";
 
-  test("create rejects a malformed lang", async () => {
+  test.each<[string, string, Record<string, unknown>, string]>([
+    ["create rejects a slug that is not kebab-case", create, { slug: "Foo Bar" }, "slug"],
+    ["create rejects a malformed lang", create, { slug: "valid-lang", lang: "xx_YY" }, "lang"],
+    [
+      "create rejects a non-https ogImage",
+      create,
+      { slug: "og-js", ogImage: "javascript:alert(1)" },
+      "ogImage",
+    ],
+    [
+      "set rejects an http ogImage",
+      "managed-pages:write:set",
+      { slug: "set-og", body: null, ogImage: "http://insecure.example/og.png" },
+      "ogImage",
+    ],
+  ])("%s", async (_name, handler, overrides, field) => {
     const error = await stack.http.writeErr(
-      "managed-pages:write:page:create",
-      { slug: "valid-lang", lang: "xx_YY", title: "x", body: "x" },
+      handler,
+      { lang: "en", title: "x", body: "x", ...overrides },
       tenantAdmin,
     );
-    expectErrorIncludes(error, "lang");
-  });
-
-  test("create rejects a non-https ogImage", async () => {
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:create",
-      { slug: "og-js", lang: "en", title: "x", body: "x", ogImage: "javascript:alert(1)" },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "ogImage");
+    expectErrorIncludes(error, field);
   });
 
   test("update rejects a bad slug in changes", async () => {
     await stack.http.writeOk(
-      "managed-pages:write:page:create",
+      create,
       {
         slug: "og-ok",
         lang: "en",
@@ -551,39 +470,14 @@ describe("managed-pages :: page field rules on every write path", () => {
       },
       tenantAdmin,
     );
-    const list = await stack.http.queryOk<{ rows: Array<{ id: string; slug: string }> }>(
-      "managed-pages:query:page:list",
-      {},
-      tenantAdmin,
-    );
-    const id = list.rows.find((row) => row.slug === "og-ok")?.id;
-    if (!id) throw new Error("og-ok page not listed");
-    const detail = await stack.http.queryOk<{ version: number }>(
-      "managed-pages:query:page:detail",
-      { id },
-      tenantAdmin,
-    );
+    const id = await pageIdBySlug("og-ok");
+    const { version } = await pageDetail(id);
     const error = await stack.http.writeErr(
       "managed-pages:write:page:update",
-      { id, version: detail.version, changes: { slug: "Bad Slug" } },
+      { id, version, changes: { slug: "Bad Slug" } },
       tenantAdmin,
     );
     expectErrorIncludes(error, "slug");
-  });
-
-  test("set rejects an http ogImage", async () => {
-    const error = await stack.http.writeErr(
-      "managed-pages:write:set",
-      {
-        slug: "set-og",
-        lang: "en",
-        title: "x",
-        body: null,
-        ogImage: "http://insecure.example/og.png",
-      },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "ogImage");
   });
 });
 
@@ -592,6 +486,10 @@ describe("managed-pages :: Branding (Config + Render)", () => {
   // admins store branding for TENANT_A or TENANT_B (hosts a.*/b.*).
   const adminA = createTestUser({ id: 20, roles: ["TenantAdmin"], tenantId: TENANT_A });
   const adminB = createTestUser({ id: 21, roles: ["TenantAdmin"], tenantId: TENANT_B });
+  const setBranding = (key: string, value: string, user = adminA) =>
+    stack.http.writeOk("config:write:set", { key, value }, user);
+  const tokens = (user = adminA) =>
+    stack.http.queryOk<{ siteUrl: string; title: string }>(BRANDING_TOKENS_QUERY_QN, {}, user);
 
   test("managed-pages no longer registers the branding-settings screen (it lives in branding)", () => {
     expect(Object.keys(managed.screens)).not.toContain("branding-settings");
@@ -614,33 +512,13 @@ describe("managed-pages :: Branding (Config + Render)", () => {
   });
 
   test("valid Branding (Hex + https + Preset) is set and applied in rendering", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.accentColor, value: "#ff8800" },
-      adminA,
-    );
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.logoUrl, value: "https://cdn-a.example.com/logo.png" },
-      adminA,
-    );
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.title, value: "Acme A" },
-      adminA,
-    );
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.layoutPreset, value: "wide" },
-      adminA,
-    );
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.description, value: "Acme status and docs" },
-      adminA,
-    );
+    await setBranding(BRANDING_QN.accentColor, "#ff8800");
+    await setBranding(BRANDING_QN.logoUrl, "https://cdn-a.example.com/logo.png");
+    await setBranding(BRANDING_QN.title, "Acme A");
+    await setBranding(BRANDING_QN.layoutPreset, "wide");
+    await setBranding(BRANDING_QN.description, "Acme status and docs");
 
-    const html = await (await stack.app.request("http://a.example.com/p/about")).text();
+    const html = await htmlOf("http://a.example.com/p/about");
     // Scoped :root override with the accent color and preset max-width.
     expect(html).toContain('<style id="tenant-theme">');
     expect(html).toContain("--accent:#ff8800");
@@ -652,69 +530,37 @@ describe("managed-pages :: Branding (Config + Render)", () => {
     expect(html).toContain('<meta name="description" content="Acme status and docs">');
   });
 
-  test("invalid Accent color (not hex, CSS injection attempt) → Write rejected", async () => {
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: BRANDING_QN.accentColor, value: "red; } body{display:none}" },
-      adminA,
-    );
-    expectErrorIncludes(error, "invalid_format");
-  });
-
-  test("non-https Logo-URL → Write abgelehnt", async () => {
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: BRANDING_QN.logoUrl, value: "http://insecure.example.com/logo.png" },
-      adminA,
-    );
+  test.each<[string, string, string]>([
+    [
+      "Accent color that is not hex (CSS injection attempt)",
+      BRANDING_QN.accentColor,
+      "red; } body{display:none}",
+    ],
+    ["non-https Logo-URL", BRANDING_QN.logoUrl, "http://insecure.example.com/logo.png"],
+    ["overlong Title (>200, Server length cap)", BRANDING_QN.title, "x".repeat(201)],
+  ])("%s → Write rejected", async (_name, key, value) => {
+    const error = await stack.http.writeErr("config:write:set", { key, value }, adminA);
     expectErrorIncludes(error, "invalid_format");
   });
 
   test("empty value (clear) is allowed — Pattern allow-empty", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.siteUrl, value: "https://acme.test" },
-      adminA,
-    );
-    await stack.http.writeOk("config:write:set", { key: BRANDING_QN.siteUrl, value: "" }, adminA);
-    const branding = await stack.http.queryOk<{ siteUrl: string }>(
-      BRANDING_TOKENS_QUERY_QN,
-      {},
-      adminA,
-    );
-    expect(branding.siteUrl).toBe("");
-  });
-
-  test("overlong Title (>200) → Write rejected (Server length cap)", async () => {
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: BRANDING_QN.title, value: "x".repeat(201) },
-      adminA,
-    );
-    expectErrorIncludes(error, "invalid_format");
+    await setBranding(BRANDING_QN.siteUrl, "https://acme.test");
+    await setBranding(BRANDING_QN.siteUrl, "");
+    expect((await tokens()).siteUrl).toBe("");
   });
 
   test("Cross-Tenant-Isolation: TENANT_A Branding does not leak to TENANT_B", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.accentColor, value: "#0033cc" },
-      adminB,
-    );
-    const htmlB = await (await stack.app.request("http://b.example.com/p/about")).text();
+    await setBranding(BRANDING_QN.accentColor, "#0033cc", adminB);
+    const htmlB = await htmlOf("http://b.example.com/p/about");
     expect(htmlB).toContain("--accent:#0033cc");
     expect(htmlB).not.toContain("#ff8800");
     expect(htmlB).not.toContain("cdn-a.example.com");
     expect(htmlB).not.toContain("Acme A");
   });
 
-  // The actual gate: a provisioning/migration seed sets a tenant
-  // branding key via the system executor. createSystemUser(tenant) is the
-  // exact identity ctx.systemWriteAs injects (roles=[SYSTEM_ROLE]); stack.
-  // dispatcher is the same command path systemWriteAs drives. Before the
-  // access.withSystem(access.admin) write-role, this returned access_denied
-  // (forcing the publicstatus migration onto raw SQL). Drives the REAL
-  // config:write:set handler end-to-end and reads the value back per tenant —
-  // a unit test on checkWriteAccess alone wouldn't prove the handler accepts it.
+  // createSystemUser(tenant) is the exact identity ctx.systemWriteAs injects
+  // (roles=[SYSTEM_ROLE]) and stack.dispatcher the command path it drives, so a
+  // provisioning seed must pass the write-role of the REAL config:write:set.
   test("system executor provisions a branding key (systemWriteAs path), read back per tenant", async () => {
     const res = await stack.dispatcher.write(
       "config:write:set",
@@ -723,20 +569,9 @@ describe("managed-pages :: Branding (Config + Render)", () => {
     );
     expect(res.isSuccess).toBe(true);
 
-    const branding = await stack.http.queryOk<{ title: string }>(
-      BRANDING_TOKENS_QUERY_QN,
-      {},
-      adminA,
-    );
-    expect(branding.title).toBe("Provisioned by system");
-
+    expect((await tokens()).title).toBe("Provisioned by system");
     // The provisioned value lands on TENANT_A only — not leaked to TENANT_B.
-    const brandingB = await stack.http.queryOk<{ title: string }>(
-      BRANDING_TOKENS_QUERY_QN,
-      {},
-      adminB,
-    );
-    expect(brandingB.title).not.toBe("Provisioned by system");
+    expect((await tokens(adminB)).title).not.toBe("Provisioned by system");
   });
 });
 
@@ -747,28 +582,20 @@ describe("managed-pages :: Branding (Config + Render)", () => {
 // rendering, the kill switch, and that the render sanitizer catches values that
 // bypassed the write-path validation.
 describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
-  let cssStack: TestStack;
   const cssAdminA = createTestUser({ id: 30, roles: ["TenantAdmin"], tenantId: TENANT_A });
   const cssAdminB = createTestUser({ id: 31, roles: ["TenantAdmin"], tenantId: TENANT_B });
 
-  const managedWithCss = createManagedPagesFeature({
-    resolveApexTenant: (host) => {
-      if (host.startsWith("a.")) return TENANT_A;
-      if (host.startsWith("b.")) return TENANT_B;
-      return null;
-    },
-  });
+  const managedWithCss = createManagedPagesFeature({ resolveApexTenant: tenantByHost });
   const brandingWithCss = createBrandingFeature({ allowCustomCss: true });
   const cssGate = createBrandingCssFeature();
   const cssConfigFeature = createConfigFeature();
 
-  beforeAll(async () => {
+  const cssStack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    cssStack = await setupTestStack({
+
+    return {
       features: [cssConfigFeature, brandingWithCss, managedWithCss, cssGate],
-      anonymousAccess: {
-        tenantExists: async (id) => id === TENANT_A || id === TENANT_B,
-      },
+      anonymousAccess: { tenantExists: knownTenant },
       // Per-Tenant-Toggle: A enabled, B disabled.
       effectiveFeatures: (tid) =>
         tid === TENANT_A
@@ -778,37 +605,20 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafeCreateEntityTable(cssStack.db, pageEntity);
-    await unsafePushTables(cssStack.db, { configValuesTable });
-    await seedPage(cssStack.db, {
-      tenantId: TENANT_A,
-      slug: "about",
-      lang: "en",
-      title: "About A",
-      body: "# A",
-      published: true,
-    });
-    await seedPage(cssStack.db, {
-      tenantId: TENANT_B,
-      slug: "about",
-      lang: "en",
-      title: "About B",
-      body: "# B",
-      published: true,
-    });
+    };
   });
 
-  afterAll(async () => {
-    await cssStack.cleanup();
+  const setCss = (value: string, user = cssAdminA) =>
+    cssStack.http.writeOk("config:write:set", { key: BRANDING_QN.customCss, value }, user);
+
+  beforeAll(async () => {
+    const db = cssStack.db;
+    await seed("about", "About A", "# A", { db });
+    await seed("about", "About B", "# B", { db, tenantId: TENANT_B });
   });
 
   test("custom-css Config-Key is registered when allowCustomCss (Write ok)", async () => {
-    await cssStack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.customCss, value: ".note { color: red; }" },
-      cssAdminA,
-    );
+    await setCss(".note { color: red; }");
     // The branding query returns the raw customCss, proving both that the key is
     // registered and that its value persists—not merely that the write succeeds.
     const branding = await cssStack.http.queryOk<{ customCss?: string }>(
@@ -820,12 +630,8 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
   });
 
   test("Gate AN: Tenant-CSS gescoped in <style data-tenant-css> gerendert", async () => {
-    await cssStack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.customCss, value: ".note { color: rebeccapurple; }" },
-      cssAdminA,
-    );
-    const html = await (await cssStack.app.request("http://a.example.com/p/about")).text();
+    await setCss(".note { color: rebeccapurple; }");
+    const html = await htmlOf("http://a.example.com/p/about", cssStack.app);
     expect(html).toContain("<style data-tenant-css>");
     expect(html).toContain("[data-tenant-content] .note");
     expect(html).toContain("color: rebeccapurple");
@@ -842,12 +648,8 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
     // allowlist gate, so each attack vector is tested separately.
     const attack =
       ".evil { position: fixed; top: 0; } .ok { color: red; } @import url('http://evil.test');";
-    await cssStack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.customCss, value: attack },
-      cssAdminA,
-    );
-    const html = await (await cssStack.app.request("http://a.example.com/p/about")).text();
+    await setCss(attack);
+    const html = await htmlOf("http://a.example.com/p/about", cssStack.app);
     expect(html).not.toContain("position: fixed");
     expect(html).not.toContain("@import");
     expect(html).not.toContain("evil.test");
@@ -857,12 +659,8 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
   });
 
   test("Gate OFF (Toggle off for Tenant B): no Tenant CSS despite stored value", async () => {
-    await cssStack.http.writeOk(
-      "config:write:set",
-      { key: BRANDING_QN.customCss, value: ".note { color: red; }" },
-      cssAdminB,
-    );
-    const html = await (await cssStack.app.request("http://b.example.com/p/about")).text();
+    await setCss(".note { color: red; }", cssAdminB);
+    const html = await htmlOf("http://b.example.com/p/about", cssStack.app);
     expect(html).not.toContain("<style data-tenant-css>");
     expect(html).not.toContain("[data-tenant-content] .note");
     // no tenant CSS → no clip (plain pages keep normal overflow for wide content)
@@ -889,24 +687,13 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
 // removes the internal HTTP round trip and passes the resolved tenantId in-process.
 // The fallback-free resolver and systemQuery path verify this behavior end to end.
 describe("managed-pages :: resolverTrust authoritative (host-based, as in publicstatus/show-pony)", () => {
-  let authStack: TestStack;
-  const authManaged = createManagedPagesFeature({
-    resolveApexTenant: (host) => {
-      if (host.startsWith("a.")) return TENANT_A;
-      if (host.startsWith("b.")) return TENANT_B;
-      return null;
-    },
-  });
+  const authManaged = createManagedPagesFeature({ resolveApexTenant: tenantByHost });
   const authConfigFeature = createConfigFeature();
-  const hostTenant = (host: string): string | null => {
-    if (host.startsWith("a.")) return TENANT_A;
-    if (host.startsWith("b.")) return TENANT_B;
-    return null;
-  };
 
-  beforeAll(async () => {
+  const authStack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    authStack = await setupTestStack({
+
+    return {
       features: [authConfigFeature, createBrandingFeature(), authManaged],
       anonymousAccess: {
         // No URL fallback—this mirrors publicstatus' real resolver
@@ -914,37 +701,21 @@ describe("managed-pages :: resolverTrust authoritative (host-based, as in public
         // self-fetch has no Host header; the host exists only in the URL, not
         // in Headers, so a header-only resolver returns null. A URL fallback
         // would mask this bug.
-        tenantResolver: (c) => hostTenant(c.req.header("host") ?? ""),
+        tenantResolver: (c) => tenantByHost(c.req.header("host") ?? ""),
         resolverTrust: "authoritative",
-        tenantExists: async (id) => id === TENANT_A || id === TENANT_B,
+        tenantExists: knownTenant,
       },
       extraContext: ({ registry }) => ({
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafeCreateEntityTable(authStack.db, pageEntity);
-    await unsafePushTables(authStack.db, { configValuesTable });
-    await seedPage(authStack.db, {
-      tenantId: TENANT_A,
-      slug: "about",
-      lang: "en",
-      title: "About A",
-      body: "# Hello from **A**",
-      published: true,
-    });
-    await seedPage(authStack.db, {
-      tenantId: TENANT_B,
-      slug: "about",
-      lang: "en",
-      title: "About B",
-      body: "# Hello from **B**",
-      published: true,
-    });
+    };
   });
 
-  afterAll(async () => {
-    await authStack.cleanup();
+  beforeAll(async () => {
+    const db = authStack.db;
+    await seed("about", "About A", "# Hello from **A**", { db });
+    await seed("about", "About B", "# Hello from **B**", { db, tenantId: TENANT_B });
   });
 
   test("published Page → 200 (systemQuery render path survives authoritative resolver)", async () => {
@@ -956,12 +727,7 @@ describe("managed-pages :: resolverTrust authoritative (host-based, as in public
   });
 
   test("Cross-Tenant-Isolation: Host resolves the respective Tenant", async () => {
-    const a = await (await authStack.app.request("http://a.example.com/p/about")).text();
-    const b = await (await authStack.app.request("http://b.example.com/p/about")).text();
-    expect(a).toContain("About A");
-    expect(a).not.toContain("About B");
-    expect(b).toContain("About B");
-    expect(b).not.toContain("About A");
+    await expectHostsServeOwnTenant(authStack.app);
   });
 
   test("X-Tenant-Header on the render route has no effect — Host remains the sole authority", async () => {

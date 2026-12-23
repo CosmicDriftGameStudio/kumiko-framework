@@ -18,7 +18,7 @@ import { isRecord } from "../../headless/is-record.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type ButtonProps, type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -198,16 +198,7 @@ function renderListScreen(withExpandableRow = true): void {
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={stubDispatcher()}>
-        <NavProvider
-          value={{
-            route: { screenId: "campaigns:campaign-list" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "campaigns:campaign-list" } })}>
           <PrimitivesProvider value={testPrimitives}>
             <KumikoScreen
               schema={buildSchema(withExpandableRow)}

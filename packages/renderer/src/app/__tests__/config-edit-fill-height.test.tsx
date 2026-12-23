@@ -8,7 +8,7 @@ import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { type FormProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -69,16 +69,7 @@ async function captureFormProps(fillHeight?: boolean): Promise<FormProps> {
   render(
     <LocaleProvider resolver={createStaticLocaleResolver({ locale: "de-DE" })}>
       <DispatcherProvider dispatcher={stubDispatcher()}>
-        <NavProvider
-          value={{
-            route: { screenId: "demo:settings" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "demo:settings" } })}>
           <PrimitivesProvider value={primitives}>
             <KumikoScreen schema={buildSchema(fillHeight)} qn="demo:screen:settings" />
           </PrimitivesProvider>

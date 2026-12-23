@@ -1,13 +1,11 @@
 // Subject-annotated searchable fields: ciphertext in events,
 // plaintext in derived search index, purged on subject erase.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -79,19 +77,10 @@ const ghostSearchFeature = defineFeature("search-pii-ghost", (r) => {
   r.entity(ghostSearchEntity);
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [contactFeature, slipFeature] });
-  await unsafeCreateEntityTable(stack.db, contactEntity, "contact");
-  await unsafeCreateEntityTable(stack.db, slipEntity, "slip");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [contactFeature, slipFeature] }));
 
 beforeEach(() => {
   kms = new InMemoryKmsAdapter();
@@ -118,16 +107,35 @@ function tenantDb() {
   });
 }
 
+async function createContact(label: string, note: string): Promise<string> {
+  const created = await executor().create({ label, note }, admin, tenantDb());
+  if (!created.isSuccess) throw new Error("create failed");
+  return String(created.data.id);
+}
+
+async function isFound(term: string, id: string, filterType = "contact"): Promise<boolean> {
+  const hits = await stack.search.search(admin.tenantId, term, { filterType });
+  return hits.some((h) => String(h.entityId) === id);
+}
+
+function purge(
+  subject: Parameters<typeof subjectIdToKey>[0],
+  features = stack.registry.features,
+  search = stack.search,
+) {
+  return purgeSearchDocumentsForSubject(
+    stack.db,
+    features,
+    search,
+    subjectIdToKey(subject),
+    subject,
+  );
+}
+
 describe("searchable PII derived index", () => {
   test("create indexes plaintext; event payload stays ciphertext; erase purges search", async () => {
     const plain = "UniqueSearchPiiLabel1610";
-    const created = await executor().create(
-      { label: plain, note: "public-note" },
-      admin,
-      tenantDb(),
-    );
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
+    const id = await createContact(plain, "public-note");
 
     const events = await asRawClient(stack.db).unsafe(
       `SELECT payload FROM kumiko_events WHERE aggregate_id = $1 AND type = 'contact.created' LIMIT 1`,
@@ -139,63 +147,39 @@ describe("searchable PII derived index", () => {
 
     await stack.eventDispatcher?.runOnce();
 
-    const hits = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(hits.some((h) => String(h.entityId) === id)).toBe(true);
+    expect(await isFound(plain, id)).toBe(true);
 
     // pii: true → subject key is the entity id itself.
     const subject = { kind: "user" as const, userId: id };
     await kms.eraseKey(subject);
-    await purgeSearchDocumentsForSubject(
-      stack.db,
-      stack.registry.features,
-      stack.search,
-      subjectIdToKey(subject),
-      subject,
-    );
+    await purge(subject);
 
-    const after = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(after.some((h) => String(h.entityId) === id)).toBe(false);
+    expect(await isFound(plain, id)).toBe(false);
   });
 
   test("consumer treats erased decrypt as remove (no sentinel index)", async () => {
     const plain = "SentinelRebuildLabel1610";
-    const created = await executor().create({ label: plain, note: "x" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
+    const id = await createContact(plain, "x");
 
     await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, plain, { filterType: "contact" })).some(
-        (h) => String(h.entityId) === id,
-      ),
-    ).toBe(true);
+    expect(await isFound(plain, id)).toBe(true);
 
     await kms.eraseKey({ kind: "user", userId: id });
     // Force re-index path by updating a non-PII field — consumer decrypts
     // label → [[erased]] → remove.
-    const updated = await executor().update(
-      { id: created.data.id, changes: { note: "y" } },
-      admin,
-      tenantDb(),
-      { skipOptimisticLock: true },
-    );
+    const updated = await executor().update({ id, changes: { note: "y" } }, admin, tenantDb(), {
+      skipOptimisticLock: true,
+    });
     if (!updated.isSuccess) throw new Error("update failed");
     await stack.eventDispatcher?.runOnce();
 
-    const after = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(after.some((h) => String(h.entityId) === id)).toBe(false);
+    expect(await isFound(plain, id)).toBe(false);
   });
   test("purge finds rows after anonymize rewrote ciphertext", async () => {
     const plain = "AnonymizedStillPurge1610";
-    const created = await executor().create({ label: plain, note: "n" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
+    const id = await createContact(plain, "n");
     await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, plain, { filterType: "contact" })).some(
-        (h) => String(h.entityId) === id,
-      ),
-    ).toBe(true);
+    expect(await isFound(plain, id)).toBe(true);
 
     // Simulate forget-cleanup anonymize: overwrite searchable PII with plaintext.
     await asRawClient(stack.db).unsafe(
@@ -204,26 +188,13 @@ describe("searchable PII derived index", () => {
     );
 
     const subject = { kind: "user" as const, userId: id };
-    await purgeSearchDocumentsForSubject(
-      stack.db,
-      stack.registry.features,
-      stack.search,
-      subjectIdToKey(subject),
-      subject,
-    );
+    await purge(subject);
 
-    const after = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(after.some((h) => String(h.entityId) === id)).toBe(false);
+    expect(await isFound(plain, id)).toBe(false);
   });
 
   test("purgeSearchDocumentsForSubject pages through more matching rows than one batch holds", async () => {
-    const created = await executor().create(
-      { label: "MultiPagePurge1610", note: "n" },
-      admin,
-      tenantDb(),
-    );
-    if (!created.isSuccess) throw new Error("create failed");
-    const seedId = String(created.data.id);
+    const seedId = await createContact("MultiPagePurge1610", "n");
     const client = asRawClient(stack.db);
     const columns = await client.unsafe<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'read_search_pii_contacts' AND column_name <> 'id'`,
@@ -244,13 +215,7 @@ describe("searchable PII derived index", () => {
       },
     });
     const subject = { kind: "user" as const, userId: seedId };
-    await purgeSearchDocumentsForSubject(
-      stack.db,
-      stack.registry.features,
-      recordingAdapter,
-      subjectIdToKey(subject),
-      subject,
-    );
+    await purge(subject, stack.registry.features, recordingAdapter);
 
     expect(removed).toHaveLength(copies + 1);
     expect(new Set(removed).size).toBe(copies + 1);
@@ -258,32 +223,17 @@ describe("searchable PII derived index", () => {
 
   test("purgeSearchDocumentsForSubject skips missing projection tables", async () => {
     const plain = "MissingTableStillPurges1610";
-    const created = await executor().create({ label: plain, note: "n" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
+    const id = await createContact(plain, "n");
     await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, plain, { filterType: "contact" })).some(
-        (h) => String(h.entityId) === id,
-      ),
-    ).toBe(true);
+    expect(await isFound(plain, id)).toBe(true);
 
     const subject = { kind: "user" as const, userId: id };
     await kms.eraseKey(subject);
     // Ghost searchable entity never got DDL — must not abort the purge.
     const registry = createRegistry([contactFeature, ghostSearchFeature]);
-    await expect(
-      purgeSearchDocumentsForSubject(
-        stack.db,
-        registry.features,
-        stack.search,
-        subjectIdToKey(subject),
-        subject,
-      ),
-    ).resolves.toBeUndefined();
+    await expect(purge(subject, registry.features)).resolves.toBeUndefined();
 
-    const after = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(after.some((h) => String(h.entityId) === id)).toBe(false);
+    expect(await isFound(plain, id)).toBe(false);
   });
 
   test('record purge removes the ownerless whenAbsent "self" row and keeps an owned row with the same label', async () => {
@@ -309,16 +259,9 @@ describe("searchable PII derived index", () => {
     ]);
 
     const subject = { kind: "record" as const, entity: "slip", id: ownerlessId };
-    await purgeSearchDocumentsForSubject(
-      stack.db,
-      stack.registry.features,
-      stack.search,
-      subjectIdToKey(subject),
-      subject,
-    );
+    await purge(subject);
 
-    const hits = await stack.search.search(admin.tenantId, plain, { filterType: "slip" });
-    expect(hits.some((h) => String(h.entityId) === ownerlessId)).toBe(false);
-    expect(hits.some((h) => String(h.entityId) === ownedId)).toBe(true);
+    expect(await isFound(plain, ownerlessId, "slip")).toBe(false);
+    expect(await isFound(plain, ownedId, "slip")).toBe(true);
   });
 });

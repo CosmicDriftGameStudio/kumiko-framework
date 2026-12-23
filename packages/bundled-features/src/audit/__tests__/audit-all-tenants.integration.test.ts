@@ -1,6 +1,6 @@
 // SystemAdmin audit log across tenants. Real HTTP via setupTestStack — no mocks.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createEntity,
   createTextField,
@@ -15,16 +15,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AuditQueries } from "../web/constants.ts";
 
@@ -49,7 +43,6 @@ const WIDGET_CREATE = "audit-all-widgets:write:widget:create";
 
 type EventRow = { id: string; tenantId: string; type: string; aggregateId: string };
 
-let stack: TestStack;
 const systemAdmin = TestUsers.systemAdmin;
 const tenantOne = testTenantId(1);
 const tenantTwo = testTenantId(2);
@@ -61,22 +54,9 @@ const tenantAdminOne: SessionUser = createTestUser({
   roles: ["TenantAdmin"],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      widgetFeature,
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuditFeature(),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [widgetFeature, ...identityFeatures(), createAuditFeature()],
+}));
 
 let widgetOneId: string;
 let widgetTwoId: string;

@@ -9,24 +9,17 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectSuccess, resetBlindIndexKeyForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { hashUnsubscribeAddress, upsertAddressOptOut } from "../address-opt-out.ts";
 import { DeliveryHandlers, DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationAddressOptOutsTable, notificationPreferencesTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import { upsertPreference } from "../upsert-preference.ts";
 import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
@@ -95,12 +88,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features,
     extraContext: (deps) => createDeliveryTestContext(deps, {}),
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationAddressOptOutsTable,
   });
 });
 

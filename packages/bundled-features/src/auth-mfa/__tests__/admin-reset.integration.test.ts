@@ -1,9 +1,8 @@
 // An admin resets a member's second factor: tenant boundary, rank, re-confirmation with own
 // password and authenticator code, session revoke, mail to the member and the audit trail.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   asRawClient,
@@ -21,14 +20,10 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -36,31 +31,26 @@ import {
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers, PatQueries } from "../../personal-access-tokens/web/constants.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { mfaRequiredConfigHandle } from "../config.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
-import { userMfaEntity } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
+import { userMfaEmailTable } from "../schema/user-mfa-email.ts";
 import { currentTotpCode, STEP_SECONDS } from "../totp.ts";
 import { AuthMfaErrorCodes, AuthMfaHandlers, AuthMfaQueries } from "../web/constants.ts";
 
@@ -71,10 +61,9 @@ const APP_NAME = "Test Portal";
 const emailTransport = createInMemoryTransport();
 const emailByUserId = new Map<string, string>();
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const authMfaFeature = createAuthMfaFeature({
@@ -85,11 +74,10 @@ beforeAll(async () => {
     factors: ["totp", "email"],
     tenantMayTightenRequiredPolicy: true,
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -116,25 +104,13 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
     },
-  });
-  sessionCallbacks = createSessionCallbacks({ db: stack.db });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  sessionCallbacks = createSessionCallbacks({ db: stack.db });
+
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

@@ -2,9 +2,8 @@
 // path and under the tenant key on the anonymous token path, while list-download-attempts can
 // still filter by IP through the blind index.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   configureBlindIndexKey,
   configuredPiiSubjectKms,
@@ -19,7 +18,6 @@ import {
   createFilesFeature,
   createInMemoryFileProvider,
   type FileStorageProvider,
-  fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import {
   createProjectionStateTable,
@@ -33,40 +31,27 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/feature.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runExportJobs } from "../run-export-jobs.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { runUserExport } from "../run-user-export.ts";
-import { downloadAttemptEntity, downloadAttemptsTable } from "../schema/download-attempt.ts";
-import { exportDownloadTokenEntity, exportDownloadTokensTable } from "../schema/download-token.ts";
-import { exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { downloadAttemptsTable } from "../schema/download-attempt.ts";
+import { exportDownloadTokensTable } from "../schema/download-token.ts";
+import { exportJobsTable } from "../schema/export-job.ts";
 import { changeExportTokenOfJob } from "./export-job-writes.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -94,24 +79,20 @@ type AttemptRow = {
   via: string;
 };
 
-let stack: TestStack;
 let provider: FileStorageProvider;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFilesFeature(),
       createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
+      ...userDataRightsFeatures(),
       createFileFoundationFeature(),
       createFileProviderInMemoryFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
       createUserDataRightsDefaultsFeature(),
     ],
     extraContext: ({ registry }) => ({
@@ -121,20 +102,12 @@ beforeAll(async () => {
     }),
     anonymousAccess: { defaultTenantId: tenantA },
     trustedProxyHops: 1,
-  });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, downloadAttemptEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, { configValuesTable, fileRefsTable });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await createProjectionStateTable(stack.db);
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {

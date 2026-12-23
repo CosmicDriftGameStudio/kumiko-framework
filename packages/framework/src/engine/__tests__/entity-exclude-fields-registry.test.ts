@@ -4,6 +4,7 @@ import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import { editScreen, stubWrite, textEntity } from "./boot-fixtures.ts";
 
 const carEntity = createEntity({
   name: "car",
@@ -15,42 +16,26 @@ const carEntity = createEntity({
   },
 });
 
-const plainEntity = createEntity({
-  name: "plain",
-  table: "exclude_registry_plain",
-  fields: { label: createTextField({ personal: false, reason: "test_fixture" }) },
-});
+const access = { roles: ["User"] };
+const plainEntity = textEntity("plain", ["label"], "exclude_registry_plain");
 
 const feature = defineFeature("exclude-registry", (r) => {
-  r.crud(carEntity, {
-    write: { access: { roles: ["User"] } },
-    read: { access: { roles: ["User"] } },
-    excludeFields: { create: ["internalNote"], update: ["vin"] },
-  });
-  r.crud(plainEntity, {
-    write: { access: { roles: ["User"] } },
-    read: { access: { roles: ["User"] } },
-  });
-  r.screen({
-    id: "car-edit",
-    type: "entityEdit",
-    entity: "car",
-    layout: { sections: [{ fields: ["vin", "model", "internalNote"] }] },
-  });
-  r.screen({
-    id: "plain-edit",
-    type: "entityEdit",
-    entity: "plain",
-    layout: { sections: [{ fields: ["label"] }] },
-  });
-  r.screen({
-    id: "plain-authored-edit",
-    type: "entityEdit",
-    entity: "plain",
-    layout: { sections: [{ fields: ["label"] }] },
-    writeExcludedFields: { create: ["label"] },
-  });
+  const crud = { write: { access }, read: { access } };
+  r.crud(carEntity, { ...crud, excludeFields: { create: ["internalNote"], update: ["vin"] } });
+  r.crud(plainEntity, crud);
+  r.screen(editScreen("car-edit", "car", ["vin", "model", "internalNote"]));
+  r.screen(editScreen("plain-edit", "plain", ["label"]));
+  r.screen(
+    editScreen("plain-authored-edit", "plain", ["label"], {
+      writeExcludedFields: { create: ["label"] },
+    }),
+  );
 });
+
+function screensOf(subject: typeof feature) {
+  const screens = buildAppSchema(createRegistry([subject])).features[0]?.screens ?? [];
+  return (id: string) => screens.find((s) => s.id.endsWith(id));
+}
 
 describe("excludeFields survives handler registration", () => {
   const registry = createRegistry([feature]);
@@ -76,8 +61,7 @@ describe("excludeFields survives handler registration", () => {
 });
 
 describe("buildAppSchema projects excludeFields onto entityEdit screens", () => {
-  const screens = buildAppSchema(createRegistry([feature])).features[0]?.screens ?? [];
-  const screenById = (id: string) => screens.find((s) => s.id.endsWith(id));
+  const screenById = screensOf(feature);
 
   test("the entityEdit screen carries the per-verb lists the renderer reads", () => {
     expect(screenById("car-edit")).toMatchObject({
@@ -103,12 +87,9 @@ describe("buildAppSchema projects handler excludedFields onto actionForm screens
       excludedFields: ["type"],
       handler: async () => ({ isSuccess: true as const, data: {} }),
     });
-    r.writeHandler({
-      name: "plain",
-      schema: z.object({ label: z.string() }),
-      access: { roles: ["User"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
+    r.writeHandler(
+      stubWrite("plain", { schema: z.object({ label: z.string() }), access: { roles: ["User"] } }),
+    );
     const fields = { label: createTextField({ personal: false, reason: "test_fixture" }) };
     r.screen({
       id: "excluded-form",
@@ -126,8 +107,7 @@ describe("buildAppSchema projects handler excludedFields onto actionForm screens
       writeExcludedFields: ["label"],
     });
   });
-  const screens = buildAppSchema(createRegistry([actionFeature])).features[0]?.screens ?? [];
-  const screenById = (id: string) => screens.find((s) => s.id.endsWith(id));
+  const screenById = screensOf(actionFeature);
 
   test("the called handler's excludedFields become the screen's flat list", () => {
     expect(screenById("excluded-form")).toMatchObject({ writeExcludedFields: ["type"] });

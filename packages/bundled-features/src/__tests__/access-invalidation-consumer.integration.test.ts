@@ -37,34 +37,25 @@ import {
   expectSuccess,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { AuthHandlers } from "../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../config/index.ts";
 import { createConfigResolver } from "../config/resolver.ts";
-import { configValuesTable } from "../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../personal-access-tokens/web/constants.ts";
 import type { PatScopeConfig } from "../personal-access-tokens/web/scopes.ts";
 import { makeSessionHelpers } from "../sessions/__tests__/test-helpers.ts";
 import { SessionHandlers } from "../sessions/constants.ts";
 import { createSessionsFeature } from "../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../sessions/schema/user-session.ts";
+import { userSessionTable } from "../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../sessions/testing.ts";
-import { createTenantFeature } from "../tenant/index.ts";
 import { tenantMembershipsTable } from "../tenant/membership-table.ts";
-import { tenantEntity } from "../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../tenant/web/constants.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { UserHandlers, UserQueries } from "../user/index.ts";
-import { userEntity, userTable } from "../user/schema/user.ts";
+import { userTable } from "../user/schema/user.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
@@ -96,9 +87,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
@@ -116,12 +105,6 @@ beforeAll(async () => {
   const boundSessionCreator = bound.asAuthConfig().sessionCreator;
   if (!boundSessionCreator) throw new Error("sessionCreator not bound — check setup order");
   sessionCreator = boundSessionCreator;
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 afterAll(async () => {
@@ -141,27 +124,59 @@ beforeEach(async () => {
   unsubscribe = undefined;
 });
 
+async function seedTracked(email: string, password = "pw-long-enough"): Promise<string> {
+  const { userId } = await h.seedUser(email, password);
+  trackInvalidation(userId);
+  return userId;
+}
+
+async function loginTracked(email: string, password = "pw-long-enough") {
+  const { userId } = await h.seedUser(email, password);
+  const { token, sid } = await h.login(email, password);
+  trackInvalidation(userId);
+  return { userId, token, sid };
+}
+
+async function writeAs(token: string, type: string, payload: unknown): Promise<Response> {
+  const res = await h.authedPost("/api/write", token, { type, payload });
+  expect(res.status).toBe(200);
+  return res;
+}
+
+async function adminWrite(type: string, payload: unknown) {
+  const admin = await withMintedSession(sessionCreator, TestUsers.systemAdmin);
+  return stack.http.writeOk(type, payload, admin);
+}
+
+const changePassword = (token: string) =>
+  writeAs(token, AuthHandlers.changePassword, {
+    oldPassword: "old-pw-long-enough",
+    newPassword: "new-pw-long-enough",
+  });
+
+const mintPat = (token: string) =>
+  writeAs(token, PatHandlers.create, { name: "probe", scopes: ["probe:read"] });
+
+async function expectAppended(type: string): Promise<void> {
+  const events = await selectMany(stack.db, eventsTable, { type });
+  expect(events.length).toBeGreaterThan(0);
+}
+
+async function expectInvalidations(...userIds: string[]): Promise<void> {
+  await stack.eventDispatcher?.runOnce();
+  expect(invalidated).toEqual(userIds);
+}
+
 describe("access-invalidation event consumer", () => {
   test("session-revoked (self-service revoke) pushes an invalidation for that user", async () => {
-    const { userId } = await h.seedUser("revoke1@example.com", "pw-long-enough");
-    const { token, sid } = await h.login("revoke1@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const { userId, token, sid } = await loginTracked("revoke1@example.com");
+    await writeAs(token, SessionHandlers.revoke, { id: sid });
 
-    const res = await h.authedPost("/api/write", token, {
-      type: SessionHandlers.revoke,
-      payload: { id: sid },
-    });
-    expect(res.status).toBe(200);
-
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectInvalidations(userId);
   });
 
   test("session-revoked via the privileged cross-tenant revoke-all-for-user (SYSTEM_TENANT_ID) still routes on payload.userId", async () => {
-    const { userId } = await h.seedUser("revoke2@example.com", "pw-long-enough");
-    await h.login("revoke2@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const { userId } = await loginTracked("revoke2@example.com");
 
     // The system identity exists in-process only (jobs, event consumers): a
     // forged system token is stripped by JWT verify, so this drives the dispatcher.
@@ -176,48 +191,30 @@ describe("access-invalidation event consumer", () => {
     // is exactly the asymmetry the handoff comment warns about. If the
     // consumer routed on event.tenantId instead of payload.userId, this
     // event would never surface here.
-    const events = await selectMany(stack.db, eventsTable, {
-      type: "sessions:event:session-revoked",
-    });
-    expect(events.length).toBeGreaterThan(0);
-
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectAppended("sessions:event:session-revoked");
+    await expectInvalidations(userId);
   });
 
   test("tenant-membership.updated (role change) reads userId from the membership row and invalidates", async () => {
-    const { userId } = await h.seedUser("rolechange@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const userId = await seedTracked("rolechange@example.com");
 
-    const admin = await withMintedSession(sessionCreator, TestUsers.systemAdmin);
-    const result = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId, tenantId: TENANT, roles: ["Admin"] },
-      admin,
-    );
+    const result = await adminWrite(TenantHandlers.updateMemberRoles, {
+      userId,
+      tenantId: TENANT,
+      roles: ["Admin"],
+    });
     expect(result).toBeTruthy();
 
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectInvalidations(userId);
   });
 
   test("tenant-membership.deleted (member removed) reads userId from the previous snapshot and invalidates", async () => {
-    const { userId } = await h.seedUser("removed@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const userId = await seedTracked("removed@example.com");
 
-    const admin = await withMintedSession(sessionCreator, TestUsers.systemAdmin);
-    const result = await stack.http.writeOk(
-      TenantHandlers.removeMember,
-      { userId, tenantId: TENANT },
-      admin,
-    );
+    const result = await adminWrite(TenantHandlers.removeMember, { userId, tenantId: TENANT });
     expect(result).toBeTruthy();
 
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectInvalidations(userId);
   });
 
   test("tenant-membership.created (new member added) does not push an invalidation", async () => {
@@ -232,25 +229,18 @@ describe("access-invalidation event consumer", () => {
     );
     trackInvalidation(created.id);
 
-    const admin = await withMintedSession(sessionCreator, TestUsers.systemAdmin);
-    await stack.http.writeOk(
-      TenantHandlers.addMember,
-      { userId: created.id, tenantId: TENANT, roles: ["User"] },
-      admin,
-    );
+    await adminWrite(TenantHandlers.addMember, {
+      userId: created.id,
+      tenantId: TENANT,
+      roles: ["User"],
+    });
 
-    const events = await selectMany(stack.db, eventsTable, { type: "tenant-membership.created" });
-    expect(events.length).toBeGreaterThan(0);
-
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([]);
+    await expectAppended("tenant-membership.created");
+    await expectInvalidations();
   });
 
   test("password change pushes an invalidation for that user", async () => {
-    const { userId } = await h.seedUser("pwchange@example.com", "old-pw-long-enough");
-    const { token } = await h.login("pwchange@example.com", "old-pw-long-enough");
-    trackInvalidation(userId);
+    const { userId, token } = await loginTracked("pwchange@example.com", "old-pw-long-enough");
 
     // The industry-standard "password change signs you out everywhere" flow
     // — goes through the credentialRevoker (the user feature's postSave
@@ -258,36 +248,24 @@ describe("access-invalidation event consumer", () => {
     // This is exactly the gap a security review caught: the revoke did a raw
     // updateMany with no event, so an already-open SSE stream survived a
     // password change.
-    const res = await h.authedPost("/api/write", token, {
-      type: AuthHandlers.changePassword,
-      payload: { oldPassword: "old-pw-long-enough", newPassword: "new-pw-long-enough" },
-    });
-    expect(res.status).toBe(200);
+    await changePassword(token);
 
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectInvalidations(userId);
   });
 
   test("revokeAllUserCredentials pushes a session invalidation", async () => {
-    const { userId } = await h.seedUser("mfarevoke@example.com", "pw-long-enough");
-    await h.login("mfarevoke@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const { userId } = await loginTracked("mfarevoke@example.com");
 
     // No keepSessionId → revokes every live session, as auth-mfa's enable-confirm-preauth does.
     await revokeAllUserCredentials(stack.registry, stack.db, userId, {});
     const liveRows = await selectMany(stack.db, userSessionTable, { userId, revokedAt: null });
     expect(liveRows).toHaveLength(0);
 
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectInvalidations(userId);
   });
 
   test("user:update (global role change) revokes sessions and pushes an invalidation", async () => {
-    const { userId } = await h.seedUser("globalrolechange@example.com", "pw-long-enough");
-    const { sid } = await h.login("globalrolechange@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const { userId, sid } = await loginTracked("globalrolechange@example.com");
 
     const admin = await withMintedSession(sessionCreator, TestUsers.systemAdmin);
     const detail = await stack.http.queryOk<Record<string, unknown>>(
@@ -295,21 +273,14 @@ describe("access-invalidation event consumer", () => {
       { id: userId },
       admin,
     );
-
     const result = await stack.http.writeOk(
       UserHandlers.update,
-      {
-        id: userId,
-        version: detail["version"],
-        changes: { roles: ["SystemAdmin"] },
-      },
+      { id: userId, version: detail["version"], changes: { roles: ["SystemAdmin"] } },
       admin,
     );
     expect(result).toBeTruthy();
 
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectInvalidations(userId);
 
     const sessionRow = await fetchOne<{ revokedAt: unknown }>(stack.db, userSessionTable, {
       id: sid,
@@ -319,9 +290,7 @@ describe("access-invalidation event consumer", () => {
   });
 
   test("session-revoked via logout (sessionRevoker, streamScope: revoked-sessions) still pushes an invalidation for that user", async () => {
-    const { userId } = await h.seedUser("logout-invalidates@example.com", "pw-long-enough");
-    const { token } = await h.login("logout-invalidates@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const { userId, token } = await loginTracked("logout-invalidates@example.com");
 
     // The raw sessionRevoker callback behind /api/auth/logout used to append
     // no event at all — it now sets streamScope: "revoked-sessions"
@@ -333,78 +302,35 @@ describe("access-invalidation event consumer", () => {
     const logoutRes = await h.authedPost("/api/auth/logout", token);
     expect(logoutRes.status).toBe(200);
 
-    const events = await selectMany(stack.db, eventsTable, {
-      type: "sessions:event:session-revoked",
-    });
-    expect(events.length).toBeGreaterThan(0);
-
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectAppended("sessions:event:session-revoked");
+    await expectInvalidations(userId);
   });
 
   test("pat-revoked (self-service PAT revoke) pushes an invalidation for that user", async () => {
-    const { userId } = await h.seedUser("pat-revoke-invalidates@example.com", "pw-long-enough");
-    const { token } = await h.login("pat-revoke-invalidates@example.com", "pw-long-enough");
-    trackInvalidation(userId);
+    const { userId, token } = await loginTracked("pat-revoke-invalidates@example.com");
 
-    const mint = await h.authedPost("/api/write", token, {
-      type: PatHandlers.create,
-      payload: {
-        name: "probe",
-        scopes: ["probe:read"],
-      },
-    });
-    expect(mint.status).toBe(200);
+    const mint = await mintPat(token);
     const { data } = (await mint.json()) as { data: { id: string } };
+    await writeAs(token, PatHandlers.revoke, { id: data.id });
 
-    const revokeRes = await h.authedPost("/api/write", token, {
-      type: PatHandlers.revoke,
-      payload: { id: data.id },
-    });
-    expect(revokeRes.status).toBe(200);
-
-    const events = await selectMany(stack.db, eventsTable, {
-      type: "personal-access-tokens:event:pat-revoked",
-    });
-    expect(events.length).toBeGreaterThan(0);
-
-    await stack.eventDispatcher?.runOnce();
-
-    expect(invalidated).toEqual([userId]);
+    await expectAppended("personal-access-tokens:event:pat-revoked");
+    await expectInvalidations(userId);
   });
 
   test("revokeAllPatTokensForUser (password-change auto-revoke) pushes an invalidation for that user", async () => {
-    const { userId } = await h.seedUser("pat-mass-invalidates@example.com", "old-pw-long-enough");
-    const { token } = await h.login("pat-mass-invalidates@example.com", "old-pw-long-enough");
-    trackInvalidation(userId);
+    const { userId, token } = await loginTracked(
+      "pat-mass-invalidates@example.com",
+      "old-pw-long-enough",
+    );
 
-    const mint = await h.authedPost("/api/write", token, {
-      type: PatHandlers.create,
-      payload: {
-        name: "probe",
-        scopes: ["probe:read"],
-      },
-    });
-    expect(mint.status).toBe(200);
-
-    const res = await h.authedPost("/api/write", token, {
-      type: AuthHandlers.changePassword,
-      payload: { oldPassword: "old-pw-long-enough", newPassword: "new-pw-long-enough" },
-    });
-    expect(res.status).toBe(200);
-
-    const events = await selectMany(stack.db, eventsTable, {
-      type: "personal-access-tokens:event:pat-revoked",
-    });
-    expect(events.length).toBeGreaterThan(0);
-
-    await stack.eventDispatcher?.runOnce();
+    await mintPat(token);
+    await changePassword(token);
+    await expectAppended("personal-access-tokens:event:pat-revoked");
 
     // A password change fires both the sessions revoke (userwide,
     // session-revoked) and the PAT revoke
     // (pat-tokens-scoped, pat-revoked) — the broad listener here (no
     // credential passed) fires once per publish, so twice for the same user.
-    expect(invalidated).toEqual([userId, userId]);
+    await expectInvalidations(userId, userId);
   });
 });

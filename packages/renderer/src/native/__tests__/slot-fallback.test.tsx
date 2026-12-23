@@ -11,7 +11,8 @@ import {
 } from "../../app/extension-sections.tsx";
 import { EditSlotMount } from "../../components/edit-mounts.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import { DispatcherProvider, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { cleanup, createMockDispatcher, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -35,14 +36,7 @@ function StubSlot(): ReactNode {
   return <span>Stub-Slot</span>;
 }
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 function inNative(children: ReactNode, collector: ReturnType<typeof createGapCollector>) {
   return (

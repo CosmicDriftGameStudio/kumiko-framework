@@ -3,9 +3,11 @@
 // prod → redact + error log. The scan runs regardless of whether a subject
 // KMS is configured — a leaked ciphertext can outlive the KMS config.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   configuredPiiSubjectKms,
@@ -46,16 +48,9 @@ const leakyFeature = defineFeature("leaky", (r) => {
   );
 });
 
-let stack: TestStack;
 const originalNodeEnv = process.env["NODE_ENV"];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [leakyFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [leakyFeature] }));
 
 beforeEach(() => {
   resetPiiSubjectKmsForTests();

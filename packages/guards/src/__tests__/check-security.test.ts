@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   evaluateSecurity,
@@ -14,6 +13,7 @@ import {
   loadSecurityExceptions,
   runSecurityCheck,
 } from "../check-security";
+import { useTempDirs, writeFiles } from "./source-fixtures";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z");
 
@@ -35,17 +35,38 @@ function securityException(overrides: Partial<SecurityException>): SecurityExcep
   };
 }
 
-const tempDirs: string[] = [];
-function repoWithLockfile(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "check-security-")));
-  tempDirs.push(dir);
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "repo" }), "utf-8");
-  writeFileSync(join(dir, "bun.lock"), "{}", "utf-8");
-  return dir;
-}
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const tempDir = useTempDirs();
+const repoWithLockfile = () =>
+  tempDir("check-security-", {
+    "package.json": JSON.stringify({ name: "repo" }),
+    "bun.lock": "{}",
+  });
+
+type Check = Parameters<typeof runSecurityCheck>[0];
+
+/** A blocking run over a fresh repo with a high advisory and no exception, unless overridden. */
+const check = (overrides: Partial<Check> = {}) =>
+  runSecurityCheck({
+    repoRoot: repoWithLockfile(),
+    reportOnly: false,
+    runAudit: async () => report("high"),
+    exceptions: [],
+    nowMs: NOW,
+    ...overrides,
+  });
+
+const cleanAudit = async () => ({});
+const evaluateHigh = (...exceptions: SecurityException[]) =>
+  evaluateSecurity(parseAuditReport(report("high")), exceptions, NOW);
+
+const EXPIRED = securityException({ expires: "2026-10-01" });
+const SOON = securityException({ expires: "2026-10-26" });
+const LATE = securityException({ expires: "2026-12-31" });
+const bundled = (overrides: Partial<SecurityException> = {}) =>
+  securityException({
+    source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
+    ...overrides,
+  });
 
 describe("parseAuditReport", () => {
   test("extracts package, severity and the GHSA id from the advisory url", () => {
@@ -80,136 +101,72 @@ describe("evaluateSecurity", () => {
   });
 
   test("a valid exception suppresses a high advisory", () => {
-    const result = evaluateSecurity(parseAuditReport(report("high")), [securityException({})], NOW);
+    const result = evaluateHigh(securityException({}));
     expect(result.blocking).toEqual([]);
     expect(result.suppressed).toHaveLength(1);
   });
 
-  test("an expired exception does not suppress", () => {
-    const expired = securityException({ expires: "2026-10-01" });
-    expect(
-      evaluateSecurity(parseAuditReport(report("high")), [expired], NOW).blocking,
-    ).toHaveLength(1);
-  });
-
-  test("an exception without an expiry never suppresses", () => {
-    const forever = { ...securityException({}), expires: "" };
-    expect(
-      evaluateSecurity(parseAuditReport(report("high")), [forever], NOW).blocking,
-    ).toHaveLength(1);
-  });
-
-  test("an exception for another package or advisory does not suppress", () => {
-    const other = securityException({ package: "right-pad" });
-    expect(evaluateSecurity(parseAuditReport(report("high")), [other], NOW).blocking).toHaveLength(
-      1,
-    );
+  test.each<[string, SecurityException]>([
+    ["an expired exception", EXPIRED],
+    ["an exception without an expiry", securityException({ expires: "" })],
+    ["an exception for another package", securityException({ package: "right-pad" })],
+  ])("%s does not suppress", (_name, exception) => {
+    expect(evaluateHigh(exception).blocking).toHaveLength(1);
   });
 });
 
 describe("runSecurityCheck", () => {
   test("a high advisory without an exception blocks, --report does not", async () => {
     const repoRoot = repoWithLockfile();
-    const runAudit = async () => report("high");
-    const base = { repoRoot, runAudit, exceptions: [], nowMs: NOW };
-    expect(await runSecurityCheck({ ...base, reportOnly: false })).toBe(1);
-    expect(await runSecurityCheck({ ...base, reportOnly: true })).toBe(0);
+    expect(await check({ repoRoot })).toBe(1);
+    expect(await check({ repoRoot, reportOnly: true })).toBe(0);
   });
 
-  test("a high advisory covered by a comfortably valid exception passes", async () => {
-    const repoRoot = repoWithLockfile();
-    expect(
-      await runSecurityCheck({
-        repoRoot,
-        reportOnly: false,
-        runAudit: async () => report("high"),
-        exceptions: [securityException({ expires: "2026-12-31" })],
-        nowMs: NOW,
-      }),
-    ).toBe(0);
-  });
-
-  test(`an exception expiring within ${EXPIRY_BLOCK_DAYS} days blocks even though the advisory is covered`, async () => {
-    const repoRoot = repoWithLockfile();
-    const expiresInTenDays = securityException({ expires: "2026-10-26" });
-    expect(
-      await runSecurityCheck({
-        repoRoot,
-        reportOnly: false,
-        runAudit: async () => report("high"),
-        exceptions: [expiresInTenDays],
-        nowMs: NOW,
-      }),
-    ).toBe(1);
-  });
-
-  test("an unused exception expiring soon does not block", async () => {
-    const unusedExpiringSoon = securityException({
-      advisory: "GHSA-zzzz-zzzz-zzzz",
-      package: "other-pkg",
-      expires: "2026-10-21",
-    });
-    expect(
-      await runSecurityCheck({
-        repoRoot: repoWithLockfile(),
-        reportOnly: false,
-        runAudit: async () => ({}),
-        exceptions: [unusedExpiringSoon],
-        nowMs: NOW,
-      }),
-    ).toBe(0);
+  test.each<[string, Partial<Check>, number]>([
+    ["passes a high advisory covered by a comfortably valid exception", { exceptions: [LATE] }, 0],
+    [
+      `blocks on a covering exception expiring within ${EXPIRY_BLOCK_DAYS} days`,
+      { exceptions: [SOON] },
+      1,
+    ],
+    [
+      "does not block on an unused exception expiring soon",
+      {
+        runAudit: cleanAudit,
+        exceptions: [
+          securityException({
+            advisory: "GHSA-zzzz-zzzz-zzzz",
+            package: "other-pkg",
+            expires: "2026-10-21",
+          }),
+        ],
+      },
+      0,
+    ],
+    ["passes a clean audit", { runAudit: cleanAudit }, 0],
+  ])("%s", async (_name, overrides, exitCode) => {
+    expect(await check(overrides)).toBe(exitCode);
   });
 
   test("an expired earlier exception does not shadow a valid later one for the same advisory", () => {
-    const expiredBundled = securityException({ expires: "2026-10-01" });
-    const renewedInRepo = securityException({ expires: "2026-12-31" });
-    const evaluation = evaluateSecurity(
-      parseAuditReport(report("high")),
-      [expiredBundled, renewedInRepo],
-      NOW,
-    );
+    const evaluation = evaluateHigh(EXPIRED, LATE);
     expect(evaluation.blocking).toEqual([]);
-    expect(evaluation.usedExceptions).toEqual([renewedInRepo]);
+    expect(evaluation.usedExceptions).toEqual([LATE]);
   });
 
   test("among active exceptions the latest-expiring one wins, so an early bundled date does not block", async () => {
-    const earlyBundled = securityException({
-      expires: "2026-10-26",
-      source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
-    });
-    const lateRepo = securityException({ expires: "2026-12-31" });
-    const evaluation = evaluateSecurity(
-      parseAuditReport(report("high")),
-      [earlyBundled, lateRepo],
-      NOW,
-    );
-    expect(evaluation.usedExceptions).toEqual([lateRepo]);
-    expect(
-      await runSecurityCheck({
-        repoRoot: repoWithLockfile(),
-        reportOnly: false,
-        runAudit: async () => report("high"),
-        exceptions: [earlyBundled, lateRepo],
-        nowMs: NOW,
-      }),
-    ).toBe(0);
+    const earlyBundled = bundled({ expires: "2026-10-26" });
+    expect(evaluateHigh(earlyBundled, LATE).usedExceptions).toEqual([LATE]);
+    expect(await check({ exceptions: [earlyBundled, LATE] })).toBe(0);
   });
 
   describe("unused exception warning", () => {
     async function runAndCaptureLog(
-      exceptions: SecurityException[],
-      raw: RawAuditReport,
-      reportOnly = false,
+      overrides: Partial<Check>,
     ): Promise<{ exitCode: number; log: string }> {
       const logSpy = spyOn(console, "log").mockImplementation(() => {});
       try {
-        const exitCode = await runSecurityCheck({
-          repoRoot: repoWithLockfile(),
-          reportOnly,
-          runAudit: async () => raw,
-          exceptions,
-          nowMs: NOW,
-        });
+        const exitCode = await check(overrides);
         return { exitCode, log: logSpy.mock.calls.map((call) => call.join(" ")).join("\n") };
       } finally {
         logSpy.mockRestore();
@@ -219,7 +176,11 @@ describe("runSecurityCheck", () => {
     test("an unused repo exception warns with package, advisory and file, and does not block", async () => {
       const unused = securityException({ advisory: "GHSA-vfj7-8cjw-p6xm", package: "braces" });
       for (const reportOnly of [false, true]) {
-        const { exitCode, log } = await runAndCaptureLog([unused], {}, reportOnly);
+        const { exitCode, log } = await runAndCaptureLog({
+          runAudit: cleanAudit,
+          exceptions: [unused],
+          reportOnly,
+        });
         expect(exitCode).toBe(0);
         expect(log).toContain("suppressed no advisory");
         expect(log).toContain(
@@ -228,80 +189,51 @@ describe("runSecurityCheck", () => {
       }
     });
 
-    test("an early bundled exception shadowed by a later repo one does not trigger the 30-day warning", async () => {
-      const earlyBundled = securityException({
-        expires: "2026-10-26",
-        source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
-      });
-      const lateRepo = securityException({ expires: "2026-12-31" });
-      const { exitCode, log } = await runAndCaptureLog([earlyBundled, lateRepo], report("high"));
-      expect(exitCode).toBe(0);
-      expect(log).not.toContain("expire within 30 days");
-    });
-
-    test("a late-expiring used exception shadows an early one regardless of order", async () => {
-      const lateBundled = securityException({
-        expires: "2026-12-31",
-        source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
-      });
-      const earlyRepo = securityException({ expires: "2026-10-26" });
-      const { exitCode, log } = await runAndCaptureLog([lateBundled, earlyRepo], report("high"));
-      expect(exitCode).toBe(0);
-      expect(log).not.toContain("expire within 30 days");
-    });
-
     test("an unshadowed exception expiring within 30 days still warns", async () => {
-      const soon = securityException({ expires: "2026-10-26" });
-      const { exitCode, log } = await runAndCaptureLog([soon], {});
+      const { exitCode, log } = await runAndCaptureLog({
+        runAudit: cleanAudit,
+        exceptions: [SOON],
+      });
       expect(exitCode).toBe(0);
       expect(log).toContain("expire within 30 days");
     });
 
-    test("a used repo exception does not warn", async () => {
-      const { exitCode, log } = await runAndCaptureLog([securityException({})], report("high"));
-      expect(exitCode).toBe(0);
-      expect(log).not.toContain("suppressed no advisory");
-    });
+    const EXPIRY = "expire within 30 days";
+    const UNUSED = "suppressed no advisory";
 
-    test("an expired repo exception whose advisory still occurs asks for renewal, not removal", async () => {
-      const expired = securityException({ expires: "2026-10-01" });
-      const { exitCode, log } = await runAndCaptureLog([expired], report("high"));
-      expect(exitCode).toBe(1);
-      expect(log).not.toContain("suppressed no advisory");
+    // Rows: name, overrides of the blocking default run, exit code, warning that must not appear.
+    test.each<[string, Partial<Check>, number, string]>([
+      [
+        "an early bundled exception shadowed by a later repo one: no 30-day warning",
+        { exceptions: [bundled({ expires: "2026-10-26" }), LATE] },
+        0,
+        EXPIRY,
+      ],
+      [
+        "a late-expiring used exception shadows an early one regardless of order",
+        { exceptions: [bundled({ expires: "2026-12-31" }), SOON] },
+        0,
+        EXPIRY,
+      ],
+      ["a used repo exception", { exceptions: [securityException({})] }, 0, UNUSED],
+      [
+        "an expired repo exception whose advisory still occurs asks for renewal, not removal",
+        { exceptions: [EXPIRED] },
+        1,
+        UNUSED,
+      ],
+      [
+        "a repo exception shadowed by a valid bundled one for the same advisory",
+        { exceptions: [bundled(), securityException({})] },
+        0,
+        UNUSED,
+      ],
+      ["an unused bundled exception", { runAudit: cleanAudit, exceptions: [bundled()] }, 0, UNUSED],
+    ])("%s", async (_name, overrides, expectedExit, absent) => {
+      const { exitCode, log } = await runAndCaptureLog(overrides);
+      expect(exitCode).toBe(expectedExit);
+      expect(log).not.toContain(absent);
     });
-
-    test("a repo exception shadowed by a valid bundled one for the same advisory does not warn", async () => {
-      const bundled = securityException({
-        source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
-      });
-      const { exitCode, log } = await runAndCaptureLog(
-        [bundled, securityException({})],
-        report("high"),
-      );
-      expect(exitCode).toBe(0);
-      expect(log).not.toContain("suppressed no advisory");
-    });
-
-    test("an unused bundled exception does not warn", async () => {
-      const bundled = securityException({
-        source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
-      });
-      const { exitCode, log } = await runAndCaptureLog([bundled], {});
-      expect(exitCode).toBe(0);
-      expect(log).not.toContain("suppressed no advisory");
-    });
-  });
-
-  test("a clean audit passes", async () => {
-    expect(
-      await runSecurityCheck({
-        repoRoot: repoWithLockfile(),
-        reportOnly: false,
-        runAudit: async () => ({}),
-        exceptions: [],
-        nowMs: NOW,
-      }),
-    ).toBe(0);
   });
 
   test("audits the lockfile directory it found, not the repo root, when they differ", async () => {
@@ -309,31 +241,21 @@ describe("runSecurityCheck", () => {
     const repo = join(parent, "child");
     mkdirSync(repo, { recursive: true });
     const audited: string[] = [];
-    await runSecurityCheck({
+    await check({
       repoRoot: repo,
-      reportOnly: false,
       runAudit: async (dir) => {
         audited.push(dir);
         return {};
       },
-      exceptions: [],
-      nowMs: NOW,
     });
     expect(audited).toEqual([parent]);
   });
 
   test("a failing audit propagates instead of passing", async () => {
-    await expect(
-      runSecurityCheck({
-        repoRoot: repoWithLockfile(),
-        reportOnly: false,
-        runAudit: async () => {
-          throw new Error("bun audit failed");
-        },
-        exceptions: [],
-        nowMs: NOW,
-      }),
-    ).rejects.toThrow("bun audit failed");
+    const runAudit = async (): Promise<never> => {
+      throw new Error("bun audit failed");
+    };
+    await expect(check({ runAudit })).rejects.toThrow("bun audit failed");
   });
 });
 
@@ -344,35 +266,29 @@ describe("findLockfileDir", () => {
     mkdirSync(child, { recursive: true });
     expect(findLockfileDir(parent)).toBe(parent);
     expect(findLockfileDir(child)).toBe(parent);
-    writeFileSync(join(child, "bun.lock"), "{}", "utf-8");
+    writeFiles(child, { "bun.lock": "{}" });
     expect(findLockfileDir(child)).toBe(child);
   });
 });
 
 describe("loadSecurityExceptions", () => {
+  const EXCEPTIONS = "dependency-security-exceptions.json";
+  const repoWith = (...exceptions: object[]) => {
+    const repo = repoWithLockfile();
+    writeFiles(repo, { [EXCEPTIONS]: JSON.stringify({ exceptions }) });
+    return repo;
+  };
+
   test("the bundled default carries no exception and the repo file is merged in", () => {
     expect(loadSecurityExceptions([])).toEqual([]);
-    const repo = repoWithLockfile();
-    writeFileSync(
-      join(repo, "dependency-security-exceptions.json"),
-      JSON.stringify({ exceptions: [securityException({}), { advisory: "GHSA-x", package: "y" }] }),
-      "utf-8",
-    );
+    const repo = repoWith(securityException({}), { advisory: "GHSA-x", package: "y" });
     const loaded = loadSecurityExceptions([repo]);
     expect(loaded.map((e) => e.advisory)).toEqual(["GHSA-aaaa-bbbb-cccc"]);
-    expect(loaded[0]?.source).toEqual({
-      file: join(repo, "dependency-security-exceptions.json"),
-      origin: "repo",
-    });
+    expect(loaded[0]?.source).toEqual({ file: join(repo, EXCEPTIONS), origin: "repo" });
   });
 
   test("an exception with an unparsable expiry is dropped", () => {
-    const repo = repoWithLockfile();
-    writeFileSync(
-      join(repo, "dependency-security-exceptions.json"),
-      JSON.stringify({ exceptions: [securityException({ expires: "someday" })] }),
-      "utf-8",
-    );
+    const repo = repoWith(securityException({ expires: "someday" }));
     expect(loadSecurityExceptions([repo])).toEqual([]);
   });
 });

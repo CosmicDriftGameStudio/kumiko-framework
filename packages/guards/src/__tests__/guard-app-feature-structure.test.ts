@@ -7,139 +7,106 @@ function parse(source: string, file: string) {
   return project.createSourceFile(file, source);
 }
 
+function violationsOf(source: string, file: string) {
+  return guard.run([parse(source, file)]).violations;
+}
+
+function registerFeature(body: string): string {
+  return `export const f = (r: { screen: (d: unknown) => void }) => {
+${body}
+};`;
+}
+
+const body310 = Array.from({ length: 310 }, (_, i) => `// Zeile ${i}`).join("\n");
+const oversized = `${body310}\nexport const f = 1;`;
+const custom = registerFeature(`  r.screen({ id: "x", type: "custom" });`);
+const customWithComponent = registerFeature(
+  `  r.screen({ id: "x", type: "custom", component: "X" });`,
+);
+const jsxScreen = `export function Screen() { return <div />; }`;
+const demo = "src/features/demo/feature.ts";
+const bundled = "packages/bundled-features/src/demo/feature.ts";
+
 describe("guard-app-feature-structure", () => {
-  test("flaggt web.tsx-Monolith am Feature-Root", () => {
-    const sf = parse(`export const screens = {};`, "src/features/money-horse/web.tsx");
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("monolith");
+  test.each<[string, string, string, string]>([
+    [
+      "web.tsx monolith",
+      `export const screens = {};`,
+      "src/features/money-horse/web.tsx",
+      "monolith",
+    ],
+    ["feature.ts logic dump", oversized, demo, "lines"],
+    ["custom screen without tag", custom, demo, "custom"],
+    ["custom screen in bundled-features", custom, bundled, "custom"],
+    ["logic dump in bundled-features", oversized, bundled, "lines"],
+    [
+      "line limit in exempt sample paths",
+      oversized,
+      "/samples/apps/styleguide/src/features/gallery/feature.ts",
+      "lines",
+    ],
+    ["recipe src/feature.ts limit", oversized, "samples/recipes/demo/src/feature.ts", "lines"],
+    [
+      "web.ts at recipe src root",
+      `export const x = 1;`,
+      "samples/recipes/demo/src/web.ts",
+      "web monolith",
+    ],
+    [
+      "nested recipe feature keeps its web/ root",
+      `// @runtime client\nexport const x = 1;`,
+      "samples/recipes/demo/src/features/shop/web/constants.ts",
+      "redundant",
+    ],
+  ])("flags: %s", (_name, source, file, needle) => {
+    const violations = violationsOf(source, file);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain(needle);
   });
 
-  test("flaggt JSX-Screen am Feature-Root", () => {
-    const sf = parse(
-      `export function Screen() { return <div />; }`,
-      "src/features/demo/screen.tsx",
-    );
-    expect(guard.run([sf]).violations).toHaveLength(1);
+  test.each<[string, string, string]>([
+    ["JSX screen at feature root", jsxScreen, "src/features/demo/screen.tsx"],
+    [
+      "custom screen in other sample apps",
+      customWithComponent,
+      "/samples/apps/ui-walkthrough/src/features/rental/feature.ts",
+    ],
+  ])("flags: %s", (_name, source, file) => {
+    expect(violationsOf(source, file)).toHaveLength(1);
   });
 
-  test("erlaubt Screens unter web/", () => {
-    const sf = parse(
-      `export function Screen() { return <div />; }`,
-      "src/features/demo/web/screen.tsx",
-    );
-    expect(guard.run([sf]).violations).toHaveLength(0);
-  });
-
-  test("flags feature.ts logic dump over the line limit", () => {
-    const body = Array.from({ length: 310 }, (_, i) => `// Zeile ${i}`).join("\n");
-    const sf = parse(`${body}\nexport const f = 1;`, "src/features/demo/feature.ts");
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("lines");
-  });
-
-  test("flags r.screen type custom without an allowlist tag", () => {
-    const sf = parse(
-      `export const f = (r: { screen: (d: unknown) => void }) => {
-  r.screen({ id: "x", type: "custom" });
-};`,
-      "src/features/demo/feature.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("custom");
-  });
-
-  test("does not flag nested type custom within a declarative r.screen", () => {
-    const sf = parse(
-      `export const f = (r: { screen: (d: unknown) => void }) => {
-  r.screen({ id: "x", type: "entityList", widgets: [{ type: "custom" }] });
-};`,
-      "src/features/demo/feature.ts",
-    );
-    expect(guard.run([sf]).violations).toHaveLength(0);
-  });
-
-  test("allows custom screen with an allowlist tag and other type props", () => {
-    const sf = parse(
-      `export const f = (r: { screen: (d: unknown) => void }) => {
-  // kumiko-lint-ignore app-feature-structure Designer-Screen, externes UI
+  test.each<[string, string, string]>([
+    ["screens under web/", jsxScreen, "src/features/demo/web/screen.tsx"],
+    [
+      "nested type custom in a declarative r.screen",
+      registerFeature(
+        `  r.screen({ id: "x", type: "entityList", widgets: [{ type: "custom" }] });`,
+      ),
+      demo,
+    ],
+    [
+      "allowlisted custom screen and other type props",
+      registerFeature(`  // kumiko-lint-ignore app-feature-structure Designer-Screen, externes UI
   r.screen({ id: "x", type: "custom" });
   r.screen({ id: "y", type: "entityList" });
   const config = { type: "custom" };
-  void config;
-};`,
-      "src/features/demo/feature.ts",
-    );
-    expect(guard.run([sf]).violations).toHaveLength(0);
-  });
-
-  test("flags r.screen type custom without an allowlist tag in packages/bundled-features", () => {
-    const sf = parse(
-      `export const f = (r: { screen: (d: unknown) => void }) => {
-  r.screen({ id: "x", type: "custom" });
-};`,
-      "packages/bundled-features/src/demo/feature.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("custom");
-  });
-
-  test("allows custom screen with an allowlist tag in packages/bundled-features", () => {
-    const sf = parse(
-      `export const f = (r: { screen: (d: unknown) => void }) => {
-  // kumiko-lint-ignore app-feature-structure Auth-Flow, kein deklarativer Screen-Typ
-  r.screen({ id: "x", type: "custom" });
-};`,
-      "packages/bundled-features/src/demo/feature.ts",
-    );
-    expect(guard.run([sf]).violations).toHaveLength(0);
-  });
-
-  test("flags feature.ts logic dump over the line limit in packages/bundled-features", () => {
-    const body = Array.from({ length: 310 }, (_, i) => `// Zeile ${i}`).join("\n");
-    const sf = parse(
-      `${body}\nexport const f = 1;`,
-      "packages/bundled-features/src/demo/feature.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("lines");
-  });
-
-  const customScreenSource = `export const f = (r: { screen: (d: unknown) => void }) => {
-  r.screen({ id: "x", type: "custom", component: "X" });
-};`;
-
-  test("skips custom screens in the showcase gallery", () => {
-    const sf = parse(customScreenSource, "/samples/apps/showcase/src/features/gallery/feature.ts");
-    expect(guard.run([sf]).violations).toHaveLength(0);
-  });
-
-  test("skips custom screens in the screens-nav recipe", () => {
-    const sf = parse(customScreenSource, "/samples/recipes/screens-nav/src/feature.ts");
-    expect(guard.run([sf]).violations).toHaveLength(0);
-  });
-
-  test("still flags custom screens in other sample apps", () => {
-    const sf = parse(
-      customScreenSource,
-      "/samples/apps/ui-walkthrough/src/features/rental/feature.ts",
-    );
-    expect(guard.run([sf]).violations).toHaveLength(1);
-  });
-
-  test("still applies the feature.ts line limit in the exempt sample paths", () => {
-    const body = Array.from({ length: 310 }, (_, i) => `// Zeile ${i}`).join("\n");
-    const sf = parse(
-      `${body}\nexport const f = 1;`,
-      "/samples/apps/styleguide/src/features/gallery/feature.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("lines");
+  void config;`),
+      demo,
+    ],
+    [
+      "allowlisted custom screen in bundled-features",
+      registerFeature(`  // kumiko-lint-ignore app-feature-structure Auth-Flow, kein deklarativer Screen-Typ
+  r.screen({ id: "x", type: "custom" });`),
+      bundled,
+    ],
+    [
+      "showcase gallery",
+      customWithComponent,
+      "/samples/apps/showcase/src/features/gallery/feature.ts",
+    ],
+    ["screens-nav recipe", customWithComponent, "/samples/recipes/screens-nav/src/feature.ts"],
+  ])("allows: %s", (_name, source, file) => {
+    expect(violationsOf(source, file)).toHaveLength(0);
   });
 
   test("scan includes bundled-features src paths", () => {
@@ -150,72 +117,33 @@ describe("guard-app-feature-structure", () => {
     expect(guard.scan.frameworkWithin).toContain("samples/apps/*/src/features/**");
     expect(guard.scan.frameworkWithin).toContain("samples/recipes/*/src/**");
   });
-
-  test("flags a recipe src/feature.ts over the line limit", () => {
-    const body = Array.from({ length: 310 }, (_, i) => `// Zeile ${i}`).join("\n");
-    const sf = parse(`${body}\nexport const f = 1;`, "samples/recipes/demo/src/feature.ts");
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("lines");
-  });
-
-  test("flags a web.ts monolith at a recipe src root", () => {
-    const sf = parse(`export const x = 1;`, "samples/recipes/demo/src/web.ts");
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("web monolith");
-  });
-
-  test("a recipe's nested feature folder keeps its own web/ root", () => {
-    const sf = parse(
-      `// @runtime client\nexport const x = 1;`,
-      "samples/recipes/demo/src/features/shop/web/constants.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("redundant");
-  });
 });
 
 describe("guard-app-feature-structure: @runtime client marker", () => {
-  test("flags the marker outside web/ as client code in the server tree", () => {
-    const sf = parse(
-      `// @runtime client\nexport const FEATURE = "demo";`,
-      "src/features/demo/constants.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("move it under web/");
+  const marked = `// @runtime client\nexport const FEATURE = "demo";`;
+
+  test.each<[string, string, string]>([
+    ["outside web/ is client code in the server tree", "constants.ts", "move it under web/"],
+    ["under web/ is redundant", "web/constants.ts", "redundant"],
+  ])("flags the marker %s", (_name, path, needle) => {
+    const violations = violationsOf(marked, `src/features/demo/${path}`);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain(needle);
   });
 
-  test("flags the marker under web/ as redundant", () => {
-    const sf = parse(
-      `// @runtime client\nexport const FEATURE = "demo";`,
-      "src/features/demo/web/constants.ts",
-    );
-    const outcome = guard.run([sf]);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.message).toContain("redundant");
-  });
-
-  test("flags the marker under dev/ and scripts/ without recommending a move to web/", () => {
-    for (const dir of ["dev", "scripts"]) {
-      const sf = parse(
-        `// @runtime client\nexport const x = 1;`,
-        `src/features/demo/${dir}/seed.ts`,
-      );
-      const message = guard.run([sf]).violations[0]?.message ?? "";
-      expect(message).toContain("remove the marker");
-      expect(message).not.toContain("move it under web/");
-    }
+  test.each(["dev", "scripts"])("flags the marker under %s/ without advising web/", (dir) => {
+    const source = `// @runtime client\nexport const x = 1;`;
+    const message = violationsOf(source, `src/features/demo/${dir}/seed.ts`)[0]?.message ?? "";
+    expect(message).toContain("remove the marker");
+    expect(message).not.toContain("move it under web/");
   });
 
   test("also applies in bundled-features and to nested paths", () => {
-    const sf = parse(
+    const violations = violationsOf(
       `// @runtime client\nexport const x = 1;`,
       "packages/bundled-features/src/billing-foundation/consumer-protection/consent-locale.ts",
     );
-    expect(guard.run([sf]).violations).toHaveLength(1);
+    expect(violations).toHaveLength(1);
   });
 
   test("leaves files without a marker and other markers alone", () => {

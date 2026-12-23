@@ -1,20 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { validateHandlerAccess } from "../entity-handler.ts";
 
 describe("validateHandlerAccess — anonymous handlers require a rateLimit", () => {
   test("an anonymous handler with no rateLimit throws, naming the handler", () => {
     const feature = defineFeature("rl-anon", (r) => {
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: {},
+      r.writeHandler(
+        stubWrite("note:create", {
+          schema: z.object({ title: z.string() }),
+          access: { roles: ["anonymous", "Admin"] },
         }),
-        access: { roles: ["anonymous", "Admin"] },
-      });
+      );
     });
 
     expect(() => validateHandlerAccess(feature)).toThrow(/rl-anon:write:note:create/);

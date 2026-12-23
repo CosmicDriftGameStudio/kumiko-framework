@@ -5,33 +5,31 @@ import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Platform } = await import("react-native");
+const { Alert } = await import("react-native");
 const { showNativeConfirm } = await import("../confirm.ts");
 const { AndroidDialogHost } = await import("../android-dialog.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeToastHost } = await import("../toast.tsx");
-const { SystemControlsContext } = await import("../system-controls.ts");
 const { useListSelection } = await import("../row-selection.ts");
 const { RowDetailView } = await import("../row-detail.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+const { onPlatform, setPlatform, StandInSwipeRow, withNative } = await import(
+  "./native-test-utils.tsx"
+);
 
 type PromptButton = { readonly text?: string; readonly onPress?: (typed?: string) => void };
 
 const prompt = mock((..._args: unknown[]) => {});
-const originalOs = Platform.OS;
 const originalPrompt: unknown = Reflect.get(Alert, "prompt");
+const noop = (): void => {};
 
-function setOs(os: "ios" | "android"): void {
-  Object.defineProperty(Platform, "OS", { value: os, configurable: true });
-}
-
+onPlatform("ios");
 beforeEach(() => {
   prompt.mockClear();
   Object.defineProperty(Alert, "prompt", { value: prompt, configurable: true, writable: true });
 });
 afterEach(() => {
   cleanup();
-  Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
   Object.defineProperty(Alert, "prompt", {
     value: originalPrompt,
     configurable: true,
@@ -44,11 +42,8 @@ function promptButtons(call: number): readonly PromptButton[] {
   return Array.isArray(buttons) ? buttons : [];
 }
 
-function promptConfirm(call: number): PromptButton {
-  const confirm = promptButtons(call)[1];
-  if (confirm === undefined) throw new Error("the prompt has no confirm button");
-  return confirm;
-}
+const promptConfirm = (call: number): PromptButton =>
+  required(promptButtons(call)[1], "the prompt has no confirm button");
 
 function promptMessage(call: number): string {
   const message = prompt.mock.calls[call]?.[1];
@@ -57,6 +52,11 @@ function promptMessage(call: number): string {
 
 const t = (key: string, vars?: Readonly<Record<string, unknown>>): string =>
   vars === undefined ? key : `${key}:${JSON.stringify(vars)}`;
+
+function required<T>(value: T | undefined, message: string): T {
+  if (value === undefined) throw new Error(message);
+  return value;
+}
 
 function confirmSpec(onConfirm: () => void, typeToConfirm: string | undefined, extra = {}) {
   return {
@@ -71,13 +71,8 @@ function confirmSpec(onConfirm: () => void, typeToConfirm: string | undefined, e
 }
 
 describe("showNativeConfirm on iOS with a word", () => {
-  beforeEach(() => setOs("ios"));
-
   test("asks with a text field and names the word under the action's text", () => {
-    showNativeConfirm(
-      confirmSpec(() => {}, "löschen"),
-      t,
-    );
+    showNativeConfirm(confirmSpec(noop, "löschen"), t);
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(prompt.mock.calls[0]?.[0]).toBe("Projekt löschen?");
     expect(prompt.mock.calls[0]?.[3]).toBe("plain-text");
@@ -120,64 +115,44 @@ describe("showNativeConfirm on iOS with a word", () => {
   });
 });
 
-describe("showNativeConfirm on Android with a word", () => {
-  beforeEach(() => setOs("android"));
+const ask = (onConfirm: () => void, word: string) =>
+  act(() => showNativeConfirm(confirmSpec(onConfirm, word), t));
+const confirmButton = () => screen.getByRole("button", { name: "Löschen" });
+const confirmLock = () => confirmButton().getAttribute("aria-disabled");
+const wordField = () => screen.getByTestId("android-dialog-input");
+const typeWord = (value: string) => fireEvent.change(wordField(), { target: { value } });
 
-  function renderHost(): void {
-    render(<AndroidDialogHost />);
-  }
+describe("showNativeConfirm on Android with a word", () => {
+  beforeEach(() => setPlatform("android"));
 
   test("the confirm button is locked until the word matches exactly", () => {
-    renderHost();
+    render(<AndroidDialogHost />);
     const onConfirm = mock(() => {});
-    act(() => showNativeConfirm(confirmSpec(onConfirm, "löschen"), t));
-    const confirm = screen.getByRole("button", { name: "Löschen" });
-    expect(confirm.getAttribute("aria-disabled")).toBe("true");
-    const field = screen.getByTestId("android-dialog-input");
-    fireEvent.change(field, { target: { value: "Löschen" } });
-    expect(screen.getByRole("button", { name: "Löschen" }).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
+    ask(onConfirm, "löschen");
+    expect(confirmLock()).toBe("true");
+    typeWord("Löschen");
+    expect(confirmLock()).toBe("true");
+    fireEvent.click(confirmButton());
     expect(onConfirm).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: "löschen" } });
-    expect(screen.getByRole("button", { name: "Löschen" }).getAttribute("aria-disabled")).not.toBe(
-      "true",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
+    typeWord("löschen");
+    expect(confirmLock()).not.toBe("true");
+    fireEvent.click(confirmButton());
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   test("an empty expected word never unlocks", () => {
-    renderHost();
-    act(() =>
-      showNativeConfirm(
-        confirmSpec(() => {}, ""),
-        t,
-      ),
-    );
-    expect(screen.getByRole("button", { name: "Löschen" }).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    render(<AndroidDialogHost />);
+    ask(noop, "");
+    expect(confirmLock()).toBe("true");
   });
 
   test("reopening starts with an empty field", () => {
-    renderHost();
-    act(() =>
-      showNativeConfirm(
-        confirmSpec(() => {}, "löschen"),
-        t,
-      ),
-    );
-    fireEvent.change(screen.getByTestId("android-dialog-input"), { target: { value: "lösch" } });
+    render(<AndroidDialogHost />);
+    ask(noop, "löschen");
+    typeWord("lösch");
     fireEvent.click(screen.getByRole("button", { name: "kumiko.dialog.cancel" }));
-    act(() =>
-      showNativeConfirm(
-        confirmSpec(() => {}, "löschen"),
-        t,
-      ),
-    );
-    const field = screen.getByTestId("android-dialog-input");
+    ask(noop, "löschen");
+    const field = wordField();
     expect(field instanceof HTMLInputElement ? field.value : undefined).toBe("");
   });
 
@@ -218,41 +193,19 @@ function wipeTable(onWipe: (id: string) => void, extra: Partial<DataTableProps> 
   } satisfies DataTableProps;
 }
 
-function StandInSwipeRow({
-  actions,
-  children,
-}: {
-  readonly actions: readonly { readonly id: string; readonly run: () => void }[];
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
-    <>
-      {actions.map((action) => (
-        <button
-          key={action.id}
-          type="button"
-          data-testid={`swipe-${action.id}`}
-          onClick={action.run}
-        >
-          swipe
-        </button>
-      ))}
-      {children}
-    </>
+function renderSwipeTable(onWipe: (id: string) => void): void {
+  const table = (
+    <NativeToastHost>
+      <NativeDataTable {...wipeTable(onWipe)} />
+    </NativeToastHost>
   );
+  render(withNative(table, { controls: { SwipeRow: StandInSwipeRow } }));
 }
 
 describe("swiping a row whose action needs a word", () => {
   test("iOS asks for the word, also on a full swipe, and does not run the action", () => {
-    setOs("ios");
     const wiped: string[] = [];
-    render(
-      <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
-        <NativeToastHost>
-          <NativeDataTable {...wipeTable((id) => wiped.push(id))} />
-        </NativeToastHost>
-      </SystemControlsContext>,
-    );
+    renderSwipeTable((id) => wiped.push(id));
     fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(wiped).toEqual([]);
@@ -261,21 +214,14 @@ describe("swiping a row whose action needs a word", () => {
   });
 
   test("Android offers no swipe that would delete behind an undo", () => {
-    setOs("android");
-    render(
-      <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
-        <NativeToastHost>
-          <NativeDataTable {...wipeTable(() => {})} />
-        </NativeToastHost>
-      </SystemControlsContext>,
-    );
+    setPlatform("android");
+    renderSwipeTable(noop);
     expect(screen.queryByTestId("swipe-delete")).toBeNull();
   });
 });
 
 describe("a row's detail page with a word action", () => {
   test("the action is offered and runs only after the right word", () => {
-    setOs("ios");
     const onTrigger = mock(() => {});
     render(
       <NativeToastHost>
@@ -333,31 +279,43 @@ function bulkProps(onRun: () => void): DataTableProps {
 
 type Selection = ReturnType<typeof useListSelection>;
 
+type SelectionRef = { current: Selection | undefined };
+
 function SelectionProbe({
   table,
   out,
 }: {
   readonly table: DataTableProps;
-  readonly out: { current: Selection | undefined };
+  readonly out: SelectionRef;
 }): ReactNode {
   out.current = useListSelection(table);
   return null;
 }
 
+function renderSelection(table: DataTableProps, host?: ReactNode): SelectionRef {
+  const out: SelectionRef = { current: undefined };
+  render(
+    <NativeToastHost>
+      <SelectionProbe table={table} out={out} />
+      {host}
+    </NativeToastHost>,
+  );
+  return out;
+}
+
+const startSelection = (out: SelectionRef) => act(() => out.current?.start?.());
+const selectFirstRow = (out: SelectionRef) => act(() => out.current?.selection?.toggle("l1"));
+
 describe("a bulk action with a word", () => {
   test("iOS toolbar offers it and runs it only after the right word", async () => {
-    setOs("ios");
     const onRun = mock(() => {});
-    const out: { current: Selection | undefined } = { current: undefined };
-    render(
-      <NativeToastHost>
-        <SelectionProbe table={bulkProps(onRun)} out={out} />
-      </NativeToastHost>,
+    const out = renderSelection(bulkProps(onRun));
+    startSelection(out);
+    selectFirstRow(out);
+    const wipe = required(
+      out.current?.bar?.toolbar.find((action) => action.id === "wipe"),
+      "the toolbar does not offer the action",
     );
-    act(() => out.current?.start?.());
-    act(() => out.current?.selection?.toggle("l1"));
-    const wipe = out.current?.bar?.toolbar.find((action) => action.id === "wipe");
-    if (wipe === undefined) throw new Error("the toolbar does not offer the action");
     act(() => wipe.onPress());
     expect(onRun).not.toHaveBeenCalled();
     act(() => promptConfirm(0).onPress?.("falsch"));
@@ -367,21 +325,17 @@ describe("a bulk action with a word", () => {
   });
 
   test("Android overflow offers it and asks in the dialog with a text field", async () => {
-    setOs("android");
+    setPlatform("android");
     const onRun = mock(() => {});
-    const out: { current: Selection | undefined } = { current: undefined };
-    render(
-      <NativeToastHost>
-        <SelectionProbe table={bulkProps(onRun)} out={out} />
-        <AndroidDialogHost />
-      </NativeToastHost>,
+    const out = renderSelection(bulkProps(onRun), <AndroidDialogHost />);
+    selectFirstRow(out);
+    const item = required(
+      out.current?.bar?.overflow.find((entry) => entry.id === "wipe"),
+      "the overflow does not offer the action",
     );
-    act(() => out.current?.selection?.toggle("l1"));
-    const item = out.current?.bar?.overflow.find((entry) => entry.id === "wipe");
-    if (item === undefined) throw new Error("the overflow does not offer the action");
     act(() => item.onSelect());
     expect(onRun).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByTestId("android-dialog-input"), { target: { value: "löschen" } });
+    typeWord("löschen");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Endgültig löschen" }));
     });
@@ -405,17 +359,11 @@ describe("a list whose rows and whose selection both have a delete", () => {
   };
 
   test("iOS offers one delete, the one of the selection", async () => {
-    setOs("ios");
     const onRow = mock(() => {});
     const onBulk = mock(() => {});
-    const out: { current: Selection | undefined } = { current: undefined };
-    render(
-      <NativeToastHost>
-        <SelectionProbe table={withBothDeletes(onRow, onBulk)} out={out} />
-      </NativeToastHost>,
-    );
-    act(() => out.current?.start?.());
-    act(() => out.current?.selection?.toggle("l1"));
+    const out = renderSelection(withBothDeletes(onRow, onBulk));
+    startSelection(out);
+    selectFirstRow(out);
     const toolbar = out.current?.bar?.toolbar ?? [];
     expect(toolbar.map((action) => action.id)).toEqual(["delete"]);
     act(() => toolbar[0]?.onPress());
@@ -425,20 +373,9 @@ describe("a list whose rows and whose selection both have a delete", () => {
   });
 
   test("Android puts it on the bin of the bar and not into the overflow as well", () => {
-    setOs("android");
-    const out: { current: Selection | undefined } = { current: undefined };
-    render(
-      <NativeToastHost>
-        <SelectionProbe
-          table={withBothDeletes(
-            () => {},
-            () => {},
-          )}
-          out={out}
-        />
-      </NativeToastHost>,
-    );
-    act(() => out.current?.selection?.toggle("l1"));
+    setPlatform("android");
+    const out = renderSelection(withBothDeletes(noop, noop));
+    selectFirstRow(out);
     expect(out.current?.bar?.onDelete).toBeDefined();
     expect(out.current?.bar?.overflow).toEqual([]);
   });

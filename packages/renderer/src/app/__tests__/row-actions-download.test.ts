@@ -1,18 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { RowActionDownload } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
-import { createMockDispatcher } from "../../testing.ts";
-import type { NavApi } from "../nav.tsx";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
 import { buildRecordActions } from "../row-actions.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 const action: RowActionDownload = {
   kind: "download",

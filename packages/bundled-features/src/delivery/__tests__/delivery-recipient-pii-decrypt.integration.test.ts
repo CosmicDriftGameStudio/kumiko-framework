@@ -3,8 +3,7 @@
 // (single user, user list, tenant broadcast) must still hand the mailer the
 // plaintext address — channel-email's PII guard refuses ciphertext recipients.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -28,28 +27,19 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedUser } from "../../auth-email-password/seeding.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationPreferencesTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
 
@@ -88,50 +78,34 @@ const appFeature = defineFeature("app", (r) => {
   );
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 let tenantId: TenantId;
 const randomKeySuffix = () => crypto.randomUUID().slice(0, 8);
 let userIds: string[];
 let plainEmails: string[];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createDeliveryFeature(),
-      createPlainFallbackEmailFeature({
-        transport: emailTransport,
-        // Raw stored column, exactly like an app that reads user.email directly.
-        resolveEmail: async (userId, ctx) => {
-          const row = await fetchOne<{ email: string }>(ctx.db, userTable, {
-            id: userId,
-            tenantId: SYSTEM_TENANT_ID,
-          });
-          return row?.email ?? null;
-        },
-      }),
-      appFeature,
-    ],
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createDeliveryFeature(),
+    createPlainFallbackEmailFeature({
+      transport: emailTransport,
+      // Raw stored column, exactly like an app that reads user.email directly.
+      resolveEmail: async (userId, ctx) => {
+        const row = await fetchOne<{ email: string }>(ctx.db, userTable, {
+          id: userId,
+          tenantId: SYSTEM_TENANT_ID,
+        });
+        return row?.email ?? null;
+      },
+    }),
+    appFeature,
+  ],
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+}));
 
 beforeEach(async () => {
   // KMS before the seeds so the user rows carry the encrypted prod state.

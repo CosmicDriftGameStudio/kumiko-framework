@@ -2,17 +2,13 @@
 // (a prefix oracle for legacy plaintext rows). Equality on a blind-indexed personal field is the
 // one filter that works; a sort on such a field falls back to id order instead of failing.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -52,17 +48,9 @@ type ListResult = {
 };
 
 describe("list() rejects filters that probe stored ciphertext", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [vaultFeature] });
-    await unsafeCreateEntityTable(stack.db, vaultEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [vaultFeature] }));
 
   beforeEach(async () => {
     configurePiiSubjectKms(new InMemoryKmsAdapter());

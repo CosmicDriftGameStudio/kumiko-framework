@@ -19,21 +19,12 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
 import type { SecretValueSchemaSource } from "../../secrets/write-gate.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { DeliveryJobs } from "../constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -167,12 +158,6 @@ export async function setupChatHarness(
     }),
   });
   const { db } = stack;
-  await unsafePushTables(db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-  });
-  await unsafeCreateEntityTable(db, tenantEntity, "tenant");
   const secrets = createSecretsContext({ db, masterKeyProvider, registry: stack.registry });
   // Explicit test-only path to seed values the declared valueSchema would reject
   // (e.g. a non-allowlisted webhook URL), to exercise the send-time re-validation.

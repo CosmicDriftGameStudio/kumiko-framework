@@ -15,7 +15,7 @@ import {
   resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature, listKeys } from "../../file-provider-inmemory/index.ts";
 import {
@@ -26,7 +26,7 @@ import {
   createMailTransportInMemoryFeature,
   getInbox,
 } from "../../mail-transport-inmemory/index.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { ProbeTextKeys, ReadinessQueries, ReadinessWrites } from "../constants.ts";
 import { markEvents, setupReadinessStack } from "./readiness-test-stack.ts";
 
@@ -106,7 +106,6 @@ beforeAll(async () => {
       failingFiles,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

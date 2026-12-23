@@ -26,212 +26,131 @@ import { type FormProps, PrimitivesProvider } from "../../primitives.tsx";
 import { createStubPrimitives } from "../../testing.ts";
 import { RenderEdit } from "../render-edit.tsx";
 
-const noop = (): ReactNode => null;
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
 
-function buildEntity(): EntityDefinition {
-  return {
-    name: "describedItem",
-    fields: {
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        maxLength: 200,
-        required: false,
-        searchable: false,
-        sortable: false,
-      },
+const entity: EntityDefinition = {
+  name: "describedItem",
+  fields: {
+    name: {
+      type: "text",
+      allowPlaintext: "test fixture value, not personal data",
+      maxLength: 200,
+      required: false,
+      searchable: false,
+      sortable: false,
     },
-  };
-}
+  },
+};
 
-function renderEditCapturingForm(
-  screen: EntityEditScreenDefinition,
-  extraTranslations?: TranslationsByLocale,
-  hideSectionTitles = false,
-  entityId?: string,
-): {
-  captured: FormProps | undefined;
-} {
+type Case = {
+  readonly description?: string;
+  readonly translations?: Record<string, string>;
+  readonly tabs?: true;
+  readonly entityId?: string;
+};
+
+function renderedForm({ description, translations, tabs, entityId }: Case): FormProps | undefined {
+  const screen: EntityEditScreenDefinition = {
+    id: "widget-edit",
+    type: "entityEdit",
+    entity: "widget",
+    ...(description !== undefined && { description }),
+    layout: { ...(tabs && { mode: "tabs" }), sections: [{ title: "Basics", fields: ["name"] }] },
+  };
   let captured: FormProps | undefined;
   const capturingForm = (props: FormProps): ReactNode => {
     captured = props;
     return props.children;
   };
   const primitives = createStubPrimitives({
-    Button: noop,
-    Banner: noop,
-    Field: passChildren,
-    Input: noop,
-    DataTable: noop,
     Form: capturingForm,
+    Field: passChildren,
     Section: passChildren,
     Card: passChildren,
     Grid: passChildren,
     GridCell: passChildren,
     Text: passChildren,
-    Heading: noop,
-    Dialog: noop,
-    Modal: noop,
-    Lightbox: noop,
-    ConfigSourceBadge: noop,
-    ConfigCascadeView: noop,
-    Link: noop,
   });
+  const appBundles: TranslationsByLocale[] = translations ? [{ "en-US": translations }] : [];
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={
-        extraTranslations !== undefined
-          ? [extraTranslations, kumikoDefaultTranslations]
-          : [kumikoDefaultTranslations]
-      }
+      fallbackBundles={[...appBundles, kumikoDefaultTranslations]}
     >
       <PrimitivesProvider value={primitives}>
         <RenderEdit
           screen={screen}
-          entity={buildEntity()}
+          entity={entity}
           featureName="widgets"
           initial={{ name: "" }}
-          {...(hideSectionTitles && { hideSectionTitles: true })}
+          {...(tabs && { hideSectionTitles: true })}
           {...(entityId !== undefined && { entityId })}
         />
       </PrimitivesProvider>
     </LocaleProvider>,
   );
-  return { captured };
+  return captured;
 }
 
 describe("RenderEdit screen.description as form subtitle", () => {
-  test("a screen with description renders it as the form's subtitle", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      description: "Edit the widget's basic details.",
-      layout: { sections: [{ title: "Basics", fields: ["name"] }] },
-    };
-
-    const { captured } = renderEditCapturingForm(screen);
-
-    expect(captured?.subtitle).toBe("Edit the widget's basic details.");
-  });
-
-  test("a description that is a known i18n key renders translated, not as the raw key", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      description: "widgets:widget-edit.explainer",
-      layout: { sections: [{ title: "Basics", fields: ["name"] }] },
-    };
-
-    const { captured } = renderEditCapturingForm(screen, {
-      "en-US": { "widgets:widget-edit.explainer": "Every field here is optional." },
-    });
-
-    expect(captured?.subtitle).toBe("Every field here is optional.");
-  });
-
-  test("a screen without description renders no subtitle prop at all (no empty placeholder)", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      layout: { sections: [{ title: "Basics", fields: ["name"] }] },
-    };
-
-    const { captured } = renderEditCapturingForm(screen);
-
-    expect(captured).toBeDefined();
-    expect(captured && "subtitle" in captured).toBe(false);
-  });
-
-  test("tabs mode suppresses a description whose key matches the subtitle probe", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      description: "screen:widget-edit.subtitle",
-      layout: { mode: "tabs", sections: [{ title: "Basics", fields: ["name"] }] },
-    };
-
-    const { captured } = renderEditCapturingForm(
-      screen,
-      { "en-US": { "screen:widget-edit.subtitle": "Widget details." } },
-      true,
-    );
-
-    expect(captured && "subtitle" in captured).toBe(false);
-  });
-
-  test("tabs mode drops a description whose key is unrelated to the subtitle probe", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      description: "screen:widget-edit.description",
-      layout: { mode: "tabs", sections: [{ title: "Basics", fields: ["name"] }] },
-    };
-
-    const { captured } = renderEditCapturingForm(
-      screen,
-      { "en-US": { "screen:widget-edit.description": "Widget details." } },
-      true,
-    );
-
-    expect(captured && "subtitle" in captured).toBe(false);
-  });
-
-  test("tabs mode keeps a mode-specific subtitle override when the screen has no description", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      layout: { mode: "tabs", sections: [{ title: "Basics", fields: ["name"] }] },
-    };
-
-    const { captured } = renderEditCapturingForm(
-      screen,
+  test.each<[string, Case, string]>([
+    [
+      "a screen with description renders it as the form's subtitle",
+      { description: "Edit the widget's basic details." },
+      "Edit the widget's basic details.",
+    ],
+    [
+      "a description that is a known i18n key renders translated, not as the raw key",
       {
-        "en-US": {
-          "screen:widget-edit.create.subtitle": "Create subtitle.",
-          "screen:widget-edit.edit.subtitle": "Edit subtitle.",
-        },
+        description: "widgets:widget-edit.explainer",
+        translations: { "widgets:widget-edit.explainer": "Every field here is optional." },
       },
-      true,
-    );
-    expect(captured?.subtitle).toBe("Create subtitle.");
-
-    const edit = renderEditCapturingForm(
-      screen,
+      "Every field here is optional.",
+    ],
+    [
+      "tabs mode keeps an explicit subtitle override that differs from the description",
       {
-        "en-US": {
-          "screen:widget-edit.create.subtitle": "Create subtitle.",
-          "screen:widget-edit.edit.subtitle": "Edit subtitle.",
-        },
+        description: "Plain description.",
+        translations: { "screen:widget-edit.subtitle": "Explicit subtitle." },
+        tabs: true,
       },
-      true,
-      "widget-1",
-    );
-    expect(edit.captured?.subtitle).toBe("Edit subtitle.");
+      "Explicit subtitle.",
+    ],
+  ])("%s", (_name, input, subtitle) => {
+    expect(renderedForm(input)?.subtitle).toBe(subtitle);
   });
 
-  test("tabs mode keeps an explicit subtitle override that differs from the description", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "widget-edit",
-      type: "entityEdit",
-      entity: "widget",
-      description: "Plain description.",
-      layout: { mode: "tabs", sections: [{ title: "Basics", fields: ["name"] }] },
+  test.each<[string, Case]>([
+    ["a screen without description renders no subtitle prop at all (no empty placeholder)", {}],
+    [
+      "tabs mode suppresses a description whose key matches the subtitle probe",
+      {
+        description: "screen:widget-edit.subtitle",
+        translations: { "screen:widget-edit.subtitle": "Widget details." },
+        tabs: true,
+      },
+    ],
+    [
+      "tabs mode drops a description whose key is unrelated to the subtitle probe",
+      {
+        description: "screen:widget-edit.description",
+        translations: { "screen:widget-edit.description": "Widget details." },
+        tabs: true,
+      },
+    ],
+  ])("%s", (_name, input) => {
+    const form = renderedForm(input);
+    expect(form).toBeDefined();
+    expect(form && "subtitle" in form).toBe(false);
+  });
+
+  test("tabs mode keeps a mode-specific subtitle override without a description", () => {
+    const translations = {
+      "screen:widget-edit.create.subtitle": "Create subtitle.",
+      "screen:widget-edit.edit.subtitle": "Edit subtitle.",
     };
-
-    const { captured } = renderEditCapturingForm(
-      screen,
-      { "en-US": { "screen:widget-edit.subtitle": "Explicit subtitle." } },
-      true,
-    );
-
-    expect(captured?.subtitle).toBe("Explicit subtitle.");
+    expect(renderedForm({ translations, tabs: true })?.subtitle).toBe("Create subtitle.");
+    const edit = renderedForm({ translations, tabs: true, entityId: "widget-1" });
+    expect(edit?.subtitle).toBe("Edit subtitle.");
   });
 });

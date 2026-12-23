@@ -5,6 +5,7 @@ import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
 import type { FeatureDefinition } from "../types/feature.ts";
+import { stubQuery, stubWrite, textEntity } from "./boot-fixtures.ts";
 
 // Hand-built FeatureDefinition that bypasses defineFeature() — the latter
 // initializes every slot (entities, entityHooks, …) to an empty map. A
@@ -21,185 +22,107 @@ function bareFeature(overrides: Record<string, unknown> = {}): FeatureDefinition
   } as unknown as FeatureDefinition;
 }
 
+const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+
+function streamFeature(featureName: string) {
+  return defineFeature(featureName, (r) => {
+    r.streamHandler({
+      name: "chat:complete",
+      schema: z.object({}),
+      handler: async function* () {},
+      access: OPEN,
+    });
+  });
+}
+
+function crudFeature(featureName: string, entityName: string) {
+  const entity = createEntity({
+    name: entityName,
+    table: `registry_test_${entityName}s`,
+    fields: { title: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
+  });
+  return defineFeature(featureName, (r) => {
+    r.crud(entity, { write: { access: { roles: ["Admin"] } }, read: { access: OPEN } });
+  });
+}
+
 describe("createRegistry slot robustness", () => {
-  // Regression for the hardening PRs (#95/#98/#210): the entity- and
-  // hook-iterating paths in createRegistry must not assume the optional
-  // `entities` / `entityHooks` slots are present. defineFeature masks this in
-  // every test that goes through the normal author API, so the gap only
-  // surfaced when a partial feature reached the boot path.
+  // Regression (#95/#98/#210): defineFeature fills every slot, so only a hand-built partial
+  // feature reaches createRegistry's `Object.{keys,values}(undefined)` paths.
+  const hooks = { postSave: undefined, preDelete: undefined, postDelete: undefined };
 
-  test("tolerates a hand-built feature with entities + entityHooks omitted", () => {
-    // Exercises the entity-iteration paths (allEntities loop + hasFieldAccessRules)
-    // — both crash on `Object.{keys,values}(undefined)` without the `?? {}` guard.
-    expect(() => createRegistry([bareFeature()])).not.toThrow();
-  });
-
-  test("tolerates entities: undefined (Object.keys/values guard)", () => {
-    expect(() => createRegistry([bareFeature({ entities: undefined })])).not.toThrow();
-  });
-
-  test("tolerates entityHooks with every slot undefined", () => {
-    expect(() =>
-      createRegistry([
-        bareFeature({
-          entities: {},
-          entityHooks: {
-            postSave: undefined,
-            preDelete: undefined,
-            postDelete: undefined,
-            postQuery: undefined,
-          },
-        }),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("tolerates entityHooks map itself undefined", () => {
-    expect(() =>
-      createRegistry([bareFeature({ entities: {}, entityHooks: undefined })]),
-    ).not.toThrow();
+  test.each<[string, Record<string, unknown>]>([
+    ["entities + entityHooks omitted", {}],
+    ["entities: undefined", { entities: undefined }],
+    [
+      "entityHooks with every slot undefined",
+      { entities: {}, entityHooks: { ...hooks, postQuery: undefined } },
+    ],
+    ["entityHooks map itself undefined", { entities: {}, entityHooks: undefined }],
+  ])("tolerates %s", (_case, overrides) => {
+    expect(() => createRegistry([bareFeature(overrides)])).not.toThrow();
   });
 });
 
 describe("getAllQueryHandlers", () => {
-  test("returns every registered query handler, qualified, across multiple features", () => {
-    const taskEntity = createEntity({
-      name: "task",
-      table: "registry_test_tasks",
-      fields: {
-        title: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      },
-    });
-    const noteEntity = createEntity({
-      name: "note",
-      table: "registry_test_notes",
-      fields: {
-        body: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      },
-    });
-    const taskFeature = defineFeature("registry-test-task", (r) => {
-      r.crud(taskEntity, {
-        write: { access: { roles: ["Admin"] } },
-        read: {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        },
-      });
-    });
-    const noteFeature = defineFeature("registry-test-note", (r) => {
-      r.crud(noteEntity, {
-        write: { access: { roles: ["Admin"] } },
-        read: {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        },
-      });
-    });
-
-    const registry = createRegistry([taskFeature, noteFeature]);
+  test("returns every query handler, qualified, across multiple features", () => {
+    const registry = createRegistry([
+      crudFeature("registry-test-task", "task"),
+      crudFeature("registry-test-note", "note"),
+    ]);
     const handlers = registry.getAllQueryHandlers();
+    const taskList = "registry-test-task:query:task:list";
 
-    expect(handlers.get("registry-test-task:query:task:list")).toBeDefined();
+    expect(handlers.get(taskList)).toBeDefined();
     expect(handlers.get("registry-test-note:query:note:list")).toBeDefined();
     // Same Map instance getQueryHandler reads from, not a copy that can drift.
-    expect(handlers.get("registry-test-task:query:task:list")).toBe(
-      registry.getQueryHandler("registry-test-task:query:task:list"),
-    );
+    expect(handlers.get(taskList)).toBe(registry.getQueryHandler(taskList));
   });
 
   test("empty registry returns an empty map, not undefined", () => {
-    const registry = createRegistry([]);
-    expect(registry.getAllQueryHandlers().size).toBe(0);
+    expect(createRegistry([]).getAllQueryHandlers().size).toBe(0);
   });
 });
 
 describe("getAllStreamHandlers", () => {
-  test("returns every registered stream handler, qualified, across multiple features", () => {
-    const aiFeature = defineFeature("registry-test-ai", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema: z.object({ prompt: z.string() }),
-        handler: async function* () {},
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-    const otherFeature = defineFeature("registry-test-other", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema: z.object({ prompt: z.string() }),
-        handler: async function* () {},
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-
-    const registry = createRegistry([aiFeature, otherFeature]);
+  test("returns every stream handler, qualified, across multiple features", () => {
+    const registry = createRegistry([
+      streamFeature("registry-test-ai"),
+      streamFeature("registry-test-other"),
+    ]);
     const handlers = registry.getAllStreamHandlers();
+    const aiChat = "registry-test-ai:stream:chat:complete";
 
-    expect(handlers.get("registry-test-ai:stream:chat:complete")).toBeDefined();
+    expect(handlers.get(aiChat)).toBeDefined();
     expect(handlers.get("registry-test-other:stream:chat:complete")).toBeDefined();
     // Same Map instance getStreamHandler reads from, not a copy that can drift.
-    expect(handlers.get("registry-test-ai:stream:chat:complete")).toBe(
-      registry.getStreamHandler("registry-test-ai:stream:chat:complete"),
-    );
+    expect(handlers.get(aiChat)).toBe(registry.getStreamHandler(aiChat));
   });
 
   test("empty registry returns an empty map, not undefined", () => {
-    const registry = createRegistry([]);
-    expect(registry.getAllStreamHandlers().size).toBe(0);
+    expect(createRegistry([]).getAllStreamHandlers().size).toBe(0);
   });
 
-  test("duplicate stream-handler short-name across features qualifies independently, no collision", () => {
-    const aiFeature = defineFeature("registry-test-dup-a", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-    const otherFeature = defineFeature("registry-test-dup-b", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-    expect(() => createRegistry([aiFeature, otherFeature])).not.toThrow();
+  test("same short name across features qualifies independently, no collision", () => {
+    const features = [streamFeature("registry-test-dup-a"), streamFeature("registry-test-dup-b")];
+    expect(() => createRegistry(features)).not.toThrow();
   });
 
-  test("two distinct feature names that kebab-collide throw on the qualified stream-handler clash", () => {
-    // "registry-test-kebab-dup" and "registryTestKebabDup" are different raw
-    // feature.name values (so the earlier Duplicate-feature guard doesn't
-    // fire) but toKebab() collapses both to the same qualified name.
-    const featureA = defineFeature("registry-test-kebab-dup", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-    const featureB = defineFeature("registryTestKebabDup", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-    expect(() => createRegistry([featureA, featureB])).toThrow(/Duplicate stream handler/);
+  test("feature names that kebab-collide throw on the qualified stream-handler clash", () => {
+    // Different raw names (the Duplicate-feature guard stays quiet), same toKebab() result.
+    const features = [
+      streamFeature("registry-test-kebab-dup"),
+      streamFeature("registryTestKebabDup"),
+    ];
+    expect(() => createRegistry(features)).toThrow(/Duplicate stream handler/);
   });
 
   test("object-form streamHandler registration preserves schema/access/rateLimit", () => {
     const schema = z.object({ prompt: z.string() });
-    const handlerFn = async function* () {};
+    const handler = async function* () {};
+    const rateLimit = { per: "ip+handler", limit: 5, windowSeconds: 60 } as const;
     const feature = defineFeature("registry-test-object-form", (r) => {
-      r.streamHandler({
-        name: "chat:complete",
-        schema,
-        handler: handlerFn,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 60 },
-      });
+      r.streamHandler({ name: "chat:complete", schema, handler, access: OPEN, rateLimit });
     });
 
     const registry = createRegistry([feature]);
@@ -207,56 +130,48 @@ describe("getAllStreamHandlers", () => {
 
     expect(registered).toBeDefined();
     expect(registered?.schema).toBe(schema);
-    expect(registered?.handler).toBe(handlerFn);
-    expect(registered?.access).toEqual({
-      openToAll: { reason: "test handler callable by any signed-in test user" },
-    });
+    expect(registered?.handler).toBe(handler);
+    expect(registered?.access).toEqual(OPEN);
     expect(registered?.rateLimit).toEqual({ per: "ip+handler", limit: 5, windowSeconds: 60 });
   });
 });
 
 describe("double-qualified handler names", () => {
-  test("a query handler whose short name is already fully-qualified throws at definition", () => {
+  test("an already fully-qualified query short name throws at definition", () => {
     expect(() =>
       defineFeature("registry-test-ai-orch", (r) => {
-        r.queryHandler({
-          name: "registry-test-ai-orch:query:duplicate-candidates",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.queryHandler(
+          stubQuery("registry-test-ai-orch:query:duplicate-candidates", { result: {} }),
+        );
       }),
     ).toThrow(/double-qualification/);
   });
 
-  test("createRegistry allows a sub-structured short name whose entity prefix merely resembles the feature name", () => {
+  test("allows a sub-structured short name whose prefix resembles the feature name", () => {
     const feature = defineFeature("registry-test-invoices", (r) => {
-      r.queryHandler({
-        name: "invoice:mark-paid",
-        schema: z.object({}),
-        handler: async () => ({}),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("invoice:mark-paid", { result: {} }));
     });
-
     expect(() => createRegistry([feature])).not.toThrow();
   });
 });
 
+const providerConfig = () => ({
+  keys: { provider: createTenantConfig("text", { default: "" }) },
+});
+
 describe("extensionSelector boot-validation", () => {
-  function foundationFeature() {
-    return defineFeature("probe-foundation", (r) => {
-      r.extendsRegistrar("probeTransport", { onRegister: () => undefined });
-      const configKeys = r.config({
-        keys: { provider: createTenantConfig("text", { default: "" }) },
-      });
-      r.extensionSelector("probeTransport", configKeys.provider);
+  function selecting(featureName: string, extension: string, declaresExtension = false) {
+    return defineFeature(featureName, (r) => {
+      if (declaresExtension) r.extendsRegistrar(extension, { onRegister: () => undefined });
+      const configKeys = r.config(providerConfig());
+      r.extensionSelector(extension, configKeys.provider);
       return { configKeys };
     });
   }
+  const foundation = () => selecting("probe-foundation", "probeTransport", true);
 
   test("valid declaration lands in getAllExtensionSelectors", () => {
-    const registry = createRegistry([foundationFeature()]);
+    const registry = createRegistry([foundation()]);
     expect(registry.getAllExtensionSelectors().get("probeTransport")).toBe(
       "probe-foundation:config:provider",
     );
@@ -266,32 +181,17 @@ describe("extensionSelector boot-validation", () => {
     const provider = defineFeature("probe-smtp", (r) => {
       r.applyExtension({ name: "probeTransport", entity: "smtp" });
     });
-    const registry = createRegistry([foundationFeature(), provider]);
-    const usage = registry.getExtensionUsages("probeTransport")[0];
-    expect(usage?.featureName).toBe("probe-smtp");
+    const registry = createRegistry([foundation(), provider]);
+    expect(registry.getExtensionUsages("probeTransport")[0]?.featureName).toBe("probe-smtp");
   });
 
   test("duplicate selector across features fails the boot", () => {
-    const rival = defineFeature("probe-rival", (r) => {
-      const configKeys = r.config({
-        keys: { provider: createTenantConfig("text", { default: "" }) },
-      });
-      r.extensionSelector("probeTransport", configKeys.provider);
-      return { configKeys };
-    });
-    expect(() => createRegistry([foundationFeature(), rival])).toThrow(
-      /Duplicate extension selector/,
-    );
+    const rival = selecting("probe-rival", "probeTransport");
+    expect(() => createRegistry([foundation(), rival])).toThrow(/Duplicate extension selector/);
   });
 
   test("selector for an undeclared extension fails the boot", () => {
-    const orphan = defineFeature("probe-orphan", (r) => {
-      const configKeys = r.config({
-        keys: { provider: createTenantConfig("text", { default: "" }) },
-      });
-      r.extensionSelector("ghostTransport", configKeys.provider);
-      return { configKeys };
-    });
+    const orphan = selecting("probe-orphan", "ghostTransport");
     expect(() => createRegistry([orphan])).toThrow(/no feature registers that extension/);
   });
 
@@ -306,40 +206,23 @@ describe("extensionSelector boot-validation", () => {
   test("declaring the selector twice in one feature fails at define-time", () => {
     expect(() =>
       defineFeature("probe-double", (r) => {
-        const configKeys = r.config({
-          keys: { provider: createTenantConfig("text", { default: "" }) },
-        });
+        const configKeys = r.config(providerConfig());
         r.extensionSelector("probeTransport", configKeys.provider);
         r.extensionSelector("probeTransport", configKeys.provider);
       }),
     ).toThrow(/declared twice/);
   });
 
-  // 437/2: createRegistry now delegates this check to
-  // validateExtensionPreSaveWiring (shared with validateBoot's standalone
-  // callers) instead of a duplicate inline computation — pins that
-  // createRegistry itself still enforces it, not just validateBoot.
+  // 437/2: createRegistry delegates to validateExtensionPreSaveWiring (shared with validateBoot);
+  // this pins that createRegistry itself still enforces it.
   test("throws when extension preSave targets entity with no mapped write handlers", () => {
     const ext = defineFeature("cap-ext", (r) => {
-      r.extendsRegistrar("credit-cap", {
-        hooks: { preSave: async (changes) => changes },
-      });
+      r.extendsRegistrar("credit-cap", { hooks: { preSave: async (changes) => changes } });
     });
     const consumer = defineFeature("money-horse", (r) => {
       r.requires({ features: ["cap-ext"] });
-      r.entity(
-        createEntity({
-          name: "credit",
-          table: "Credits",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.writeHandler({
-        name: "doSomething",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("credit", ["name"], "Credits"));
+      r.writeHandler(stubWrite("doSomething"));
       r.applyExtension({ name: "credit-cap", entity: "credit" });
     });
     expect(() => createRegistry([ext, consumer])).toThrow(
@@ -349,24 +232,25 @@ describe("extensionSelector boot-validation", () => {
 });
 
 describe("createRegistry secret namespaces", () => {
-  const namespaceFeature = () =>
-    defineFeature("billing", (r) => {
-      r.secretNamespace({ name: "hooks", label: { en: "Hooks" }, scope: "tenant" });
-    });
+  const billing = () =>
+    createRegistry([
+      defineFeature("billing", (r) => {
+        r.secretNamespace({ name: "hooks", label: { en: "Hooks" }, scope: "tenant" });
+      }),
+    ]);
 
   test("findSecretNamespace resolves a key under the declared prefix", () => {
-    const registry = createRegistry([namespaceFeature()]);
+    const registry = billing();
     expect(registry.findSecretNamespace("billing:hooks.deploy")?.shortName).toBe("hooks");
     expect(registry.findSecretNamespace("billing:other.deploy")).toBeUndefined();
   });
 
   test("namespaces stay out of the fixed secret key map", () => {
-    const registry = createRegistry([namespaceFeature()]);
-    expect(registry.getAllSecretKeys().size).toBe(0);
+    expect(billing().getAllSecretKeys().size).toBe(0);
   });
 
   test("the same prefix registered by two features throws", () => {
-    const sameNamespace = {
+    const secretNamespaces = {
       hooks: {
         shortName: "hooks",
         qualifiedPrefix: "billing:hooks.",
@@ -376,8 +260,8 @@ describe("createRegistry secret namespaces", () => {
     };
     expect(() =>
       createRegistry([
-        bareFeature({ name: "first", secretNamespaces: sameNamespace }),
-        bareFeature({ name: "second", secretNamespaces: sameNamespace }),
+        bareFeature({ name: "first", secretNamespaces }),
+        bareFeature({ name: "second", secretNamespaces }),
       ]),
     ).toThrow(/Secret namespace "billing:hooks\." registered multiple times/);
   });

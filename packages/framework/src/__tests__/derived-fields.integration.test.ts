@@ -4,13 +4,8 @@
 //
 // Bun.SQL-only setup via setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { selectMany } from "../db/query.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
 import {
@@ -74,18 +69,12 @@ const shopFeature = defineFeature("gadgetshop", (r) => {
 });
 
 describe("EntityDefinition.derivedFields — read-time computed columns", () => {
-  let stack: TestStack;
   let readInstant = Temporal.Instant.from("2026-03-01T08:00:00Z");
 
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      extraContext: { clock: { now: () => readInstant } },
-    });
-    await unsafeCreateEntityTable(stack.db, gadgetEntity);
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({
+    features: [shopFeature],
+    extraContext: { clock: { now: () => readInstant } },
+  }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [gadgetTable, eventsTable]);

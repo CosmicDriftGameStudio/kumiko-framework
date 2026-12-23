@@ -1,7 +1,7 @@
 // withTierOptionGate over real HTTP: the entity create/update handlers of a probe entity are
 // wrapped, the tier comes from the tier-engine assignment of the calling tenant.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   createEntity,
@@ -13,22 +13,15 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { capCounterEntity } from "../../cap-counter/entity.ts";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createCapCounterFeature } from "../../cap-counter/feature.ts";
 import { withCapEnforcement } from "../../cap-counter/with-cap-enforcement.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { tierAssignmentEntity } from "../entity.ts";
 import { createTierEngineFeature } from "../feature.ts";
 import { createTierOptionGate } from "../tier-option-gate.ts";
 import { createTierResolver } from "../tier-resolver.ts";
@@ -109,11 +102,10 @@ const CREATE_QN = "gated-site:write:site:create";
 const UPDATE_QN = "gated-site:write:site:update";
 const COUNTED_CREATE_QN = "gated-site:write:counted-site:create";
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -125,16 +117,7 @@ beforeAll(async () => {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, capCounterEntity);
-  await unsafeCreateEntityTable(stack.db, siteEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 function adminFor(tenantNumber: number) {

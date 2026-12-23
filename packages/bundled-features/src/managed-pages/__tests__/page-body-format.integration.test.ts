@@ -1,21 +1,19 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createEventStoreExecutor, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import {
+  createEventStoreExecutor,
+  type EventStoreExecutor,
+  fetchOne,
+  selectMany,
+} from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createBrandingFeature } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { sanitizeDocumentHtml } from "../../template-resolver/index.ts";
 import { createManagedPagesFeature } from "../feature.ts";
 import { BODY_REJECTED_I18N_KEY } from "../handlers/page-body-issues.ts";
@@ -33,24 +31,17 @@ const managed = createManagedPagesFeature({
 const DOCUMENT_BODY = "<p>Hello <strong>document</strong> world</p>";
 const SCRIPT_BODY = "<p>ok</p><script>alert(1)</script>";
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [createConfigFeature(), createBrandingFeature(), managed],
     anonymousAccess: { tenantExists: async (id) => id === TENANT_A },
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function publicHtml(slug: string): Promise<{ status: number; html: string }> {
@@ -67,20 +58,46 @@ async function pageBySlug(slug: string): Promise<PageRow | null> {
   return row ?? null;
 }
 
+const CREATE = "managed-pages:write:page:create";
+const UPDATE = "managed-pages:write:page:update";
+const SET = "managed-pages:write:set";
+const DOCUMENT = { bodyFormat: "document", published: true };
+const PUBLISHED = { published: true };
+
+function payload(slug: string, body: string, extra: Record<string, unknown> = {}) {
+  return { slug, lang: "en", title: "x", body, ...extra };
+}
+
+async function write(handler: string, data: Record<string, unknown>): Promise<void> {
+  await stack.http.writeOk(handler, data, adminA);
+}
+
+async function writeErr(handler: string, data: Record<string, unknown>) {
+  return stack.http.writeErr(handler, data, adminA);
+}
+
+async function existingPage(slug: string): Promise<PageRow> {
+  const row = await pageBySlug(slug);
+  if (row === null) throw new Error(`page ${slug} missing`);
+  return row;
+}
+
+async function createPage(
+  slug: string,
+  body: string,
+  extra: Record<string, unknown> = PUBLISHED,
+): Promise<PageRow> {
+  await write(CREATE, payload(slug, body, extra));
+  return existingPage(slug);
+}
+
+function changesTo(row: PageRow, changes: Record<string, unknown>) {
+  return { id: row.id, version: row.version, changes };
+}
+
 describe("managed-pages :: document bodies (create)", () => {
   test("a document page is stored as document and served as sanitized HTML", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      {
-        slug: "doc-create",
-        lang: "en",
-        title: "Doc",
-        body: DOCUMENT_BODY,
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
+    await write(CREATE, payload("doc-create", DOCUMENT_BODY, DOCUMENT));
     expect((await pageBySlug("doc-create"))?.bodyFormat).toBe("document");
 
     const { status, html } = await publicHtml("doc-create");
@@ -91,11 +108,7 @@ describe("managed-pages :: document bodies (create)", () => {
   });
 
   test("a markdown page created without bodyFormat renders as before", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      { slug: "md-create", lang: "en", title: "MD", body: "# Hi **there**", published: true },
-      adminA,
-    );
+    await write(CREATE, payload("md-create", "# Hi **there**", PUBLISHED));
     expect((await pageBySlug("md-create"))?.bodyFormat).toBe("markdown");
     const { html } = await publicHtml("md-create");
     expect(html).toContain("<strong>there</strong>");
@@ -103,153 +116,69 @@ describe("managed-pages :: document bodies (create)", () => {
   });
 
   test("a rejected document body is a field error on body and nothing is stored", async () => {
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:create",
-      {
-        slug: "doc-bad",
-        lang: "en",
-        title: "Bad",
-        body: SCRIPT_BODY,
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
+    const error = await writeErr(CREATE, payload("doc-bad", SCRIPT_BODY, DOCUMENT));
     expectErrorIncludes(error, BODY_REJECTED_I18N_KEY);
     expectErrorIncludes(error, '"path":"body"');
     expect(await pageBySlug("doc-bad")).toBeNull();
   });
 
   test("a script in a markdown body is still accepted (escaped on render)", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      { slug: "md-script", lang: "en", title: "MD script", body: SCRIPT_BODY, published: true },
-      adminA,
-    );
+    await write(CREATE, payload("md-script", SCRIPT_BODY, PUBLISHED));
     const { html } = await publicHtml("md-script");
     expect(html).not.toContain("<script>alert(1)</script>");
   });
 });
 
 describe("managed-pages :: document bodies (update)", () => {
-  async function createMarkdownPage(slug: string, body: string) {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      { slug, lang: "en", title: slug, body, published: true },
-      adminA,
-    );
-    const row = await pageBySlug(slug);
-    if (row === null) throw new Error(`page ${slug} missing`);
-    return row;
-  }
-
   test("converting to document with body and bodyFormat in one update", async () => {
-    const row = await createMarkdownPage("upd-convert", "old **markdown**");
-    await stack.http.writeOk(
-      "managed-pages:write:page:update",
-      {
-        id: row.id,
-        version: row.version,
-        changes: { body: DOCUMENT_BODY, bodyFormat: "document" },
-      },
-      adminA,
-    );
+    const row = await createPage("upd-convert", "old **markdown**");
+    await write(UPDATE, changesTo(row, { body: DOCUMENT_BODY, bodyFormat: "document" }));
     const { html } = await publicHtml("upd-convert");
     expect(html).toContain("<strong>document</strong>");
   });
 
   test("an invalid document body in an update is rejected as a field error", async () => {
-    const row = await createMarkdownPage("upd-bad", "fine");
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:update",
-      {
-        id: row.id,
-        version: row.version,
-        changes: { body: SCRIPT_BODY, bodyFormat: "document" },
-      },
-      adminA,
-    );
+    const row = await createPage("upd-bad", "fine");
+    const changes = { body: SCRIPT_BODY, bodyFormat: "document" };
+    const error = await writeErr(UPDATE, changesTo(row, changes));
     expectErrorIncludes(error, BODY_REJECTED_I18N_KEY);
     expect((await pageBySlug("upd-bad"))?.body).toBe("fine");
   });
 
   test("switching only bodyFormat re-checks the stored body", async () => {
     // Stored as markdown, so the script is legal until the format flips.
-    const row = await createMarkdownPage("upd-flip", SCRIPT_BODY);
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:update",
-      { id: row.id, version: row.version, changes: { bodyFormat: "document" } },
-      adminA,
-    );
+    const row = await createPage("upd-flip", SCRIPT_BODY);
+    const error = await writeErr(UPDATE, changesTo(row, { bodyFormat: "document" }));
     expectErrorIncludes(error, BODY_REJECTED_I18N_KEY);
     expect((await pageBySlug("upd-flip"))?.bodyFormat).toBe("markdown");
   });
 
   test("editing only the body of a document page is checked as document", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      {
-        slug: "upd-doc-body",
-        lang: "en",
-        title: "x",
-        body: DOCUMENT_BODY,
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
-    const row = await pageBySlug("upd-doc-body");
-    if (row === null) throw new Error("page missing");
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:update",
-      { id: row.id, version: row.version, changes: { body: SCRIPT_BODY } },
-      adminA,
-    );
+    const row = await createPage("upd-doc-body", DOCUMENT_BODY, DOCUMENT);
+    const error = await writeErr(UPDATE, changesTo(row, { body: SCRIPT_BODY }));
     expectErrorIncludes(error, BODY_REJECTED_I18N_KEY);
   });
 });
 
 describe("managed-pages :: set with bodyFormat", () => {
   test("document via set, and omitting bodyFormat later resets to markdown", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:set",
-      {
-        slug: "set-doc",
-        lang: "en",
-        title: "Set",
-        body: DOCUMENT_BODY,
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
+    await write(SET, payload("set-doc", DOCUMENT_BODY, DOCUMENT));
     expect((await pageBySlug("set-doc"))?.bodyFormat).toBe("document");
     expect((await publicHtml("set-doc")).html).toContain("<strong>document</strong>");
 
-    await stack.http.writeOk(
-      "managed-pages:write:set",
-      { slug: "set-doc", lang: "en", title: "Set", body: "plain **markdown**" },
-      adminA,
-    );
+    await write(SET, payload("set-doc", "plain **markdown**"));
     expect((await pageBySlug("set-doc"))?.bodyFormat).toBe("markdown");
     expect((await publicHtml("set-doc")).html).toContain("<strong>markdown</strong>");
   });
 
   test("set without bodyFormat stays markdown", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:set",
-      { slug: "set-md", lang: "en", title: "Set", body: "# Title", published: true },
-      adminA,
-    );
+    await write(SET, payload("set-md", "# Title", PUBLISHED));
     expect((await pageBySlug("set-md"))?.bodyFormat).toBe("markdown");
   });
 
   test("an invalid document body via set is a field error and nothing is written", async () => {
-    const error = await stack.http.writeErr(
-      "managed-pages:write:set",
-      { slug: "set-bad", lang: "en", title: "Set", body: SCRIPT_BODY, bodyFormat: "document" },
-      adminA,
-    );
+    const data = payload("set-bad", SCRIPT_BODY, { bodyFormat: "document" });
+    const error = await writeErr(SET, data);
     expectErrorIncludes(error, BODY_REJECTED_I18N_KEY);
     expectErrorIncludes(error, '"path":"body"');
     expect(await pageBySlug("set-bad")).toBeNull();
@@ -269,90 +198,63 @@ describe("managed-pages :: document bodies are stored as the rebuilt html", () =
     expect(rebuilt).not.toContain("target");
   });
 
+  const asDocument = { bodyFormat: "document" };
+
   test("create stores the rebuilt html", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      { slug: "rb-create", lang: "en", title: "x", body: LOOSE_BODY, bodyFormat: "document" },
-      adminA,
-    );
-    expect((await pageBySlug("rb-create"))?.body).toBe(rebuilt);
+    expect((await createPage("rb-create", LOOSE_BODY, asDocument)).body).toBe(rebuilt);
   });
 
   test("update stores the rebuilt html", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      { slug: "rb-update", lang: "en", title: "x", body: DOCUMENT_BODY, bodyFormat: "document" },
-      adminA,
-    );
-    const row = await pageBySlug("rb-update");
-    if (row === null) throw new Error("page missing");
-    await stack.http.writeOk(
-      "managed-pages:write:page:update",
-      { id: row.id, version: row.version, changes: { body: LOOSE_BODY } },
-      adminA,
-    );
+    const row = await createPage("rb-update", DOCUMENT_BODY, asDocument);
+    await write(UPDATE, changesTo(row, { body: LOOSE_BODY }));
     expect((await pageBySlug("rb-update"))?.body).toBe(rebuilt);
   });
 
   test("set stores the rebuilt html", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:set",
-      { slug: "rb-set", lang: "en", title: "x", body: LOOSE_BODY, bodyFormat: "document" },
-      adminA,
-    );
+    await write(SET, payload("rb-set", LOOSE_BODY, asDocument));
     expect((await pageBySlug("rb-set"))?.body).toBe(rebuilt);
   });
 
   test("seedPage stores the rebuilt html and throws on a rejected body", async () => {
-    await seedPage(stack.db, {
-      tenantId: TENANT_A,
-      slug: "rb-seed",
-      lang: "en",
-      title: "x",
-      body: LOOSE_BODY,
-      bodyFormat: "document",
-    });
-    expect((await pageBySlug("rb-seed"))?.body).toBe(rebuilt);
-    await expect(
+    const seed = (slug: string, body: string) =>
       seedPage(stack.db, {
         tenantId: TENANT_A,
-        slug: "rb-seed-bad",
+        slug,
         lang: "en",
         title: "x",
-        body: SCRIPT_BODY,
+        body,
         bodyFormat: "document",
-      }),
-    ).rejects.toThrow("seedPage rejected the body");
+      });
+    await seed("rb-seed", LOOSE_BODY);
+    expect((await pageBySlug("rb-seed"))?.body).toBe(rebuilt);
+    await expect(seed("rb-seed-bad", SCRIPT_BODY)).rejects.toThrow("seedPage rejected the body");
     expect(await pageBySlug("rb-seed-bad")).toBeNull();
   });
 });
 
+// A raw executor write skips the write-time checks, like a row that predates them.
+async function storeRaw(executor: EventStoreExecutor, data: Record<string, unknown>) {
+  const created = await executor.create(
+    { ...data, lang: "en", description: null, ogImage: null, published: true, tenantId: TENANT_A },
+    createSystemUser(TENANT_A),
+    createTenantDb({
+      db: stack.db,
+      tenantId: TENANT_A,
+      mode: "system",
+      reason: "test stores pages that predate write-time body validation",
+    }),
+  );
+  expect(created.isSuccess).toBe(true);
+}
+
 describe("managed-pages :: public render of a stored document that fails the sanitizer", () => {
   test("serves an empty body instead of the raw HTML", async () => {
-    // A raw executor write skips the write-time check, like a row that predates the validation.
-    const created = await createEventStoreExecutor(pagesTable, pageEntity, {
-      entityName: "page",
-    }).create(
-      {
-        slug: "doc-stored-bad",
-        lang: "en",
-        title: "Stored bad",
-        body: SCRIPT_BODY,
-        bodyFormat: "document",
-        description: null,
-        ogImage: null,
-        published: true,
-        tenantId: TENANT_A,
-      },
-      createSystemUser(TENANT_A),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT_A,
-        mode: "system",
-        reason: "test stores a document body that predates write-time validation",
-      }),
-    );
-    expect(created.isSuccess).toBe(true);
+    await storeRaw(createEventStoreExecutor(pagesTable, pageEntity, { entityName: "page" }), {
+      slug: "doc-stored-bad",
+      title: "Stored bad",
+      body: SCRIPT_BODY,
+      bodyFormat: "document",
+    });
     const { status, html } = await publicHtml("doc-stored-bad");
     expect(status).toBe(200);
     expect(html).toContain("Stored bad");
@@ -373,29 +275,9 @@ describe("managed-pages :: pages written before bodyFormat existed", () => {
   );
 
   test("the old event reads as markdown, also after a projection rebuild", async () => {
-    const created = await legacyExecutor.create(
-      {
-        slug: "legacy",
-        lang: "en",
-        title: "Legacy",
-        body: "old **page**",
-        description: null,
-        ogImage: null,
-        published: true,
-        tenantId: TENANT_A,
-      },
-      createSystemUser(TENANT_A),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT_A,
-        mode: "system",
-        reason: "replay test writes a pre-bodyFormat event into an explicit tenant",
-      }),
-    );
-    expect(created.isSuccess).toBe(true);
+    await storeRaw(legacyExecutor, { slug: "legacy", title: "Legacy", body: "old **page**" });
 
-    const row = await pageBySlug("legacy");
-    if (row === null) throw new Error("legacy page missing");
+    const row = await existingPage("legacy");
     const events = await selectMany<{ payload: unknown }>(stack.db, eventsTable, {
       aggregateId: row.id,
     });
@@ -429,28 +311,14 @@ describe("managed-pages :: unsafe document markup never reaches the public page"
     ["a protocol-relative link", '<p><a href="//evil.example/x">x</a></p>'],
   ])("%s is rejected at write time and nothing is served", async (_name, body) => {
     const slug = `unsafe-${_name.replaceAll(" ", "-")}`;
-    const error = await stack.http.writeErr(
-      "managed-pages:write:page:create",
-      { slug, lang: "en", title: "Unsafe", body, bodyFormat: "document", published: true },
-      adminA,
-    );
+    const error = await writeErr(CREATE, payload(slug, body, DOCUMENT));
     expectErrorIncludes(error, BODY_REJECTED_I18N_KEY);
     expect((await publicHtml(slug)).status).toBe(404);
   });
 
   test("a relative link survives into the rendered page, also on the cached second request", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      {
-        slug: "rel-link",
-        lang: "en",
-        title: "Rel",
-        body: '<p>See the <a href="/impressum">imprint</a></p>',
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
+    const body = '<p>See the <a href="/impressum">imprint</a></p>';
+    await write(CREATE, payload("rel-link", body, DOCUMENT));
     const first = await publicHtml("rel-link");
     const second = await publicHtml("rel-link");
     expect(first.html).toContain('<a href="/impressum">imprint</a>');
@@ -458,18 +326,9 @@ describe("managed-pages :: unsafe document markup never reaches the public page"
   });
 
   test("constructs the document model drops never appear, on the miss or the cached hit", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      {
-        slug: "dropped-constructs",
-        lang: "en",
-        title: "Dropped",
-        body: '<style>body{display:none}</style><div style="color:red" class="x"><span data-foo="1">kept text</span> <a href="/contact">contact</a></div>',
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
+    const body =
+      '<style>body{display:none}</style><div style="color:red" class="x"><span data-foo="1">kept text</span> <a href="/contact">contact</a></div>';
+    await write(CREATE, payload("dropped-constructs", body, DOCUMENT));
     const first = await publicHtml("dropped-constructs");
     const second = await publicHtml("dropped-constructs");
     expect(first.status).toBe(200);
@@ -483,26 +342,10 @@ describe("managed-pages :: unsafe document markup never reaches the public page"
   });
 
   test("an update is rendered, not the cached previous version", async () => {
-    await stack.http.writeOk(
-      "managed-pages:write:page:create",
-      {
-        slug: "cache-bump",
-        lang: "en",
-        title: "Bump",
-        body: "<p>first body</p>",
-        bodyFormat: "document",
-        published: true,
-      },
-      adminA,
-    );
+    await write(CREATE, payload("cache-bump", "<p>first body</p>", DOCUMENT));
     expect((await publicHtml("cache-bump")).html).toContain("first body");
-    const row = await pageBySlug("cache-bump");
-    if (row === null) throw new Error("page missing");
-    await stack.http.writeOk(
-      "managed-pages:write:page:update",
-      { id: row.id, version: row.version, changes: { body: "<p>second body</p>" } },
-      adminA,
-    );
+    const row = await existingPage("cache-bump");
+    await write(UPDATE, changesTo(row, { body: "<p>second body</p>" }));
     const { html } = await publicHtml("cache-bump");
     expect(html).toContain("second body");
     expect(html).not.toContain("first body");

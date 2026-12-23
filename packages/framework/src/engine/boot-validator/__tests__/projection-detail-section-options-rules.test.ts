@@ -1,7 +1,7 @@
 // Boot rules: stackWithPrevious, relatedList row display options, steps.placement.
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -20,12 +20,7 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
 
 function detailWith(layout: Record<string, unknown>, screenOptions: Record<string, unknown> = {}) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:detail",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("order:detail", { result: { rows: [] } }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -138,21 +133,11 @@ describe("download header action", () => {
     icon: "download",
   };
   const pdfHandler = (r: Parameters<Parameters<typeof defineFeature>[1]>[0]) =>
-    r.queryHandler({
-      name: "order:pdf",
-      schema: z.object({}),
-      handler: async () => ({ fileName: "a.pdf", url: "/files/a.pdf" }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("order:pdf", { result: { fileName: "a.pdf", url: "/files/a.pdf" } }));
   const detailWithActions = (actions: readonly unknown[], withHandler: boolean) =>
     defineFeature("shop", (r) => {
       if (withHandler) pdfHandler(r);
-      r.queryHandler({
-        name: "order:detail",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("order:detail", { result: { rows: [] } }));
       r.screen({
         id: "order-detail",
         type: "projectionDetail",

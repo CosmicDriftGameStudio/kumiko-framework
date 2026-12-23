@@ -1,24 +1,11 @@
 // create-layout runs through the real write pipeline; nothing is mocked.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TENANT_LAYOUT_SLUG_PREFIX } from "../web/constants.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
@@ -50,8 +37,6 @@ const firstLetterOnly = createTestUser({
 });
 const mailAdmin = createTestUser({ id: 2, roles: ["MailAdmin"], tenantId: testTenantId(1) });
 
-let stack: TestStack;
-
 type Created = {
   slug: string;
   locale: string;
@@ -65,20 +50,15 @@ type Blocks = {
   blocks: { text?: string }[];
 };
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+  ],
+  extraContext: () => ({ configResolver: createConfigResolver() }),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-    ],
-    extraContext: () => ({ configResolver: createConfigResolver() }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   await stack.http.writeOk(
     TemplateResolverHandlers.upsertSystem,
     {
@@ -104,10 +84,6 @@ beforeAll(async () => {
     },
     admin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 const create = (name: string, as = admin) =>

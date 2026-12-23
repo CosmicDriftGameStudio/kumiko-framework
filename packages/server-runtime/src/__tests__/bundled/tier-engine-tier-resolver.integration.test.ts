@@ -4,8 +4,7 @@
 // assigned tier for an assigned one, and the same behavior end-to-end
 // through a TenantAdmin-only query handler with no escapeHatch.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { tenantSecretsTable } from "@cosmicdrift/kumiko-bundled-features/secrets";
 import { tenantMembershipsTable, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenant } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
@@ -14,20 +13,14 @@ import {
   createTierResolver,
   tierAssignmentEntity,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { buildEntityTable, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
-import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 
 type TestCaps = { readonly maxItems: number };
@@ -61,27 +54,16 @@ const features = composeFeatures([createTierEngineFeature(), resolverProbeFeatur
   includeBundled: true,
 });
 
-// Same underlying table createTierResolver builds internally — pushed here
-// so the schema exists before the write-handler + resolver read it.
 const tierAssignmentTable = buildEntityTable(tierAssignmentEntity);
 
-let stack: TestStack;
 const tenantA = "00000000-0000-4000-8000-0000000000c1" as TenantId;
 const tenantB = "00000000-0000-4000-8000-0000000000c2" as TenantId;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features });
-  await unsafePushTables(stack.db, {
-    config_values: configValuesTable,
-    users: userTable,
-    tenants: tenantTable,
-    tenant_memberships: tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-    tier_assignments: tierAssignmentTable,
-  });
-});
+const stack = setupTestStackForSuite(() => ({ features }));
 
-afterAll(async () => stack?.cleanup());
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
+});
 
 beforeEach(async () => {
   await resetEventStore(stack, [tierAssignmentTable, tenantTable, tenantMembershipsTable]);

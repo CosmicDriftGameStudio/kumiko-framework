@@ -7,9 +7,9 @@ import {
   sectionFieldSpecs,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createAuditFeature } from "../feature.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_DETAIL_SCREEN_ID,
@@ -21,12 +21,7 @@ import {
 import { AUDIT_I18N } from "../web/i18n.ts";
 
 describe("audit log screen + handler access alignment", () => {
-  const features = [
-    createConfigFeature(),
-    createTenantFeature(),
-    createUserFeature(),
-    createAuditFeature(),
-  ];
+  const features = [...identityFeatures(), createAuditFeature()];
 
   test("boot-validates with audit-log screen registered", () => {
     expect(() => validateBoot(features)).not.toThrow();

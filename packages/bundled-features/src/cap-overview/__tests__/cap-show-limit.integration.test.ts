@@ -6,32 +6,16 @@ import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-
 import { defineFeature, type WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createCapCounterFeature } from "../../cap-counter/feature.ts";
 import { withCapEnforcement } from "../../cap-counter/with-cap-enforcement.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import {
-  createTierEngineFeature,
-  TierEngineHandlers,
-  tierAssignmentEntity,
-} from "../../tier-engine/index.ts";
+import { createTierEngineFeature, TierEngineHandlers } from "../../tier-engine/index.ts";
 import { createCapOverviewFeature } from "../feature.ts";
 import type { CapSpec } from "../types.ts";
 import { CapOverviewQueries } from "../web/constants.ts";
@@ -94,12 +78,9 @@ let stack: TestStack;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createCapCounterFeature(),
       probeFeature,
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature(),
       createTierEngineFeature(),
       createCapOverviewFeature({ caps: [hiddenCap, visibleCap] }),
@@ -112,10 +93,6 @@ beforeAll(async () => {
       };
     },
   });
-  await unsafePushTables(stack.db, { configValuesTable });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 
   await seedTenant(stack.db, { id: TENANT, key: `cap-show-limit-${TENANT}`, name: "Show limit" });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { EscapeHatchDeclaration } from "@cosmicdrift/kumiko-types/handlers";
-import * as z from "zod";
 import { ROLES } from "../../../auth/roles.ts";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
@@ -36,12 +36,9 @@ function ruleIdsOf(fn: () => void): readonly string[] {
 }
 
 const roleSource = defineFeature("runAsRoles", (r) => {
-  r.queryHandler({
-    name: "catalog",
-    schema: z.object({}),
-    handler: async () => ({}),
-    access: { roles: [ROLES.SystemAdmin, ROLES.TenantAdmin] },
-  });
+  r.queryHandler(
+    stubQuery("catalog", { access: { roles: [ROLES.SystemAdmin, ROLES.TenantAdmin] }, result: {} }),
+  );
 });
 
 function featureWithJob(options: JobOptions, systemScope = false): FeatureDefinition {

@@ -13,12 +13,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { sharedWidgetEntity, sharedWidgetTable } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { insertConsumerIfAbsent } from "../../db/queries/event-consumer.ts";
 import { selectMany, updateMany } from "../../db/query.ts";
@@ -75,7 +70,6 @@ beforeAll(async () => {
     features: [retentionFeature],
     systemHooks: [],
   });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 

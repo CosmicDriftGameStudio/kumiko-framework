@@ -33,57 +33,70 @@ type MarkerFile = {
     resolvedAt: string;
   }[];
 };
+type JsonReport = {
+  currentVersion: unknown;
+  installedVersion: unknown;
+  pending: Array<{ title: string; manualId?: string }>;
+  pendingManual: readonly unknown[];
+};
+type CliOptions = Parameters<typeof runUpgradeCli>[3];
+type ManualRef = { version: string; title: string };
 
-function readMarkerFile(cwd: string): MarkerFile {
-  return JSON.parse(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8")) as MarkerFile;
-}
+const STATE = ".kumiko/upgrade-state.json";
+const CORE = "packages/framework/src/changes.json";
+const INSTALLED_PKG = "packages/bundled-features/package.json";
+const APPLIED_AT = "2024-01-01T00:00:00Z";
+const HOISTED = "node_modules/@cosmicdrift";
 
-function makeSpyOutput(): {
-  readonly out: UpgradeCliOut;
-  readonly logs: string[];
-  readonly errs: string[];
-} {
-  const logs: string[] = [];
-  const errs: string[] = [];
-  return {
-    logs,
-    errs,
-    out: {
-      log: (m: string) => logs.push(m),
-      err: (m: string) => errs.push(m),
-    },
-  };
-}
-
-function makeTempCwd(files?: Record<string, string>): {
-  readonly cwd: string;
-  readonly cleanup: () => void;
-} {
-  const cwd = mkdtempSync(join(tmpdir(), "kumiko-upgrade-cli-"));
-  if (files) {
-    for (const [relPath, content] of Object.entries(files)) {
-      const full = join(cwd, relPath);
-      mkdirSync(join(full, ".."), { recursive: true });
-      writeFileSync(full, content, "utf-8");
-    }
-  }
-  return {
-    cwd,
-    cleanup: () => {
-      try {
-        rmSync(cwd, { recursive: true, force: true });
-      } catch {
-        // ignore — best-effort
-      }
-    },
-  };
-}
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const c of cleanups) c();
-  cleanups.length = 0;
+const installed = (version: string) => JSON.stringify({ version });
+const stored = (version: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ version, appliedAt: APPLIED_AT, codemods: [], ...extra });
+const withId = (entry: ManualRef) => ({
+  id: manualEntryId(entry.version, entry.title),
+  ...entry,
 });
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  tempDirs.length = 0;
+});
+
+function tmp(files: Record<string, string>): string {
+  const cwd = mkdtempSync(join(tmpdir(), "kumiko-upgrade-cli-"));
+  tempDirs.push(cwd);
+  for (const [relPath, content] of Object.entries(files)) {
+    const full = join(cwd, relPath);
+    mkdirSync(join(full, ".."), { recursive: true });
+    writeFileSync(full, content, "utf-8");
+  }
+  return cwd;
+}
+
+const read = (cwd: string, relPath: string) => readFileSync(join(cwd, relPath), "utf-8");
+const hasMarker = (cwd: string) => existsSync(join(cwd, STATE));
+const readMarkerFile = (cwd: string) => JSON.parse(read(cwd, STATE)) as MarkerFile;
+
+async function run(cwd: string, args: readonly string[], options?: CliOptions) {
+  const logLines: string[] = [];
+  const errLines: string[] = [];
+  const out: UpgradeCliOut = {
+    log: (line) => logLines.push(line),
+    err: (line) => errLines.push(line),
+  };
+  const exit = await runUpgradeCli(args, cwd, out, options);
+  return { exit, logLines, errLines, logs: logLines.join("\n"), errs: errLines.join("\n") };
+}
+
+async function report(cwd: string, args: readonly string[]): Promise<JsonReport> {
+  const r = await run(cwd, [...args, "--json"]);
+  expect(r.exit).toBe(0);
+  return JSON.parse(r.logs);
+}
+
+async function pendingTitles(cwd: string, from: string): Promise<string[]> {
+  return (await report(cwd, ["--from", from])).pending.map((e) => e.title);
+}
 
 const CORE_ENTRY = JSON.stringify([
   {
@@ -93,96 +106,102 @@ const CORE_ENTRY = JSON.stringify([
     migration: "import from /testing",
   },
 ]);
-
 const FEATURE_ENTRY = JSON.stringify([{ version: "0.166.0", type: "fix", title: "feature fix" }]);
-
-function tmp(files: Record<string, string>): string {
-  const t = makeTempCwd(files);
-  cleanups.push(t.cleanup);
-  return t.cwd;
-}
-
-async function runJson(
-  cwd: string,
-  from: string,
-): Promise<{ pending: Array<{ title: string }>; pendingManual: readonly unknown[] }> {
-  const spy = makeSpyOutput();
-  const exit = await runUpgradeCli(["--from", from, "--json"], cwd, spy.out);
-  expect(exit).toBe(0);
-  return JSON.parse(spy.logs.join("\n"));
-}
+const SERVER_RUNTIME_ENTRY = JSON.stringify([
+  { version: "0.168.0", type: "breaking", title: "server-runtime breaking change" },
+]);
 
 describe("upgrade command — --help", () => {
-  test("--help prints usage and exits 0 without touching the filesystem", async () => {
-    const spy = makeSpyOutput();
-    const exit = await runUpgradeCli(["--help"], "/nonexistent-cwd", spy.out);
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("kumiko-upgrade");
-    expect(spy.errs).toEqual([]);
-  });
-
-  test("-h behaves the same as --help", async () => {
-    const spy = makeSpyOutput();
-    const exit = await runUpgradeCli(["-h"], "/nonexistent-cwd", spy.out);
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("--apply");
+  test.each<[string, string]>([
+    ["--help", "kumiko-upgrade"],
+    ["-h", "--apply"],
+  ])("%s prints usage and exits 0 without touching the filesystem", async (flag, usage) => {
+    const r = await run("/nonexistent-cwd", [flag]);
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain(usage);
+    expect(r.errLines).toEqual([]);
   });
 });
 
-describe("upgrade command — framework core changelog", () => {
-  test("collects core changes.json from the framework repo layout", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": CORE_ENTRY,
-      "packages/bundled-features/src/user/changes.json": FEATURE_ENTRY,
-    });
-
-    const result = await runJson(cwd, "0.165.0");
-
-    expect(result.pending.map((e) => e.title)).toEqual(["core helper moved", "feature fix"]);
+describe("upgrade command — changelog collection across packages and layouts", () => {
+  // Enterprise layouts are detected by the presence of changes.json, not by an "ai-" name prefix.
+  test.each<[string, Record<string, string>, string, string[]]>([
+    [
+      "core changes.json from the framework repo layout",
+      { [CORE]: CORE_ENTRY, "packages/bundled-features/src/user/changes.json": FEATURE_ENTRY },
+      "",
+      ["core helper moved", "feature fix"],
+    ],
+    [
+      "core changes.json in hoisted node_modules, from an app subdir",
+      {
+        [`${HOISTED}/kumiko-framework/src/changes.json`]: CORE_ENTRY,
+        "apps/web/package.json": "{}",
+      },
+      "apps/web",
+      ["core helper moved"],
+    ],
+    [
+      "a hoisted package that is neither framework nor bundled-features",
+      {
+        [`${HOISTED}/kumiko-server-runtime/src/changes.json`]: SERVER_RUNTIME_ENTRY,
+        "apps/web/package.json": "{}",
+      },
+      "apps/web",
+      ["server-runtime breaking change"],
+    ],
+    [
+      "a package without an 'ai-' prefix",
+      { "packages/billing-designer/src/changes.json": FEATURE_ENTRY },
+      "",
+      ["feature fix"],
+    ],
+    [
+      "the flat layout (no src/ subdir)",
+      { "packages/billing-designer/changes.json": FEATURE_ENTRY },
+      "",
+      ["feature fix"],
+    ],
+  ])("collects %s", async (_name, files, subdir, titles) => {
+    expect(await pendingTitles(join(tmp(files), subdir), "0.165.0")).toEqual(titles);
   });
 
-  test("finds core changes.json in hoisted node_modules from an app subdir", async () => {
+  test("bundled-features is never double-counted next to findFeaturesDirs's collection", async () => {
     const cwd = tmp({
-      "node_modules/@cosmicdrift/kumiko-framework/src/changes.json": CORE_ENTRY,
+      [`${HOISTED}/kumiko-server-runtime/src/changes.json`]: SERVER_RUNTIME_ENTRY,
+      [`${HOISTED}/kumiko-bundled-features/src/user/changes.json`]: FEATURE_ENTRY,
       "apps/web/package.json": "{}",
     });
 
-    const result = await runJson(`${cwd}/apps/web`, "0.165.0");
+    const titles = await pendingTitles(join(cwd, "apps/web"), "0.165.0");
 
-    expect(result.pending.map((e) => e.title)).toEqual(["core helper moved"]);
+    expect(titles.sort()).toEqual(["feature fix", "server-runtime breaking change"].sort());
   });
 
-  test("repo file wins over node_modules — no duplicate entries", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": CORE_ENTRY,
-      "node_modules/@cosmicdrift/kumiko-framework/src/changes.json": CORE_ENTRY,
-    });
-
-    const result = await runJson(cwd, "0.165.0");
-
-    expect(result.pending).toHaveLength(1);
-  });
-
-  test("feature entries are not duplicated by the workspace symlink", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/src/user/changes.json": FEATURE_ENTRY,
-      "node_modules/@cosmicdrift/kumiko-bundled-features/src/user/changes.json": FEATURE_ENTRY,
-    });
-
-    const result = await runJson(cwd, "0.165.0");
-
-    expect(result.pending).toHaveLength(1);
+  test.each<[string, Record<string, string>]>([
+    [
+      "repo file wins over node_modules",
+      { [CORE]: CORE_ENTRY, [`${HOISTED}/kumiko-framework/src/changes.json`]: CORE_ENTRY },
+    ],
+    [
+      "workspace symlink copy of a feature",
+      {
+        "packages/bundled-features/src/user/changes.json": FEATURE_ENTRY,
+        [`${HOISTED}/kumiko-bundled-features/src/user/changes.json`]: FEATURE_ENTRY,
+      },
+    ],
+  ])("%s: no duplicate entries", async (_name, files) => {
+    expect(await pendingTitles(tmp(files), "0.165.0")).toHaveLength(1);
   });
 
   test("core entries older than the current version are filtered out", async () => {
-    const cwd = tmp({ "packages/framework/src/changes.json": CORE_ENTRY });
-
-    const result = await runJson(cwd, "0.167.0");
-
-    expect(result.pending).toEqual([]);
+    expect(await pendingTitles(tmp({ [CORE]: CORE_ENTRY }), "0.167.0")).toEqual([]);
   });
+});
 
-  test("breaking entries that need hand work carry the manual id in --json and in the text list", async () => {
+describe("upgrade command — output and version reporting", () => {
+  test("hand-work breaking entries carry the manual id in --json and the text list", async () => {
+    const byHand = { type: "breaking", codemod: "scripts/codemod/y.ts" };
     const entries = JSON.stringify([
       { version: "0.167.0", type: "breaking", title: "by hand", migration: "edit it" },
       {
@@ -191,118 +210,79 @@ describe("upgrade command — framework core changelog", () => {
         title: "fully codemodded",
         codemod: "scripts/codemod/x.ts",
       },
-      {
-        version: "0.169.0",
-        type: "breaking",
-        title: "codemod plus hand work",
-        codemod: "scripts/codemod/y.ts",
-        manualAfterCodemod: true,
-      },
+      { ...byHand, version: "0.169.0", title: "codemod plus hand work", manualAfterCodemod: true },
       { version: "0.170.0", type: "fix", title: "plain fix" },
     ]);
-    const cwd = tmp({ "packages/framework/src/changes.json": entries });
+    const cwd = tmp({ [CORE]: entries });
 
-    const json = makeSpyOutput();
-    expect(await runUpgradeCli(["--from", "0.165.0", "--json"], cwd, json.out)).toBe(0);
-    const manualIdByTitle = Object.fromEntries(
-      JSON.parse(json.logs.join("\n")).pending.map((e: { title: string; manualId?: string }) => [
-        e.title,
-        e.manualId,
-      ]),
-    );
-    expect(manualIdByTitle).toEqual({
+    const json = await report(cwd, ["--from", "0.165.0"]);
+    expect(Object.fromEntries(json.pending.map((e) => [e.title, e.manualId]))).toEqual({
       "by hand": manualEntryId("0.167.0", "by hand"),
       "fully codemodded": undefined,
       "codemod plus hand work": manualEntryId("0.169.0", "codemod plus hand work"),
       "plain fix": undefined,
     });
 
-    const text = makeSpyOutput();
-    expect(await runUpgradeCli(["--from", "0.165.0"], cwd, text.out)).toBe(0);
-    const lines = text.logs.join("\n");
-    expect(lines).toContain(`0.167.0 · by hand  [${manualEntryId("0.167.0", "by hand")}]`);
-    expect(lines).toContain("0.168.0 · fully codemodded\n");
-    expect(lines).not.toContain("fully codemodded  [");
+    const text = await run(cwd, ["--from", "0.165.0"]);
+    expect(text.exit).toBe(0);
+    expect(text.logs).toContain(`0.167.0 · by hand  [${manualEntryId("0.167.0", "by hand")}]`);
+    expect(text.logs).toContain("0.168.0 · fully codemodded\n");
+    expect(text.logs).not.toContain("fully codemodded  [");
   });
 
-  test("without --apply, pending changes come with a hint that CHANGELOG and marker are only written by --apply", async () => {
-    const cwd = tmp({ "packages/framework/src/changes.json": CORE_ENTRY });
-    const preview = makeSpyOutput();
+  test("without --apply, pending changes hint that only --apply writes; no marker", async () => {
+    const cwd = tmp({ [CORE]: CORE_ENTRY });
+    const preview = await run(cwd, ["--from", "0.165.0"]);
 
-    expect(await runUpgradeCli(["--from", "0.165.0"], cwd, preview.out)).toBe(0);
-
-    expect(preview.logs.join("\n")).toContain("written by --apply (add --dry-run");
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect(preview.exit).toBe(0);
+    expect(preview.logs).toContain("written by --apply (add --dry-run");
+    expect(hasMarker(cwd)).toBe(false);
   });
 
   test("without --apply and nothing pending, no apply hint is printed", async () => {
-    const cwd = tmp({ "packages/framework/src/changes.json": CORE_ENTRY });
-    const preview = makeSpyOutput();
+    const preview = await run(tmp({ [CORE]: CORE_ENTRY }), ["--from", "0.167.0"]);
 
-    expect(await runUpgradeCli(["--from", "0.167.0"], cwd, preview.out)).toBe(0);
-
-    expect(preview.logs.join("\n")).not.toContain("written by --apply");
+    expect(preview.exit).toBe(0);
+    expect(preview.logs).not.toContain("written by --apply");
   });
 
-  test("--from is rejected when it isn't a valid semver — no silent 'nothing new'", async () => {
-    const cwd = tmp({ "packages/framework/src/changes.json": CORE_ENTRY });
-    const spy = makeSpyOutput();
+  test("an invalid --from semver is rejected — no silent 'nothing new'", async () => {
+    const r = await run(tmp({ [CORE]: CORE_ENTRY }), ["--from", "latest", "--json"]);
 
-    const exit = await runUpgradeCli(["--from", "latest", "--json"], cwd, spy.out);
-
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("Invalid version format");
-    expect(spy.logs).toEqual([]);
+    expect(r.exit).toBe(1);
+    expect(r.errs).toContain("Invalid version format");
+    expect(r.logLines).toEqual([]);
   });
 
-  test("--json installedVersion reflects the actually installed version, not an echo of --from", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": CORE_ENTRY,
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-    });
-    const spy = makeSpyOutput();
+  const WITH_INSTALLED = { [CORE]: CORE_ENTRY, [INSTALLED_PKG]: installed("0.190.0") };
 
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--json"], cwd, spy.out);
-
-    expect(exit).toBe(0);
-    const result = JSON.parse(spy.logs.join("\n"));
-    expect(result.currentVersion).toBe("0.165.0");
-    expect(result.installedVersion).toBe("0.190.0");
-  });
-
-  test("--json without --from: currentVersion and installedVersion both come from the installed package", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": CORE_ENTRY,
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--json"], cwd, spy.out);
-
-    expect(exit).toBe(0);
-    const result = JSON.parse(spy.logs.join("\n"));
-    expect(result.currentVersion).toBe("0.190.0");
-    expect(result.installedVersion).toBe("0.190.0");
-  });
-
-  test("--json installedVersion is null when nothing is installed and --from is given", async () => {
-    const cwd = tmp({ "packages/framework/src/changes.json": CORE_ENTRY });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--json"], cwd, spy.out);
-
-    expect(exit).toBe(0);
-    const result = JSON.parse(spy.logs.join("\n"));
-    expect(result.installedVersion).toBeNull();
+  test.each<[string, Record<string, string>, string[], Partial<JsonReport>]>([
+    [
+      "installedVersion is the installed one, not an echo of --from",
+      WITH_INSTALLED,
+      ["--from", "0.165.0"],
+      { currentVersion: "0.165.0", installedVersion: "0.190.0" },
+    ],
+    [
+      "without --from both versions come from the installed package",
+      WITH_INSTALLED,
+      [],
+      { currentVersion: "0.190.0", installedVersion: "0.190.0" },
+    ],
+    [
+      "installedVersion is null when nothing is installed and --from is given",
+      { [CORE]: CORE_ENTRY },
+      ["--from", "0.165.0"],
+      { installedVersion: null },
+    ],
+  ])("--json: %s", async (_name, files, args, versions) => {
+    expect(await report(tmp(files), args)).toMatchObject(versions);
   });
 });
 
 describe("upgrade command — installed version comes from the repo's own package", () => {
+  const CLI_CHANGES = `${HOISTED}/kumiko-cli/src/changes.json`;
   const CLI_ENTRY = JSON.stringify([{ version: "0.340.0", type: "fix", title: "cli fix" }]);
-  const ISOLATED_CONSUMER = {
-    "node_modules/@cosmicdrift/kumiko-cli/package.json": JSON.stringify({ version: "0.345.0" }),
-    "node_modules/@cosmicdrift/kumiko-cli/src/changes.json": CLI_ENTRY,
-  };
   const LOCKFILE = [
     "{",
     '  "packages": {',
@@ -311,158 +291,85 @@ describe("upgrade command — installed version comes from the repo's own packag
     "  }",
     "}",
   ].join("\n");
-
-  async function installedVersionAt(cwd: string): Promise<unknown> {
-    const spy = makeSpyOutput();
-    const exit = await runUpgradeCli(["--from", "0.300.0", "--json"], cwd, spy.out);
-    expect(exit).toBe(0);
-    return JSON.parse(spy.logs.join("\n")).installedVersion;
-  }
-
-  test("isolated linker: transitive bundled-features version is read from the own bun.lock", async () => {
-    const cwd = tmp({ ...ISOLATED_CONSUMER, "bun.lock": LOCKFILE });
-
-    expect(await installedVersionAt(cwd)).toBe("0.345.0");
-  });
-
-  test("worktree inside a parent workspace ignores the parent's installed version", async () => {
-    const workspace = tmp({
-      "node_modules/@cosmicdrift/kumiko-bundled-features/package.json": JSON.stringify({
-        version: "0.999.0",
-      }),
-      ...Object.fromEntries(
-        Object.entries({ ...ISOLATED_CONSUMER, "bun.lock": LOCKFILE }).map(([path, content]) => [
-          `.wt/consumer/${path}`,
-          content,
-        ]),
-      ),
-    });
-
-    expect(await installedVersionAt(join(workspace, ".wt/consumer"))).toBe("0.345.0");
-  });
-
-  test("without an own install or lockfile the parent's version is not borrowed", async () => {
-    const workspace = tmp({
-      "node_modules/@cosmicdrift/kumiko-bundled-features/package.json": JSON.stringify({
-        version: "0.999.0",
-      }),
-      "consumer/.git": "gitdir: ../.git/worktrees/consumer",
-      "consumer/node_modules/@cosmicdrift/kumiko-cli/src/changes.json": CLI_ENTRY,
-    });
-
-    expect(await installedVersionAt(join(workspace, "consumer"))).toBeNull();
-  });
-
-  test("workspace member: walks up to the repo's workspace root but not beyond", async () => {
-    const parentWorkspace = tmp({
-      "node_modules/@cosmicdrift/kumiko-bundled-features/package.json": JSON.stringify({
-        version: "0.999.0",
-      }),
-      ".wt/consumer/package.json": JSON.stringify({ name: "root", workspaces: ["apps/*"] }),
-      ".wt/consumer/bun.lock": LOCKFILE,
-      ".wt/consumer/node_modules/@cosmicdrift/kumiko-cli/src/changes.json": CLI_ENTRY,
-      ".wt/consumer/apps/web/package.json": JSON.stringify({ name: "web" }),
-    });
-
-    expect(await installedVersionAt(join(parentWorkspace, ".wt/consumer/apps/web"))).toBe(
-      "0.345.0",
+  const ISOLATED_CONSUMER = {
+    [`${HOISTED}/kumiko-cli/package.json`]: installed("0.345.0"),
+    [CLI_CHANGES]: CLI_ENTRY,
+    "bun.lock": LOCKFILE,
+  };
+  const PARENT_INSTALL = {
+    [`${HOISTED}/kumiko-bundled-features/package.json`]: installed("0.999.0"),
+  };
+  const inWorktree = (files: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(files).map(([path, content]) => [`.wt/consumer/${path}`, content]),
     );
-  });
 
-  test("prerelease lockfile pin keeps its suffix", async () => {
-    const cwd = tmp({
-      ...ISOLATED_CONSUMER,
-      "bun.lock": LOCKFILE.replace(
-        "kumiko-bundled-features@0.345.0",
-        "kumiko-bundled-features@0.364.0-next.1",
-      ),
-    });
-
-    expect(await installedVersionAt(cwd)).toBe("0.364.0-next.1");
+  test.each<[string, Record<string, string>, string, string | null]>([
+    [
+      "isolated linker: transitive bundled-features version is read from the own bun.lock",
+      ISOLATED_CONSUMER,
+      "",
+      "0.345.0",
+    ],
+    [
+      "a worktree inside a parent workspace ignores the parent's installed version",
+      { ...PARENT_INSTALL, ...inWorktree(ISOLATED_CONSUMER) },
+      ".wt/consumer",
+      "0.345.0",
+    ],
+    [
+      "without an own install or lockfile the parent's version is not borrowed",
+      {
+        ...PARENT_INSTALL,
+        "consumer/.git": "gitdir: ../.git/worktrees/consumer",
+        [`consumer/${CLI_CHANGES}`]: CLI_ENTRY,
+      },
+      "consumer",
+      null,
+    ],
+    [
+      "a workspace member walks up to the repo's workspace root but not beyond",
+      {
+        ...PARENT_INSTALL,
+        ...inWorktree({
+          "package.json": JSON.stringify({ name: "root", workspaces: ["apps/*"] }),
+          "bun.lock": LOCKFILE,
+          [CLI_CHANGES]: CLI_ENTRY,
+          "apps/web/package.json": JSON.stringify({ name: "web" }),
+        }),
+      },
+      ".wt/consumer/apps/web",
+      "0.345.0",
+    ],
+    [
+      "a prerelease lockfile pin keeps its suffix",
+      {
+        ...ISOLATED_CONSUMER,
+        "bun.lock": LOCKFILE.replace(
+          "kumiko-bundled-features@0.345.0",
+          "kumiko-bundled-features@0.364.0-next.1",
+        ),
+      },
+      "",
+      "0.364.0-next.1",
+    ],
+  ])("%s", async (_name, files, subdir, version) => {
+    const result = await report(join(tmp(files), subdir), ["--from", "0.300.0"]);
+    expect(result.installedVersion).toBe(version);
   });
 
   test("changelog entries newer than the installed version are not pending", async () => {
     const workspace = tmp({
-      "node_modules/@cosmicdrift/kumiko-bundled-features/src/billing/changes.json": JSON.stringify([
+      [`${HOISTED}/kumiko-bundled-features/src/billing/changes.json`]: JSON.stringify([
         { version: "0.345.0", type: "fix", title: "installed fix" },
         { version: "0.350.0", type: "breaking", title: "not installed yet" },
       ]),
-      ...Object.fromEntries(
-        Object.entries({ ...ISOLATED_CONSUMER, "bun.lock": LOCKFILE }).map(([path, content]) => [
-          `.wt/consumer/${path}`,
-          content,
-        ]),
-      ),
+      ...inWorktree(ISOLATED_CONSUMER),
     });
-    const spy = makeSpyOutput();
 
-    const exit = await runUpgradeCli(
-      ["--from", "0.344.0", "--json"],
-      join(workspace, ".wt/consumer"),
-      spy.out,
-    );
+    const titles = await pendingTitles(join(workspace, ".wt/consumer"), "0.344.0");
 
-    expect(exit).toBe(0);
-    const titles = JSON.parse(spy.logs.join("\n")).pending.map(
-      (entry: { title: string }) => entry.title,
-    );
     expect(titles).toEqual(["installed fix"]);
-  });
-});
-
-describe("upgrade command — every package's changelog, not just framework core", () => {
-  const SERVER_RUNTIME_ENTRY = JSON.stringify([
-    { version: "0.168.0", type: "breaking", title: "server-runtime breaking change" },
-  ]);
-
-  test("a hoisted non-framework, non-bundled-features package's changes.json shows up in pending", async () => {
-    const cwd = tmp({
-      "node_modules/@cosmicdrift/kumiko-server-runtime/src/changes.json": SERVER_RUNTIME_ENTRY,
-      "apps/web/package.json": "{}",
-    });
-
-    const result = await runJson(`${cwd}/apps/web`, "0.165.0");
-
-    expect(result.pending.map((e) => e.title)).toEqual(["server-runtime breaking change"]);
-  });
-
-  test("bundled-features is never double-counted alongside findFeaturesDirs's own collection", async () => {
-    const cwd = tmp({
-      "node_modules/@cosmicdrift/kumiko-server-runtime/src/changes.json": SERVER_RUNTIME_ENTRY,
-      "node_modules/@cosmicdrift/kumiko-bundled-features/src/user/changes.json": FEATURE_ENTRY,
-      "apps/web/package.json": "{}",
-    });
-
-    const result = await runJson(`${cwd}/apps/web`, "0.165.0");
-
-    expect(result.pending.map((e) => e.title).sort()).toEqual(
-      ["feature fix", "server-runtime breaking change"].sort(),
-    );
-  });
-});
-
-describe("upgrade command — enterprise package layout", () => {
-  // Layout is detected by presence of changes.json, not an "ai-" name
-  // prefix — the old heuristic silently dropped every enterprise package
-  // whose name didn't start with "ai-".
-  test("collects changes.json from a package without an 'ai-' prefix", async () => {
-    const cwd = tmp({
-      "packages/billing-designer/src/changes.json": FEATURE_ENTRY,
-    });
-
-    const result = await runJson(cwd, "0.165.0");
-
-    expect(result.pending.map((e) => e.title)).toEqual(["feature fix"]);
-  });
-
-  test("flat layout (no src/ subdir) is also collected", async () => {
-    const cwd = tmp({
-      "packages/billing-designer/changes.json": FEATURE_ENTRY,
-    });
-
-    const result = await runJson(cwd, "0.165.0");
-
-    expect(result.pending.map((e) => e.title)).toEqual(["feature fix"]);
   });
 });
 
@@ -488,16 +395,21 @@ function breakingEntryWithCodemod(
 }
 
 const LEGACY_IMPORT_FIXTURE = 'import { dep } from "./dep.js";\n\nexport const value = dep;\n';
-const LEGACY_IMPORT_DEP = "export const dep = 1;\n";
+const LEGACY_FILES = {
+  "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
+  "dep.ts": "export const dep = 1;\n",
+};
+const RAN_REAL_CODEMOD = { version: "0.167.0", codemod: REAL_CODEMOD, title: "helper moved" };
+const APPLY_FROM_165 = ["--from", "0.165.0", "--apply"];
 
-// A dedicated fixture — not the real repo's scripts/codemod/ — so the
-// non-.ts and doesn't-exist cases below are isolated from whatever files
-// happen to exist in the real tree. README.md is created for real so a
-// non-.ts rejection is provably caused by the extension check, not by the
-// existsSync guard rejecting a file that never existed.
-function makeCodemodScriptsFixture(): string {
-  return tmp({ "scripts/codemod/README.md": "# Codemods\n" });
-}
+const runReal = (cwd: string, args: readonly string[]) =>
+  run(cwd, args, { repoRoot: REAL_REPO_ROOT });
+const apply = (cwd: string) => runReal(cwd, ["--apply"]);
+const scriptsRoot = () =>
+  tmp({
+    "packages/feature-ast/src/scripts/codemod/ok.ts": "process.exit(0);\n",
+    "packages/feature-ast/src/scripts/codemod/always-fail.ts": "process.exit(1);\n",
+  });
 
 describe("resolveCodemodScript", () => {
   test("resolves a real script under scripts/codemod/", () => {
@@ -505,39 +417,28 @@ describe("resolveCodemodScript", () => {
     expect(resolved).toBe(join(REAL_CODEMOD_SRC, REAL_CODEMOD));
   });
 
-  test("rejects an absolute path", () => {
-    expect(resolveCodemodScript(REAL_REPO_ROOT, "/etc/passwd.ts")).toBeNull();
+  test.each<[string, string | undefined]>([
+    ["an absolute path", "/etc/passwd.ts"],
+    ["traversal out of scripts/codemod/", "scripts/codemod/../../package.json.ts"],
+    ["a relative path outside", "../outside/x.ts"],
+    ["an undefined codemod field", undefined],
+  ])("rejects %s", (_name, codemod) => {
+    expect(resolveCodemodScript(REAL_REPO_ROOT, codemod)).toBeNull();
   });
 
-  test("rejects path traversal that escapes scripts/codemod/", () => {
-    expect(
-      resolveCodemodScript(REAL_REPO_ROOT, "scripts/codemod/../../package.json.ts"),
-    ).toBeNull();
-    expect(resolveCodemodScript(REAL_REPO_ROOT, "../outside/x.ts")).toBeNull();
-  });
+  // README.md exists for real, so its rejection comes from the extension check, not existsSync.
+  test.each<[string, string]>([
+    ["a non-.ts file", "scripts/codemod/README.md"],
+    ["a script that doesn't exist", "scripts/codemod/does-not-exist.ts"],
+  ])("rejects %s", (_name, codemod) => {
+    const root = tmp({ "scripts/codemod/README.md": "# Codemods\n" });
 
-  test("rejects a non-.ts file", () => {
-    const root = makeCodemodScriptsFixture();
-
-    expect(resolveCodemodScript(root, "scripts/codemod/README.md")).toBeNull();
-  });
-
-  test("rejects a script that doesn't exist", () => {
-    const root = makeCodemodScriptsFixture();
-
-    expect(resolveCodemodScript(root, "scripts/codemod/does-not-exist.ts")).toBeNull();
-  });
-
-  test("rejects an undefined codemod field", () => {
-    expect(resolveCodemodScript(REAL_REPO_ROOT, undefined)).toBeNull();
+    expect(resolveCodemodScript(root, codemod)).toBeNull();
   });
 
   test("findPackageChangelogFiles follows workspace-symlinked @cosmicdrift packages", () => {
-    const cwd = tmp({
-      "linked/framework/src/changes.json": "[]",
-      "apps/web/package.json": "{}",
-    });
-    const scopeDir = join(cwd, "node_modules/@cosmicdrift");
+    const cwd = tmp({ "linked/framework/src/changes.json": "[]", "apps/web/package.json": "{}" });
+    const scopeDir = join(cwd, HOISTED);
     mkdirSync(scopeDir, { recursive: true });
     symlinkSync(join(cwd, "linked/framework"), join(scopeDir, "kumiko-framework"), "dir");
 
@@ -546,10 +447,10 @@ describe("resolveCodemodScript", () => {
     ]);
   });
 
-  test("findPackageChangelogFiles: a nearer package without changes.json is not shadowed by a farther one", () => {
+  test("findPackageChangelogFiles: a nearer package without changes.json shadows nothing", () => {
     const cwd = tmp({
-      "node_modules/@cosmicdrift/kumiko-framework/src/changes.json": "[]",
-      "apps/web/node_modules/@cosmicdrift/kumiko-framework/package.json": "{}",
+      [`${HOISTED}/kumiko-framework/src/changes.json`]: "[]",
+      [`apps/web/${HOISTED}/kumiko-framework/package.json`]: "{}",
     });
 
     expect(findPackageChangelogFiles(join(cwd, "apps/web"))).toEqual([]);
@@ -557,264 +458,146 @@ describe("resolveCodemodScript", () => {
 
   test("findCodemodScriptsRoot resolves through a hoisted node_modules symlink", () => {
     const cwd = tmp({ "apps/web/package.json": "{}" });
-    const nmPkgDir = join(cwd, "node_modules/@cosmicdrift/kumiko-feature-ast");
+    const nmPkgDir = join(cwd, HOISTED, "kumiko-feature-ast");
     mkdirSync(join(nmPkgDir, ".."), { recursive: true });
     symlinkSync(REAL_CODEMOD_SRC.replace(/\/src$/, ""), nmPkgDir, "dir");
 
-    const root = findCodemodScriptsRoot(join(cwd, "apps/web"));
-    expect(root).toBe(join(nmPkgDir, "src"));
-
+    expect(findCodemodScriptsRoot(join(cwd, "apps/web"))).toBe(join(nmPkgDir, "src"));
     const resolved = resolveCodemodScript(join(cwd, "apps/web"), REAL_CODEMOD);
     expect(resolved).toBe(join(nmPkgDir, "src", REAL_CODEMOD));
   });
 });
 
 describe("upgrade command — --apply", () => {
-  test("runs the real codemod against a fixture file and writes the marker", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
-    });
-    const spy = makeSpyOutput();
+  test.each<[string, Record<string, string>]>([
+    ["of a breaking entry", { [CORE]: breakingEntryWithCodemod(REAL_CODEMOD) }],
+    [
+      "once when several features of one version name it",
+      {
+        [CORE]: breakingEntryWithCodemod(REAL_CODEMOD),
+        "packages/bundled-features/src/files/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
+      },
+    ],
+    ["of an improvement entry", { [CORE]: breakingEntryWithCodemod(REAL_CODEMOD, "improvement") }],
+  ])("runs the real codemod %s and writes the marker", async (_name, changes) => {
+    const cwd = tmp({ [INSTALLED_PKG]: installed("0.190.0"), ...changes, ...LEGACY_FILES });
 
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
+    expect((await runReal(cwd, APPLY_FROM_165)).exit).toBe(0);
 
-    expect(exit).toBe(0);
-
-    const rewritten = readFileSync(join(cwd, "legacy-test-helper.ts"), "utf-8");
+    const rewritten = read(cwd, "legacy-test-helper.ts");
     expect(rewritten).toContain('from "./dep.ts"');
     expect(rewritten).not.toContain('from "./dep.js"');
-
-    const markerPath = join(cwd, ".kumiko/upgrade-state.json");
-    expect(existsSync(markerPath)).toBe(true);
-    const marker = JSON.parse(readFileSync(markerPath, "utf-8"));
+    expect(hasMarker(cwd)).toBe(true);
+    const marker = readMarkerFile(cwd);
     expect(marker.version).toBe("0.190.0");
     expect(typeof marker.appliedAt).toBe("string");
-    expect(marker.codemods).toEqual([
-      { version: "0.167.0", codemod: REAL_CODEMOD, title: "helper moved" },
-    ]);
+    expect(marker.codemods).toEqual([RAN_REAL_CODEMOD]);
   });
 
-  test("a codemod named by several features in one version runs once", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "packages/bundled-features/src/files/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-
-    expect(exit).toBe(0);
-    const marker = JSON.parse(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"));
-    expect(marker.codemods).toEqual([
-      { version: "0.167.0", codemod: REAL_CODEMOD, title: "helper moved" },
-    ]);
-  });
-
-  test("runs the codemod of an improvement entry, not only of breaking ones", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD, "improvement"),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-
-    expect(exit).toBe(0);
-    const rewritten = readFileSync(join(cwd, "legacy-test-helper.ts"), "utf-8");
-    expect(rewritten).toContain('from "./dep.ts"');
-    const marker = JSON.parse(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"));
-    expect(marker.codemods).toEqual([
-      { version: "0.167.0", codemod: REAL_CODEMOD, title: "helper moved" },
-    ]);
-  });
-
-  test("--apply --dry-run runs a codemod from a node_modules-installed feature-ast package", async () => {
+  test("--dry-run runs a codemod from a node_modules-installed feature-ast package", async () => {
     const consumerRoot = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
+      [CORE]: breakingEntryWithCodemod(REAL_CODEMOD),
       "app.ts": "export const x = 1;\n",
     });
-    const nmPkgDir = join(consumerRoot, "node_modules/@cosmicdrift/kumiko-feature-ast");
+    const nmPkgDir = join(consumerRoot, HOISTED, "kumiko-feature-ast");
     mkdirSync(join(nmPkgDir, ".."), { recursive: true });
     symlinkSync(REAL_CODEMOD_PACKAGE_DIR, nmPkgDir, "dir");
-    const spy = makeSpyOutput();
 
-    const exit = await runUpgradeCli(
-      ["--from", "0.165.0", "--apply", "--dry-run"],
-      consumerRoot,
-      spy.out,
-      {
-        repoRoot: consumerRoot,
-      },
-    );
+    const args = [...APPLY_FROM_165, "--dry-run"];
+    const r = await run(consumerRoot, args, { repoRoot: consumerRoot });
 
-    expect(spy.errs).toEqual([]);
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain(`running ${REAL_CODEMOD} (dry-run)`);
-    expect(existsSync(join(consumerRoot, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect(r.errLines).toEqual([]);
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain(`running ${REAL_CODEMOD} (dry-run)`);
+    expect(hasMarker(consumerRoot)).toBe(false);
   });
 
-  test("--apply runs the codemod of the bin's own feature-ast, not the copy hoisted above the app", async () => {
-    const codemod = "scripts/codemod/report-copy.ts";
+  test("runs the codemod of the bin's own feature-ast, not the copy hoisted above", async () => {
+    const script = "kumiko-feature-ast/src/scripts/codemod/report-copy.ts";
     const consumerRoot = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(codemod),
-      "node_modules/@cosmicdrift/kumiko-feature-ast/src/scripts/codemod/report-copy.ts":
-        'console.log("hoisted copy");\n',
+      [CORE]: breakingEntryWithCodemod("scripts/codemod/report-copy.ts"),
+      [`${HOISTED}/${script}`]: 'console.log("hoisted copy");\n',
       "tools/kumiko-cli/bin/kumiko-upgrade.ts": "",
-      "tools/kumiko-cli/node_modules/@cosmicdrift/kumiko-feature-ast/src/scripts/codemod/report-copy.ts":
-        'console.log("own copy");\n',
+      [`tools/kumiko-cli/${HOISTED}/${script}`]: 'console.log("own copy");\n',
     });
-    const spy = makeSpyOutput();
 
-    const exit = await runUpgradeCli(
-      ["--from", "0.165.0", "--apply", "--dry-run"],
-      consumerRoot,
-      spy.out,
-      { codemodResolveFrom: join(consumerRoot, "tools/kumiko-cli/bin") },
-    );
+    const r = await run(consumerRoot, [...APPLY_FROM_165, "--dry-run"], {
+      codemodResolveFrom: join(consumerRoot, "tools/kumiko-cli/bin"),
+    });
 
-    expect(spy.errs).toEqual([]);
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("own copy");
-    expect(spy.logs.join("\n")).not.toContain("hoisted copy");
+    expect(r.errLines).toEqual([]);
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain("own copy");
+    expect(r.logs).not.toContain("hoisted copy");
   });
 
   test("--dry-run runs the codemod but changes nothing and writes no marker", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp({ [CORE]: breakingEntryWithCodemod(REAL_CODEMOD), ...LEGACY_FILES });
 
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply", "--dry-run"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
+    const r = await runReal(cwd, [...APPLY_FROM_165, "--dry-run"]);
 
-    expect(exit).toBe(0);
-    expect(readFileSync(join(cwd, "legacy-test-helper.ts"), "utf-8")).toBe(LEGACY_IMPORT_FIXTURE);
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
-    expect(spy.logs.join("\n")).toContain("[import-extensions] rewritable: 1 site(s) in 1 file(s)");
+    expect(r.exit).toBe(0);
+    expect(read(cwd, "legacy-test-helper.ts")).toBe(LEGACY_IMPORT_FIXTURE);
+    expect(hasMarker(cwd)).toBe(false);
+    expect(r.logs).toContain("[import-extensions] rewritable: 1 site(s) in 1 file(s)");
   });
 
-  test("rejects a path-traversal codemod field and writes no marker", async () => {
+  test.each<[string, string]>([
+    ["a path-traversal codemod field", "../../../etc/passwd.ts"],
+    ["a codemod script that doesn't exist", "scripts/codemod/does-not-exist.ts"],
+  ])("rejects %s and writes no marker", async (_name, codemod) => {
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod("../../../etc/passwd.ts"),
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
+      [INSTALLED_PKG]: installed("0.190.0"),
+      [CORE]: breakingEntryWithCodemod(codemod),
     });
 
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("invalid codemod path");
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
-  });
+    const r = await runReal(cwd, APPLY_FROM_165);
 
-  test("fails when the codemod script doesn't exist, writes no marker", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(
-        "scripts/codemod/does-not-exist.ts",
-      ),
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("invalid codemod path");
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect(r.exit).toBe(1);
+    expect(r.errs).toContain("invalid codemod path");
+    expect(hasMarker(cwd)).toBe(false);
   });
 
   test("stops and writes no marker when the codemod script exits non-zero", async () => {
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(
-        "scripts/codemod/always-fail.ts",
-      ),
-    });
-    const failingRepoRoot = tmp({
-      "packages/feature-ast/src/scripts/codemod/always-fail.ts": "process.exit(1);\n",
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: failingRepoRoot,
+      [INSTALLED_PKG]: installed("0.190.0"),
+      [CORE]: breakingEntryWithCodemod("scripts/codemod/always-fail.ts"),
     });
 
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("scripts/codemod/always-fail.ts failed");
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    const r = await run(cwd, APPLY_FROM_165, { repoRoot: scriptsRoot() });
+
+    expect(r.exit).toBe(1);
+    expect(r.errs).toContain("scripts/codemod/always-fail.ts failed");
+    expect(hasMarker(cwd)).toBe(false);
   });
 
-  test("a partial marker after a failing codemod keeps open and resolved manual entries", async () => {
+  const OK_THEN_FAILING = JSON.stringify(
+    [
+      { version: "0.167.0", title: "first", codemod: "scripts/codemod/ok.ts" },
+      { version: "0.168.0", title: "second", codemod: "scripts/codemod/always-fail.ts" },
+    ].map((entry) => ({ ...entry, type: "breaking", migration: "m" })),
+  );
+
+  test("a partial marker after a failing codemod keeps open and resolved manuals", async () => {
     const open = { version: "0.160.0", title: "open before" };
     const resolved = { version: "0.150.0", title: "resolved before" };
-    const withId = (e: { version: string; title: string }) => ({
-      id: manualEntryId(e.version, e.title),
-      ...e,
-    });
+    const resolution = {
+      resolution: "migrated",
+      reason: "done",
+      resolvedAt: "2024-01-02T00:00:00Z",
+    };
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": JSON.stringify([
-        {
-          version: "0.167.0",
-          type: "breaking",
-          title: "first",
-          migration: "m",
-          codemod: "scripts/codemod/ok.ts",
-        },
-        {
-          version: "0.168.0",
-          type: "breaking",
-          title: "second",
-          migration: "m",
-          codemod: "scripts/codemod/always-fail.ts",
-        },
-      ]),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: "0.165.0",
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
+      [INSTALLED_PKG]: installed("0.190.0"),
+      [CORE]: OK_THEN_FAILING,
+      [STATE]: stored("0.165.0", {
         pendingManual: [withId(open)],
-        resolvedManual: [
-          {
-            ...withId(resolved),
-            resolution: "migrated",
-            reason: "done",
-            resolvedAt: "2024-01-02T00:00:00Z",
-          },
-        ],
+        resolvedManual: [{ ...withId(resolved), ...resolution }],
       }),
     });
-    const repoRootWithScripts = tmp({
-      "packages/feature-ast/src/scripts/codemod/ok.ts": "process.exit(0);\n",
-      "packages/feature-ast/src/scripts/codemod/always-fail.ts": "process.exit(1);\n",
-    });
 
-    const exit = await runUpgradeCli(["--apply"], cwd, makeSpyOutput().out, {
-      repoRoot: repoRootWithScripts,
-    });
+    const r = await run(cwd, ["--apply"], { repoRoot: scriptsRoot() });
 
-    expect(exit).toBe(1);
+    expect(r.exit).toBe(1);
     const marker = readMarkerFile(cwd);
     expect(marker.version).toBe("0.167.0");
     expect(marker.pendingManual).toEqual([withId(open)]);
@@ -823,74 +606,38 @@ describe("upgrade command — --apply", () => {
     ]);
   });
 
-  test("a failing later codemod keeps the marker for the ones that already ran, so a re-run resumes", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": JSON.stringify([
-        {
-          version: "0.167.0",
-          type: "breaking",
-          title: "first",
-          migration: "m",
-          codemod: "scripts/codemod/ok.ts",
-        },
-        {
-          version: "0.168.0",
-          type: "breaking",
-          title: "second",
-          migration: "m",
-          codemod: "scripts/codemod/always-fail.ts",
-        },
-      ]),
-    });
-    const repoRootWithScripts = tmp({
-      "packages/feature-ast/src/scripts/codemod/ok.ts": "process.exit(0);\n",
-      "packages/feature-ast/src/scripts/codemod/always-fail.ts": "process.exit(1);\n",
-    });
+  test("a failing later codemod keeps the marker of those that ran, so a re-run resumes", async () => {
+    const cwd = tmp({ [INSTALLED_PKG]: installed("0.190.0"), [CORE]: OK_THEN_FAILING });
+    const repoRoot = scriptsRoot();
 
-    const firstRun = makeSpyOutput();
-    const firstExit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, firstRun.out, {
-      repoRoot: repoRootWithScripts,
-    });
-
-    expect(firstExit).toBe(1);
-    const marker = JSON.parse(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"));
+    expect((await run(cwd, APPLY_FROM_165, { repoRoot })).exit).toBe(1);
+    const marker = readMarkerFile(cwd);
     expect(marker.version).toBe("0.167.0");
     expect(marker.codemods).toEqual([
       { version: "0.167.0", codemod: "scripts/codemod/ok.ts", title: "first" },
     ]);
 
-    const rerun = makeSpyOutput();
-    const rerunExit = await runUpgradeCli(["--apply"], cwd, rerun.out, {
-      repoRoot: repoRootWithScripts,
-    });
-
-    expect(rerunExit).toBe(1);
-    const rerunLog = rerun.logs.join("\n");
-    expect(rerunLog).toContain("running scripts/codemod/always-fail.ts");
-    expect(rerunLog).not.toContain("running scripts/codemod/ok.ts");
+    const rerun = await run(cwd, ["--apply"], { repoRoot });
+    expect(rerun.exit).toBe(1);
+    expect(rerun.logs).toContain("running scripts/codemod/always-fail.ts");
+    expect(rerun.logs).not.toContain("running scripts/codemod/ok.ts");
   });
 
-  test("breaking changes without a codemod field are reported as manual; marker still written", async () => {
+  test("breaking changes without a codemod are reported as manual; marker still written", async () => {
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(undefined),
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
+      [INSTALLED_PKG]: installed("0.190.0"),
+      [CORE]: breakingEntryWithCodemod(undefined),
     });
 
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("no codemod, manual migration required");
-    // Marker must be written so guard-upgrade-state is not stuck when only
-    // manuals/improvements remain. Manuals stay pending via
-    // markerVersionForPending not advancing onto them when mixed with later work.
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(true);
+    const r = await runReal(cwd, APPLY_FROM_165);
+
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain("no codemod, manual migration required");
+    // Written so guard-upgrade-state is not stuck when only manuals/improvements remain.
+    expect(hasMarker(cwd)).toBe(true);
   });
 
-  test("a codemod entry with manualAfterCodemod runs the codemod and stays pending manual", async () => {
+  test("a manualAfterCodemod entry runs the codemod and stays pending manual", async () => {
     const entry = {
       version: "0.167.0",
       type: "breaking",
@@ -899,21 +646,16 @@ describe("upgrade command — --apply", () => {
       codemod: "scripts/codemod/ok.ts",
     };
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": JSON.stringify([
+      [INSTALLED_PKG]: installed("0.190.0"),
+      [CORE]: JSON.stringify([
         { ...entry, manualAfterCodemod: true },
         { ...entry, version: "0.168.0", title: "fully automated" },
       ]),
     });
-    const repoRootWithScripts = tmp({
-      "packages/feature-ast/src/scripts/codemod/ok.ts": "process.exit(0);\n",
-    });
 
-    const exit = await runUpgradeCli(["--from", "0.165.0", "--apply"], cwd, makeSpyOutput().out, {
-      repoRoot: repoRootWithScripts,
-    });
+    const r = await run(cwd, APPLY_FROM_165, { repoRoot: scriptsRoot() });
 
-    expect(exit).toBe(0);
+    expect(r.exit).toBe(0);
     const marker = readMarkerFile(cwd);
     expect(marker.codemods.map((ran) => (ran as { title: string }).title)).toEqual([
       "partly automated",
@@ -924,322 +666,208 @@ describe("upgrade command — --apply", () => {
     ]);
   });
 
-  test("nothing pending: reports up to date, still bootstraps the marker", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-    });
-    const spy = makeSpyOutput();
+  const ONE_CODEMOD = {
+    [CORE]: breakingEntryWithCodemod(REAL_CODEMOD),
+    [INSTALLED_PKG]: installed("0.190.0"),
+  };
 
-    const exit = await runUpgradeCli(["--from", "0.170.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
+  // The marker records the installed version, not the --from filter.
+  test.each<[string]>([["0.170.0"], ["0.999.0"]])(
+    "nothing pending with --from %s: reports up to date, bootstraps the marker",
+    async (from) => {
+      const cwd = tmp(ONE_CODEMOD);
 
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("Nothing new since your version");
+      const r = await runReal(cwd, ["--from", from, "--apply"]);
 
-    const markerPath = join(cwd, ".kumiko/upgrade-state.json");
-    expect(existsSync(markerPath)).toBe(true);
-    const marker = JSON.parse(readFileSync(markerPath, "utf-8"));
-    expect(marker.version).toBe("0.190.0");
-    expect(marker.codemods).toEqual([]);
-    expect(typeof marker.appliedAt).toBe("string");
-  });
-
-  test("nothing pending + --from: marker records installed version, not the filter", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-    });
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(["--from", "0.999.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-
-    expect(exit).toBe(0);
-    const marker = JSON.parse(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"));
-    expect(marker.version).toBe("0.190.0");
-  });
+      expect(r.exit).toBe(0);
+      expect(r.logs).toContain("Nothing new since your version");
+      expect(hasMarker(cwd)).toBe(true);
+      const marker = readMarkerFile(cwd);
+      expect(marker.version).toBe("0.190.0");
+      expect(marker.codemods).toEqual([]);
+      expect(typeof marker.appliedAt).toBe("string");
+    },
+  );
 
   test("--from without any installed version exits 1 without writing a marker", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp({ [CORE]: breakingEntryWithCodemod(REAL_CODEMOD) });
 
-    const exit = await runUpgradeCli(["--from", "0.999.0", "--apply"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-
-    expect(exit).toBe(1);
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect((await runReal(cwd, ["--from", "0.999.0", "--apply"])).exit).toBe(1);
+    expect(hasMarker(cwd)).toBe(false);
   });
 
   test("--dir without a readable version exits 1 even when cwd has one", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      "other/.git": "gitdir: elsewhere",
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp({ ...ONE_CODEMOD, "other/.git": "gitdir: elsewhere" });
 
-    const exit = await runUpgradeCli(
-      ["--from", "0.165.0", "--apply", "--dir", join(cwd, "other")],
-      cwd,
-      spy.out,
-      { repoRoot: REAL_REPO_ROOT },
-    );
+    const r = await runReal(cwd, [...APPLY_FROM_165, "--dir", join(cwd, "other")]);
 
-    expect(exit).toBe(1);
-    expect(existsSync(join(cwd, "other/.kumiko/upgrade-state.json"))).toBe(false);
+    expect(r.exit).toBe(1);
+    expect(hasMarker(join(cwd, "other"))).toBe(false);
   });
 
   test("--dir that is not a directory exits 1 without writing a marker", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "not-a-dir.txt": "x",
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp({ [CORE]: breakingEntryWithCodemod(REAL_CODEMOD), "not-a-dir.txt": "x" });
 
-    const exit = await runUpgradeCli(
-      ["--from", "0.165.0", "--apply", "--dir", join(cwd, "not-a-dir.txt")],
-      cwd,
-      spy.out,
-      { repoRoot: REAL_REPO_ROOT },
-    );
+    const r = await runReal(cwd, [...APPLY_FROM_165, "--dir", join(cwd, "not-a-dir.txt")]);
 
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("not a directory");
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect(r.exit).toBe(1);
+    expect(r.errs).toContain("not a directory");
+    expect(hasMarker(cwd)).toBe(false);
   });
 
   test("nothing pending + --dry-run: reports up to date, writes no marker", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp({ [CORE]: breakingEntryWithCodemod(REAL_CODEMOD) });
 
-    const exit = await runUpgradeCli(["--from", "0.170.0", "--apply", "--dry-run"], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
+    const r = await runReal(cwd, ["--from", "0.170.0", "--apply", "--dry-run"]);
 
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("Nothing new since your version");
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain("Nothing new since your version");
+    expect(hasMarker(cwd)).toBe(false);
   });
 
   test("--dir targets a different directory than cwd", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-    });
-    const target = tmp({
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp({ [CORE]: breakingEntryWithCodemod(REAL_CODEMOD) });
+    const target = tmp({ ...LEGACY_FILES, [INSTALLED_PKG]: installed("0.190.0") });
 
-    const exit = await runUpgradeCli(
-      ["--from", "0.165.0", "--apply", "--dir", target],
-      cwd,
-      spy.out,
-      {
-        repoRoot: REAL_REPO_ROOT,
-      },
-    );
+    const r = await runReal(cwd, [...APPLY_FROM_165, "--dir", target]);
 
-    expect(exit).toBe(0);
-    const rewritten = readFileSync(join(target, "legacy-test-helper.ts"), "utf-8");
-    expect(rewritten).toContain('from "./dep.ts"');
-    expect(existsSync(join(target, ".kumiko/upgrade-state.json"))).toBe(true);
+    expect(r.exit).toBe(0);
+    expect(read(target, "legacy-test-helper.ts")).toContain('from "./dep.ts"');
+    expect(hasMarker(target)).toBe(true);
   });
 });
 
-// Bug: without --from, the filter baseline used to be the installed
-// version, not the recorded marker — a bare `--apply` always reported
-// "Nothing new" and bootstrapped the marker onto the installed version,
-// hiding changelog entries the marker never actually saw.
+// Without --from the filter baseline is the recorded marker; using the installed version
+// hid entries the marker never saw.
 describe("upgrade command — filter baseline is the marker, not the installed version", () => {
-  const marker = (version: string): string =>
-    JSON.stringify({ version, appliedAt: "2024-01-01T00:00:00Z", codemods: [] });
-
-  test("bare --apply with a marker below installed: the entry between them is pending, not 'Nothing new'", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      ".kumiko/upgrade-state.json": marker("0.160.0"),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
+  const withMarker = (markerContent: string) => ({
+    [CORE]: breakingEntryWithCodemod(REAL_CODEMOD),
+    [INSTALLED_PKG]: installed("0.190.0"),
+    [STATE]: markerContent,
+    ...LEGACY_FILES,
+  });
+  const manualOnly = (markerVersion: string, changes: readonly unknown[], version: string) =>
+    tmp({
+      [CORE]: JSON.stringify(changes),
+      [INSTALLED_PKG]: installed(version),
+      [STATE]: stored(markerVersion),
     });
-    const spy = makeSpyOutput();
+  const MANUAL_311 = { version: "0.311.0", type: "breaking", title: "manual breaking change" };
 
-    const exit = await runUpgradeCli(["--apply"], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
+  test("bare --apply with a marker below installed: the entry between is pending", async () => {
+    const cwd = tmp(withMarker(stored("0.160.0")));
 
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).not.toContain("Nothing new since your version");
-    const rewritten = readFileSync(join(cwd, "legacy-test-helper.ts"), "utf-8");
-    expect(rewritten).toContain('from "./dep.ts"');
-    const updatedMarker = JSON.parse(
-      readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"),
-    );
-    expect(updatedMarker.version).toBe("0.190.0");
+    const r = await apply(cwd);
+
+    expect(r.exit).toBe(0);
+    expect(r.logs).not.toContain("Nothing new since your version");
+    expect(read(cwd, "legacy-test-helper.ts")).toContain('from "./dep.ts"');
+    expect(readMarkerFile(cwd).version).toBe("0.190.0");
   });
 
   test("bare --apply with a corrupt marker exits 1 and leaves the marker untouched", async () => {
     const corrupt = "<<<<<<< HEAD\n{}\n";
-    const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.190.0" }),
-      ".kumiko/upgrade-state.json": corrupt,
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
-    });
-    const spy = makeSpyOutput();
+    const cwd = tmp(withMarker(corrupt));
 
-    const exit = await runUpgradeCli(["--apply"], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
+    const r = await apply(cwd);
 
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("invalid .kumiko/upgrade-state.json");
-    expect(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8")).toBe(corrupt);
-    expect(readFileSync(join(cwd, "legacy-test-helper.ts"), "utf-8")).toBe(LEGACY_IMPORT_FIXTURE);
+    expect(r.exit).toBe(1);
+    expect(r.errs).toContain("invalid .kumiko/upgrade-state.json");
+    expect(read(cwd, STATE)).toBe(corrupt);
+    expect(read(cwd, "legacy-test-helper.ts")).toBe(LEGACY_IMPORT_FIXTURE);
   });
 
-  test("bare --apply with a manual breaking change: one run moves the marker to installed, pendingManual records it with an id", async () => {
-    const manualEntry = { version: "0.185.0", type: "breaking", title: "manual breaking change" };
+  test("a manual breaking change: one run moves to installed and records it with id", async () => {
+    const manual = { version: "0.185.0", title: "manual breaking change" };
     const fixEntry = { version: "0.188.0", type: "fix", title: "later fix" };
-    const cwd = tmp({
-      "packages/framework/src/changes.json": JSON.stringify([manualEntry, fixEntry]),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.195.0" }),
-      ".kumiko/upgrade-state.json": marker("0.180.0"),
-    });
-    const spy = makeSpyOutput();
+    const cwd = manualOnly("0.180.0", [{ ...manual, type: "breaking" }, fixEntry], "0.195.0");
 
-    const exit = await runUpgradeCli(["--apply"], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
+    const r = await apply(cwd);
 
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("no codemod, manual migration required");
-    const updatedMarker = readMarkerFile(cwd);
-    expect(updatedMarker.version).toBe("0.195.0");
-    expect(updatedMarker.pendingManual).toEqual([
-      {
-        id: manualEntryId("0.185.0", "manual breaking change"),
-        version: "0.185.0",
-        title: "manual breaking change",
-      },
-    ]);
-    const logs = spy.logs.join("\n");
-    expect(logs).toContain(`${manualEntryId("0.185.0", "manual breaking change")} · 0.185.0`);
-    expect(logs).toContain("--resolve");
-    expect(logs).not.toContain("run --apply again");
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain("no codemod, manual migration required");
+    const marker = readMarkerFile(cwd);
+    expect(marker.version).toBe("0.195.0");
+    expect(marker.pendingManual).toEqual([withId(manual)]);
+    expect(r.logs).toContain(`${manualEntryId("0.185.0", "manual breaking change")} · 0.185.0`);
+    expect(r.logs).toContain("--resolve");
+    expect(r.logs).not.toContain("run --apply again");
   });
 
-  test("after one --apply with an open manual entry, the guard's `--from <marker> --json` sees nothing pending", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": JSON.stringify([
-        { version: "0.311.0", type: "breaking", title: "manual breaking change" },
-      ]),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.311.0" }),
-      ".kumiko/upgrade-state.json": marker("0.309.0"),
-    });
+  test("after one --apply with an open manual, `--from <marker> --json` sees nothing", async () => {
+    const cwd = manualOnly("0.309.0", [MANUAL_311], "0.311.0");
 
-    expect(
-      await runUpgradeCli(["--apply"], cwd, makeSpyOutput().out, { repoRoot: REAL_REPO_ROOT }),
-    ).toBe(0);
+    expect((await apply(cwd)).exit).toBe(0);
     const stamped = readMarkerFile(cwd);
     expect(stamped.version).toBe("0.311.0");
 
-    const result = await runJson(cwd, stamped.version);
+    const result = await report(cwd, ["--from", stamped.version]);
     expect(result.pending).toEqual([]);
     expect(result.pendingManual).toEqual(stamped.pendingManual ?? []);
   });
 
   test("a second --apply without new entries keeps the open manual entries", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": JSON.stringify([
-        { version: "0.311.0", type: "breaking", title: "manual breaking change" },
-      ]),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.311.0" }),
-      ".kumiko/upgrade-state.json": marker("0.309.0"),
-    });
-    await runUpgradeCli(["--apply"], cwd, makeSpyOutput().out, { repoRoot: REAL_REPO_ROOT });
+    const cwd = manualOnly("0.309.0", [MANUAL_311], "0.311.0");
+    await apply(cwd);
     const afterFirst = readMarkerFile(cwd);
 
-    const second = makeSpyOutput();
-    expect(await runUpgradeCli(["--apply"], cwd, second.out, { repoRoot: REAL_REPO_ROOT })).toBe(0);
+    const second = await apply(cwd);
 
-    expect(second.logs.join("\n")).toContain("Nothing new since your version");
+    expect(second.exit).toBe(0);
+    expect(second.logs).toContain("Nothing new since your version");
     expect(readMarkerFile(cwd).pendingManual).toEqual(afterFirst.pendingManual);
-    expect(second.logs.join("\n")).toContain("still open");
+    expect(second.logs).toContain("still open");
   });
 
   test("a legacy pendingManual entry without id gets the computed id", async () => {
+    const legacy = { version: "0.305.0", title: "legacy entry" };
     const cwd = tmp({
-      "packages/framework/src/changes.json": JSON.stringify([]),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.311.0" }),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: "0.309.0",
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
-        pendingManual: [{ version: "0.305.0", title: "legacy entry" }],
-      }),
+      [CORE]: JSON.stringify([]),
+      [INSTALLED_PKG]: installed("0.311.0"),
+      [STATE]: stored("0.309.0", { pendingManual: [legacy] }),
     });
 
-    await runUpgradeCli(["--apply"], cwd, makeSpyOutput().out, { repoRoot: REAL_REPO_ROOT });
+    await apply(cwd);
 
-    expect(readMarkerFile(cwd).pendingManual).toEqual([
-      { id: manualEntryId("0.305.0", "legacy entry"), version: "0.305.0", title: "legacy entry" },
-    ]);
+    expect(readMarkerFile(cwd).pendingManual).toEqual([withId(legacy)]);
   });
 
-  test("entries with the same version but different titles get distinct ids; identical ones are deduplicated", async () => {
-    const cwd = tmp({
-      "packages/framework/src/changes.json": JSON.stringify([
-        { version: "0.311.0", type: "breaking", title: "first" },
-        { version: "0.311.0", type: "breaking", title: "second" },
-        { version: "0.311.0", type: "breaking", title: "second" },
-      ]),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.311.0" }),
-      ".kumiko/upgrade-state.json": marker("0.309.0"),
-    });
+  test("same version, different titles: distinct ids; identical entries are deduplicated", async () => {
+    const entry = (title: string) => ({ version: "0.311.0", type: "breaking", title });
+    const changes = [entry("first"), entry("second"), entry("second")];
+    const cwd = manualOnly("0.309.0", changes, "0.311.0");
 
-    await runUpgradeCli(["--apply"], cwd, makeSpyOutput().out, { repoRoot: REAL_REPO_ROOT });
+    await apply(cwd);
 
-    const ids = (readMarkerFile(cwd).pendingManual ?? []).map((entry) => entry.title);
-    expect(ids).toEqual(["first", "second"]);
+    const titles = (readMarkerFile(cwd).pendingManual ?? []).map((e) => e.title);
+    expect(titles).toEqual(["first", "second"]);
     expect(manualEntryId("0.311.0", "first")).not.toBe(manualEntryId("0.311.0", "second"));
     // Pinned: kumiko-guards derives ids for legacy markers with a copy of this scheme.
     expect(manualEntryId("0.305.0", "legacy entry")).toBe("0.305.0:14a7891a");
   });
 
-  test("bare --apply with no marker (bootstrap): behaves as before, marker is written at the installed version", async () => {
+  test("bare --apply with no marker (bootstrap): marker is written at installed", async () => {
     const cwd = tmp({
-      "packages/framework/src/changes.json": breakingEntryWithCodemod(REAL_CODEMOD),
-      "packages/framework/package.json": JSON.stringify({ version: "0.170.0" }),
+      [CORE]: breakingEntryWithCodemod(REAL_CODEMOD),
+      "packages/framework/package.json": installed("0.170.0"),
     });
-    const spy = makeSpyOutput();
 
-    const exit = await runUpgradeCli(["--apply"], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
+    const r = await apply(cwd);
 
-    expect(exit).toBe(0);
-    expect(spy.logs.join("\n")).toContain("Nothing new since your version");
-    const updatedMarker = JSON.parse(
-      readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"),
-    );
-    expect(updatedMarker.version).toBe("0.170.0");
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain("Nothing new since your version");
+    expect(readMarkerFile(cwd).version).toBe("0.170.0");
   });
 
   test("--from wins over an existing marker", async () => {
     const cwd = tmp({
-      "packages/framework/src/changes.json": JSON.stringify([
+      [CORE]: JSON.stringify([
         { version: "0.175.0", type: "fix", title: "explicit-from-test-entry" },
       ]),
-      ".kumiko/upgrade-state.json": marker("0.180.0"),
+      [STATE]: stored("0.180.0"),
     });
 
-    const result = await runJson(cwd, "0.170.0");
-
-    expect(result.pending.map((e) => e.title)).toEqual(["explicit-from-test-entry"]);
+    expect(await pendingTitles(cwd, "0.170.0")).toEqual(["explicit-from-test-entry"]);
   });
 });
 
@@ -1301,50 +929,30 @@ describe("upgrade command — --resolve", () => {
   const OPEN_FIRST = { version: "0.311.0", title: "first manual change" };
   const OPEN_SECOND = { version: "0.311.0", title: "second manual change" };
   const OPEN_SINGLE = { version: "0.312.0", title: "single manual change" };
-  const withId = (entry: { version: string; title: string }) => ({
-    id: manualEntryId(entry.version, entry.title),
-    ...entry,
-  });
 
-  function markerWithOpen(extra: Record<string, unknown> = {}): string {
-    return JSON.stringify({
-      version: "0.312.0",
-      appliedAt: "2024-01-01T00:00:00Z",
-      codemods: [{ version: "0.300.0", codemod: "scripts/codemod/x.ts", title: "x" }],
-      pendingManual: [withId(OPEN_FIRST), withId(OPEN_SECOND), withId(OPEN_SINGLE)],
-      ...extra,
-    });
+  function markerWithOpen(pendingManual = [OPEN_FIRST, OPEN_SECOND, OPEN_SINGLE].map(withId)) {
+    const codemods = [{ version: "0.300.0", codemod: "scripts/codemod/x.ts", title: "x" }];
+    return stored("0.312.0", { codemods, pendingManual });
   }
 
-  function fixture(): string {
-    return tmp({
-      "packages/framework/src/changes.json": JSON.stringify([
+  const fixture = () =>
+    tmp({
+      [CORE]: JSON.stringify([
         { version: "0.312.0", type: "breaking", title: "single manual change" },
       ]),
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.312.0" }),
-      ".kumiko/upgrade-state.json": markerWithOpen(),
+      [INSTALLED_PKG]: installed("0.312.0"),
+      [STATE]: markerWithOpen(),
     });
-  }
 
-  const resolve = async (cwd: string, args: readonly string[]) => {
-    const spy = makeSpyOutput();
-    const exit = await runUpgradeCli(["--resolve", ...args], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-    return { exit, spy };
-  };
+  const resolve = (cwd: string, args: readonly string[]) => runReal(cwd, ["--resolve", ...args]);
 
-  test("resolves by full id: moves the entry to resolvedManual and leaves version, appliedAt and codemods alone", async () => {
+  test("by full id: moves the entry to resolvedManual, leaves the rest of the marker", async () => {
     const cwd = fixture();
     const before = readMarkerFile(cwd);
+    const id = manualEntryId("0.311.0", "first manual change");
 
-    const { exit } = await resolve(cwd, [
-      manualEntryId("0.311.0", "first manual change"),
-      "--reason",
-      "done by hand",
-    ]);
+    expect((await resolve(cwd, [id, "--reason", "done by hand"])).exit).toBe(0);
 
-    expect(exit).toBe(0);
     const after = readMarkerFile(cwd);
     expect(after.version).toBe(before.version);
     expect(after.appliedAt).toBe(before.appliedAt);
@@ -1355,7 +963,7 @@ describe("upgrade command — --resolve", () => {
     ]);
     expect(after.resolvedManual).toEqual([
       expect.objectContaining({
-        id: manualEntryId("0.311.0", "first manual change"),
+        id,
         resolution: "migrated",
         reason: "done by hand",
         resolvedAt: expect.any(String),
@@ -1366,138 +974,90 @@ describe("upgrade command — --resolve", () => {
   test("strips control characters from marker titles before printing them", async () => {
     const tampered = { version: "0.311.0", title: "evil\u001b[2J title" };
     const cwd = tmp({
-      "packages/framework/src/changes.json": "[]",
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.312.0" }),
-      ".kumiko/upgrade-state.json": markerWithOpen({
-        pendingManual: [withId(OPEN_SINGLE), withId(tampered)],
-      }),
+      [CORE]: "[]",
+      [INSTALLED_PKG]: installed("0.312.0"),
+      [STATE]: markerWithOpen([withId(OPEN_SINGLE), withId(tampered)]),
     });
 
-    const { exit, spy } = await resolve(cwd, ["0.312.0", "--reason", "migrated"]);
+    const r = await resolve(cwd, ["0.312.0", "--reason", "migrated"]);
 
-    expect(exit).toBe(0);
-    const printed = spy.logs.join("\n");
-    expect(printed).toContain("evil[2J title");
-    expect(printed).not.toContain("\u001b");
+    expect(r.exit).toBe(0);
+    expect(r.logs).toContain("evil[2J title");
+    expect(r.logs).not.toContain("\u001b");
   });
 
   test("resolves by a version that has exactly one open entry", async () => {
     const cwd = fixture();
 
-    const { exit } = await resolve(cwd, ["0.312.0", "--reason", "migrated"]);
-
-    expect(exit).toBe(0);
+    expect((await resolve(cwd, ["0.312.0", "--reason", "migrated"])).exit).toBe(0);
     expect(readMarkerFile(cwd).pendingManual?.map((e) => e.version)).toEqual([
       "0.311.0",
       "0.311.0",
     ]);
   });
 
-  test("an ambiguous version fails with the list of ids and writes nothing", async () => {
+  const AMBIGUOUS_IDS = [OPEN_FIRST, OPEN_SECOND].map((entry) => withId(entry).id);
+
+  test.each<[string, string, string[]]>([
+    ["an ambiguous version lists the ids", "0.311.0", AMBIGUOUS_IDS],
+    ["an unknown ref fails all-or-nothing beside a valid one", "0.312.0,0.999.0", ["0.999.0"]],
+  ])("%s and writes nothing", async (_name, ref, expectedErrors) => {
     const cwd = fixture();
-    const before = readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8");
+    const before = read(cwd, STATE);
 
-    const { exit, spy } = await resolve(cwd, ["0.311.0", "--reason", "x"]);
+    const r = await resolve(cwd, [ref, "--reason", "x"]);
 
-    expect(exit).toBe(1);
-    const errs = spy.errs.join("\n");
-    expect(errs).toContain(manualEntryId("0.311.0", "first manual change"));
-    expect(errs).toContain(manualEntryId("0.311.0", "second manual change"));
-    expect(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8")).toBe(before);
-  });
-
-  test("an unknown ref fails all-or-nothing, even when other refs are valid", async () => {
-    const cwd = fixture();
-    const before = readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8");
-
-    const { exit, spy } = await resolve(cwd, ["0.312.0,0.999.0", "--reason", "x"]);
-
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("0.999.0");
-    expect(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8")).toBe(before);
+    expect(r.exit).toBe(1);
+    for (const expected of expectedErrors) expect(r.errs).toContain(expected);
+    expect(read(cwd, STATE)).toBe(before);
   });
 
   test("--not-applicable records the resolution as not-applicable", async () => {
     const cwd = fixture();
+    const args = ["0.312.0", "--reason", "we do not use it", "--not-applicable"];
 
-    const { exit } = await resolve(cwd, [
-      "0.312.0",
-      "--reason",
-      "we do not use it",
-      "--not-applicable",
-    ]);
-
-    expect(exit).toBe(0);
+    expect((await resolve(cwd, args)).exit).toBe(0);
     expect(readMarkerFile(cwd).resolvedManual?.[0]?.resolution).toBe("not-applicable");
   });
 
-  test.each([
+  test.each<[string, string[]]>([
     ["missing", []],
     ["empty", ["--reason", "   "]],
     ["too long", ["--reason", "x".repeat(501)]],
   ])("a %s --reason is rejected without writing", async (_name, reasonArgs) => {
     const cwd = fixture();
-    const before = readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8");
+    const before = read(cwd, STATE);
 
-    const { exit } = await resolve(cwd, ["0.312.0", ...reasonArgs]);
-
-    expect(exit).toBe(1);
-    expect(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8")).toBe(before);
+    expect((await resolve(cwd, ["0.312.0", ...reasonArgs])).exit).toBe(1);
+    expect(read(cwd, STATE)).toBe(before);
   });
 
-  test("--resolve cannot be combined with --apply", async () => {
-    const cwd = fixture();
-    const spy = makeSpyOutput();
+  test.each<[string]>([["--apply"], ["--dry-run"]])(
+    "--resolve cannot be combined with %s and writes nothing",
+    async (flag) => {
+      const cwd = fixture();
+      const before = read(cwd, STATE);
 
-    const exit = await runUpgradeCli(
-      ["--resolve", "0.312.0", "--reason", "x", "--apply"],
-      cwd,
-      spy.out,
-      {
-        repoRoot: REAL_REPO_ROOT,
-      },
-    );
+      const r = await resolve(cwd, ["0.312.0", "--reason", "x", flag]);
 
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("--apply");
-  });
-
-  test("--resolve cannot be combined with --dry-run and writes nothing", async () => {
-    const cwd = fixture();
-    const before = readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8");
-    const spy = makeSpyOutput();
-
-    const exit = await runUpgradeCli(
-      ["--resolve", "0.312.0", "--reason", "x", "--dry-run"],
-      cwd,
-      spy.out,
-      { repoRoot: REAL_REPO_ROOT },
-    );
-
-    expect(exit).toBe(1);
-    expect(spy.errs.join("\n")).toContain("--dry-run");
-    expect(readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8")).toBe(before);
-  });
+      expect(r.exit).toBe(1);
+      expect(r.errs).toContain(flag);
+      expect(read(cwd, STATE)).toBe(before);
+    },
+  );
 
   test("without a marker there is nothing to resolve", async () => {
-    const cwd = tmp({ "packages/framework/src/changes.json": "[]" });
+    const cwd = tmp({ [CORE]: "[]" });
 
-    const { exit } = await resolve(cwd, ["0.312.0", "--reason", "x"]);
-
-    expect(exit).toBe(1);
-    expect(existsSync(join(cwd, ".kumiko/upgrade-state.json"))).toBe(false);
+    expect((await resolve(cwd, ["0.312.0", "--reason", "x"])).exit).toBe(1);
+    expect(hasMarker(cwd)).toBe(false);
   });
 
   test("a resolved id does not come back on the next --apply", async () => {
     const cwd = fixture();
     await resolve(cwd, ["0.312.0", "--reason", "migrated"]);
 
-    const second = makeSpyOutput();
-    expect(
-      await runUpgradeCli(["--apply", "--from", "0.311.0"], cwd, second.out, {
-        repoRoot: REAL_REPO_ROOT,
-      }),
-    ).toBe(0);
+    expect((await runReal(cwd, ["--apply", "--from", "0.311.0"])).exit).toBe(0);
 
     const after = readMarkerFile(cwd);
     expect(after.pendingManual?.map((e) => e.title)).toEqual([
@@ -1510,13 +1070,9 @@ describe("upgrade command — --resolve", () => {
   });
 
   test("the plain report lists the open manual migrations from the marker", async () => {
-    const cwd = fixture();
-    const spy = makeSpyOutput();
+    const r = await runReal(fixture(), []);
 
-    await runUpgradeCli([], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
-
-    const logs = spy.logs.join("\n");
-    expect(logs).toContain(
+    expect(r.logs).toContain(
       `${manualEntryId("0.311.0", "first manual change")} · 0.311.0 · first manual change`,
     );
   });
@@ -1526,73 +1082,52 @@ describe("upgrade command — --apply: one run, open manual entries survive", ()
   const INSTALLED = "0.349.0";
   const OLD_OPEN = { version: "0.346.0", title: "old manual change" };
   const NEW_MANUAL = { version: "0.348.0", title: "new manual change" };
-  const withId = (entry: { version: string; title: string }) => ({
-    id: manualEntryId(entry.version, entry.title),
-    ...entry,
-  });
 
-  function fixture(markerVersion: string, changes: readonly unknown[]): string {
-    return tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: INSTALLED }),
-      "packages/framework/src/changes.json": JSON.stringify(changes),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: markerVersion,
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
-        pendingManual: [withId(OLD_OPEN)],
-      }),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
+  const fixture = (markerVersion: string, changes: readonly unknown[]) =>
+    tmp({
+      [INSTALLED_PKG]: installed(INSTALLED),
+      [CORE]: JSON.stringify(changes),
+      [STATE]: stored(markerVersion, { pendingManual: [withId(OLD_OPEN)] }),
+      ...LEGACY_FILES,
     });
-  }
 
-  const apply = async (cwd: string) => {
-    const spy = makeSpyOutput();
-    const exit = await runUpgradeCli(["--apply"], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
-    return { exit, spy };
-  };
-
-  const manualBreaking = (entry: { version: string; title: string }) => ({
+  const manualBreaking = (entry: ManualRef) => ({
     ...entry,
     type: "breaking",
     migration: "by hand",
   });
 
-  test("marker already at the installed version: version and open entry stay unchanged", async () => {
+  test("marker already at the installed version: version and open entry stay", async () => {
     const cwd = fixture(INSTALLED, []);
     const before = readMarkerFile(cwd);
 
-    const { exit } = await apply(cwd);
+    expect((await apply(cwd)).exit).toBe(0);
 
-    expect(exit).toBe(0);
     const after = readMarkerFile(cwd);
     expect(after.version).toBe(INSTALLED);
     expect(after.pendingManual).toEqual(before.pendingManual);
   });
 
-  test("old marker with one new manual entry: one run reaches the installed version and keeps the old entry", async () => {
+  test("one new manual entry: one run reaches installed and keeps the old entry", async () => {
     const cwd = fixture("0.345.0", [manualBreaking(NEW_MANUAL)]);
 
-    const { exit } = await apply(cwd);
+    expect((await apply(cwd)).exit).toBe(0);
 
-    expect(exit).toBe(0);
     const after = readMarkerFile(cwd);
     expect(after.version).toBe(INSTALLED);
     expect(after.pendingManual).toEqual([withId(OLD_OPEN), withId(NEW_MANUAL)]);
   });
 
-  test("codemod plus manual entries: deduplicated, and a second run changes nothing", async () => {
-    const cwd = fixture("0.345.0", [
-      {
-        version: "0.347.0",
-        type: "breaking",
-        title: "helper moved",
-        migration: "import from /testing",
-        codemod: REAL_CODEMOD,
-      },
-      manualBreaking(NEW_MANUAL),
-      manualBreaking(OLD_OPEN),
-    ]);
+  test("codemod plus manual entries: deduplicated, a second run changes nothing", async () => {
+    const codemodEntry = {
+      version: "0.347.0",
+      type: "breaking",
+      title: "helper moved",
+      migration: "import from /testing",
+      codemod: REAL_CODEMOD,
+    };
+    const manuals = [manualBreaking(NEW_MANUAL), manualBreaking(OLD_OPEN)];
+    const cwd = fixture("0.345.0", [codemodEntry, ...manuals]);
 
     expect((await apply(cwd)).exit).toBe(0);
     const first = readMarkerFile(cwd);
@@ -1614,9 +1149,7 @@ describe("upgrade command — --apply: one run, open manual entries survive", ()
       manualBreaking({ version: "0.347.0", title: "at the marker" }),
     ]);
 
-    const { exit } = await apply(cwd);
-
-    expect(exit).toBe(0);
+    expect((await apply(cwd)).exit).toBe(0);
     expect(readMarkerFile(cwd).pendingManual).toEqual([withId(OLD_OPEN)]);
   });
 });
@@ -1626,71 +1159,46 @@ describe("upgrade command — --apply: affects scan resolves untouched breaking 
   const ENTRY = { version: "0.348.0", title: "fooBar renamed" };
   const entryId = manualEntryId(ENTRY.version, ENTRY.title);
 
-  function fixture(options: {
-    readonly affects?: readonly string[];
-    readonly appFiles?: Record<string, string>;
-    readonly gitInit: boolean;
-  }): string {
+  type AffectsFixture = { affects?: string[]; appFiles?: Record<string, string> };
+
+  function fixture({ affects, appFiles }: AffectsFixture): string {
+    const change = { ...ENTRY, type: "breaking", migration: "rename it by hand", affects };
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: INSTALLED }),
-      "packages/framework/src/changes.json": JSON.stringify([
-        {
-          ...ENTRY,
-          type: "breaking",
-          migration: "rename it by hand",
-          ...(options.affects ? { affects: options.affects } : {}),
-        },
-      ]),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: "0.345.0",
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
-      }),
+      [INSTALLED_PKG]: installed(INSTALLED),
+      [CORE]: JSON.stringify([change]),
+      [STATE]: stored("0.345.0"),
       "app.ts": "export const unrelated = 1;\n",
-      ...options.appFiles,
+      ...appFiles,
     });
-    if (options.gitInit) Bun.spawnSync(["git", "init", "-q"], { cwd });
+    Bun.spawnSync(["git", "init", "-q"], { cwd });
     return cwd;
   }
 
-  async function apply(cwd: string): Promise<number> {
-    return runUpgradeCli(["--apply"], cwd, makeSpyOutput().out, { repoRoot: REAL_REPO_ROOT });
-  }
+  test("an entry whose affects appear nowhere in the app resolves as not-applicable", async () => {
+    const cwd = fixture({ affects: ["fooBar"] });
 
-  test("an entry whose affects appear nowhere in the app is resolved as not-applicable", async () => {
-    const cwd = fixture({ affects: ["fooBar"], gitInit: true });
-    const spy = makeSpyOutput();
+    const r = await apply(cwd);
 
-    const exit = await runUpgradeCli(["--apply"], cwd, spy.out, { repoRoot: REAL_REPO_ROOT });
-
-    expect(exit).toBe(0);
+    expect(r.exit).toBe(0);
     const marker = readMarkerFile(cwd);
     expect(marker.pendingManual ?? []).toEqual([]);
     expect(marker.resolvedManual).toEqual([
       expect.objectContaining({ id: entryId, resolution: "not-applicable" }),
     ]);
     expect(marker.resolvedManual?.[0]?.reason).toContain('"fooBar"');
-    expect(spy.logs.join("\n")).toContain("fooBar renamed: not applicable");
+    expect(r.logs).toContain("fooBar renamed: not applicable");
   });
 
-  test("an untracked app file that mentions an affects entry keeps the entry pending", async () => {
-    const cwd = fixture({
-      affects: ["fooBar"],
-      appFiles: { "src/feature.ts": "export const x = fooBar();\n" },
-      gitInit: true,
-    });
+  test.each<[string, AffectsFixture]>([
+    [
+      "an untracked app file that mentions an affects entry",
+      { affects: ["fooBar"], appFiles: { "src/feature.ts": "export const x = fooBar();\n" } },
+    ],
+    ["an entry without affects", {}],
+  ])("%s stays pending", async (_name, options) => {
+    const cwd = fixture(options);
 
-    expect(await apply(cwd)).toBe(0);
-
-    const marker = readMarkerFile(cwd);
-    expect(marker.pendingManual?.map((entry) => entry.id)).toEqual([entryId]);
-    expect(marker.resolvedManual ?? []).toEqual([]);
-  });
-
-  test("an entry without affects stays pending", async () => {
-    const cwd = fixture({ gitInit: true });
-
-    expect(await apply(cwd)).toBe(0);
+    expect((await apply(cwd)).exit).toBe(0);
 
     const marker = readMarkerFile(cwd);
     expect(marker.pendingManual?.map((entry) => entry.id)).toEqual([entryId]);
@@ -1715,30 +1223,16 @@ describe("upgrade command — CHANGELOG.md, --verbose and repeated --apply", () 
     codemod: REAL_CODEMOD,
   };
 
-  function fixture(extra: Record<string, string> = {}): string {
-    return tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: INSTALLED }),
-      "packages/framework/src/changes.json": JSON.stringify([CODEMOD_ENTRY, MANUAL]),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: "0.345.0",
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
-      }),
-      "legacy-test-helper.ts": LEGACY_IMPORT_FIXTURE,
-      "dep.ts": LEGACY_IMPORT_DEP,
+  const fixture = (extra: Record<string, string> = {}) =>
+    tmp({
+      [INSTALLED_PKG]: installed(INSTALLED),
+      [CORE]: JSON.stringify([CODEMOD_ENTRY, MANUAL]),
+      [STATE]: stored("0.345.0"),
+      ...LEGACY_FILES,
       ...extra,
     });
-  }
 
-  const apply = async (cwd: string, flags: readonly string[] = []) => {
-    const spy = makeSpyOutput();
-    const exit = await runUpgradeCli(["--apply", ...flags], cwd, spy.out, {
-      repoRoot: REAL_REPO_ROOT,
-    });
-    return { exit, spy };
-  };
-
-  const readChangelog = (cwd: string) => readFileSync(join(cwd, "CHANGELOG.md"), "utf-8");
+  const readChangelog = (cwd: string) => read(cwd, "CHANGELOG.md");
 
   test("--apply writes one section per bump with breaking titles, manual status and codemods", async () => {
     const cwd = fixture();
@@ -1758,13 +1252,9 @@ describe("upgrade command — CHANGELOG.md, --verbose and repeated --apply", () 
 
   test("the CHANGELOG section runs from the marker version to the installed version", async () => {
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: "0.374.0" }),
-      "packages/framework/src/changes.json": JSON.stringify([{ ...MANUAL, version: "0.372.0" }]),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: "0.370.0",
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
-      }),
+      [INSTALLED_PKG]: installed("0.374.0"),
+      [CORE]: JSON.stringify([{ ...MANUAL, version: "0.372.0" }]),
+      [STATE]: stored("0.370.0"),
     });
 
     expect((await apply(cwd)).exit).toBe(0);
@@ -1778,14 +1268,8 @@ describe("upgrade command — CHANGELOG.md, --verbose and repeated --apply", () 
     const cwd = fixture();
     await apply(cwd);
     const secondCodemod = { ...CODEMOD_ENTRY, version: "0.352.0", title: "helper moved again" };
-    writeFileSync(
-      join(cwd, "packages/framework/src/changes.json"),
-      JSON.stringify([CODEMOD_ENTRY, MANUAL, secondCodemod]),
-    );
-    writeFileSync(
-      join(cwd, "packages/bundled-features/package.json"),
-      JSON.stringify({ version: "0.355.0" }),
-    );
+    writeFileSync(join(cwd, CORE), JSON.stringify([CODEMOD_ENTRY, MANUAL, secondCodemod]));
+    writeFileSync(join(cwd, INSTALLED_PKG), installed("0.355.0"));
 
     expect((await apply(cwd)).exit).toBe(0);
     expect((await apply(cwd)).exit).toBe(0);
@@ -1812,10 +1296,7 @@ describe("upgrade command — CHANGELOG.md, --verbose and repeated --apply", () 
   test("re-running the same bump replaces its section instead of duplicating it", async () => {
     const cwd = fixture();
     await apply(cwd);
-    writeFileSync(
-      join(cwd, ".kumiko/upgrade-state.json"),
-      JSON.stringify({ version: "0.345.0", appliedAt: "2024-01-01T00:00:00Z", codemods: [] }),
-    );
+    writeFileSync(join(cwd, STATE), stored("0.345.0"));
 
     expect((await apply(cwd)).exit).toBe(0);
 
@@ -1835,10 +1316,7 @@ describe("upgrade command — CHANGELOG.md, --verbose and repeated --apply", () 
   });
 
   test("no CHANGELOG.md is written when nothing is pending", async () => {
-    const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: INSTALLED }),
-      "packages/framework/src/changes.json": JSON.stringify([]),
-    });
+    const cwd = tmp({ [INSTALLED_PKG]: installed(INSTALLED), [CORE]: JSON.stringify([]) });
 
     expect((await apply(cwd)).exit).toBe(0);
 
@@ -1847,29 +1325,16 @@ describe("upgrade command — CHANGELOG.md, --verbose and repeated --apply", () 
 
   test("--verbose prints detail and migration of the open manual entries, the default does not", async () => {
     const cwd = tmp({
-      "packages/bundled-features/package.json": JSON.stringify({ version: INSTALLED }),
-      "packages/framework/src/changes.json": JSON.stringify([MANUAL]),
-      ".kumiko/upgrade-state.json": JSON.stringify({
-        version: INSTALLED,
-        appliedAt: "2024-01-01T00:00:00Z",
-        codemods: [],
-        pendingManual: [
-          {
-            id: manualEntryId(MANUAL.version, MANUAL.title),
-            version: MANUAL.version,
-            title: MANUAL.title,
-          },
-        ],
+      [INSTALLED_PKG]: installed(INSTALLED),
+      [CORE]: JSON.stringify([MANUAL]),
+      [STATE]: stored(INSTALLED, {
+        pendingManual: [withId({ version: MANUAL.version, title: MANUAL.title })],
       }),
     });
-    const quiet = makeSpyOutput();
-    const verbose = makeSpyOutput();
 
-    await runUpgradeCli([], cwd, quiet.out);
-    await runUpgradeCli(["--verbose"], cwd, verbose.out);
+    const quietText = (await run(cwd, [])).logs;
+    const verboseText = (await run(cwd, ["--verbose"])).logs;
 
-    const quietText = quiet.logs.join("\n");
-    const verboseText = verbose.logs.join("\n");
     expect(quietText).toContain("1 manual migration(s) still open");
     expect(quietText).not.toContain("The option moved.");
     expect(verboseText).toContain("The option moved. Second line.");

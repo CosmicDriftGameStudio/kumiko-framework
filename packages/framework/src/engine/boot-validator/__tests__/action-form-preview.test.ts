@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
-// `preview` is deliberately untyped: the boot validator is the net for JS and agent-authored features.
+// The screens are deliberately untyped: the boot validator is the net for JS and agent features.
 function featureWithPreview(preview: unknown) {
   return defineFeature("shop", (r) => {
     r.queryHandler({
@@ -23,12 +18,11 @@ function featureWithPreview(preview: unknown) {
       }),
       access: OPEN_TO_ALL,
     });
-    r.writeHandler({
-      name: "item:set-status",
-      schema: z.object({ status: z.string(), note: z.string().optional() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(
+      stubWrite("item:set-status", {
+        schema: z.object({ status: z.string(), note: z.string().optional() }),
+      }),
+    );
     r.screen({
       id: "set-status",
       type: "actionForm",
@@ -40,411 +34,236 @@ function featureWithPreview(preview: unknown) {
   });
 }
 
+const column = (field: string, rest: Record<string, unknown> = {}) => ({
+  field,
+  label: `shop:preview.${field}`,
+  ...rest,
+});
 const FULL_PREVIEW = {
   query: "shop:query:item:preview",
   fields: ["status"],
   title: "shop:preview.title",
   facts: [{ field: "count", label: "shop:preview.count" }],
-  list: { field: "items", columns: [{ field: "name", label: "shop:preview.name" }] },
+  list: { field: "items", columns: [column("name")] },
 };
+const listOf = (columns: unknown[], rest: Record<string, unknown> = {}) => ({
+  ...FULL_PREVIEW,
+  list: { field: "items", columns, ...rest },
+});
+const preview = (rest: Record<string, unknown>) => ({ ...FULL_PREVIEW, ...rest });
+const footer = (cells: Record<string, string>) =>
+  listOf([column("name"), column("qty")], { footer: [{ label: "shop:preview.sum", cells }] });
+const listWith = (second: Record<string, unknown>) =>
+  listOf([column("name"), column("qty", second)]);
+const twoColumns = [column("name"), column("qty")];
+const threeColumns = [column("kind"), ...twoColumns];
+const listDisplay = (columns: unknown[], rest: Record<string, unknown> = {}) => ({
+  ...listOf(columns, rest),
+  display: "list",
+});
+const nameList = (rest: Record<string, unknown>) => listOf([column("name")], rest);
+const selectColumn = (rest: Record<string, unknown>) =>
+  listOf([column("kind", rest)], { showHeader: false });
+const STATUS_OPTIONS = [{ value: "open", label: "shop:status.open", tone: "warn" }];
+const lockedWith = (reasonI18nKey: string) => preview({ lockedWhileIncomplete: { reasonI18nKey } });
+const bannerTo = (screen: string) =>
+  preview({ bannerField: "banner", bannerAction: { screen, label: "shop:preview.open" } });
 
 describe("actionForm preview", () => {
-  test("a complete preview passes", () => {
-    expect(() => validateBoot([featureWithPreview(FULL_PREVIEW)])).not.toThrow();
-  });
-
-  test("an unknown query is rejected", () => {
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, query: "shop:query:item:nope" })]),
-    ).toThrow(/Screen "set-status" \(actionForm\) preview/);
-  });
-
-  test("a sent field the form does not declare is rejected with the form fields", () => {
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, fields: ["status", "owner"] })]),
-    ).toThrow(/sends field "owner".*Form fields: note, status/);
-  });
-
-  test("a fact without a label is rejected", () => {
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, facts: [{ field: "count" }] })]),
-    ).toThrow(/fact "count" needs label/);
-  });
-
-  test("a list column without a label is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          list: { field: "items", columns: [{ field: "name" }] },
-        }),
-      ]),
-    ).toThrow(/list column "name" needs label/);
-  });
-
-  test("a list without columns is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({ ...FULL_PREVIEW, list: { field: "items", columns: [] } }),
-      ]),
-    ).toThrow(/list needs field .* and at least one column/);
-  });
-
-  test("a fact, list field or column missing from the query outputSchema is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          facts: [{ field: "total", label: "shop:preview.count" }],
-        }),
-      ]),
-    ).toThrow(
-      /preview fact "total" is not present in query "shop:query:item:preview"'s outputSchema/,
-    );
-    expect(() =>
-      validateBoot([
-        featureWithPreview({ ...FULL_PREVIEW, list: { ...FULL_PREVIEW.list, field: "rows" } }),
-      ]),
-    ).toThrow(/preview list field "rows" is not present/);
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          list: { field: "items", columns: [{ field: "title", label: "shop:preview.name" }] },
-        }),
-      ]),
-    ).toThrow(/preview list column "title" is not present/);
-  });
-
-  test("a preview that shows nothing is rejected", () => {
-    expect(() => validateBoot([featureWithPreview({ query: "shop:query:item:preview" })])).toThrow(
-      /neither facts nor list/,
-    );
-  });
-
-  test("a footer cell for a column the list lacks is rejected, a known one passes", () => {
-    const list = (cells: Record<string, string>) => ({
-      ...FULL_PREVIEW,
-      list: {
-        field: "items",
-        columns: [
-          { field: "name", label: "shop:preview.name" },
-          { field: "qty", label: "shop:preview.qty" },
-        ],
-        footer: [{ label: "shop:preview.sum", cells }],
-      },
-    });
-    expect(() => validateBoot([featureWithPreview(list({ qty: "count" }))])).not.toThrow();
-    expect(() => validateBoot([featureWithPreview(list({ nope: "count" }))])).toThrow(
-      /footer row "shop:preview.sum" has a cell for "nope"/,
-    );
-  });
-
-  test("a footer cell for the first column is rejected, the renderer shows the label there", () => {
-    const preview = {
-      ...FULL_PREVIEW,
-      list: {
-        field: "items",
-        columns: [
-          { field: "name", label: "shop:preview.name" },
-          { field: "qty", label: "shop:preview.qty" },
-        ],
-        footer: [{ label: "shop:preview.sum", cells: { name: "count" } }],
-      },
-    };
-    expect(() => validateBoot([featureWithPreview(preview)])).toThrow(
-      /cell for "name", the first column, which holds the footer label/,
-    );
-  });
-});
-
-describe("actionForm preview card options", () => {
-  const listWith = (second: Record<string, unknown>) => ({
-    ...FULL_PREVIEW,
-    list: {
-      field: "items",
-      columns: [
-        { field: "name", label: "shop:preview.name" },
-        { field: "qty", label: "shop:preview.qty", ...second },
-      ],
-    },
-  });
-
-  test("hideZeroOnCard and emphasize on a later number column pass", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview(listWith({ type: "number", hideZeroOnCard: true, emphasize: true })),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("hideZeroOnCard on a text column is rejected", () => {
-    expect(() => validateBoot([featureWithPreview(listWith({ hideZeroOnCard: true }))])).toThrow(
-      /action-form-preview\/hide-zero-on-card-type|only a zero number or money amount/,
-    );
-  });
-
-  test("emphasize on the card title column is rejected", () => {
-    const preview = {
-      ...FULL_PREVIEW,
-      list: {
-        field: "items",
-        columns: [{ field: "name", label: "shop:preview.name", emphasize: true }],
-      },
-    };
-    expect(() => validateBoot([featureWithPreview(preview)])).toThrow(
-      /becomes the phone card title/,
-    );
-  });
-
-  test("hideZeroOnCard on a number title column is rejected", () => {
-    const preview = {
-      ...FULL_PREVIEW,
-      list: {
-        field: "items",
-        columns: [
-          { field: "qty", label: "shop:preview.qty", type: "number", hideZeroOnCard: true },
-        ],
-      },
-    };
-    expect(() => validateBoot([featureWithPreview(preview)])).toThrow(
-      /becomes the phone card title/,
-    );
-  });
-});
-
-describe("actionForm preview display and placement", () => {
-  const twoColumns = {
-    field: "items",
-    columns: [
-      { field: "name", label: "shop:preview.name" },
-      { field: "qty", label: "shop:preview.qty" },
+  test.each<[string, unknown]>([
+    ["a complete preview", FULL_PREVIEW],
+    ["a footer cell for a known column", footer({ qty: "count" })],
+    [
+      "hideZeroOnCard and emphasize on a later number column",
+      listWith({ type: "number", hideZeroOnCard: true, emphasize: true }),
     ],
-  };
-
-  test("display list with a two-column list passes", () => {
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list: twoColumns })]),
-    ).not.toThrow();
+    ["display list with a two-column list", listDisplay(twoColumns)],
+    ["display list with a three-column list", listDisplay(threeColumns)],
+    ["placement alone", preview({ placement: "beforeFields" })],
+    ["list emptyText as text", nameList({ emptyText: "shop:preview.none", showHeader: false })],
+    ["list emptyText false", nameList({ emptyText: false, showHeader: false })],
+    ["a select column with options", selectColumn({ type: "select", options: STATUS_OPTIONS })],
+    ["lockedWhileIncomplete with a reason key", lockedWith("shop:preview.locked")],
+    ["bannerAction targeting a registered screen", bannerTo("set-status")],
+  ])("passes: %s", (_name, value) => {
+    expect(() => validateBoot([featureWithPreview(value)])).not.toThrow();
   });
 
-  test("display list with one column is rejected by list-display-columns", () => {
-    expect(() => validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list" })])).toThrow(
+  test.each<[string, unknown, RegExp]>([
+    [
+      "an unknown query",
+      preview({ query: "shop:query:item:nope" }),
+      /Screen "set-status" \(actionForm\) preview/,
+    ],
+    [
+      "a sent field the form does not declare",
+      preview({ fields: ["status", "owner"] }),
+      /sends field "owner".*Form fields: note, status/,
+    ],
+    [
+      "a fact without a label",
+      preview({ facts: [{ field: "count" }] }),
+      /fact "count" needs label/,
+    ],
+    [
+      "a list column without a label",
+      listOf([{ field: "name" }]),
+      /list column "name" needs label/,
+    ],
+    ["a list without columns", listOf([]), /list needs field .* and at least one column/],
+    [
+      "a fact missing from the outputSchema",
+      preview({ facts: [{ field: "total", label: "shop:preview.count" }] }),
+      /preview fact "total" is not present in query "shop:query:item:preview"'s outputSchema/,
+    ],
+    [
+      "a list field missing from the outputSchema",
+      preview({ list: { ...FULL_PREVIEW.list, field: "rows" } }),
+      /preview list field "rows" is not present/,
+    ],
+    [
+      "a column missing from the outputSchema",
+      listOf([{ field: "title", label: "shop:preview.name" }]),
+      /preview list column "title" is not present/,
+    ],
+    ["shows nothing", { query: "shop:query:item:preview" }, /neither facts nor list/],
+    [
+      "a footer cell for a column the list lacks",
+      footer({ nope: "count" }),
+      /footer row "shop:preview.sum" has a cell for "nope"/,
+    ],
+    // The renderer shows the footer label in the first column.
+    [
+      "a footer cell for the first column",
+      footer({ name: "count" }),
+      /cell for "name", the first column, which holds the footer label/,
+    ],
+    [
+      "hideZeroOnCard on a text column",
+      listWith({ hideZeroOnCard: true }),
+      /action-form-preview\/hide-zero-on-card-type|only a zero number or money amount/,
+    ],
+    [
+      "emphasize on the card title column",
+      listOf([column("name", { emphasize: true })]),
+      /becomes the phone card title/,
+    ],
+    [
+      "hideZeroOnCard on a number title column",
+      listOf([column("qty", { type: "number", hideZeroOnCard: true })]),
+      /becomes the phone card title/,
+    ],
+    [
+      "display list with one column",
+      preview({ display: "list" }),
       /action-form-preview\/list-display-columns|exactly two columns/,
-    );
-  });
-
-  test("display list with a footer is rejected", () => {
-    const list = {
-      ...twoColumns,
-      footer: [{ label: "shop:preview.sum", cells: { qty: "count" } }],
-    };
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list })]),
-    ).toThrow(/two columns \(name, value\) or three .* and no footer/);
-  });
-
-  test("display list with a three-column list passes, four columns are rejected", () => {
-    const threeColumns = {
-      field: "items",
-      columns: [
-        { field: "kind", label: "shop:preview.kind" },
-        { field: "name", label: "shop:preview.name" },
-        { field: "qty", label: "shop:preview.qty" },
-      ],
-    };
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list: threeColumns })]),
-    ).not.toThrow();
-    const fourColumns = {
-      ...threeColumns,
-      columns: [...threeColumns.columns, { field: "extra", label: "shop:preview.extra" }],
-    };
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list: fourColumns })]),
-    ).toThrow(/it has 4 column\(s\)/);
-  });
-
-  test("placement together with section is rejected by placement-with-section", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({ ...FULL_PREVIEW, placement: "beforeFields", section: "main" }),
-      ]),
-    ).toThrow(/placement "beforeFields" and section "main"/);
-  });
-
-  test("placement alone passes", () => {
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, placement: "beforeFields" })]),
-    ).not.toThrow();
+    ],
+    [
+      "display list with a footer",
+      listDisplay(twoColumns, {
+        footer: [{ label: "shop:preview.sum", cells: { qty: "count" } }],
+      }),
+      /two columns \(name, value\) or three .* and no footer/,
+    ],
+    [
+      "display list with four columns",
+      listDisplay([...threeColumns, column("extra")]),
+      /it has 4 column\(s\)/,
+    ],
+    [
+      "placement together with section",
+      preview({ placement: "beforeFields", section: "main" }),
+      /placement "beforeFields" and section "main"/,
+    ],
+    [
+      "an empty emptyText",
+      nameList({ emptyText: "" }),
+      /emptyText is an empty or whitespace-only string/,
+    ],
+    [
+      "a whitespace emptyText",
+      nameList({ emptyText: "  " }),
+      /emptyText is an empty or whitespace-only string/,
+    ],
+    ["a select column without options", selectColumn({ type: "select" }), /needs at least one/],
+    [
+      "options on a non-select column",
+      selectColumn({ options: STATUS_OPTIONS }),
+      /options belong to a select column/,
+    ],
+    [
+      "lockedWhileIncomplete without a reason key",
+      lockedWith(""),
+      /lockedWhileIncomplete needs reasonI18nKey/,
+    ],
+    [
+      "bannerAction without bannerField",
+      preview({ bannerAction: { screen: "set-status", label: "shop:preview.open" } }),
+      /bannerAction without bannerField/,
+    ],
+    ["bannerAction to an unregistered screen", bannerTo("nowhere"), /preview\.bannerAction/],
+  ])("rejects: %s", (_name, value, error) => {
+    expect(() => validateBoot([featureWithPreview(value)])).toThrow(error);
   });
 });
+
+function featureWithHostForm(kind: unknown, hostLabel: unknown) {
+  return defineFeature("shop", (r) => {
+    r.writeHandler(
+      stubWrite("item:set-status", {
+        schema: z.object({ kind: z.string(), host: z.string() }),
+      }),
+    );
+    r.screen({
+      id: "set-host",
+      type: "actionForm",
+      handler: "shop:write:item:set-status",
+      fields: { kind, host: { type: "text" } },
+      fieldLabels: { host: hostLabel },
+      layout: { sections: [{ title: "Host", fields: ["kind", "host"] }] },
+    } as never);
+  });
+}
 
 describe("actionForm fieldLabels byField", () => {
-  function featureWithLabelRef(byField: string) {
-    return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "item:set-status",
-        schema: z.object({ kind: z.string(), host: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
-      r.screen({
-        id: "set-host",
-        type: "actionForm",
-        handler: "shop:write:item:set-status",
-        fields: { kind: { type: "text" }, host: { type: "text" } },
-        fieldLabels: {
-          host: { byField, keys: { domain: "shop:host.domain" }, otherwise: "shop:host" },
-        },
-        layout: { sections: [{ title: "Host", fields: ["kind", "host"] }] },
-      } as never);
-    });
-  }
+  const labelledBy = (byField: string) =>
+    featureWithHostForm(
+      { type: "text" },
+      { byField, keys: { domain: "shop:host.domain" }, otherwise: "shop:host" },
+    );
 
   test("a byField naming a form field passes", () => {
-    expect(() => validateBoot([featureWithLabelRef("kind")])).not.toThrow();
+    expect(() => validateBoot([labelledBy("kind")])).not.toThrow();
   });
 
   test("an unknown byField is rejected", () => {
-    expect(() => validateBoot([featureWithLabelRef("nope")])).toThrow(
+    expect(() => validateBoot([labelledBy("nope")])).toThrow(
       /fieldLabels\.host byField names unknown field "nope"/,
     );
   });
 });
 
 describe("actionForm fieldLabels byField keys and texts", () => {
-  function featureWithRef(ref: { keys: Record<string, string>; otherwise: string }) {
-    return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "item:set-status",
-        schema: z.object({ kind: z.string(), host: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
-      r.screen({
-        id: "set-host",
-        type: "actionForm",
-        handler: "shop:write:item:set-status",
-        fields: { kind: { type: "select", options: ["mail", "phone"] }, host: { type: "text" } },
-        fieldLabels: { host: { byField: "kind", ...ref } },
-        layout: { sections: [{ title: "Host", fields: ["kind", "host"] }] },
-      } as never);
-    });
-  }
+  const withRef = (keys: Record<string, string>, otherwise = "shop:host") =>
+    featureWithHostForm(
+      { type: "select", options: ["mail", "phone"] },
+      { byField: "kind", keys, otherwise },
+    );
 
   test("keys that are options of the select pass", () => {
-    expect(() =>
-      validateBoot([featureWithRef({ keys: { mail: "shop:host.mail" }, otherwise: "shop:host" })]),
-    ).not.toThrow();
+    expect(() => validateBoot([withRef({ mail: "shop:host.mail" })])).not.toThrow();
   });
 
-  test("a misspelled option key is rejected", () => {
-    expect(() =>
-      validateBoot([featureWithRef({ keys: { mial: "shop:host.mail" }, otherwise: "shop:host" })]),
-    ).toThrow(/keys "mial", which is not an option of select field "kind"/);
-  });
-
-  test("an empty otherwise or key text is rejected", () => {
-    expect(() =>
-      validateBoot([featureWithRef({ keys: { mail: "shop:host.mail" }, otherwise: "" })]),
-    ).toThrow(/empty otherwise text/);
-    expect(() =>
-      validateBoot([featureWithRef({ keys: { mail: "" }, otherwise: "shop:host" })]),
-    ).toThrow(/maps value "mail" to an empty text/);
-  });
-});
-
-describe("actionForm preview extras", () => {
-  const nameList = { field: "items", columns: [{ field: "name", label: "shop:preview.name" }] };
-
-  test("list emptyText as text or false passes, an empty string is rejected", () => {
-    for (const emptyText of ["shop:preview.none", false]) {
-      expect(() =>
-        validateBoot([
-          featureWithPreview({
-            ...FULL_PREVIEW,
-            list: { ...nameList, emptyText, showHeader: false },
-          }),
-        ]),
-      ).not.toThrow();
-    }
-    expect(() =>
-      validateBoot([featureWithPreview({ ...FULL_PREVIEW, list: { ...nameList, emptyText: "" } })]),
-    ).toThrow(/emptyText is an empty or whitespace-only string/);
-    expect(() =>
-      validateBoot([
-        featureWithPreview({ ...FULL_PREVIEW, list: { ...nameList, emptyText: "  " } }),
-      ]),
-    ).toThrow(/emptyText is an empty or whitespace-only string/);
-  });
-
-  test("a select column needs options, and options need a select column", () => {
-    const withColumn = (column: unknown) =>
-      featureWithPreview({
-        ...FULL_PREVIEW,
-        list: { field: "items", columns: [column], showHeader: false },
-      });
-    const options = [{ value: "open", label: "shop:status.open", tone: "warn" }];
-    expect(() =>
-      validateBoot([
-        withColumn({ field: "kind", label: "shop:preview.kind", type: "select", options }),
-      ]),
-    ).not.toThrow();
-    expect(() =>
-      validateBoot([withColumn({ field: "kind", label: "shop:preview.kind", type: "select" })]),
-    ).toThrow(/needs at least one/);
-    expect(() =>
-      validateBoot([withColumn({ field: "kind", label: "shop:preview.kind", options })]),
-    ).toThrow(/options belong to a select column/);
-  });
-
-  test("lockedWhileIncomplete needs a reason key", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          lockedWhileIncomplete: { reasonI18nKey: "shop:preview.locked" },
-        }),
-      ]),
-    ).not.toThrow();
-    expect(() =>
-      validateBoot([
-        featureWithPreview({ ...FULL_PREVIEW, lockedWhileIncomplete: { reasonI18nKey: "" } }),
-      ]),
-    ).toThrow(/lockedWhileIncomplete needs reasonI18nKey/);
-  });
-
-  test("bannerAction without bannerField is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          bannerAction: { screen: "set-status", label: "shop:preview.open" },
-        }),
-      ]),
-    ).toThrow(/bannerAction without bannerField/);
-  });
-
-  test("bannerAction must target a registered screen", () => {
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          bannerField: "banner",
-          bannerAction: { screen: "set-status", label: "shop:preview.open" },
-        }),
-      ]),
-    ).not.toThrow();
-    expect(() =>
-      validateBoot([
-        featureWithPreview({
-          ...FULL_PREVIEW,
-          bannerField: "banner",
-          bannerAction: { screen: "nowhere", label: "shop:preview.open" },
-        }),
-      ]),
-    ).toThrow(/preview\.bannerAction/);
+  test.each<[string, ReturnType<typeof withRef>, RegExp]>([
+    [
+      "a misspelled option key",
+      withRef({ mial: "shop:host.mail" }),
+      /keys "mial", which is not an option of select field "kind"/,
+    ],
+    ["an empty otherwise text", withRef({ mail: "shop:host.mail" }, ""), /empty otherwise text/],
+    ["an empty key text", withRef({ mail: "" }), /maps value "mail" to an empty text/],
+  ])("%s is rejected", (_name, feature, error) => {
+    expect(() => validateBoot([feature])).toThrow(error);
   });
 });
 
@@ -454,12 +273,11 @@ describe("actionForm typeToConfirm", () => {
     layoutFields: readonly unknown[] = ["status", "count", "confirmName"],
   ) {
     return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "item:set-status",
-        schema: z.object({ status: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(
+        stubWrite("item:set-status", {
+          schema: z.object({ status: z.string() }),
+        }),
+      );
       r.screen({
         id: "set-status",
         type: "actionForm",
@@ -475,73 +293,55 @@ describe("actionForm typeToConfirm", () => {
     });
   }
 
-  test("a fixed text or an existing field passes", () => {
-    expect(() => validateBoot([featureWithTypeToConfirm("DELETE")])).not.toThrow();
-    expect(() => validateBoot([featureWithTypeToConfirm({ field: "status" })])).not.toThrow();
+  test.each<[string, unknown]>([
+    ["a fixed text", "DELETE"],
+    ["an existing field", { field: "status" }],
+    ["an existing text inputField", { field: "status", inputField: "confirmName" }],
+  ])("%s passes", (_name, typeToConfirm) => {
+    expect(() => validateBoot([featureWithTypeToConfirm(typeToConfirm)])).not.toThrow();
   });
 
-  test("an empty text is rejected", () => {
-    expect(() => validateBoot([featureWithTypeToConfirm("")])).toThrow(
-      /typeToConfirm is an empty or whitespace-only string/,
-    );
-  });
-
-  test("an unknown field is rejected with the form fields", () => {
-    expect(() => validateBoot([featureWithTypeToConfirm({ field: "nope" })])).toThrow(
+  test.each<[string, unknown, RegExp]>([
+    ["an empty text", "", /typeToConfirm is an empty or whitespace-only string/],
+    ["a whitespace-only text", "   ", /typeToConfirm is an empty or whitespace-only string/],
+    [
+      "an unknown field",
+      { field: "nope" },
       /typeToConfirm names field "nope".*Form fields: confirmName, count, status/,
-    );
-  });
-
-  test("inputField must be an existing text field", () => {
-    expect(() =>
-      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "count" })]),
-    ).toThrow(/inputField "count" has type "number"/);
-    expect(() =>
-      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "nope" })]),
-    ).toThrow(/inputField "nope" is not a field of the form/);
-    expect(() =>
-      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "confirmName" })]),
-    ).not.toThrow();
-  });
-
-  test("inputField equal to field is rejected: the value would confirm itself", () => {
-    expect(() =>
-      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "status" })]),
-    ).toThrow(/uses "status" as field and as inputField/);
-  });
-
-  test("inputField must be shown as an editable field in the layout", () => {
-    const typeToConfirm = { field: "status", inputField: "confirmName" };
-    expect(() =>
-      validateBoot([featureWithTypeToConfirm(typeToConfirm, ["status", "count"])]),
-    ).toThrow(/inputField "confirmName" is not shown as an editable field/);
-    expect(() =>
-      validateBoot([
-        featureWithTypeToConfirm(typeToConfirm, [
-          "status",
-          { field: "confirmName", readOnly: true },
-        ]),
-      ]),
-    ).toThrow(/inputField "confirmName" is not shown as an editable field/);
-    expect(() =>
-      validateBoot([
-        featureWithTypeToConfirm(typeToConfirm, [
-          "status",
-          { field: "confirmName", visible: false },
-        ]),
-      ]),
-    ).toThrow(/inputField "confirmName" is not shown as an editable field/);
-  });
-
-  test("a whitespace-only text is rejected", () => {
-    expect(() => validateBoot([featureWithTypeToConfirm("   ")])).toThrow(
-      /typeToConfirm is an empty or whitespace-only string/,
-    );
-  });
-
-  test("a field that is not text is rejected", () => {
-    expect(() => validateBoot([featureWithTypeToConfirm({ field: "count" })])).toThrow(
+    ],
+    [
+      "a field that is not text",
+      { field: "count" },
       /typeToConfirm names field "count" of type "number"/,
+    ],
+    [
+      "a non-text inputField",
+      { field: "status", inputField: "count" },
+      /inputField "count" has type "number"/,
+    ],
+    [
+      "an unknown inputField",
+      { field: "status", inputField: "nope" },
+      /inputField "nope" is not a field of the form/,
+    ],
+    // The value would confirm itself.
+    [
+      "inputField equal to field",
+      { field: "status", inputField: "status" },
+      /uses "status" as field and as inputField/,
+    ],
+  ])("%s is rejected", (_name, typeToConfirm, error) => {
+    expect(() => validateBoot([featureWithTypeToConfirm(typeToConfirm)])).toThrow(error);
+  });
+
+  test.each<[string, unknown[]]>([
+    ["absent", ["status", "count"]],
+    ["read-only", ["status", { field: "confirmName", readOnly: true }]],
+    ["hidden", ["status", { field: "confirmName", visible: false }]],
+  ])("an inputField that is %s in the layout is rejected", (_name, layoutFields) => {
+    const typeToConfirm = { field: "status", inputField: "confirmName" };
+    expect(() => validateBoot([featureWithTypeToConfirm(typeToConfirm, layoutFields)])).toThrow(
+      /inputField "confirmName" is not shown as an editable field/,
     );
   });
 });

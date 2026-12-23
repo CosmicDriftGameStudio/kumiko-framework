@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -9,14 +8,10 @@ import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -25,32 +20,22 @@ import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { base32Decode } from "../../auth-mfa/base32.ts";
 import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
 import { mfaVerifierFromFeature } from "../../auth-mfa/feature-exports.ts";
-import { userMfaEntity } from "../../auth-mfa/schema/user-mfa.ts";
-import { userMfaEmailEntity, userMfaEmailTable } from "../../auth-mfa/schema/user-mfa-email.ts";
+import { userMfaEmailTable } from "../../auth-mfa/schema/user-mfa-email.ts";
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
 import { AuthMfaHandlers } from "../../auth-mfa/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers, PatQueries } from "../../personal-access-tokens/web/constants.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { credentialsChangedSince, hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthPasskeyFeature } from "../feature.ts";
-import { userPasskeyEntity } from "../schema/user-passkey.ts";
 import { createSoftAuthenticator, type SoftAuthenticator } from "../testing.ts";
 import { AuthPasskeyHandlers, AuthPasskeyQueries } from "../web/constants.ts";
 
@@ -60,13 +45,12 @@ const FOREIGN_ORIGIN = "https://evil.example";
 
 const emailTransport = createInMemoryTransport();
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
 type LoginOptionsData = { challengeId: string; options: { challenge: string } };
 type PasskeyListData = { rows: { id: string }[] };
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -76,11 +60,10 @@ beforeAll(async () => {
     challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
   });
   const mfaVerifier = mfaVerifierFromFeature(authMfaFeature);
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -113,25 +96,12 @@ beforeAll(async () => {
         verifyHandler: AuthPasskeyHandlers.loginVerify,
       },
     },
-  });
-  sessionCallbacks = createSessionCallbacks({ db: stack.db });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafeCreateEntityTable(stack.db, userPasskeyEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  sessionCallbacks = createSessionCallbacks({ db: stack.db });
+  await seedAuthMailTemplates(stack);
 });
 
 const passwordByUserId = new Map<string, string>();
@@ -169,44 +139,71 @@ async function seedLoginableUser(
   return user;
 }
 
+async function ceremonyFor(user: SessionUser, authenticator: SoftAuthenticator, origin = ORIGIN) {
+  const start = await stack.http.writeOk<{ options: { challenge: string } }>(
+    AuthPasskeyHandlers.registerOptions,
+    {},
+    user,
+  );
+  return authenticator.register(start.options, origin);
+}
+
+type Confirmation = {
+  readonly currentPassword?: string;
+  readonly mfaCode?: string;
+  readonly emailRequestId?: string;
+  readonly emailCode?: string;
+  readonly name?: string;
+};
+
+async function verifyRegistration(
+  user: SessionUser,
+  authenticator: SoftAuthenticator,
+  name: string,
+  confirmation: Confirmation,
+): Promise<void> {
+  const response = await ceremonyFor(user, authenticator);
+  await stack.http.writeOk(
+    AuthPasskeyHandlers.registerVerify,
+    { response, name, ...confirmation },
+    user,
+  );
+}
+
 async function registerPasskeyFor(
   user: SessionUser,
   authenticator: SoftAuthenticator,
   name = "Test phone",
   mfaCode?: string,
 ): Promise<void> {
-  const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-    AuthPasskeyHandlers.registerOptions,
-    {},
-    user,
-  );
-  await stack.http.writeOk(
-    AuthPasskeyHandlers.registerVerify,
-    {
-      response: authenticator.register(start.options, ORIGIN),
-      name,
-      currentPassword: passwordOf(user),
-      ...(mfaCode !== undefined && { mfaCode }),
-    },
-    user,
-  );
+  await verifyRegistration(user, authenticator, name, {
+    currentPassword: passwordOf(user),
+    ...(mfaCode !== undefined && { mfaCode }),
+  });
 }
 
 async function registerAttempt(
   user: SessionUser,
-  authenticator: SoftAuthenticator,
-  reauth: { readonly currentPassword: string; readonly mfaCode?: string },
+  confirmation: Confirmation,
 ): Promise<WriteErrorInfo> {
-  const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-    AuthPasskeyHandlers.registerOptions,
-    {},
-    user,
-  );
+  const response = await ceremonyFor(user, createSoftAuthenticator(RP_ID));
   return stack.http.writeErr(
     AuthPasskeyHandlers.registerVerify,
-    { response: authenticator.register(start.options, ORIGIN), name: "Phone", ...reauth },
+    { response, name: "Phone", ...confirmation },
     user,
   );
+}
+
+async function userWithPasskey(idSeed: number) {
+  const user = await seedLoginableUser(idSeed);
+  const authenticator = createSoftAuthenticator(RP_ID);
+  await registerPasskeyFor(user, authenticator);
+  return { user, authenticator };
+}
+
+async function passkeyRows(user: SessionUser): Promise<{ id: string }[]> {
+  const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
+  return list.rows;
 }
 
 async function postJson(path: string, payload: unknown): Promise<Response> {
@@ -219,6 +216,15 @@ async function loginOptions(): Promise<LoginOptionsData> {
   return (await res.json()) as LoginOptionsData;
 }
 
+async function assertionPayload(
+  authenticator: SoftAuthenticator,
+  assertion: { readonly origin?: string; readonly counter?: number } = {},
+) {
+  const { challengeId, options } = await loginOptions();
+  const response = authenticator.assert(options, { origin: ORIGIN, ...assertion });
+  return { challengeId, response };
+}
+
 type LoginVerifyBody = { token: string; user: { id: string; tenantId: string } };
 
 async function verifyLoginOk(payload: unknown): Promise<LoginVerifyBody> {
@@ -228,11 +234,20 @@ async function verifyLoginOk(payload: unknown): Promise<LoginVerifyBody> {
   return (await res.json()) as LoginVerifyBody;
 }
 
-async function verifyLoginErr(payload: unknown): Promise<WriteErrorInfo> {
+async function expectLoginError(payload: unknown, reason: string): Promise<void> {
   const res = await postJson("/api/auth/passkey/login-verify", payload);
   expect(res.status).not.toBe(200);
   const body = (await res.json()) as { error: WriteErrorInfo };
-  return body.error;
+  expectErrorIncludes(body.error, reason);
+}
+
+function createSession(user: SessionUser): Promise<string> {
+  return sessionCallbacks.sessionCreator(user, { ip: "127.0.0.1", userAgent: "test" });
+}
+
+async function sessionStatus(sid: string, userId: string): Promise<string> {
+  const result = await sessionCallbacks.sessionChecker(sid, userId);
+  return typeof result === "string" ? result : result.status;
 }
 
 async function enableTotp(user: SessionUser, accountLabel: string): Promise<Buffer> {
@@ -256,17 +271,40 @@ function nextStepCode(secret: Buffer): string {
   return currentTotpCode(secret, Date.now() + 30_000);
 }
 
+function revokeCredentials(userId: string) {
+  return revokeAllUserCredentials(stack.registry, stack.db, userId, {
+    redis: stack.redis.redis,
+  });
+}
+
+async function mailedCode(user: SessionUser): Promise<{ requestId: string; code: string }> {
+  emailTransport.sent.length = 0;
+  const { requestId } = await stack.http.writeOk<{ requestId: string }>(
+    AuthPasskeyHandlers.registerCodeRequest,
+    {},
+    user,
+  );
+  const match = /\b(\d{3}) (\d{3})\b/.exec(emailTransport.sent[0]?.text ?? "");
+  if (!match?.[1] || !match[2]) throw new Error("no grouped 6-digit code in the mail");
+  return { requestId, code: `${match[1]}${match[2]}` };
+}
+
+type Asked = { password: boolean; mfa: boolean; mailCode: boolean };
+
+function askedConfirmation(user: SessionUser): Promise<Asked> {
+  return stack.http.queryOk<Asked>(AuthPasskeyQueries.registerConfirmation, {}, user);
+}
+
+async function expectNoCodeFor(user: SessionUser, reason: string): Promise<void> {
+  const err = await stack.http.writeErr(AuthPasskeyHandlers.registerCodeRequest, {}, user);
+  expectErrorIncludes(err, reason);
+}
+
 describe("passkey registration and login", () => {
   test("register, then sign in with the passkey returns a session for the user", async () => {
-    const user = await seedLoginableUser(701);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    await registerPasskeyFor(user, authenticator);
+    const { user, authenticator } = await userWithPasskey(701);
 
-    const { challengeId, options } = await loginOptions();
-    const res = await verifyLoginOk({
-      challengeId,
-      response: authenticator.assert(options, { origin: ORIGIN }),
-    });
+    const res = await verifyLoginOk(await assertionPayload(authenticator));
     expect(res.token).toBeTypeOf("string");
     expect(res.user.id).toBe(user.id);
     expect(res.user.tenantId).toBe(user.tenantId);
@@ -278,106 +316,59 @@ describe("passkey registration and login", () => {
   });
 
   test("an assertion for a foreign origin is rejected", async () => {
-    const user = await seedLoginableUser(703);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    await registerPasskeyFor(user, authenticator);
-
-    const { challengeId, options } = await loginOptions();
-    const err = await verifyLoginErr({
-      challengeId,
-      response: authenticator.assert(options, { origin: FOREIGN_ORIGIN }),
-    });
-    expectErrorIncludes(err, "passkey_login_failed");
+    const { authenticator } = await userWithPasskey(703);
+    const payload = await assertionPayload(authenticator, { origin: FOREIGN_ORIGIN });
+    await expectLoginError(payload, "passkey_login_failed");
   });
 
   test("registration for a foreign origin is rejected", async () => {
     const user = await seedLoginableUser(704);
     const authenticator = createSoftAuthenticator(RP_ID);
-    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-      AuthPasskeyHandlers.registerOptions,
-      {},
-      user,
-    );
+    const response = await ceremonyFor(user, authenticator, FOREIGN_ORIGIN);
     const err = await stack.http.writeErr(
       AuthPasskeyHandlers.registerVerify,
-      {
-        response: authenticator.register(start.options, FOREIGN_ORIGIN),
-        name: "Evil",
-        currentPassword: passwordOf(user),
-      },
+      { response, name: "Evil", currentPassword: passwordOf(user) },
       user,
     );
     expectErrorIncludes(err, "passkey_registration_failed");
   });
 
   test("a login challenge works once", async () => {
-    const user = await seedLoginableUser(705);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    await registerPasskeyFor(user, authenticator);
+    const { authenticator } = await userWithPasskey(705);
 
     const { challengeId, options } = await loginOptions();
-    await verifyLoginOk({
+    const payload = () => ({
       challengeId,
       response: authenticator.assert(options, { origin: ORIGIN }),
     });
-    const err = await verifyLoginErr({
-      challengeId,
-      response: authenticator.assert(options, { origin: ORIGIN }),
-    });
-    expectErrorIncludes(err, "passkey_invalid_challenge");
+    await verifyLoginOk(payload());
+    await expectLoginError(payload(), "passkey_invalid_challenge");
   });
 
   test("a signature counter that goes backwards is rejected", async () => {
-    const user = await seedLoginableUser(706);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    await registerPasskeyFor(user, authenticator);
+    const { authenticator } = await userWithPasskey(706);
 
-    const first = await loginOptions();
-    await verifyLoginOk({
-      challengeId: first.challengeId,
-      response: authenticator.assert(first.options, { origin: ORIGIN, counter: 5 }),
-    });
-    const second = await loginOptions();
-    const err = await verifyLoginErr({
-      challengeId: second.challengeId,
-      response: authenticator.assert(second.options, { origin: ORIGIN, counter: 3 }),
-    });
-    expectErrorIncludes(err, "passkey_login_failed");
+    await verifyLoginOk(await assertionPayload(authenticator, { counter: 5 }));
+    const backwards = await assertionPayload(authenticator, { counter: 3 });
+    await expectLoginError(backwards, "passkey_login_failed");
   });
 
   test("deleting a passkey stops its login and signs out the other sessions", async () => {
-    const user = await seedLoginableUser(707);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    await registerPasskeyFor(user, authenticator);
-
-    const currentSid = await sessionCallbacks.sessionCreator(user, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(user, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
+    const { user, authenticator } = await userWithPasskey(707);
+    const currentSid = await createSession(user);
+    const otherSid = await createSession(user);
     const caller = createTestUser({ id: user.id, sid: currentSid });
 
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, caller);
-    expect(list.rows).toHaveLength(1);
-    const passkeyId = list.rows[0]?.id;
+    const rows = await passkeyRows(caller);
+    expect(rows).toHaveLength(1);
+    const passkeyId = rows[0]?.id;
     if (passkeyId === undefined) throw new Error("passkey not listed");
 
     await stack.http.writeOk(AuthPasskeyHandlers.remove, { id: passkeyId }, caller);
 
-    const current = await sessionCallbacks.sessionChecker(currentSid, user.id);
-    const other = await sessionCallbacks.sessionChecker(otherSid, user.id);
-    expect(typeof current === "string" ? current : current.status).toBe("live");
-    expect(typeof other === "string" ? other : other.status).toBe("revoked");
-
-    const { challengeId, options } = await loginOptions();
-    const err = await verifyLoginErr({
-      challengeId,
-      response: authenticator.assert(options, { origin: ORIGIN }),
-    });
-    expectErrorIncludes(err, "passkey_login_failed");
+    expect(await sessionStatus(currentSid, user.id)).toBe("live");
+    expect(await sessionStatus(otherSid, user.id)).toBe("revoked");
+    await expectLoginError(await assertionPayload(authenticator), "passkey_login_failed");
   });
 
   test("a user with TOTP enabled still gets a session straight from the passkey", async () => {
@@ -386,11 +377,7 @@ describe("passkey registration and login", () => {
 
     const authenticator = createSoftAuthenticator(RP_ID);
     await registerPasskeyFor(user, authenticator, "Test phone", nextStepCode(secret));
-    const { challengeId, options } = await loginOptions();
-    const res = await verifyLoginOk({
-      challengeId,
-      response: authenticator.assert(options, { origin: ORIGIN }),
-    });
+    const res = await verifyLoginOk(await assertionPayload(authenticator));
     expect(res.token).toBeTypeOf("string");
     expect(res.user.id).toBe(user.id);
   });
@@ -399,38 +386,29 @@ describe("passkey registration and login", () => {
 describe("adding a passkey needs a fresh confirmation", () => {
   test("a wrong password is refused and nothing is saved", async () => {
     const user = await seedLoginableUser(720);
-    const err = await registerAttempt(user, createSoftAuthenticator(RP_ID), {
-      currentPassword: "not-the-password",
-    });
+    const err = await registerAttempt(user, { currentPassword: "not-the-password" });
     expectErrorIncludes(err, "passkey_reauth_required");
-
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
-    expect(list.rows).toHaveLength(0);
+    expect(await passkeyRows(user)).toHaveLength(0);
   });
 
   test("an unconfirmed email address cannot add a passkey", async () => {
     const user = await seedLoginableUser(721, { emailVerified: false });
-    const err = await registerAttempt(user, createSoftAuthenticator(RP_ID), {
-      currentPassword: passwordOf(user),
-    });
+    const err = await registerAttempt(user, { currentPassword: passwordOf(user) });
     expectErrorIncludes(err, "passkey_email_not_verified");
   });
 
-  test("with TOTP enabled the password alone is not enough, the current code completes it", async () => {
+  test("with TOTP enabled the password alone is not enough, the code completes it", async () => {
     const user = await seedLoginableUser(722);
     const secret = await enableTotp(user, "passkey-722@example.com");
 
-    const withoutCode = await registerAttempt(user, createSoftAuthenticator(RP_ID), {
-      currentPassword: passwordOf(user),
-    });
+    const withoutCode = await registerAttempt(user, { currentPassword: passwordOf(user) });
     expectErrorIncludes(withoutCode, "passkey_reauth_required");
 
     await registerPasskeyFor(user, createSoftAuthenticator(RP_ID), "Laptop", nextStepCode(secret));
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
-    expect(list.rows).toHaveLength(1);
+    expect(await passkeyRows(user)).toHaveLength(1);
   });
 
-  test("a second factor enrolled in another tenant of the user still confirms the registration", async () => {
+  test("a second factor enrolled in another tenant of the user still confirms", async () => {
     const userInA = await seedLoginableUser(790);
     const secret = await enableTotp(userInA, "passkey-790@example.com");
     const tenantB = testTenantId(790);
@@ -442,86 +420,51 @@ describe("adding a passkey needs a fresh confirmation", () => {
     const userInB = createTestUser({ id: userInA.id, tenantId: tenantB, roles: ["User"] });
     passwordByUserId.set(userInB.id, passwordOf(userInA));
 
-    const asked = await stack.http.queryOk<{ mfa: boolean }>(
-      AuthPasskeyQueries.registerConfirmation,
-      {},
-      userInB,
-    );
-    expect(asked.mfa).toBe(true);
+    expect((await askedConfirmation(userInB)).mfa).toBe(true);
 
-    const withoutCode = await registerAttempt(userInB, createSoftAuthenticator(RP_ID), {
-      currentPassword: passwordOf(userInB),
-    });
+    const withoutCode = await registerAttempt(userInB, { currentPassword: passwordOf(userInB) });
     expectErrorIncludes(withoutCode, "passkey_reauth_required");
 
-    await registerPasskeyFor(
-      userInB,
-      createSoftAuthenticator(RP_ID),
-      "Laptop",
-      nextStepCode(secret),
-    );
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, userInA);
-    expect(list.rows).toHaveLength(1);
+    const laptop = createSoftAuthenticator(RP_ID);
+    await registerPasskeyFor(userInB, laptop, "Laptop", nextStepCode(secret));
+    expect(await passkeyRows(userInA)).toHaveLength(1);
   });
 
   test("adding a passkey keeps the other sessions signed in", async () => {
     const user = await seedLoginableUser(723);
-    const otherSid = await sessionCallbacks.sessionCreator(user, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
+    const otherSid = await createSession(user);
 
     await registerPasskeyFor(user, createSoftAuthenticator(RP_ID));
 
-    const other = await sessionCallbacks.sessionChecker(otherSid, user.id);
-    expect(typeof other === "string" ? other : other.status).toBe("live");
+    expect(await sessionStatus(otherSid, user.id)).toBe("live");
   });
 
   test("a registration ceremony begun before the credentials changed is refused", async () => {
     const user = await seedLoginableUser(724);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-      AuthPasskeyHandlers.registerOptions,
-      {},
-      user,
-    );
+    const response = await ceremonyFor(user, createSoftAuthenticator(RP_ID));
 
-    await revokeAllUserCredentials(stack.registry, stack.db, user.id, {
-      redis: stack.redis.redis,
-    });
+    await revokeCredentials(user.id);
 
     const err = await stack.http.writeErr(
       AuthPasskeyHandlers.registerVerify,
-      {
-        response: authenticator.register(start.options, ORIGIN),
-        name: "Late",
-        currentPassword: passwordOf(user),
-      },
+      { response, name: "Late", currentPassword: passwordOf(user) },
       user,
     );
     expectErrorIncludes(err, "passkey_invalid_challenge");
   });
 
   test("a passkey login ceremony begun before the credentials changed is refused", async () => {
-    const user = await seedLoginableUser(725);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    await registerPasskeyFor(user, authenticator);
-    const { challengeId, options } = await loginOptions();
+    const { user, authenticator } = await userWithPasskey(725);
+    const payload = await assertionPayload(authenticator);
 
-    await revokeAllUserCredentials(stack.registry, stack.db, user.id, {
-      redis: stack.redis.redis,
-    });
+    await revokeCredentials(user.id);
 
-    const err = await verifyLoginErr({
-      challengeId,
-      response: authenticator.assert(options, { origin: ORIGIN }),
-    });
-    expectErrorIncludes(err, "passkey_login_failed");
+    await expectLoginError(payload, "passkey_login_failed");
   });
 });
 
 describe("credentials epoch around the commit", () => {
-  test("a revoke inside a transaction stamps the epoch again once the commit is through", async () => {
+  test("a revoke inside a transaction stamps the epoch again after the commit", async () => {
     const user = await seedLoginableUser(730);
     const scheduled: Array<() => Promise<void>> = [];
     const beganBefore = Date.now() - 1;
@@ -538,84 +481,35 @@ describe("credentials epoch around the commit", () => {
 });
 
 describe("an account without a password confirms by a code from its mailbox", () => {
-  async function mailedConfirmCode(
-    user: SessionUser,
-  ): Promise<{ requestId: string; code: string }> {
-    emailTransport.sent.length = 0;
-    const { requestId } = await stack.http.writeOk<{ requestId: string }>(
-      AuthPasskeyHandlers.registerCodeRequest,
-      {},
-      user,
-    );
-    const match = /\b(\d{3}) (\d{3})\b/.exec(emailTransport.sent[0]?.text ?? "");
-    if (!match?.[1] || !match[2]) throw new Error("no grouped 6-digit code in the mail");
-    return { requestId, code: `${match[1]}${match[2]}` };
-  }
-
-  async function ceremonyFor(user: SessionUser, authenticator: SoftAuthenticator) {
-    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-      AuthPasskeyHandlers.registerOptions,
-      {},
-      user,
-    );
-    return authenticator.register(start.options, ORIGIN);
-  }
-
   test("the panel is told to ask for the mailed code, not for a password", async () => {
     const user = await seedLoginableUser(740, { passwordless: true });
-    const asked = await stack.http.queryOk<{ password: boolean; mfa: boolean; mailCode: boolean }>(
-      AuthPasskeyQueries.registerConfirmation,
-      {},
-      user,
-    );
-    expect(asked).toEqual({ password: false, mfa: false, mailCode: true });
+    expect(await askedConfirmation(user)).toEqual({
+      password: false,
+      mfa: false,
+      mailCode: true,
+    });
   });
 
   test("the mailed code registers the passkey, once", async () => {
     const user = await seedLoginableUser(741, { passwordless: true });
-    const authenticator = createSoftAuthenticator(RP_ID);
-    const { requestId, code } = await mailedConfirmCode(user);
+    const { requestId, code } = await mailedCode(user);
+    const confirmation = { emailRequestId: requestId, emailCode: code };
 
-    await stack.http.writeOk(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: await ceremonyFor(user, authenticator),
-        name: "Phone",
-        emailRequestId: requestId,
-        emailCode: code,
-      },
-      user,
-    );
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
-    expect(list.rows).toHaveLength(1);
+    await verifyRegistration(user, createSoftAuthenticator(RP_ID), "Phone", confirmation);
+    expect(await passkeyRows(user)).toHaveLength(1);
 
-    const replay = await stack.http.writeErr(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: await ceremonyFor(user, createSoftAuthenticator(RP_ID)),
-        name: "Second",
-        emailRequestId: requestId,
-        emailCode: code,
-      },
-      user,
-    );
+    const replay = await registerAttempt(user, { name: "Second", ...confirmation });
     expectErrorIncludes(replay, "passkey_code_invalid");
   });
 
   test("signing in with the passkey is enough to create an access token", async () => {
     const user = await seedLoginableUser(799, { passwordless: true });
     const authenticator = createSoftAuthenticator(RP_ID);
-    const { requestId, code } = await mailedConfirmCode(user);
-    await stack.http.writeOk(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: await ceremonyFor(user, authenticator),
-        name: "Phone",
-        emailRequestId: requestId,
-        emailCode: code,
-      },
-      user,
-    );
+    const { requestId, code } = await mailedCode(user);
+    await verifyRegistration(user, authenticator, "Phone", {
+      emailRequestId: requestId,
+      emailCode: code,
+    });
     const create = { name: "n8n", scopes: ["tokens:read"], kind: "api" };
     const refused = await stack.http.writeErr(PatHandlers.create, create, {
       ...user,
@@ -626,11 +520,7 @@ describe("an account without a password confirms by a code from its mailbox", ()
       signInMethod: "passkey",
     });
 
-    const { challengeId, options } = await loginOptions();
-    const { token } = await verifyLoginOk({
-      challengeId,
-      response: authenticator.assert(options, { origin: ORIGIN }),
-    });
+    const { token } = await verifyLoginOk(await assertionPayload(authenticator));
     const res = await stack.http.raw(
       "POST",
       "/api/write",
@@ -643,52 +533,32 @@ describe("an account without a password confirms by a code from its mailbox", ()
   test("no code, a wrong code, or somebody else's code is refused", async () => {
     const user = await seedLoginableUser(742, { passwordless: true });
     const other = await seedLoginableUser(743, { passwordless: true });
-    const { requestId, code } = await mailedConfirmCode(user);
+    const { requestId, code } = await mailedCode(user);
     const wrong = code === "000000" ? "000001" : "000000";
-    const otherCode = await mailedConfirmCode(other);
+    const otherCode = await mailedCode(other);
 
-    const withoutCode = await stack.http.writeErr(
-      AuthPasskeyHandlers.registerVerify,
-      { response: await ceremonyFor(user, createSoftAuthenticator(RP_ID)), name: "Phone" },
-      user,
-    );
-    const wrongCode = await stack.http.writeErr(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: await ceremonyFor(user, createSoftAuthenticator(RP_ID)),
-        name: "Phone",
-        emailRequestId: requestId,
-        emailCode: wrong,
-      },
-      user,
-    );
-    const foreign = await stack.http.writeErr(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: await ceremonyFor(user, createSoftAuthenticator(RP_ID)),
-        name: "Phone",
-        emailRequestId: otherCode.requestId,
-        emailCode: otherCode.code,
-      },
-      user,
-    );
+    const withoutCode = await registerAttempt(user, {});
+    const wrongCode = await registerAttempt(user, {
+      emailRequestId: requestId,
+      emailCode: wrong,
+    });
+    const foreign = await registerAttempt(user, {
+      emailRequestId: otherCode.requestId,
+      emailCode: otherCode.code,
+    });
     for (const err of [withoutCode, wrongCode, foreign]) {
       expectErrorIncludes(err, "passkey_code_invalid");
     }
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
-    expect(list.rows).toHaveLength(0);
+    expect(await passkeyRows(user)).toHaveLength(0);
   });
 
   test("an account with a password cannot take the mail shortcut", async () => {
-    const user = await seedLoginableUser(744);
-    const err = await stack.http.writeErr(AuthPasskeyHandlers.registerCodeRequest, {}, user);
-    expectErrorIncludes(err, "passkey_reauth_required");
+    await expectNoCodeFor(await seedLoginableUser(744), "passkey_reauth_required");
   });
 
   test("an unconfirmed address gets no code", async () => {
     const user = await seedLoginableUser(745, { passwordless: true, emailVerified: false });
-    const err = await stack.http.writeErr(AuthPasskeyHandlers.registerCodeRequest, {}, user);
-    expectErrorIncludes(err, "passkey_email_not_verified");
+    await expectNoCodeFor(user, "passkey_email_not_verified");
   });
 
   test("adding a passkey mails the owner", async () => {
@@ -725,78 +595,34 @@ describe("an account whose second factor is the e-mail code", () => {
     });
   }
 
-  async function mailedCode(user: SessionUser): Promise<{ requestId: string; code: string }> {
-    emailTransport.sent.length = 0;
-    const { requestId } = await stack.http.writeOk<{ requestId: string }>(
-      AuthPasskeyHandlers.registerCodeRequest,
-      {},
-      user,
-    );
-    const match = /\b(\d{3}) (\d{3})\b/.exec(emailTransport.sent[0]?.text ?? "");
-    if (!match?.[1] || !match[2]) throw new Error("no grouped 6-digit code in the mail");
-    return { requestId, code: `${match[1]}${match[2]}` };
-  }
-
-  test("the panel is told to ask for the password and the mailed code, not for a typed 2FA code", async () => {
+  test("the panel asks for password and mailed code, not for a typed 2FA code", async () => {
     const user = await seedLoginableUser(750);
     await enrollEmailFactor(user);
-    const asked = await stack.http.queryOk<{ password: boolean; mfa: boolean; mailCode: boolean }>(
-      AuthPasskeyQueries.registerConfirmation,
-      {},
-      user,
-    );
-    expect(asked).toEqual({ password: true, mfa: false, mailCode: true });
+    expect(await askedConfirmation(user)).toEqual({ password: true, mfa: false, mailCode: true });
   });
 
-  test("the password alone is refused; password plus the mailed code registers the passkey", async () => {
+  test("password alone is refused; password plus mailed code registers the passkey", async () => {
     const user = await seedLoginableUser(751);
     await enrollEmailFactor(user);
-    const withoutCode = await registerAttempt(user, createSoftAuthenticator(RP_ID), {
-      currentPassword: passwordOf(user),
-    });
+    const withoutCode = await registerAttempt(user, { currentPassword: passwordOf(user) });
     expectErrorIncludes(withoutCode, "passkey_code_invalid");
 
     const { requestId, code } = await mailedCode(user);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-      AuthPasskeyHandlers.registerOptions,
-      {},
-      user,
-    );
-    await stack.http.writeOk(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: authenticator.register(start.options, ORIGIN),
-        name: "Phone",
-        currentPassword: passwordOf(user),
-        emailRequestId: requestId,
-        emailCode: code,
-      },
-      user,
-    );
-    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
-    expect(list.rows).toHaveLength(1);
+    await verifyRegistration(user, createSoftAuthenticator(RP_ID), "Phone", {
+      currentPassword: passwordOf(user),
+      emailRequestId: requestId,
+      emailCode: code,
+    });
+    expect(await passkeyRows(user)).toHaveLength(1);
   });
 
   test("a passwordless account with the e-mail factor confirms with the mailed code", async () => {
     const user = await seedLoginableUser(752, { passwordless: true });
     await enrollEmailFactor(user);
     const { requestId, code } = await mailedCode(user);
-    const authenticator = createSoftAuthenticator(RP_ID);
-    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
-      AuthPasskeyHandlers.registerOptions,
-      {},
-      user,
-    );
-    await stack.http.writeOk(
-      AuthPasskeyHandlers.registerVerify,
-      {
-        response: authenticator.register(start.options, ORIGIN),
-        name: "Phone",
-        emailRequestId: requestId,
-        emailCode: code,
-      },
-      user,
-    );
+    await verifyRegistration(user, createSoftAuthenticator(RP_ID), "Phone", {
+      emailRequestId: requestId,
+      emailCode: code,
+    });
   });
 });

@@ -48,11 +48,10 @@ beforeEach(async () => {
   );
 });
 
-async function seedAggregate(tenantId: TenantId, aggregateType = "counter"): Promise<string> {
-  const aggregateId = uuid();
+async function seedAggregate(tenantId: TenantId, aggregateId: string = uuid()): Promise<string> {
   await append(bun.db, {
     aggregateId,
-    aggregateType,
+    aggregateType: "counter",
     tenantId,
     expectedVersion: 0,
     type: "counter.incremented",
@@ -60,6 +59,16 @@ async function seedAggregate(tenantId: TenantId, aggregateType = "counter"): Pro
     metadata: { userId },
   });
   return aggregateId;
+}
+
+function transferCounters(aggregateIds: string[]) {
+  return transferAggregateStreams(bun.db, {
+    sourceTenantId: sourceTenant,
+    destinationTenantId: destinationTenant,
+    aggregateType: "counter",
+    aggregateIds,
+    transferredBy,
+  });
 }
 
 // Each `aggregate.transferred` event lives on its OWN fresh stream (see
@@ -91,13 +100,7 @@ describe("transferAggregateStreams", () => {
       archivedBy: "ops",
     });
 
-    const movedCount = await transferAggregateStreams(bun.db, {
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-      aggregateType: "counter",
-      aggregateIds: [first, second],
-      transferredBy,
-    });
+    const movedCount = await transferCounters([first, second]);
     expect(movedCount).toBe(2);
 
     // Events: gone from the source tenant, present under the destination.
@@ -125,41 +128,25 @@ describe("transferAggregateStreams", () => {
     const events = await transferredEvents(destinationTenant);
     expect(events).toHaveLength(2);
     const byAggregateId = new Map(events.map((payload) => [payload["aggregateId"], payload]));
-    expect(byAggregateId.get(first)).toMatchObject({
-      aggregateType: "counter",
-      aggregateId: first,
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-    });
-    expect(byAggregateId.get(second)).toMatchObject({
-      aggregateType: "counter",
-      aggregateId: second,
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-    });
+    for (const aggregateId of [first, second]) {
+      expect(byAggregateId.get(aggregateId)).toMatchObject({
+        aggregateType: "counter",
+        aggregateId,
+        sourceTenantId: sourceTenant,
+        destinationTenantId: destinationTenant,
+      });
+    }
   });
 
   test("an empty id list is a no-op", async () => {
-    const movedCount = await transferAggregateStreams(bun.db, {
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-      aggregateType: "counter",
-      aggregateIds: [],
-      transferredBy,
-    });
+    const movedCount = await transferCounters([]);
     expect(movedCount).toBe(0);
     expect(await transferredEvents(destinationTenant)).toHaveLength(0);
   });
 
   test("an id with no events under this tenant/aggregateType is left untouched and gets no event", async () => {
     const untouched = uuid();
-    const movedCount = await transferAggregateStreams(bun.db, {
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-      aggregateType: "counter",
-      aggregateIds: [untouched],
-      transferredBy,
-    });
+    const movedCount = await transferCounters([untouched]);
     expect(movedCount).toBe(0);
     expect(await loadAggregate(bun.db, untouched, sourceTenant)).toHaveLength(0);
     expect(await loadAggregate(bun.db, untouched, destinationTenant)).toHaveLength(0);
@@ -168,32 +155,10 @@ describe("transferAggregateStreams", () => {
 
   test("an aggregate under an unrelated third tenant with the same id is untouched", async () => {
     const sharedId = uuid();
-    await append(bun.db, {
-      aggregateId: sharedId,
-      aggregateType: "counter",
-      tenantId: otherTenant,
-      expectedVersion: 0,
-      type: "counter.incremented",
-      payload: { by: 1 },
-      metadata: { userId },
-    });
-    await append(bun.db, {
-      aggregateId: sharedId,
-      aggregateType: "counter",
-      tenantId: sourceTenant,
-      expectedVersion: 0,
-      type: "counter.incremented",
-      payload: { by: 1 },
-      metadata: { userId },
-    });
+    await seedAggregate(otherTenant, sharedId);
+    await seedAggregate(sourceTenant, sharedId);
 
-    await transferAggregateStreams(bun.db, {
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-      aggregateType: "counter",
-      aggregateIds: [sharedId],
-      transferredBy,
-    });
+    await transferCounters([sharedId]);
 
     const otherTenantEvents = await loadAggregate(bun.db, sharedId, otherTenant);
     expect(otherTenantEvents).toHaveLength(1);
@@ -213,23 +178,9 @@ describe("transferAggregateStreams", () => {
       `INSERT INTO "kumiko_archived_streams" ("tenant_id", "aggregate_id", "aggregate_type", "archived_by") VALUES ($1, $2, $3, $4)`,
       [sourceTenant, sharedId, "widget", "ops"],
     );
-    await append(bun.db, {
-      aggregateId: sharedId,
-      aggregateType: "counter",
-      tenantId: sourceTenant,
-      expectedVersion: 0,
-      type: "counter.incremented",
-      payload: { by: 1 },
-      metadata: { userId },
-    });
+    await seedAggregate(sourceTenant, sharedId);
 
-    const movedCount = await transferAggregateStreams(bun.db, {
-      sourceTenantId: sourceTenant,
-      destinationTenantId: destinationTenant,
-      aggregateType: "counter",
-      aggregateIds: [sharedId],
-      transferredBy,
-    });
+    const movedCount = await transferCounters([sharedId]);
     expect(movedCount).toBe(1);
 
     expect(await isStreamArchived(bun.db, sourceTenant, sharedId)).toBe(true);
@@ -237,7 +188,7 @@ describe("transferAggregateStreams", () => {
   });
 
   test("refuses to split a stream whose id carries events of two aggregate types", async () => {
-    const mixedId = await seedAggregate(sourceTenant, "counter");
+    const mixedId = await seedAggregate(sourceTenant);
     await append(bun.db, {
       aggregateId: mixedId,
       aggregateType: "widget",
@@ -248,15 +199,7 @@ describe("transferAggregateStreams", () => {
       metadata: { userId },
     });
 
-    await expect(
-      transferAggregateStreams(bun.db, {
-        sourceTenantId: sourceTenant,
-        destinationTenantId: destinationTenant,
-        aggregateType: "counter",
-        aggregateIds: [mixedId],
-        transferredBy,
-      }),
-    ).rejects.toThrow(/another aggregate type/);
+    await expect(transferCounters([mixedId])).rejects.toThrow(/another aggregate type/);
 
     expect(await loadAggregate(bun.db, mixedId, sourceTenant)).toHaveLength(2);
     expect(await loadAggregate(bun.db, mixedId, destinationTenant)).toHaveLength(0);

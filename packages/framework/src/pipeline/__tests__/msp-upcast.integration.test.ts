@@ -1,8 +1,9 @@
 // Live multi-stream projection delivery walks stored events through the upcaster chain,
 // and refuses events stored above the version this code knows.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { append } from "../../event-store/index.ts";
@@ -39,16 +40,9 @@ const feature = defineFeature("mspup", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], systemHooks: [] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
 
 afterEach(async () => {
   observed.length = 0;

@@ -4,14 +4,13 @@
 // normal errorPolicy machinery, delivering the poisoned event via handler
 // exactly once before it does.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, sharedWidgetTable } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  sharedWidgetTable,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -31,19 +30,14 @@ const feature = defineFeature("batchhandlerintegration", (r) => {
 
 const admin = TestUsers.admin;
 const otherTenantUser = TestUsers.otherTenant;
-let stack: TestStack;
 let tdb: TenantDb;
 let otherTenantDb: TenantDb;
 
+const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
   otherTenantDb = createTenantDb({ db: stack.db, tenantId: otherTenantUser.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

@@ -1,13 +1,8 @@
-// Tests for buildAppSchema. Three invariants are pinned:
-//   1. Multi-feature: each feature reaches the features list with its own
-//      featureName and its entities, screens, and navs.
-//   2. Workspaces are promoted to AppSchema level with resolved, cross-feature
-//      merged navMembers.
-//   3. JSON safety: function defaults and Zod validators are filtered out
-//      during projection; otherwise server runtime would enter the browser
-//      bundle.
+// The projection must drop functions and validators (JSON safety), otherwise server
+// runtime would enter the browser bundle.
 
 import { describe, expect, test } from "bun:test";
+import type { FieldCondition } from "@cosmicdrift/kumiko-types/field-state-conditions";
 import * as z from "zod";
 import { buildAppSchema, findNonJsonSafePath } from "../build-app-schema.ts";
 import { access, createSystemConfig, createTenantConfig } from "../config-helpers.ts";
@@ -17,33 +12,39 @@ import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
 import type { EntityDefinition, MultiSelectFieldDef } from "../types/fields.ts";
 import type { ProjectionListScreenDefinition } from "../types/screen.ts";
+import { listScreen, projectionList, schemaOf, stubQuery, textEntity } from "./boot-fixtures.ts";
+
+const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+
+type Fields = Record<string, Record<string, unknown>>;
+
+function projectEntity(entity: Record<string, unknown>) {
+  const { feature } = schemaOf("ent", (r) => {
+    r.entity({ name: "thing", ...entity } as unknown as EntityDefinition);
+  });
+  return feature.entities["thing"] as unknown as {
+    defaultCurrency?: string;
+    lockedWhen?: unknown;
+    fields: Fields;
+  };
+}
+
+const customRenderer = (component: string) => ({ react: { __component: component } });
 
 describe("buildAppSchema", () => {
   test("Multi-Feature: each feature is projected with its own featureName", () => {
-    const orderEntity = {
-      name: "order",
-      table: "orders",
-      fields: { label: { type: "text" } },
-    } as unknown as EntityDefinition;
-    const fleetEntity = {
-      name: "vehicle",
-      table: "vehicles",
-      fields: { plate: { type: "text" } },
-    } as unknown as EntityDefinition;
-
-    const orderFeature = defineFeature("orders", (r) => {
-      r.entity(orderEntity);
-      r.screen({ id: "list", type: "entityList", entity: "order", columns: ["label"] });
-      r.nav({ id: "list", label: "Order List" });
-    });
-    const fleetFeature = defineFeature("fleet", (r) => {
-      r.entity(fleetEntity);
-      r.screen({ id: "list", type: "entityList", entity: "vehicle", columns: ["plate"] });
-      r.nav({ id: "list", label: "Fleet List" });
-    });
-
-    const registry = createRegistry([orderFeature, fleetFeature]);
-    const app = buildAppSchema(registry);
+    const listFeature = (name: string, entity: string, column: string) =>
+      defineFeature(name, (r) => {
+        r.entity(textEntity(entity, [column]));
+        r.screen(listScreen("list", entity, [column]));
+        r.nav({ id: "list", label: "List" });
+      });
+    const app = buildAppSchema(
+      createRegistry([
+        listFeature("orders", "order", "label"),
+        listFeature("fleet", "vehicle", "plate"),
+      ]),
+    );
 
     expect(app.features.map((f) => f.featureName).sort()).toEqual(["fleet", "orders"]);
     const orders = app.features.find((f) => f.featureName === "orders");
@@ -54,155 +55,88 @@ describe("buildAppSchema", () => {
     expect(fleet?.entities["vehicle"]).toBeDefined();
   });
 
-  // r.screen({ nav: {...} }) sugar must omit absent optional nav fields
-  // rather than writing them as explicit `undefined` — a plain key-per-
-  // field object literal makes `undefined` a real value in the schema,
-  // which findNonJsonSafePath flags as a boot-time warning even though
-  // JSON.stringify silently drops the key later. r.contentCollection()
-  // already gets this right via a conditional spread; this pins the same
-  // fix for r.screen().
-  test("r.screen({ nav }) sugar omits absent optional nav fields instead of writing them as undefined", () => {
-    const topLevelFeature = defineFeature("privacy", (r) => {
-      r.screen({
-        id: "privacy-center",
-        type: "custom",
-        renderer: { react: { __component: "PrivacyCenterScreen" } },
-        nav: { label: "Privacy" },
+  // An explicit `undefined` nav key is a real value that findNonJsonSafePath flags at boot.
+  test("r.screen({ nav }) sugar omits absent optional nav fields", () => {
+    const screenFeature = (name: string, nav: { label: string; [key: string]: unknown }) =>
+      defineFeature(name, (r) => {
+        r.screen({ id: "page", type: "custom", renderer: customRenderer("Page"), nav });
       });
-    });
-    const nestedFeature = defineFeature("billing", (r) => {
-      r.screen({
-        id: "invoices",
-        type: "custom",
-        renderer: { react: { __component: "InvoicesScreen" } },
-        nav: { label: "Invoices", parent: "billing:nav:overview" },
-      });
-    });
-
-    const iconFeature = defineFeature("receipts", (r) => {
-      r.screen({
-        id: "receipt-list",
-        type: "custom",
-        renderer: { react: { __component: "ReceiptListScreen" } },
-        nav: { label: "Receipts", icon: "receipt", order: 10 },
-      });
-    });
-    const explicitUndefinedNavFeature = defineFeature("undef-nav", (r) => {
-      r.nav({ id: "x", label: "X", icon: undefined });
-    });
-
     const app = buildAppSchema(
-      createRegistry([topLevelFeature, nestedFeature, iconFeature, explicitUndefinedNavFeature]),
+      createRegistry([
+        screenFeature("privacy", { label: "Privacy" }),
+        screenFeature("billing", { label: "Invoices", parent: "billing:nav:overview" }),
+        screenFeature("receipts", { label: "Receipts", icon: "receipt", order: 10 }),
+        defineFeature("undef-nav", (r) => {
+          r.nav({ id: "x", label: "X", icon: undefined });
+        }),
+      ]),
     );
+    const navOf = (name: string) => app.features.find((f) => f.featureName === name)?.navs?.[0];
 
-    const iconNav = app.features.find((f) => f.featureName === "receipts")?.navs?.[0];
-    expect(iconNav?.icon).toBe("receipt");
-    expect(iconNav?.order).toBe(10);
-
-    const privacyFeature = app.features.find((f) => f.featureName === "privacy");
-    const topLevelNav = privacyFeature?.navs?.[0];
+    expect(navOf("receipts")).toMatchObject({ icon: "receipt", order: 10 });
+    const topLevelNav = navOf("privacy");
     if (!topLevelNav) throw new Error("privacy feature's nav entry is missing");
-    expect("parent" in topLevelNav).toBe(false);
-    expect("icon" in topLevelNav).toBe(false);
-    expect("order" in topLevelNav).toBe(false);
-
-    const billingFeature = app.features.find((f) => f.featureName === "billing");
-    const nestedNav = billingFeature?.navs?.[0];
-    if (!nestedNav) throw new Error("billing feature's nav entry is missing");
-    expect(nestedNav.parent).toBe("billing:nav:overview");
-
+    for (const key of ["parent", "icon", "order"]) expect(key in topLevelNav).toBe(false);
+    expect(navOf("billing")?.parent).toBe("billing:nav:overview");
     expect(findNonJsonSafePath(app, "schema")).toBeNull();
   });
 
-  // r.translations({keys}) must flow into FeatureSchema.translations
-  // BYTE-IDENTICAL — nav/screen labels resolve these keys verbatim via
-  // t(label) client-side, so any re-prefixing (like the registry's internal
-  // mergedTranslations does for features whose keys already carry a colon)
-  // would break the lookup. Mirrors cap-counter's real shape exactly: nav
-  // label references its own already-qualified translation key.
-  test("r.translations is placed verbatim in FeatureSchema.translations, without re-prefixing", () => {
-    const capCounterLikeFeature = defineFeature("cap-counter", (r) => {
+  // The client resolves labels via t(label) verbatim, so re-prefixing would break the lookup.
+  test("r.translations is placed verbatim in FeatureSchema.translations", () => {
+    const keys = { "cap-counter:nav.cap-list": { de: "Limits", en: "Caps" } };
+    const { feature } = schemaOf("cap-counter", (r) => {
       r.nav({ id: "cap-list", label: "cap-counter:nav.cap-list" });
-      r.translations({
-        keys: {
-          "cap-counter:nav.cap-list": { de: "Limits", en: "Caps" },
-        },
-      });
+      r.translations({ keys });
     });
 
-    const app = buildAppSchema(createRegistry([capCounterLikeFeature]));
-    const feature = app.features.find((f) => f.featureName === "cap-counter");
-
-    expect(feature?.translations).toEqual({
+    expect(feature.translations).toEqual({
       "cap-counter:nav.cap-list": { de: "Limits", en: "Caps" },
     });
   });
 
-  // createKumikoApp's boot diagnostic reads
-  // `screens[].dormant` from the CLIENT schema, not from the registry —
-  // this pins that the flag actually survives the server→client projection
-  // instead of only living in the registry's verbatim `feature.screens`.
-  test("custom screen's `dormant` flag survives the buildAppSchema projection verbatim", () => {
-    const dormantScreenFeature = defineFeature("privacy", (r) => {
-      r.screen({
-        id: "privacy-center",
-        type: "custom",
-        renderer: { react: { __component: "PrivacyCenterScreen" } },
-        dormant: true,
-      });
-    });
-
-    const app = buildAppSchema(createRegistry([dormantScreenFeature]));
-    const screen = app.features.find((f) => f.featureName === "privacy")?.screens[0];
-
-    expect(screen).toMatchObject({ id: "privacy-center", dormant: true });
-  });
-
-  // resolveTarget (renderer) reads screen.detailFor + screen.id
-  // (short, unqualified) off the client FeatureSchema — this pins that both
-  // survive the server→client projection verbatim, on a real registry-built
-  // schema rather than a hand-rolled FeatureSchema literal.
-  test("custom screen's `detailFor` survives the buildAppSchema projection, screen id stays unqualified", () => {
-    const propertyFeature = defineFeature("property", (r) => {
-      r.entity({
-        name: "lease",
-        table: "leases",
-        fields: { name: { type: "text" } },
-      } as unknown as EntityDefinition);
+  test.each([
+    ["dormant", { dormant: true }],
+    ["detailFor (screen id stays unqualified)", { detailFor: "lease" }],
+  ])("custom screen's %s survives the projection", (_name, flags) => {
+    const { feature } = schemaOf("property", (r) => {
+      r.entity(textEntity("lease", ["name"]));
       r.screen({
         id: "lease-detail",
         type: "custom",
-        renderer: { react: { __component: "LeaseDetailScreen" } },
-        detailFor: "lease",
+        renderer: customRenderer("LeaseDetailScreen"),
+        ...flags,
       });
-      r.translations({ keys: { "screen:lease-detail.title": { de: "Detail", en: "Detail" } } });
     });
 
-    const app = buildAppSchema(createRegistry([propertyFeature]));
-    const screen = app.features.find((f) => f.featureName === "property")?.screens[0];
-
-    expect(screen).toMatchObject({ id: "lease-detail", detailFor: "lease" });
+    expect(feature.screens[0]).toMatchObject({ id: "lease-detail", ...flags });
   });
 
-  test("Feature without r.translations omits the field (omit-undefined pattern)", () => {
-    const f = defineFeature("bare", (r) => {
-      r.nav({ id: "x", label: "X" });
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    expect(app.features[0]?.translations).toBeUndefined();
+  const bareRegistry = () =>
+    createRegistry([
+      defineFeature("bare", (r) => {
+        r.nav({ id: "x", label: "X" });
+      }),
+    ]);
+
+  test.each<[string, (app: ReturnType<typeof buildAppSchema>) => unknown]>([
+    ["r.translations", (app) => app.features[0]?.translations],
+    ["searchAdapterMissing", (app) => app.features[0]?.searchAdapterMissing],
+    ["workspaces", (app) => app.workspaces],
+  ])("absent %s omits the field", (_name, read) => {
+    expect(read(buildAppSchema(bareRegistry()))).toBeUndefined();
   });
 
-  // buildAppSchema itself has no context, so the boot entrypoint
-  // (createKumikoServer, runProdApp) forwards its own context.searchAdapter
-  // presence check in via options.searchAdapterMissing.
+  test("options.searchAdapterMissing: false omits the field", () => {
+    const app = buildAppSchema(bareRegistry(), { searchAdapterMissing: false });
+    expect(app.features[0]?.searchAdapterMissing).toBeUndefined();
+  });
+
   test("options.searchAdapterMissing: true is included in every FeatureSchema", () => {
-    const orderFeature = defineFeature("orders", (r) => {
-      r.nav({ id: "list", label: "List" });
-    });
-    const fleetFeature = defineFeature("fleet", (r) => {
-      r.nav({ id: "list", label: "List" });
-    });
-    const app = buildAppSchema(createRegistry([orderFeature, fleetFeature]), {
+    const navFeature = (name: string) =>
+      defineFeature(name, (r) => {
+        r.nav({ id: "list", label: "List" });
+      });
+    const app = buildAppSchema(createRegistry([navFeature("orders"), navFeature("fleet")]), {
       searchAdapterMissing: true,
     });
 
@@ -210,235 +144,135 @@ describe("buildAppSchema", () => {
     expect(app.features.every((f) => f.searchAdapterMissing === true)).toBe(true);
   });
 
-  test("options.searchAdapterMissing absent/false omits the field (omit-undefined pattern)", () => {
-    const f = defineFeature("bare", (r) => {
-      r.nav({ id: "x", label: "X" });
-    });
-
-    expect(buildAppSchema(createRegistry([f])).features[0]?.searchAdapterMissing).toBeUndefined();
-    expect(
-      buildAppSchema(createRegistry([f]), { searchAdapterMissing: false }).features[0]
-        ?.searchAdapterMissing,
-    ).toBeUndefined();
-  });
-
-  test("Workspaces — definition + resolved navMembers are placed at AppSchema level", () => {
-    const ordersFeature = defineFeature("orders", (r) => {
-      r.nav({ id: "list", label: "List" });
-    });
-    const fleetFeature = defineFeature("fleet", (r) => {
-      r.nav({ id: "vehicles", label: "Vehicles" });
-    });
-    const adminFeature = defineFeature("app", (r) => {
-      r.workspace({
-        id: "admin",
-        label: "Admin",
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        nav: ["orders:nav:list", "fleet:nav:vehicles"],
-        default: true,
-      });
-    });
-
-    const registry = createRegistry([ordersFeature, fleetFeature, adminFeature]);
-    const app = buildAppSchema(registry);
+  test("Workspaces: definition and cross-feature navMembers are on AppSchema level", () => {
+    const app = buildAppSchema(
+      createRegistry([
+        defineFeature("orders", (r) => {
+          r.nav({ id: "list", label: "List" });
+        }),
+        defineFeature("fleet", (r) => {
+          r.nav({ id: "vehicles", label: "Vehicles" });
+        }),
+        defineFeature("app", (r) => {
+          r.workspace({
+            id: "admin",
+            label: "Admin",
+            access: OPEN,
+            nav: ["orders:nav:list", "fleet:nav:vehicles"],
+            default: true,
+          });
+        }),
+      ]),
+    );
 
     expect(app.workspaces).toHaveLength(1);
-    const admin = app.workspaces?.[0];
-    // Short id — the renderer matches it against the URL segment ("/admin/...")
-    // and expects the short form. The registry qualifies it internally, while
-    // buildAppSchema projects it back to the short form.
-    expect(admin?.definition.id).toBe("admin");
-    // Cross-feature merge: both members are included, so the workspace owner
-    // (`app`) can see the other features without importing them.
-    expect(admin?.navMembers).toEqual(["orders:nav:list", "fleet:nav:vehicles"]);
+    // Short id: the renderer matches it against the URL segment ("/admin/...").
+    expect(app.workspaces?.[0]?.definition.id).toBe("admin");
+    expect(app.workspaces?.[0]?.navMembers).toEqual(["orders:nav:list", "fleet:nav:vehicles"]);
   });
 
-  test("Apps without Workspaces omit the field (omit-undefined pattern)", () => {
-    const f = defineFeature("only", (r) => {
-      r.nav({ id: "x", label: "X" });
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    expect(app.workspaces).toBeUndefined();
-  });
-
-  test("JSON-Safety: function defaults are filtered out in the projection", () => {
-    // A function default is valid server-side, but unusable in the browser
-    // bundle because it may access server internals. Projection must omit the
-    // default slot rather than expose the function.
-    const entity = {
-      name: "thing",
-      fields: {
-        id: { type: "text", default: () => "would-be-runtime-id" },
-        title: { type: "text" },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const projectedEntity = app.features[0]?.entities["thing"] as unknown as {
-      fields: Record<string, Record<string, unknown>>;
-    };
-    const idField = projectedEntity.fields["id"];
-    expect(idField).toBeDefined();
-    expect(idField?.["default"]).toBeUndefined(); // Function abgewiesen
-    expect(idField?.["type"]).toBe("text"); // type is preserved
-  });
-
-  test("JSON-Safety: non-finite number defaults are dropped, shared sub-objects survive", () => {
-    const shared = { a: 1 };
-    const entity = {
-      name: "thing",
-      fields: {
-        nan: { type: "number", default: Number.NaN },
-        inf: { type: "number", default: Number.POSITIVE_INFINITY },
-        ok: { type: "text", default: { x: shared, y: shared } },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const thingEntity = app.features[0]?.entities["thing"] as unknown as {
-      fields: Record<string, Record<string, unknown>>;
-    };
-    const fields = thingEntity.fields;
-    expect(fields["nan"]?.["default"]).toBeUndefined();
-    expect(fields["inf"]?.["default"]).toBeUndefined();
-    expect(fields["ok"]?.["default"]).toEqual({ x: { a: 1 }, y: { a: 1 } });
-  });
-
-  test("Reference field: entity + labelField + multiple survive the projection", () => {
-    // Regression: without these properties in the client schema, ReferenceInput
-    // builds the options query as `<feature>:query::list` (with an empty
-    // refEntity), causing a 404 and making the dropdown show „Keine Treffer"
-    // even though the referenced entity has rows.
-    const entity = {
-      name: "thing",
-      fields: {
-        name: { type: "text" },
-        parentId: { type: "reference", entity: "component", labelField: "name" },
-        tags: { type: "reference", entity: "tag", labelField: "label", multiple: true },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["parentId"]?.["type"]).toBe("reference");
-    expect(fields["parentId"]?.["entity"]).toBe("component");
-    expect(fields["parentId"]?.["labelField"]).toBe("name");
-    expect(fields["tags"]?.["entity"]).toBe("tag");
-    expect(fields["tags"]?.["multiple"]).toBe(true);
-  });
-
-  test("JSON-Safety: literal Defaults bleiben erhalten", () => {
-    const entity = {
-      name: "thing",
-      fields: {
+  // Each row: entity fields, then [field, property, expected projected value].
+  test.each<[string, Record<string, unknown>, [string, string, unknown][]]>([
+    [
+      "function defaults are dropped, the type stays",
+      { id: { type: "text", default: () => "would-be-runtime-id" }, title: { type: "text" } },
+      [
+        ["id", "default", undefined],
+        ["id", "type", "text"],
+      ],
+    ],
+    [
+      "non-finite number defaults are dropped, shared sub-objects survive",
+      (() => {
+        const shared = { a: 1 };
+        return {
+          nan: { type: "number", default: Number.NaN },
+          inf: { type: "number", default: Number.POSITIVE_INFINITY },
+          ok: { type: "text", default: { x: shared, y: shared } },
+        };
+      })(),
+      [
+        ["nan", "default", undefined],
+        ["inf", "default", undefined],
+        ["ok", "default", { x: { a: 1 }, y: { a: 1 } }],
+      ],
+    ],
+    [
+      "literal defaults survive",
+      {
         active: { type: "boolean", default: false },
         count: { type: "number", default: 0 },
         label: { type: "text", default: "" },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-    expect(fields["active"]?.["default"]).toBe(false);
-    expect(fields["count"]?.["default"]).toBe(0);
-    expect(fields["label"]?.["default"]).toBe("");
-  });
-
-  test("filterable kommt ins Client-Schema (steuert die Faceted-Filter)", () => {
-    const entity = {
-      name: "thing",
-      fields: {
+      [
+        ["active", "default", false],
+        ["count", "default", 0],
+        ["label", "default", ""],
+      ],
+    ],
+    [
+      "JSON-safe array/object defaults survive, functions and class instances do not",
+      {
+        tags: { type: "multiSelect", options: ["a", "b"], default: ["a"] },
+        nested: { type: "text", default: { rows: [1, "x"], flag: true } },
+        brokenFn: { type: "text", default: () => "x" },
+        brokenClass: { type: "text", default: new Date() },
+      },
+      [
+        ["tags", "default", ["a"]],
+        ["nested", "default", { rows: [1, "x"], flag: true }],
+        ["brokenFn", "default", undefined],
+        ["brokenClass", "default", undefined],
+      ],
+    ],
+    [
+      // Without entity/labelField the options query hits `<feature>:query::list` (404).
+      "reference entity, labelField and multiple",
+      {
+        parentId: { type: "reference", entity: "component", labelField: "name" },
+        tags: { type: "reference", entity: "tag", labelField: "label", multiple: true },
+      },
+      [
+        ["parentId", "type", "reference"],
+        ["parentId", "entity", "component"],
+        ["parentId", "labelField", "name"],
+        ["tags", "entity", "tag"],
+        ["tags", "multiple", true],
+      ],
+    ],
+    [
+      "filterable (drives the faceted filters)",
+      {
         status: { type: "select", options: ["draft", "published"], filterable: true },
         name: { type: "text" },
       },
-    } as unknown as EntityDefinition;
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-    expect(fields["status"]?.["filterable"]).toBe(true);
-    // Fields without filterable omit the key (no `false` noise).
-    expect(fields["name"]?.["filterable"]).toBeUndefined();
-  });
-
-  test("searchable is included in the client schema (controls the EntityList default)", () => {
-    const entity = {
-      name: "thing",
-      fields: {
-        title: { type: "text", searchable: true },
-        name: { type: "text" },
-      },
-    } as unknown as EntityDefinition;
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-    expect(fields["title"]?.["searchable"]).toBe(true);
-    // Fields without searchable don't carry the key (no false-litter).
-    expect(fields["name"]?.["searchable"]).toBeUndefined();
-  });
-
-  test("Select: display survives the projection so radio reaches the client schema", () => {
-    const entity = {
-      name: "thing",
-      fields: {
+      [
+        ["status", "filterable", true],
+        ["name", "filterable", undefined],
+      ],
+    ],
+    [
+      "searchable (controls the EntityList default)",
+      { title: { type: "text", searchable: true }, name: { type: "text" } },
+      [
+        ["title", "searchable", true],
+        ["name", "searchable", undefined],
+      ],
+    ],
+    [
+      "select display",
+      {
         priority: { type: "select", options: ["low", "high"], display: "radio" },
         state: { type: "select", options: ["open", "closed"] },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["priority"]?.["display"]).toBe("radio");
-    expect(fields["state"]?.["display"]).toBeUndefined();
-  });
-
-  test("MultiSelect: display/columns/maxRows survive the projection", () => {
-    // Regression: without display in the client schema, render-field.tsx's
-    // `field.display === "checkboxes"` check always falls through → the
-    // renderer always shows the combobox, MultiSelectCheckboxes is unreachable.
-    const entity = {
-      name: "thing",
-      fields: {
+      [
+        ["priority", "display", "radio"],
+        ["state", "display", undefined],
+      ],
+    ],
+    [
+      "multiSelect display/columns/maxRows",
+      {
         tags: {
           type: "multiSelect",
           options: ["a", "b", "c"],
@@ -448,71 +282,146 @@ describe("buildAppSchema", () => {
         },
         categories: { type: "multiSelect", options: ["x", "y"] },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["tags"]?.["display"]).toBe("checkboxes");
-    expect(fields["tags"]?.["columns"]).toBe(3);
-    expect(fields["tags"]?.["maxRows"]).toBe(5);
-    // Fields without display/columns/maxRows don't carry the keys (no false-litter).
-    expect(fields["categories"]?.["display"]).toBeUndefined();
-    expect(fields["categories"]?.["columns"]).toBeUndefined();
-    expect(fields["categories"]?.["maxRows"]).toBeUndefined();
-  });
-
-  test("Select: optionTones survive the projection", () => {
-    const entity = {
-      name: "thing",
-      fields: {
-        status: {
-          type: "select",
-          options: ["open", "closed"],
-          optionTones: { closed: "bad" },
-        },
+      [
+        ["tags", "display", "checkboxes"],
+        ["tags", "columns", 3],
+        ["tags", "maxRows", 5],
+        ["categories", "display", undefined],
+        ["categories", "columns", undefined],
+        ["categories", "maxRows", undefined],
+      ],
+    ],
+    [
+      "select optionTones",
+      {
+        status: { type: "select", options: ["open", "closed"], optionTones: { closed: "bad" } },
         area: { type: "select", options: ["a", "b"] },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["status"]?.["optionTones"]).toEqual({ closed: "bad" });
-    expect(fields["area"]?.["optionTones"]).toBeUndefined();
+      [
+        ["status", "optionTones", { closed: "bad" }],
+        ["area", "optionTones", undefined],
+      ],
+    ],
+    [
+      "text/longText multiline",
+      {
+        notes: { type: "text", multiline: { rows: 6 } },
+        bio: { type: "text", multiline: true },
+        title: { type: "text" },
+        body: { type: "longText", multiline: true },
+      },
+      [
+        ["notes", "multiline", { rows: 6 }],
+        ["bio", "multiline", true],
+        ["body", "multiline", true],
+        ["title", "multiline", undefined],
+      ],
+    ],
+    [
+      "text writeOnly (the renderer picks the masked input from it)",
+      { apiKey: { type: "text", sensitive: true, writeOnly: true }, plain: { type: "text" } },
+      [
+        ["apiKey", "writeOnly", true],
+        ["plain", "writeOnly", undefined],
+      ],
+    ],
+    [
+      "number/date/timestamp/locatedTimestamp min/max/locale",
+      {
+        quantity: { type: "number", min: 0, max: 100 },
+        birthday: { type: "date", min: "1900-01-01", max: "2026-08-28", locale: "de-DE" },
+        startedAt: {
+          type: "timestamp",
+          min: "2020-01-01T00:00:00Z",
+          max: "2030-01-01T00:00:00Z",
+          locale: "de-DE",
+        },
+        pickupAt: {
+          type: "locatedTimestamp",
+          min: "2020-01-01T00:00:00",
+          max: "2030-01-01T00:00:00",
+          locale: "de-DE",
+        },
+      },
+      [
+        ["quantity", "min", 0],
+        ["quantity", "max", 100],
+        ["birthday", "min", "1900-01-01"],
+        ["birthday", "max", "2026-08-28"],
+        ["birthday", "locale", "de-DE"],
+        ["startedAt", "min", "2020-01-01T00:00:00Z"],
+        ["startedAt", "locale", "de-DE"],
+        ["pickupAt", "max", "2030-01-01T00:00:00"],
+        ["pickupAt", "locale", "de-DE"],
+      ],
+    ],
+    [
+      "image/images capture (rear or front camera)",
+      {
+        idPhoto: { type: "image", capture: "environment" },
+        avatar: { type: "image" },
+        gallery: { type: "images", capture: "user" },
+      },
+      [
+        ["idPhoto", "capture", "environment"],
+        ["avatar", "capture", undefined],
+        ["gallery", "capture", "user"],
+      ],
+    ],
+    [
+      "number grouping (false only if declared)",
+      { year: { type: "number", grouping: false }, plain: { type: "number" } },
+      [
+        ["year", "grouping", false],
+        ["plain", "grouping", undefined],
+      ],
+    ],
+    [
+      // These must go through isJsonSafeValue() too, not only `default`.
+      "functions one level deep in embedded derived/totals/totalsMatch/multiline are blocked",
+      {
+        lines: {
+          type: "embedded",
+          multiple: true,
+          schema: { qty: { type: "number" } },
+          derived: { amount: { op: "multiply", from: () => ["qty"] } },
+          totals: [() => "amount"],
+          totalsMatch: { amount: () => "invoiceTotal" },
+        },
+        multi: { type: "text", multiline: { rows: () => 4 } },
+      },
+      [
+        ["lines", "derived", undefined],
+        ["lines", "totals", undefined],
+        ["lines", "totalsMatch", undefined],
+        ["multi", "multiline", undefined],
+      ],
+    ],
+    [
+      // A non-JSON-safe sub-field value loses only that value, not the whole schema map.
+      "embedded schema survives, a function on a sub-field is dropped",
+      {
+        lines: {
+          type: "embedded",
+          multiple: true,
+          schema: {
+            qty: { type: "number", required: true, default: () => 1 },
+            amount: { type: "money" },
+          },
+        },
+      },
+      [["lines", "schema", { qty: { type: "number", required: true }, amount: { type: "money" } }]],
+    ],
+  ])("field projection: %s", (_name, fields, expected) => {
+    const projected = projectEntity({ fields }).fields;
+    for (const [field, property, value] of expected) {
+      expect(projected[field]?.[property], `${field}.${property}`).toEqual(value);
+    }
   });
 
   test("MultiSelectFieldDef: all keys are intentionally accounted for in projectField", () => {
-    // Bounded completeness check, scoped to MultiSelectFieldDef's own key set
-    // (packages/types/src/fields.ts) — NOT a general FieldDefinition lockstep.
-    // A full-union version would have to classify every property of all 20
-    // FieldDefinition variants as forwarded or server-only. The earlier fix
-    // closed the gaps for other variants (image's `capture`, embedded's
-    // `derived`/`totals`/`totalsMatch`/`minItems`/`maxItems`, date's
-    // `min`/`max`/`locale`, longText's `multiline`, array/object `default`) —
-    // see the dedicated tests below. This check only covers the type this fix
-    // actually touches.
-    //
-    // The `_allKeysClassified` assignment below is the actual guard: if
-    // MultiSelectFieldDef ever gains a key that isn't in one of the two
-    // lists, `Exclude<keyof MultiSelectFieldDef, Classified>` stops being
-    // `never` and the assignment fails to typecheck — `bun run typecheck`
-    // (part of `bun run kumiko check`) catches it even without touching this
-    // test's runtime assertions.
+    // Typecheck guard: a new MultiSelectFieldDef key missing from these lists stops
+    // `_allKeysClassified` from compiling.
     const FORWARDED_KEYS = [
       "type",
       "required",
@@ -556,8 +465,7 @@ describe("buildAppSchema", () => {
       ? true
       : never = true;
 
-    const entity = {
-      name: "thing",
+    const projected = projectEntity({
       fields: {
         tags: {
           type: "multiSelect",
@@ -583,114 +491,39 @@ describe("buildAppSchema", () => {
           description: "tags for the thing",
         },
       },
-    } as unknown as EntityDefinition;
+    }).fields["tags"] as Record<string, unknown>;
 
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const projected = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields["tags"] as Record<string, unknown>;
-
-    for (const key of FORWARDED_KEYS) {
-      expect(projected[key]).toBeDefined();
-    }
-    for (const key of SERVER_ONLY_KEYS) {
-      expect(projected[key]).toBeUndefined();
-    }
+    for (const key of FORWARDED_KEYS) expect(projected[key]).toBeDefined();
+    for (const key of SERVER_ONLY_KEYS) expect(projected[key]).toBeUndefined();
   });
 
-  test("text/longText: multiline survives the projection", () => {
-    // Regression: without `multiline` in the client schema, DefaultInput
-    // always renders a single-line <input> — the textarea row count never
-    // arrives.
-    const entity = {
-      name: "thing",
-      fields: {
-        notes: { type: "text", multiline: { rows: 6 } },
-        bio: { type: "text", multiline: true },
-        title: { type: "text" },
-        body: { type: "longText", multiline: true },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["notes"]?.["multiline"]).toEqual({ rows: 6 });
-    expect(fields["bio"]?.["multiline"]).toBe(true);
-    expect(fields["body"]?.["multiline"]).toBe(true);
-    // Fields without multiline don't carry the key (no false-litter).
-    expect(fields["title"]?.["multiline"]).toBeUndefined();
+  test.each([0, -3, 2.5])("multiline.rows %p fails the build with the field name", (rows) => {
+    const notes = { type: "text", multiline: { rows } };
+    expect(() => projectEntity({ fields: { notes } })).toThrow(
+      /"thing" field "notes": multiline\.rows must be a positive integer/,
+    );
   });
 
-  test("multiline.rows that is not a positive integer fails the build with the field name", () => {
-    for (const rows of [0, -3, 2.5]) {
-      const entity = {
-        name: "thing",
-        fields: { notes: { type: "text", multiline: { rows } } },
-      } as unknown as EntityDefinition;
-      const f = defineFeature("ent", (r) => {
-        r.entity(entity);
+  test("multiline.rows 0 on a configEdit screen field fails the build", () => {
+    const build = () =>
+      schemaOf("cfg", (r) => {
+        r.config({ keys: { note: createTenantConfig("text", { default: "" }) } });
+        r.screen({
+          id: "settings",
+          type: "configEdit",
+          scope: "tenant",
+          configKeys: { note: "cfg:config:note" },
+          fields: { note: { type: "text", multiline: { rows: 0 } } } as never,
+          layout: { sections: [{ title: "Basics", fields: ["note"] }] } as never,
+        });
       });
-      expect(() => buildAppSchema(createRegistry([f]))).toThrow(
-        /"thing" field "notes": multiline\.rows must be a positive integer/,
-      );
-    }
-  });
-
-  test("multiline.rows that is not a positive integer on a configEdit screen field fails the build", () => {
-    const f = defineFeature("cfg", (r) => {
-      r.config({ keys: { note: createTenantConfig("text", { default: "" }) } });
-      r.screen({
-        id: "settings",
-        type: "configEdit",
-        scope: "tenant",
-        configKeys: { note: "cfg:config:note" },
-        fields: { note: { type: "text", multiline: { rows: 0 } } } as never,
-        layout: { sections: [{ title: "Basics", fields: ["note"] }] } as never,
-      });
-    });
-    expect(() => buildAppSchema(createRegistry([f]))).toThrow(
+    expect(build).toThrow(
       /"cfg:settings" field "note": multiline\.rows must be a positive integer/,
     );
   });
 
-  test("text: writeOnly survives the projection (the renderer picks the masked input from it)", () => {
-    const entity = {
-      name: "thing",
-      fields: {
-        apiKey: { type: "text", sensitive: true, writeOnly: true },
-        plain: { type: "text" },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["apiKey"]?.["writeOnly"]).toBe(true);
-    expect(fields["plain"]?.["writeOnly"]).toBeUndefined();
-  });
-
   test("a generated settings screen keeps writeOnly on a secret config key's field", () => {
-    const vault = defineFeature("vault", (r) => {
+    const { schema } = schemaOf("vault", (r) => {
       r.config({
         keys: {
           stripeSecret: createSystemConfig("text", {
@@ -701,15 +534,14 @@ describe("buildAppSchema", () => {
         },
       });
     });
-    const app = buildAppSchema(createRegistry([vault]));
-    const screens = app.features.flatMap((feature) => feature.screens ?? []);
+    const screens = schema.features.flatMap((feature) => feature.screens ?? []);
     const settings = screens.find((candidate) => candidate.type === "configEdit");
     if (settings?.type !== "configEdit") throw new Error("no generated configEdit screen");
     expect(settings.fields["stripe-secret"]).toMatchObject({ type: "text", writeOnly: true });
   });
 
-  test("hand-written configEdit text fields over an encrypted-at-rest key are projected writeOnly", () => {
-    const vault = defineFeature("vault", (r) => {
+  test("hand-written configEdit fields over an encrypted-at-rest key are writeOnly", () => {
+    const { feature } = schemaOf("vault", (r) => {
       r.config({
         keys: {
           hookToken: createSystemConfig("text", { write: access.systemAdmin, backing: "secrets" }),
@@ -725,93 +557,14 @@ describe("buildAppSchema", () => {
         layout: { sections: [{ title: "Vault", fields: ["hookToken", "note"] }] },
       });
     });
-    const app = buildAppSchema(createRegistry([vault]));
-    const settings = app.features
-      .find((feature) => feature.featureName === "vault")
-      ?.screens?.find((candidate) => candidate.id === "vault-settings");
+    const settings = feature.screens.find((candidate) => candidate.id === "vault-settings");
     if (settings?.type !== "configEdit") throw new Error("no configEdit screen");
     expect(settings.fields["hookToken"]).toMatchObject({ type: "text", writeOnly: true });
     expect(settings.fields["note"]).not.toHaveProperty("writeOnly");
   });
 
-  test("number/date/timestamp/locatedTimestamp: min/max/locale survive the projection", () => {
-    // Regression: input bounds and locale overrides never arrived at the
-    // renderer, so the browser's own range validation and date-picker
-    // formatting were always off.
-    const entity = {
-      name: "thing",
-      fields: {
-        quantity: { type: "number", min: 0, max: 100 },
-        birthday: { type: "date", min: "1900-01-01", max: "2026-08-28", locale: "de-DE" },
-        startedAt: {
-          type: "timestamp",
-          min: "2020-01-01T00:00:00Z",
-          max: "2030-01-01T00:00:00Z",
-          locale: "de-DE",
-        },
-        pickupAt: {
-          type: "locatedTimestamp",
-          min: "2020-01-01T00:00:00",
-          max: "2030-01-01T00:00:00",
-          locale: "de-DE",
-        },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["quantity"]?.["min"]).toBe(0);
-    expect(fields["quantity"]?.["max"]).toBe(100);
-    expect(fields["birthday"]?.["min"]).toBe("1900-01-01");
-    expect(fields["birthday"]?.["max"]).toBe("2026-08-28");
-    expect(fields["birthday"]?.["locale"]).toBe("de-DE");
-    expect(fields["startedAt"]?.["min"]).toBe("2020-01-01T00:00:00Z");
-    expect(fields["startedAt"]?.["locale"]).toBe("de-DE");
-    expect(fields["pickupAt"]?.["max"]).toBe("2030-01-01T00:00:00");
-    expect(fields["pickupAt"]?.["locale"]).toBe("de-DE");
-  });
-
-  test("image/images: capture survives the projection", () => {
-    // Regression: `capture` decides whether a mobile file picker opens the
-    // rear or front camera — never arrived, so it never applied.
-    const entity = {
-      name: "thing",
-      fields: {
-        idPhoto: { type: "image", capture: "environment" },
-        avatar: { type: "image" },
-        gallery: { type: "images", capture: "user" },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["idPhoto"]?.["capture"]).toBe("environment");
-    expect(fields["avatar"]?.["capture"]).toBeUndefined();
-    expect(fields["gallery"]?.["capture"]).toBe("user");
-  });
-
-  test("number unit (static and sibling-field form) and entity defaultCurrency survive the projection", () => {
-    // Regression: the edit view-model reads `unit` and `entity.defaultCurrency`,
-    // but the client schema never carried them — the suffix never rendered and
-    // money fields always fell back to "EUR".
-    const entity = {
-      name: "thing",
+  test("number unit (static and sibling-field form) and defaultCurrency survive", () => {
+    const projected = projectEntity({
       defaultCurrency: "USD",
       fields: {
         distance: { type: "number", unit: "mi" },
@@ -820,16 +573,7 @@ describe("buildAppSchema", () => {
         count: { type: "number" },
         bogus: { type: "number", unit: { field: () => "km" } },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
     });
-    const app = buildAppSchema(createRegistry([f]));
-    const projected = app.features[0]!.entities["thing"] as unknown as {
-      defaultCurrency?: string;
-      fields: Record<string, Record<string, unknown>>;
-    };
 
     expect(projected.defaultCurrency).toBe("USD");
     expect(projected.fields["distance"]?.["unit"]).toBe("mi");
@@ -839,138 +583,48 @@ describe("buildAppSchema", () => {
     expect(JSON.parse(JSON.stringify(projected))).toEqual(projected);
   });
 
-  test("number grouping survives the projection (false only if declared)", () => {
-    const entity = {
-      name: "thing",
-      fields: {
-        year: { type: "number", grouping: false },
-        plain: { type: "number" },
-      },
-    } as unknown as EntityDefinition;
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
+  test("entity lockedWhen survives so the client can show locked records read-only", () => {
+    const projected = projectEntity({
+      fields: { status: { type: "text" } },
+      lockedWhen: { field: "status", eq: "closed" },
     });
-    const app = buildAppSchema(createRegistry([f]));
-    const projected = app.features[0]!.entities["thing"] as unknown as {
-      fields: Record<string, Record<string, unknown>>;
-    };
-    expect(projected.fields["year"]?.["grouping"]).toBe(false);
-    expect(projected.fields["plain"]?.["grouping"]).toBeUndefined();
+    expect(projected.lockedWhen).toEqual({ field: "status", eq: "closed" });
   });
 
-  test("entity lockedWhen survives the projection so the client can show locked records read-only", () => {
-    const f = defineFeature("ent", (r) => {
-      r.entity({
-        name: "thing",
-        fields: { status: { type: "text" } },
-        lockedWhen: { field: "status", eq: "closed" },
-      } as unknown as EntityDefinition);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    expect(app.features[0]!.entities["thing"]!.lockedWhen).toEqual({
-      field: "status",
-      eq: "closed",
-    });
+  test.each(["lockedWhen", "defaultCurrency"])("entity without %s omits the key", (key) => {
+    expect(key in projectEntity({ fields: { label: { type: "text" } } })).toBe(false);
   });
 
-  test("entity without lockedWhen omits the key", () => {
-    const f = defineFeature("ent", (r) => {
-      r.entity({
-        name: "thing",
-        fields: { label: { type: "text" } },
-      } as unknown as EntityDefinition);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    expect("lockedWhen" in app.features[0]!.entities["thing"]!).toBe(false);
-  });
+  test.each([{ kind: "tenant" }, { kind: "literal", code: "USD" }])(
+    "money field's currency declaration %p survives",
+    (currency) => {
+      const projected = projectEntity({
+        defaultCurrency: "USD",
+        fields: { price: { type: "money", currency }, cost: { type: "money" } },
+      });
 
-  test("entity without defaultCurrency omits the key", () => {
-    const f = defineFeature("ent", (r) => {
-      r.entity({
-        name: "thing",
-        fields: { label: { type: "text" } },
-      } as unknown as EntityDefinition);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    expect("defaultCurrency" in app.features[0]!.entities["thing"]!).toBe(false);
-  });
+      expect(projected.fields["price"]?.["currency"]).toEqual(currency);
+      expect(projected.fields["cost"]?.["currency"]).toBeUndefined();
+      expect(JSON.parse(JSON.stringify(projected))).toEqual(projected);
+    },
+  );
 
-  test("money field's `currency: { kind: 'tenant' }` declaration survives the projection", () => {
-    const entity = {
-      name: "thing",
-      defaultCurrency: "USD",
-      fields: {
-        price: { type: "money", currency: { kind: "tenant" } },
-        cost: { type: "money" },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const projected = app.features[0]!.entities["thing"] as unknown as {
-      fields: Record<string, Record<string, unknown>>;
-    };
-
-    expect(projected.fields["price"]?.["currency"]).toEqual({ kind: "tenant" });
-    expect(projected.fields["cost"]?.["currency"]).toBeUndefined();
-    expect(JSON.parse(JSON.stringify(projected))).toEqual(projected);
-  });
-
-  test("money field's `currency: { kind: 'literal', code }` declaration survives the projection", () => {
-    const entity = {
-      name: "thing",
-      defaultCurrency: "USD",
-      fields: { price: { type: "money", currency: { kind: "literal", code: "USD" } } },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const projected = app.features[0]!.entities["thing"] as unknown as {
-      fields: Record<string, Record<string, unknown>>;
-    };
-
-    expect(projected.fields["price"]?.["currency"]).toEqual({ kind: "literal", code: "USD" });
-    expect(JSON.parse(JSON.stringify(projected))).toEqual(projected);
-  });
-
-  test("text format, timestamp locatedBy, file accept/maxSize, image variants and decimal scale survive the projection", () => {
-    // Regression: all of these are read by the edit view-model (password
-    // masking, wall-clock input, upload constraints, preview variant, derived
-    // embedded-cell rounding) but were missing from the client schema.
-    const entity = {
-      name: "thing",
+  test("text format, locatedBy, accept/maxSize, image variants and decimal scale survive", () => {
+    const variants = { thumb: { fit: "cover", size: { width: 120, height: 120 } } };
+    const { fields } = projectEntity({
       fields: {
         secret: { type: "text", format: "password" },
         pickupAt: { type: "timestamp", locatedBy: "pickupTz" },
         pickupTz: { type: "tz" },
         contract: { type: "file", accept: ["application/pdf"], maxSize: "5mb" },
-        photo: {
-          type: "image",
-          accept: ["image/*"],
-          maxSize: "10mb",
-          variants: { thumb: { fit: "cover", size: { width: 120, height: 120 } } },
-        },
+        photo: { type: "image", accept: ["image/*"], maxSize: "10mb", variants },
         positions: {
           type: "embedded",
           multiple: true,
           schema: { price: { type: "decimal", scale: 2 } },
         },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
     });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
 
     expect(fields["secret"]?.["format"]).toBe("password");
     expect(fields["pickupAt"]?.["locatedBy"]).toBe("pickupTz");
@@ -980,19 +634,12 @@ describe("buildAppSchema", () => {
     expect(fields["photo"]?.["variants"]).toEqual({
       thumb: { fit: "cover", size: { width: 120, height: 120 } },
     });
-    const positionsSchema = fields["positions"]?.["schema"] as Record<
-      string,
-      Record<string, unknown>
-    >;
-    expect(positionsSchema["price"]?.["scale"]).toBe(2);
+    const positions = fields["positions"]?.["schema"] as Fields;
+    expect(positions["price"]?.["scale"]).toBe(2);
   });
 
-  test("embedded: minItems/maxItems/derived/totals/totalsMatch survive the projection", () => {
-    // Regression: `totals` carries "Renderer metadata: numeric sub-field
-    // names to sum in a totals row" in its own doc-comment but was never
-    // forwarded — same for the other embedded-list renderer hints.
-    const entity = {
-      name: "thing",
+  test("embedded: minItems/maxItems/derived/totals/totalsMatch/schema survive", () => {
+    const { fields } = projectEntity({
       fields: {
         lines: {
           type: "embedded",
@@ -1009,17 +656,7 @@ describe("buildAppSchema", () => {
           totalsMatch: { amount: "invoiceTotal" },
         },
       },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
     });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
 
     expect(fields["lines"]?.["minItems"]).toBe(1);
     expect(fields["lines"]?.["maxItems"]).toBe(20);
@@ -1028,430 +665,189 @@ describe("buildAppSchema", () => {
     });
     expect(fields["lines"]?.["totals"]).toEqual(["amount"]);
     expect(fields["lines"]?.["totalsMatch"]).toEqual({ amount: "invoiceTotal" });
-    // `schema` itself — the embedded list's sub-field map — must
-    // survive too, or computeEditViewModel iterates `undefined` and the
-    // browser crashes on any entityEdit screen with an embedded list.
-    const schema = fields["lines"]?.["schema"] as Record<string, Record<string, unknown>>;
+    // Without `schema` computeEditViewModel iterates undefined and the screen crashes.
+    const schema = fields["lines"]?.["schema"] as Fields;
     expect(Object.keys(schema)).toEqual(["qty", "amount", "status"]);
-    expect(schema["qty"]).toEqual({ type: "number", required: true });
-    expect(schema["amount"]).toEqual({ type: "money" });
-    expect(schema["status"]).toEqual({ type: "select", options: ["open", "closed"] });
-  });
-
-  test("embedded: derived/totalsMatch with a Function one level deep remain blocked", () => {
-    // Regression: a shallow `isPlainObject`/`Array.isArray` check alone
-    // would let a function survive one level deep — `derived`/`totals`/
-    // `totalsMatch`/`multiline` must go through isJsonSafeValue() too, not
-    // just `default`.
-    const entity = {
-      name: "thing",
-      fields: {
-        lines: {
-          type: "embedded",
-          multiple: true,
-          schema: { qty: { type: "number" } },
-          derived: { amount: { op: "multiply", from: () => ["qty"] } },
-          totals: [() => "amount"],
-          totalsMatch: { amount: () => "invoiceTotal" },
-        },
-        multi: { type: "text", multiline: { rows: () => 4 } },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
+    expect(schema).toEqual({
+      qty: { type: "number", required: true },
+      amount: { type: "money" },
+      status: { type: "select", options: ["open", "closed"] },
     });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["lines"]?.["derived"]).toBeUndefined();
-    expect(fields["lines"]?.["totals"]).toBeUndefined();
-    expect(fields["lines"]?.["totalsMatch"]).toBeUndefined();
-    expect(fields["multi"]?.["multiline"]).toBeUndefined();
-  });
-
-  test("embedded: schema survives the projection, but a Function value of a sub-field is dropped", () => {
-    // Regression: `schema` — the embedded list's sub-field map — was never
-    // forwarded at all, crashing computeEditViewModel client-side
-    // (Object.entries(undefined)). It's projected recursively per sub-field
-    // (through projectField again), not via a blanket copy: a sub-field
-    // carrying a non-JSON-safe value (e.g. a validator/renderer function)
-    // must lose only that value, not the whole schema map.
-    const entity = {
-      name: "thing",
-      fields: {
-        lines: {
-          type: "embedded",
-          multiple: true,
-          schema: {
-            qty: { type: "number", required: true, default: () => 1 },
-            amount: { type: "money" },
-          },
-        },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    const schema = fields["lines"]?.["schema"] as Record<string, Record<string, unknown>>;
-    expect(schema).toBeDefined();
-    expect(schema["qty"]?.["type"]).toBe("number");
-    expect(schema["qty"]?.["required"]).toBe(true);
-    expect(schema["qty"]?.["default"]).toBeUndefined();
-    expect(schema["amount"]).toEqual({ type: "money" });
-  });
-
-  test("default: JSON-safe Arrays/Objects survive the projection, non-JSON values remain blocked", () => {
-    // isJsonSafeValue() now recurses into arrays/plain objects instead of
-    // only accepting string/number/boolean/null — but the defense-in-depth
-    // against smuggled function/class-instance defaults must still hold.
-    const entity = {
-      name: "thing",
-      fields: {
-        tags: { type: "multiSelect", options: ["a", "b"], default: ["a"] },
-        nested: { type: "text", default: { rows: [1, "x"], flag: true } },
-        brokenFn: { type: "text", default: () => "x" },
-        brokenClass: { type: "text", default: new Date() },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
-    });
-    const app = buildAppSchema(createRegistry([f]));
-    const fields = (
-      app.features[0]!.entities["thing"] as unknown as {
-        fields: Record<string, Record<string, unknown>>;
-      }
-    ).fields;
-
-    expect(fields["tags"]?.["default"]).toEqual(["a"]);
-    expect(fields["nested"]?.["default"]).toEqual({ rows: [1, "x"], flag: true });
-    expect(fields["brokenFn"]?.["default"]).toBeUndefined();
-    expect(fields["brokenClass"]?.["default"]).toBeUndefined();
   });
 
   test("AppSchema is safe through a JSON.stringify roundtrip", () => {
-    // Contract smoke test: a function accidentally introduced by a project-
-    // helper would make this check fail.
-    const entity = {
-      name: "thing",
-      fields: {
-        id: { type: "text", default: () => "x" },
-        tags: {
-          type: "multiSelect",
-          options: ["a", "b"],
-          display: "checkboxes",
-          columns: 3,
-          maxRows: 5,
+    const { schema } = schemaOf("ent", (r) => {
+      r.entity({
+        name: "thing",
+        fields: {
+          id: { type: "text", default: () => "x" },
+          tags: {
+            type: "multiSelect",
+            options: ["a", "b"],
+            display: "checkboxes",
+            columns: 3,
+            maxRows: 5,
+          },
         },
-      },
-    } as unknown as EntityDefinition;
-    const f = defineFeature("ent", (r) => {
-      r.entity(entity);
+      } as unknown as EntityDefinition);
       r.nav({ id: "n", label: "N" });
-      r.workspace({
-        id: "ws",
-        label: "Ws",
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.workspace({ id: "ws", label: "Ws", access: OPEN });
     });
-    const app = buildAppSchema(createRegistry([f]));
-    const json = JSON.stringify(app);
-    const parsed = JSON.parse(json);
+    const parsed = JSON.parse(JSON.stringify(schema));
+
     expect(parsed.features[0].featureName).toBe("ent");
-    const tagsField = parsed.features[0].entities.thing.fields.tags;
-    expect(tagsField.display).toBe("checkboxes");
-    expect(tagsField.columns).toBe(3);
-    expect(tagsField.maxRows).toBe(5);
+    expect(parsed.features[0].entities.thing.fields.tags).toMatchObject({
+      display: "checkboxes",
+      columns: 3,
+      maxRows: 5,
+    });
   });
 
-  test("FormatSpec-Renderer + FieldCondition-RowActions survive the JSON roundtrip unchanged", () => {
-    // FormatSpec ({ format: "timestamp" } etc.) is JSON-safe, and
-    // FieldCondition ({ field, eq/ne } | boolean) remains deep-equal to the
-    // original after JSON.parse(JSON.stringify(app)).
-    const entity = {
-      name: "event",
-      table: "events",
-      fields: {
-        id: { type: "text" },
-        startedAt: { type: "timestamp" },
-        status: { type: "text" },
-        priority: { type: "number" },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("ev", (r) => {
-      r.entity(entity);
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "event",
-        columns: [
-          "id",
-          { field: "startedAt", renderer: { format: "timestamp" as const } },
-          { field: "priority", renderer: { format: "priority" as const, prefix: "P" } },
-          { field: "status" },
-        ],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open",
-            label: "Öffnen",
-            screen: "detail",
-            rowClick: true,
-            visible: { field: "status", ne: "archived" },
-          },
-          {
-            kind: "navigate",
-            id: "archive",
-            label: "Archivieren",
-            screen: "archive",
-            visible: { field: "status", eq: "open" },
-          },
-          {
-            kind: "navigate",
-            id: "always",
-            label: "Immer",
-            screen: "view",
-            visible: true,
-          },
-        ],
-      });
+  test("FormatSpec renderers and FieldCondition row actions survive the JSON roundtrip", () => {
+    const action = (id: string, visible: FieldCondition) => ({
+      kind: "navigate" as const,
+      id,
+      label: id,
+      screen: "detail",
+      visible,
     });
+    const { schema } = schemaOf("ev", (r) => {
+      r.entity({
+        name: "event",
+        table: "events",
+        fields: {
+          id: { type: "text" },
+          startedAt: { type: "timestamp" },
+          status: { type: "text" },
+          priority: { type: "number" },
+        },
+      } as unknown as EntityDefinition);
+      r.screen(
+        listScreen(
+          "list",
+          "event",
+          [
+            "id",
+            { field: "startedAt", renderer: { format: "timestamp" as const } },
+            { field: "priority", renderer: { format: "priority" as const, prefix: "P" } },
+            { field: "status" },
+          ],
+          {
+            rowActions: [
+              { ...action("open", { field: "status", ne: "archived" }), rowClick: true },
+              action("archive", { field: "status", eq: "open" }),
+              action("always", true),
+            ],
+          },
+        ),
+      );
+    });
+    const roundTripped = JSON.parse(JSON.stringify(schema));
 
-    const app = buildAppSchema(createRegistry([f]));
-    const roundTripped = JSON.parse(JSON.stringify(app));
-
-    // toStrictEqual is required here: toEqual ignores undefined properties and
-    // would not catch a silent drop by JSON.stringify.
-    expect(roundTripped).toStrictEqual(app);
-
+    // toEqual ignores undefined properties and would miss a silent drop by JSON.stringify.
+    expect(roundTripped).toStrictEqual(schema);
     const screen = roundTripped.features[0]?.screens[0];
-    const cols = screen?.columns as Array<{ field?: string; renderer?: unknown }>;
-    expect(cols?.find((c) => c.field === "startedAt")?.renderer).toEqual({
-      format: "timestamp",
-    });
-    expect(cols?.find((c) => c.field === "priority")?.renderer).toEqual({
-      format: "priority",
-      prefix: "P",
-    });
-
-    // FieldCondition variants (eq, ne, and boolean) remain unchanged.
-    const actions = screen?.rowActions as Array<{
-      id: string;
-      visible?: unknown;
-      rowClick?: unknown;
-    }>;
-    expect(actions?.find((a) => a.id === "open")?.visible).toEqual({
-      field: "status",
-      ne: "archived",
-    });
-    expect(actions?.find((a) => a.id === "archive")?.visible).toEqual({
-      field: "status",
-      eq: "open",
-    });
-    expect(actions?.find((a) => a.id === "always")?.visible).toBe(true);
-
-    // rowClick, a scalar flag, survives JSON projection rather than being
-    // dropped.
-    expect(actions?.find((a) => a.id === "open")?.rowClick).toBe(true);
+    expect(screen.columns[1].renderer).toEqual({ format: "timestamp" });
+    expect(screen.columns[2].renderer).toEqual({ format: "priority", prefix: "P" });
+    const [open, archive, always] = screen.rowActions;
+    expect(open.visible).toEqual({ field: "status", ne: "archived" });
+    expect(open.rowClick).toBe(true);
+    expect(archive.visible).toEqual({ field: "status", eq: "open" });
+    expect(always.visible).toBe(true);
   });
 
-  test("derivedFields are projected into the client schema (valueType, without derive-fn)", () => {
-    // Regression: projectEntity omitted derivedFields, so the client did not know
-    // them and computeListViewModel threw "references unknown field" for every
-    // derived entityList column (such as bauspar `phase`).
-    // The executor attaches the value to the row server-side; the client only
-    // needs the valueType.
-    const contractEntity = {
-      name: "contract",
-      table: "contracts",
-      fields: { name: { type: "text" } },
-      derivedFields: {
-        phase: { valueType: "text", derive: () => "saving" },
-        balance: { valueType: "decimal", derive: () => 0 },
-      },
-    } as unknown as EntityDefinition;
-
-    const f = defineFeature("credit", (r) => {
-      r.entity(contractEntity);
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "contract",
-        columns: ["name", "phase", "balance"],
-      });
+  test("derivedFields are projected with valueType and without the derive fn", () => {
+    // Without them computeListViewModel throws "references unknown field".
+    const { schema, feature } = schemaOf("credit", (r) => {
+      r.entity({
+        name: "contract",
+        table: "contracts",
+        fields: { name: { type: "text" } },
+        derivedFields: {
+          phase: { valueType: "text", derive: () => "saving" },
+          balance: { valueType: "decimal", derive: () => 0 },
+        },
+      } as unknown as EntityDefinition);
+      r.screen(listScreen("list", "contract", ["name", "phase", "balance"]));
     });
+    const derived = feature.entities["contract"]?.derivedFields;
 
-    const app = buildAppSchema(createRegistry([f]));
-    const entity = app.features.find((feat) => feat.featureName === "credit")?.entities["contract"];
-
-    expect(entity?.derivedFields?.["phase"]?.valueType).toBe("text");
-    expect(entity?.derivedFields?.["balance"]?.valueType).toBe("decimal");
-    // derive is server-only and must not cross into the browser bundle; the
-    // JSON-safety guard rejects such function leaks.
-    expect(entity?.derivedFields?.["phase"]).not.toHaveProperty("derive");
-    expect(findNonJsonSafePath(app, "schema")).toBeNull();
+    expect(derived?.["phase"]?.valueType).toBe("text");
+    expect(derived?.["balance"]?.valueType).toBe("decimal");
+    expect(derived?.["phase"]).not.toHaveProperty("derive");
+    expect(findNonJsonSafePath(schema, "schema")).toBeNull();
   });
 
-  // projectionList's searchable/sortable/paginated are derived from
-  // the bound query handler's Zod schema, not authored — see
-  // deriveProjectionListCapabilities in build-app-schema.ts.
-  test("projectionList: search/sort/cursor in the query schema become derived capabilities", () => {
-    const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({
-          search: z.string().optional(),
-          sort: z.string().optional(),
-          cursor: z.string().optional(),
-        }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-      });
+  // searchable/sortable/paginated are derived from the query's Zod schema, not authored.
+  test.each([
+    [
+      "search/sort/cursor in the schema become capabilities",
+      z.object({
+        search: z.string().optional(),
+        sort: z.string().optional(),
+        cursor: z.string().optional(),
+      }),
+      {},
+      { searchable: true, sortable: true, paginated: true },
+    ],
+    [
+      "a schema without them derives no capability",
+      z.object({}),
+      {},
+      { searchable: false, sortable: false, paginated: false },
+    ],
+    [
+      "a non-ZodObject schema (z.union) derives none and does not throw",
+      z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+      {},
+      { searchable: false, sortable: false, paginated: false },
+    ],
+    [
+      "author-written searchable:false survives a schema that accepts search",
+      z.object({ search: z.string().optional() }),
+      { searchable: false },
+      { searchable: false },
+    ],
+  ])("projectionList: %s", (_name, schema, authored, expected) => {
+    const { feature } = schemaOf("ledger", (r) => {
+      r.queryHandler(stubQuery("schedule:list", { schema }));
+      r.screen(
+        projectionList("schedule-list", "ledger:query:schedule:list", ["description"], authored),
+      );
     });
 
-    const app = buildAppSchema(createRegistry([f]));
-    const screen = app.features[0]?.screens[0] as ProjectionListScreenDefinition;
-    expect(screen.searchable).toBe(true);
-    expect(screen.sortable).toBe(true);
-    expect(screen.paginated).toBe(true);
+    expect(feature.screens[0]).toMatchObject(expected);
   });
 
-  test("projectionList: a query schema without search/sort/cursor derives no capability", () => {
-    const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-      });
+  test.each([
+    [
+      "without searchable fields derives searchable: false",
+      textEntity("plain", ["name"], "plain_things"),
+      false,
+    ],
+    [
+      "with a searchable field derives searchable: true",
+      createEntity({
+        name: "searchable",
+        table: "searchable_things",
+        fields: {
+          name: createTextField({ personal: false, reason: "test_fixture", searchable: true }),
+        },
+      }),
+      true,
+    ],
+  ])("projectionList over an entity list query: entity %s", (_name, entity, searchable) => {
+    const entityName = entity.name;
+    const { feature } = schemaOf("ledger", (r) => {
+      r.entity(entity);
+      r.queryHandler(defineEntityListHandler(entityName, entity, { access: OPEN }));
+      r.screen(projectionList("thing-list", `ledger:query:${entityName}:list`, ["name"]));
     });
+    const screen = feature.screens.find((candidate) => candidate.id === "thing-list") as
+      | ProjectionListScreenDefinition
+      | undefined;
 
-    const app = buildAppSchema(createRegistry([f]));
-    const screen = app.features[0]?.screens[0] as ProjectionListScreenDefinition;
-    expect(screen.searchable).toBe(false);
-    expect(screen.sortable).toBe(false);
-    expect(screen.paginated).toBe(false);
-  });
-
-  describe("projectionList over an entity-convention list query", () => {
-    const listAccess = {
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    };
-    const plainEntity = createEntity({
-      name: "plain",
-      table: "plain_things",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
-    const searchableEntity = createEntity({
-      name: "searchable",
-      table: "searchable_things",
-      fields: {
-        name: createTextField({ personal: false, reason: "test_fixture", searchable: true }),
-      },
-    });
-
-    function derivedSearchable(entityName: string, entity: EntityDefinition): boolean | undefined {
-      const f = defineFeature("ledger", (r) => {
-        r.entity({ ...entity, name: entityName });
-        r.queryHandler(defineEntityListHandler(entityName, entity, listAccess));
-        r.screen({
-          id: "thing-list",
-          type: "projectionList",
-          query: `ledger:query:${entityName}:list`,
-          columns: ["name"],
-        });
-      });
-      const screen = buildAppSchema(createRegistry([f])).features[0]?.screens.find(
-        (s) => s.id === "thing-list",
-      ) as ProjectionListScreenDefinition | undefined;
-      return screen?.searchable;
-    }
-
-    test("an entity without searchable fields derives searchable: false (no search box)", () => {
-      expect(derivedSearchable("plain", plainEntity)).toBe(false);
-    });
-
-    test("an entity with a searchable field still derives searchable: true", () => {
-      expect(derivedSearchable("searchable", searchableEntity)).toBe(true);
-    });
-  });
-
-  test("projectionList: a non-ZodObject query schema (z.union) derives no capability and doesn't throw", () => {
-    const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-      });
-    });
-
-    let app: ReturnType<typeof buildAppSchema> | undefined;
-    expect(() => {
-      app = buildAppSchema(createRegistry([f]));
-    }).not.toThrow();
-    const screen = app?.features[0]?.screens[0] as ProjectionListScreenDefinition;
-    expect(screen.searchable).toBe(false);
-    expect(screen.sortable).toBe(false);
-    expect(screen.paginated).toBe(false);
-  });
-
-  test("projectionList: author-written searchable:false survives even when the schema accepts search", () => {
-    const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ search: z.string().optional() }),
-        handler: async () => ({
-          rows: [],
-          nextCursor: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        searchable: false,
-      });
-    });
-
-    const app = buildAppSchema(createRegistry([f]));
-    const screen = app.features[0]?.screens[0] as ProjectionListScreenDefinition;
-    expect(screen.searchable).toBe(false);
+    expect(screen?.searchable).toBe(searchable);
   });
 });
 
@@ -1461,7 +857,7 @@ describe("findNonJsonSafePath", () => {
     expect(findNonJsonSafePath(schema, "schema")).toBe("schema.features[0].label");
   });
 
-  test("PlatformComponent slots ({ react, native }) are opaque — component functions allowed", () => {
+  test("PlatformComponent slots ({ react, native }) are opaque: functions allowed", () => {
     const schema = {
       features: [{ screens: [{ id: "s1", component: { react: () => null } }] }],
     };

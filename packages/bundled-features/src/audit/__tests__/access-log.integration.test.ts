@@ -1,13 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { recordAccess } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AuditQueries } from "../web/constants.ts";
@@ -77,24 +75,14 @@ const adminA = createTestUser({ id: 21, tenantId: testTenantId(21), roles: ["Ten
 const plainUser = createTestUser({ id: 23, tenantId: testTenantId(21), roles: ["User"] });
 const adminB = createTestUser({ id: 22, tenantId: testTenantId(22), roles: ["TenantAdmin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createAuditFeature(),
-      accessProbeFeature,
-      accessProbeSystemFeature,
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createAuditFeature(),
+    accessProbeFeature,
+    accessProbeSystemFeature,
+  ],
+}));
 
 function readLog(filter: Record<string, unknown>, user = adminA): Promise<AccessLogResult> {
   return stack.http.queryOk<AccessLogResult>(AuditQueries.accessLog, filter, user);

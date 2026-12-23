@@ -1,20 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { TenantHandlers } from "../../tenant/index.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -24,8 +15,6 @@ const SLUG = "overrides-count";
 const systemAdmin = TestUsers.systemAdmin;
 const adminOf = (index: number) =>
   createTestUser({ id: 100 + index, roles: ["TenantAdmin"], tenantId: testTenantId(index) });
-
-let stack: TestStack;
 
 function payload(extra: Record<string, unknown> = {}) {
   return {
@@ -41,18 +30,14 @@ function payload(extra: Record<string, unknown> = {}) {
   };
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   for (const index of [1, 2, 3, 4]) {
     await seedTenant(stack.db, { id: testTenantId(index), key: `ovr-${index}`, name: `T${index}` });
   }
@@ -82,10 +67,6 @@ beforeAll(async () => {
     payload({ status: "active" }),
     adminOf(4),
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: tenant-overrides with the tenant feature", () => {

@@ -13,6 +13,7 @@ import {
   NavProvider,
   UserRolesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
 import { ShellHeader } from "../layout/shell-header.tsx";
 import {
@@ -269,16 +270,7 @@ describe("KumikoScreen visibleWhen inside an app shell", () => {
         <LiveEventsProvider value={subscribe}>
           <AppFeaturesProvider features={[schema]}>
             <UserRolesProvider roles={["User"]}>
-              <NavProvider
-                value={{
-                  route: { screenId: "channels" },
-                  navigate: () => {},
-                  replace: () => {},
-                  hrefFor: () => "",
-                  searchParams: {},
-                  setSearchParams: () => {},
-                }}
-              >
+              <NavProvider value={createStubNav({ route: { screenId: "channels" } })}>
                 <LocaleProvider
                   resolver={createStaticLocaleResolver()}
                   fallbackBundles={[{ en: titleTranslations ?? {} }]}

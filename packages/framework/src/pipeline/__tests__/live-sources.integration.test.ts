@@ -2,9 +2,9 @@
 // liveSources: the frame goes out after the turn that wrote the data has committed, so a refetch
 // on that frame returns the new value. Real HTTP + setupTestStack; frames recorded off the SSE
 // broker's tenant channel.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { table as pgTable, text as pgText, uuid as pgUuid } from "../../db/dialect.ts";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
@@ -96,13 +96,13 @@ const feature = defineFeature("livesrc", (r) => {
 
 type Frame = { readonly type: string; readonly data: Record<string, unknown> };
 
-let stack: TestStack;
 let adminFrames: Frame[] = [];
 let otherTenantFrames: Frame[] = [];
 let refetchAtFrame: Promise<{ labels: string[] }>[] = [];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], systemHooks: [] });
+const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
+
+beforeAll(() => {
   stack.sseBroker.addClient(
     tenantChannel(admin.tenantId),
     (event) => {
@@ -120,10 +120,6 @@ beforeAll(async () => {
       otherTenantFrames.push({ type: event.type, data: event.data as Record<string, unknown> }),
     () => {},
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

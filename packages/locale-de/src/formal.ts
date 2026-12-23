@@ -168,6 +168,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Geben Sie Ihre E-Mail-Adresse ein. Falls ein Konto existiert, schicken wir Ihnen einen Reset-Link.",
   "auth.forgotPassword.successBody":
     "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Reset-Link unterwegs. Bitte schauen Sie in Ihren Posteingang.",
+  "auth.forgotPassword.firstSuccessBody":
+    "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Link zum Festlegen Ihres Passworts unterwegs. Bitte schauen Sie in Ihren Posteingang.",
+  "auth.forgotPassword.firstIntro":
+    "Geben Sie Ihre E-Mail-Adresse ein. Falls ein Konto existiert, schicken wir Ihnen einen Link zum Festlegen Ihres Passworts.",
   "auth.inviteAccept.intro":
     "Sie wurden zu einem Workspace eingeladen. Klicken Sie auf „Annehmen“, um Mitglied zu werden.",
   "auth.inviteAccept.loggedInAs":
@@ -185,9 +189,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Link ist {duration} gültig (bis {when}). Danach fordern Sie über „Passwort vergessen?“ auf der Anmeldeseite einen neuen an.",
   "auth.mail.initialPassword.ignore":
     "Falls Sie dieses Konto nicht erwartet haben, können Sie diese E-Mail ignorieren.",
-  "auth.mail.initialPassword.intro":
-    "Ihr Konto wurde angelegt. Klicken Sie auf den folgenden Link, um Ihr Passwort festzulegen:",
+  "auth.mail.initialPassword.intro": "Über den Knopf legen Sie Ihr Passwort fest:",
   "auth.mail.initialPassword.subject": "Ihr Zugang: Passwort festlegen",
+  "auth.mail.initialPassword.appLine": "Für Sie wurde ein Zugang zu {app} angelegt.",
+  "auth.mail.initialPassword.subjectApp": "Ihr Zugang zu {app}: Passwort festlegen",
   "auth.mail.invite.ignore":
     "Falls Sie diese Einladung nicht erwartet haben, können Sie diese E-Mail ignorieren.",
   "auth.mail.invite.intro":
@@ -216,9 +221,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klicken Sie auf den Link, dann gilt sie ab sofort:",
   "auth.mail.emailChange.subject": "Bestätigen Sie Ihre neue E-Mail-Adresse",
   "auth.mail.reset.ignore":
-    "Falls Sie keinen Reset angefordert haben, können Sie diese E-Mail einfach ignorieren. Ihr Passwort bleibt unverändert.",
-  "auth.mail.reset.intro":
-    "Sie haben den Reset Ihres Passworts angefordert. Klicken Sie auf den folgenden Link, um ein neues Passwort zu setzen:",
+    "Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail. Ihr Passwort bleibt unverändert.",
+  "auth.mail.reset.intro": "Über den Knopf legen Sie ein neues Passwort fest:",
+  "auth.mail.reset.appLine": "Es geht um Ihren Zugang zu {app}.",
+  "auth.mail.reset.subjectApp": "Passwort für {app} festlegen",
   "auth.mail.unlock.ignore":
     "Falls Sie diese Sperre nicht ausgelöst haben, können Sie diese E-Mail ignorieren. Die Sperre läuft von selbst wieder ab.",
   "auth.mail.unlock.intro":

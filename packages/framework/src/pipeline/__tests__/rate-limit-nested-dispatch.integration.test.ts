@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { RateLimitError } from "../../errors/index.ts";
@@ -54,55 +54,36 @@ const resolver: RateLimitResolver = {
 
 const ipLimit = { per: "ip", limit: 60, windowSeconds: 60 } as const;
 
+const userLimit = { per: "user", limit: 60, windowSeconds: 60 } as const;
+
 const nestedFeature = defineFeature("rl-nested", (r) => {
-  r.queryHandler({
-    name: "inner-ip",
-    schema: z.object({}),
-    handler: async () => ({ ok: true }),
-    access: { roles: ["Admin"] },
-    rateLimit: ipLimit,
-  });
-  r.queryHandler({
-    name: "inner-user",
-    schema: z.object({}),
-    handler: async () => ({ ok: true }),
-    access: { roles: ["Admin"] },
-    rateLimit: { per: "user", limit: 60, windowSeconds: 60 },
-  });
-  r.queryHandler({
-    name: "outer-same-bucket",
-    schema: z.object({}),
-    handler: async (_event, ctx) => ({
-      inner: await ctx.dispatch.query("rl-nested:query:inner-ip", {}),
-    }),
-    access: { roles: ["Admin"] },
-    rateLimit: ipLimit,
-  });
-  r.queryHandler({
-    name: "outer-other-bucket",
-    schema: z.object({}),
-    handler: async (_event, ctx) => ({
-      inner: await ctx.dispatch.query("rl-nested:query:inner-user", {}),
-    }),
-    access: { roles: ["Admin"] },
-    rateLimit: ipLimit,
-  });
-  r.queryHandler({
-    name: "inner-ip-strict",
-    schema: z.object({}),
-    handler: async () => ({ ok: true }),
-    access: { roles: ["Admin"] },
-    rateLimit: { per: "ip", limit: 5, windowSeconds: 60 },
-  });
-  r.queryHandler({
-    name: "outer-stricter-nested",
-    schema: z.object({}),
-    handler: async (_event, ctx) => ({
-      inner: await ctx.dispatch.query("rl-nested:query:inner-ip-strict", {}),
-    }),
-    access: { roles: ["Admin"] },
-    rateLimit: ipLimit,
-  });
+  function leafQuery(name: string, rateLimit: RateLimitConfig & { per: "ip" | "user" }) {
+    r.queryHandler({
+      name,
+      schema: z.object({}),
+      handler: async () => ({ ok: true }),
+      access: { roles: ["Admin"] },
+      rateLimit,
+    });
+  }
+  function outerQuery(name: string, nested: string) {
+    r.queryHandler({
+      name,
+      schema: z.object({}),
+      handler: async (_event, ctx) => ({
+        inner: await ctx.dispatch.query(`rl-nested:query:${nested}`, {}),
+      }),
+      access: { roles: ["Admin"] },
+      rateLimit: ipLimit,
+    });
+  }
+
+  leafQuery("inner-ip", ipLimit);
+  leafQuery("inner-user", userLimit);
+  leafQuery("inner-ip-strict", { per: "ip", limit: 5, windowSeconds: 60 });
+  outerQuery("outer-same-bucket", "inner-ip");
+  outerQuery("outer-other-bucket", "inner-user");
+  outerQuery("outer-stricter-nested", "inner-ip-strict");
   r.queryHandler({
     name: "outer-retry-after-denial",
     schema: z.object({}),
@@ -126,37 +107,34 @@ const nestedFeature = defineFeature("rl-nested", (r) => {
     schema: z.object({}),
     handler: async () => ({ isSuccess: true as const, data: {} }),
     access: { roles: ["Admin"] },
-    rateLimit: { per: "user", limit: 60, windowSeconds: 60 },
+    rateLimit: userLimit,
   });
 });
 
-let stack: TestStack;
 const admin = createTestUser({ tenantId: testTenantId(9301), roles: ["Admin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [nestedFeature],
-    extraContext: { rateLimit: resolver },
-  });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [nestedFeature],
+  extraContext: { rateLimit: resolver },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+const chargedScopes = () => recorded.map((entry) => entry.bucket.split(":")[0]);
+
+async function runQuery(handler: string): Promise<void> {
+  recorded.length = 0;
+  const res = await stack.http.query(`rl-nested:query:${handler}`, {}, admin);
+  expect(res.status).toBe(200);
+}
 
 describe("rate limit counts a request once per bucket, however many handlers it nests", () => {
   test("a nested query hitting the same bucket costs no second token", async () => {
-    recorded.length = 0;
-    const res = await stack.http.query("rl-nested:query:outer-same-bucket", {}, admin);
-    expect(res.status).toBe(200);
-    expect(recorded.map((entry) => entry.bucket.split(":")[0])).toEqual(["ip"]);
+    await runQuery("outer-same-bucket");
+    expect(chargedScopes()).toEqual(["ip"]);
   });
 
   test("a nested query with a different bucket is still limited on its own bucket", async () => {
-    recorded.length = 0;
-    const res = await stack.http.query("rl-nested:query:outer-other-bucket", {}, admin);
-    expect(res.status).toBe(200);
-    expect(recorded.map((entry) => entry.bucket.split(":")[0]).sort()).toEqual(["ip", "user"]);
+    await runQuery("outer-other-bucket");
+    expect(chargedScopes().sort()).toEqual(["ip", "user"]);
   });
 
   test("each command of a batch is its own entry dispatch and charges its bucket", async () => {
@@ -169,22 +147,18 @@ describe("rate limit counts a request once per bucket, however many handlers it 
       admin,
     );
     expect(res.status).toBe(200);
-    expect(recorded.map((entry) => entry.bucket.split(":")[0])).toEqual(["user", "user"]);
+    expect(chargedScopes()).toEqual(["user", "user"]);
   });
 
   test("a nested call with a stricter limit on the same bucket is still enforced", async () => {
-    recorded.length = 0;
-    const res = await stack.http.query("rl-nested:query:outer-stricter-nested", {}, admin);
-    expect(res.status).toBe(200);
+    await runQuery("outer-stricter-nested");
     expect(recorded.map((entry) => entry.config.limit)).toEqual([60, 5]);
   });
 
   test("a denied nested check is not remembered: a retry in the same request is checked again", async () => {
-    recorded.length = 0;
     denyUserBucket = true;
     try {
-      const res = await stack.http.query("rl-nested:query:outer-retry-after-denial", {}, admin);
-      expect(res.status).toBe(200);
+      await runQuery("outer-retry-after-denial");
       expect(recorded.filter((entry) => entry.bucket.startsWith("user:"))).toHaveLength(2);
     } finally {
       denyUserBucket = false;

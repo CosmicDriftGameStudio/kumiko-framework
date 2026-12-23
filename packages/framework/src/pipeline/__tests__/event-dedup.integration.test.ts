@@ -5,7 +5,6 @@ import {
   setupTestStack,
   type TestRedis,
   type TestStack,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -78,8 +77,6 @@ beforeAll(async () => {
     features: [dedupFeature],
     systemHooks: [],
   });
-
-  await unsafeCreateEntityTable(stack.db, sharedItemEntity, "item");
 });
 
 afterAll(async () => {

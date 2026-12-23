@@ -179,32 +179,23 @@ function staticBase(locale: string): LocaleResolver {
   };
 }
 
+function moneyHorseUrl(pathname: string | undefined) {
+  return {
+    resolvePage: (path: string) => moneyHorseRouter.resolvePage(path),
+    detectLang: (path: string) => moneyHorseRouter.detectLang(path),
+    pathname: () => pathname,
+  };
+}
+
 describe("wrapUrlLocaleResolver", () => {
-  test("registered path uses detectLang, not base locale", () => {
-    const wrapped = wrapUrlLocaleResolver(staticBase("de"), {
-      resolvePage: (pathname) => moneyHorseRouter.resolvePage(pathname),
-      detectLang: (pathname) => moneyHorseRouter.detectLang(pathname),
-      pathname: () => "/en/features",
-    });
-    expect(wrapped.locale()).toBe("en");
-  });
-
-  test("home path uses URL locale even when base differs", () => {
-    const wrapped = wrapUrlLocaleResolver(staticBase("en"), {
-      resolvePage: (pathname) => moneyHorseRouter.resolvePage(pathname),
-      detectLang: (pathname) => moneyHorseRouter.detectLang(pathname),
-      pathname: () => "/",
-    });
-    expect(wrapped.locale()).toBe("de");
-  });
-
-  test("missing pathname falls back to base locale (no fake /)", () => {
-    const wrapped = wrapUrlLocaleResolver(staticBase("en"), {
-      resolvePage: (pathname) => moneyHorseRouter.resolvePage(pathname),
-      detectLang: (pathname) => moneyHorseRouter.detectLang(pathname),
-      pathname: () => undefined,
-    });
-    expect(wrapped.locale()).toBe("en");
+  test.each<[string, string, string | undefined, string]>([
+    ["registered path uses detectLang, not base locale", "de", "/en/features", "en"],
+    ["home path uses URL locale even when base differs", "en", "/", "de"],
+    ["missing pathname falls back to base locale (no fake /)", "en", undefined, "en"],
+    ["unregistered path keeps base locale", "de", "/app/credits", "de"],
+  ])("%s", (_name, baseLocale, pathname, expected) => {
+    const wrapped = wrapUrlLocaleResolver(staticBase(baseLocale), moneyHorseUrl(pathname));
+    expect(wrapped.locale()).toBe(expected);
   });
 
   test("subscribe fires on pathname subscription", () => {
@@ -229,15 +220,6 @@ describe("wrapUrlLocaleResolver", () => {
     unsub();
   });
 
-  test("unregistered path keeps base locale", () => {
-    const wrapped = wrapUrlLocaleResolver(staticBase("de"), {
-      resolvePage: (pathname) => moneyHorseRouter.resolvePage(pathname),
-      detectLang: (pathname) => moneyHorseRouter.detectLang(pathname),
-      pathname: () => "/app/credits",
-    });
-    expect(wrapped.locale()).toBe("de");
-  });
-
   test("setLocale passes through to base", () => {
     const base = staticBase("de");
     const wrapped = wrapUrlLocaleResolver(base, {
@@ -252,11 +234,7 @@ describe("wrapUrlLocaleResolver", () => {
 
   test("URL locale wins over sticky setLocale on a registered path", () => {
     const base = staticBase("de");
-    const wrapped = wrapUrlLocaleResolver(base, {
-      resolvePage: (pathname) => moneyHorseRouter.resolvePage(pathname),
-      detectLang: (pathname) => moneyHorseRouter.detectLang(pathname),
-      pathname: () => "/en/features",
-    });
+    const wrapped = wrapUrlLocaleResolver(base, moneyHorseUrl("/en/features"));
     wrapped.setLocale?.("de");
     expect(base.locale()).toBe("de");
     expect(wrapped.locale()).toBe("en");
@@ -265,9 +243,7 @@ describe("wrapUrlLocaleResolver", () => {
   test("translateFor resolves copy against the URL locale", () => {
     const base = staticBase("de");
     const wrapped = wrapUrlLocaleResolver(base, {
-      resolvePage: (pathname) => moneyHorseRouter.resolvePage(pathname),
-      detectLang: (pathname) => moneyHorseRouter.detectLang(pathname),
-      pathname: () => "/en/features",
+      ...moneyHorseUrl("/en/features"),
       translateFor: (locale, key) => `${locale}:${key}`,
     });
     expect(wrapped.translate("hello")).toBe("en:hello");
@@ -282,34 +258,27 @@ const moneyHorseFile = (page: MoneyHorsePage, locale: string): string | undefine
       ? `pages/${locale}/features/index.html`
       : undefined;
 
+const html = (file: string) => ({ kind: "html", file }) as const;
+const redirect = (to: string) => ({ kind: "redirect", to, status: 301 }) as const;
+
 describe("staticPageDispatch money-horse config", () => {
   const dispatch = (path: string) => moneyHorseRouter.staticPageDispatch(path, moneyHorseFile);
 
   test("canonical pages answer html, with or without trailing slash", () => {
-    expect(dispatch("/")).toEqual({ kind: "html", file: "pages/de/index.html" });
-    expect(dispatch("/en")).toEqual({ kind: "html", file: "pages/en/index.html" });
-    expect(dispatch("/en/")).toEqual({ kind: "html", file: "pages/en/index.html" });
-    expect(dispatch("/funktionen")).toEqual({ kind: "html", file: "pages/de/features/index.html" });
-    expect(dispatch("/funktionen/")).toEqual({
-      kind: "html",
-      file: "pages/de/features/index.html",
-    });
-    expect(dispatch("/en/features")).toEqual({
-      kind: "html",
-      file: "pages/en/features/index.html",
-    });
+    expect(dispatch("/")).toEqual(html("pages/de/index.html"));
+    expect(dispatch("/en")).toEqual(html("pages/en/index.html"));
+    expect(dispatch("/en/")).toEqual(html("pages/en/index.html"));
+    expect(dispatch("/funktionen")).toEqual(html("pages/de/features/index.html"));
+    expect(dispatch("/funktionen/")).toEqual(html("pages/de/features/index.html"));
+    expect(dispatch("/en/features")).toEqual(html("pages/en/features/index.html"));
   });
 
   test("default-locale prefix and hint paths redirect to the canonical path", () => {
-    expect(dispatch("/de")).toEqual({ kind: "redirect", to: "/", status: 301 });
-    expect(dispatch("/de/")).toEqual({ kind: "redirect", to: "/", status: 301 });
-    expect(dispatch("/features")).toEqual({ kind: "redirect", to: "/en/features", status: 301 });
-    expect(dispatch("/features/")).toEqual({ kind: "redirect", to: "/en/features", status: 301 });
-    expect(dispatch("/de/funktionen")).toEqual({
-      kind: "redirect",
-      to: "/funktionen",
-      status: 301,
-    });
+    expect(dispatch("/de")).toEqual(redirect("/"));
+    expect(dispatch("/de/")).toEqual(redirect("/"));
+    expect(dispatch("/features")).toEqual(redirect("/en/features"));
+    expect(dispatch("/features/")).toEqual(redirect("/en/features"));
+    expect(dispatch("/de/funktionen")).toEqual(redirect("/funktionen"));
   });
 
   test("non-static and unknown paths answer null", () => {
@@ -339,31 +308,21 @@ describe("staticPageDispatch show-pony config", () => {
   const dispatch = (path: string) => showPonyRouter.staticPageDispatch(path, showPonyFile);
 
   test("canonical pages answer html", () => {
-    expect(dispatch("")).toEqual({ kind: "html", file: "pages/en/index.html" });
-    expect(dispatch("/")).toEqual({ kind: "html", file: "pages/en/index.html" });
-    expect(dispatch("/de")).toEqual({ kind: "html", file: "pages/de/index.html" });
-    expect(dispatch("/de/")).toEqual({ kind: "html", file: "pages/de/index.html" });
-    expect(dispatch("/features/")).toEqual({
-      kind: "html",
-      file: "pages/en/features/index.html",
-    });
-    expect(dispatch("/de/funktionen/")).toEqual({
-      kind: "html",
-      file: "pages/de/features/index.html",
-    });
+    expect(dispatch("")).toEqual(html("pages/en/index.html"));
+    expect(dispatch("/")).toEqual(html("pages/en/index.html"));
+    expect(dispatch("/de")).toEqual(html("pages/de/index.html"));
+    expect(dispatch("/de/")).toEqual(html("pages/de/index.html"));
+    expect(dispatch("/features/")).toEqual(html("pages/en/features/index.html"));
+    expect(dispatch("/de/funktionen/")).toEqual(html("pages/de/features/index.html"));
   });
 
   test("legacy default-locale prefix and hint paths redirect", () => {
-    expect(dispatch("/en")).toEqual({ kind: "redirect", to: "/", status: 301 });
-    expect(dispatch("/en/")).toEqual({ kind: "redirect", to: "/", status: 301 });
-    expect(dispatch("/en/features")).toEqual({ kind: "redirect", to: "/features", status: 301 });
-    expect(dispatch("/funktionen")).toEqual({
-      kind: "redirect",
-      to: "/de/funktionen",
-      status: 301,
-    });
-    expect(dispatch("/preise/")).toEqual({ kind: "redirect", to: "/de/preise", status: 301 });
-    expect(dispatch("/en/pricing")).toEqual({ kind: "redirect", to: "/pricing", status: 301 });
+    expect(dispatch("/en")).toEqual(redirect("/"));
+    expect(dispatch("/en/")).toEqual(redirect("/"));
+    expect(dispatch("/en/features")).toEqual(redirect("/features"));
+    expect(dispatch("/funktionen")).toEqual(redirect("/de/funktionen"));
+    expect(dispatch("/preise/")).toEqual(redirect("/de/preise"));
+    expect(dispatch("/en/pricing")).toEqual(redirect("/pricing"));
   });
 
   test("unknown paths answer null", () => {

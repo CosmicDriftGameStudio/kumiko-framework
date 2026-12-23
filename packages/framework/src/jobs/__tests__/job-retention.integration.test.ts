@@ -15,8 +15,8 @@ import {
 import { Queue } from "bullmq";
 import * as z from "zod";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
-import type { AppContext, TenantId } from "../../engine/types/index.ts";
-import { bootJobIdForJobName, createJobRunner } from "../job-runner.ts";
+import type { FeatureDefinition, TenantId } from "../../engine/types/index.ts";
+import { bootJobIdForJobName, createJobRunner, type JobRunnerOptions } from "../job-runner.ts";
 import { purgeRawRedisKeys } from "./purge-raw-redis-keys.ts";
 
 // BullMQ stamps finishedOn and the age-sweep cutoff with this process's
@@ -43,6 +43,9 @@ afterAll(async () => {
   await testRedis.cleanup();
 });
 
+const manual = { manual: true } as const;
+const ONE_SECOND = { completedAgeSec: 1, failedAgeSec: 1 };
+
 function uniquePrefix(tag: string): string {
   return testRunQueueNamePrefix(`kumiko-test-retention-${tag}`);
 }
@@ -53,49 +56,50 @@ async function purgeQueueKeys(queueNamePrefix: string): Promise<void> {
 }
 
 function rawWorkerQueue(queueNamePrefix: string): Queue {
-  const queue = new Queue(`${queueNamePrefix}-worker`, {
-    connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-  });
-  // A post-close 'error' here is otherwise unhandled and bun:test attributes
-  // it to whichever test runs next.
+  const { host, port } = testRedis.redis.options;
+  const queue = new Queue(`${queueNamePrefix}-worker`, { connection: { host, port } });
+  // A post-close 'error' is otherwise unhandled and bun:test attributes it to the next test.
   queue.on("error", () => {});
   return queue;
 }
 
+function runnerFor(
+  feature: FeatureDefinition,
+  queueNamePrefix: string,
+  options: Partial<JobRunnerOptions> = {},
+) {
+  return createJobRunner({
+    registry: createRegistry([feature]),
+    context: {},
+    redisUrl,
+    consumerLane: "worker",
+    queueNamePrefix,
+    jobRetention: ONE_SECOND,
+    ...options,
+  });
+}
+
 describe("bounded job retention", () => {
-  test("completed jobs from every enqueue path are swept after the age once a later job completes", async () => {
+  test("completed jobs from every enqueue path are swept once a later job completes", async () => {
     const queueNamePrefix = uniquePrefix("completed");
     const tenants = ["ret-a", "ret-b"] as TenantId[];
     const completed: Array<{ name: string; jobId: string }> = [];
-
     const feature = defineFeature("retention", (r) => {
       const someEvent = r.defineEvent("some-event", z.object({}), { piiFields: "none" });
-      r.job({ name: "tick", trigger: { manual: true }, handler: async () => {} });
-      r.job({ name: "onEvent", trigger: { on: someEvent.name }, handler: async () => {} });
-      r.job({
-        name: "fanout",
-        trigger: { manual: true },
-        perTenant: true,
-        handler: async () => {},
-      });
-      r.job({ name: "cronJob", trigger: { cron: "* * * * * *" }, handler: async () => {} });
-      r.job({ name: "sweeper", trigger: { manual: true }, handler: async () => {} });
+      const noop = async () => {};
+      r.job({ name: "tick", trigger: manual, handler: noop });
+      r.job({ name: "onEvent", trigger: { on: someEvent.name }, handler: noop });
+      r.job({ name: "fanout", trigger: manual, perTenant: true, handler: noop });
+      r.job({ name: "cronJob", trigger: { cron: "* * * * * *" }, handler: noop });
+      r.job({ name: "sweeper", trigger: manual, handler: noop });
     });
-
-    const registry = createRegistry([feature]);
-    const context: AppContext = {};
-    const runner = createJobRunner({
-      registry,
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
+    const runner = runnerFor(feature, queueNamePrefix, {
       getActiveTenantIds: async () => tenants,
-      jobRetention: { completedAgeSec: 1, failedAgeSec: 1 },
       onJobComplete: (name, jobId) => {
         completed.push({ name, jobId });
       },
     });
+    const completedOf = (job: string) => completed.filter((c) => c.name === `retention:job:${job}`);
 
     const rawQueue = rawWorkerQueue(queueNamePrefix);
     try {
@@ -106,21 +110,19 @@ describe("bounded job retention", () => {
 
       await waitFor(() => {
         expect(completed.some((c) => c.jobId === tickId)).toBe(true);
-        expect(completed.some((c) => c.name === "retention:job:on-event")).toBe(true);
-        expect(completed.filter((c) => c.name === "retention:job:fanout").length).toBe(2);
-        expect(completed.some((c) => c.name === "retention:job:cron-job")).toBe(true);
+        expect(completedOf("on-event").length).toBeGreaterThan(0);
+        expect(completedOf("fanout").length).toBe(2);
+        expect(completedOf("cron-job").length).toBeGreaterThan(0);
       });
 
-      const cronId = completed.find((c) => c.name === "retention:job:cron-job")?.jobId;
-      const eventId = completed.find((c) => c.name === "retention:job:on-event")?.jobId;
-      const childIds = completed
-        .filter((c) => c.name === "retention:job:fanout")
-        .map((c) => c.jobId);
+      const cronId = completedOf("cron-job")[0]?.jobId;
+      const eventId = completedOf("on-event")[0]?.jobId;
+      const childIds = completedOf("fanout").map((c) => c.jobId);
 
       await pastRetentionAge(async () => {
         await runner.dispatch("retention:job:sweeper");
         await waitFor(() => {
-          expect(completed.some((c) => c.name === "retention:job:sweeper")).toBe(true);
+          expect(completedOf("sweeper").length).toBeGreaterThan(0);
         });
       });
 
@@ -141,46 +143,34 @@ describe("bounded job retention", () => {
 
   test("failed jobs are swept after the age once a later failure completes", async () => {
     const queueNamePrefix = uniquePrefix("failed");
-    const failed: Array<{ name: string; jobId: string }> = [];
-
+    const failedIds: string[] = [];
     const feature = defineFeature("retentionfail", (r) => {
       r.job({
         name: "boom",
-        trigger: { manual: true },
+        trigger: manual,
         handler: async () => {
           throw new Error("always fails");
         },
       });
     });
-
-    const registry = createRegistry([feature]);
-    const context: AppContext = {};
-    const runner = createJobRunner({
-      registry,
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      jobRetention: { completedAgeSec: 1, failedAgeSec: 1 },
-      onJobFailed: (name, jobId) => {
-        failed.push({ name, jobId });
+    const runner = runnerFor(feature, queueNamePrefix, {
+      onJobFailed: (_name, jobId) => {
+        failedIds.push(jobId);
       },
     });
+    const failOnce = async () => {
+      const id = await runner.dispatch("retentionfail:job:boom");
+      await waitFor(() => {
+        expect(failedIds).toContain(id);
+      });
+      return id;
+    };
 
     const rawQueue = rawWorkerQueue(queueNamePrefix);
     try {
       await runner.start();
-      const firstId = await runner.dispatch("retentionfail:job:boom");
-      await waitFor(() => {
-        expect(failed.some((f) => f.jobId === firstId)).toBe(true);
-      });
-
-      await pastRetentionAge(async () => {
-        const id = await runner.dispatch("retentionfail:job:boom");
-        await waitFor(() => {
-          expect(failed.some((f) => f.jobId === id)).toBe(true);
-        });
-      });
+      const firstId = await failOnce();
+      await pastRetentionAge(failOnce);
 
       await waitFor(async () => {
         expect(await rawQueue.getJob(firstId)).toBeUndefined();
@@ -196,11 +186,10 @@ describe("bounded job retention", () => {
     const queueNamePrefix = uniquePrefix("boot");
     let bootRuns = 0;
     let tickRuns = 0;
-
     const feature = defineFeature("retentionboot", (r) => {
       r.job({
         name: "boot",
-        trigger: { manual: true },
+        trigger: manual,
         runOnBoot: true,
         handler: async () => {
           bootRuns += 1;
@@ -208,24 +197,13 @@ describe("bounded job retention", () => {
       });
       r.job({
         name: "tick",
-        trigger: { manual: true },
+        trigger: manual,
         handler: async () => {
           tickRuns += 1;
         },
       });
     });
-
-    const registry1 = createRegistry([feature]);
-    const context: AppContext = {};
-    const runner1 = createJobRunner({
-      registry: registry1,
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      jobRetention: { completedAgeSec: 1, failedAgeSec: 1 },
-    });
-
+    const runner1 = runnerFor(feature, queueNamePrefix);
     const rawQueue = rawWorkerQueue(queueNamePrefix);
     const bootJobId = bootJobIdForJobName("retentionboot:job:boot");
     try {
@@ -241,23 +219,15 @@ describe("bounded job retention", () => {
         });
       });
 
-      // Proves the sweep actually ran — without it this assertion (and the
-      // regression it guards) would pass on the old fixed-job-id dedup too.
+      // Proves the sweep actually ran; without it the test (and the regression it
+      // guards) would pass on the old fixed-job-id dedup too.
       await waitFor(async () => {
         expect(await rawQueue.getJob(bootJobId)).toBeUndefined();
       });
 
       await runner1.stop();
 
-      const registry2 = createRegistry([feature]);
-      const runner2 = createJobRunner({
-        registry: registry2,
-        context,
-        redisUrl,
-        consumerLane: "worker",
-        queueNamePrefix,
-        jobRetention: { completedAgeSec: 1, failedAgeSec: 1 },
-      });
+      const runner2 = runnerFor(feature, queueNamePrefix);
       try {
         await runner2.start();
         // The sweep removed the job hash, so a re-add on boot would recreate it
@@ -276,50 +246,21 @@ describe("bounded job retention", () => {
     }
   });
 
-  test("createJobRunner throws for a perTenant job whose retry window reaches the completed retention", () => {
-    const feature = defineFeature("retentioninvariant", (r) => {
-      r.job({
-        name: "risky",
-        trigger: { manual: true },
-        perTenant: true,
-        retries: 2,
-        backoff: { type: "fixed", delayMs: 1000 },
-        handler: async () => {},
-      });
+  const retrying = { retries: 2, backoff: { type: "fixed", delayMs: 1000 } } as const;
+  const riskyFeature = (featureName: string, perTenant: boolean) =>
+    defineFeature(featureName, (r) => {
+      r.job({ name: "risky", trigger: manual, perTenant, ...retrying, handler: async () => {} });
     });
-    const registry = createRegistry([feature]);
-    expect(() =>
-      createJobRunner({
-        registry,
-        context: {},
-        redisUrl,
-        consumerLane: "worker",
-        queueNamePrefix: uniquePrefix("invariant"),
-        jobRetention: { completedAgeSec: 1, failedAgeSec: 1 },
-      }),
-    ).toThrow(/retry window/);
+
+  test("createJobRunner throws for a perTenant job whose retries outlast retention", () => {
+    const feature = riskyFeature("retentioninvariant", true);
+    expect(() => runnerFor(feature, uniquePrefix("invariant"))).toThrow(/retry window/);
   });
 
-  test("createJobRunner does not throw for a non-perTenant job with the same retry config", async () => {
-    const feature = defineFeature("retentionnonpertenant", (r) => {
-      r.job({
-        name: "risky",
-        trigger: { manual: true },
-        retries: 2,
-        backoff: { type: "fixed", delayMs: 1000 },
-        handler: async () => {},
-      });
-    });
-    const registry = createRegistry([feature]);
+  test("createJobRunner does not throw for a non-perTenant job with the same retries", async () => {
     const queueNamePrefix = uniquePrefix("nonpertenant");
     let ran = false;
-    const runner = createJobRunner({
-      registry,
-      context: {},
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      jobRetention: { completedAgeSec: 1, failedAgeSec: 1 },
+    const runner = runnerFor(riskyFeature("retentionnonpertenant", false), queueNamePrefix, {
       onJobComplete: () => {
         ran = true;
       },
@@ -345,18 +286,10 @@ describe("bounded job retention", () => {
     ["failedAgeSec", Number.NaN],
   ] as const)("createJobRunner throws for jobRetention.%s = %p", (field, value) => {
     const feature = defineFeature("retentionbadvalue", (r) => {
-      r.job({ name: "noop", trigger: { manual: true }, handler: async () => {} });
+      r.job({ name: "noop", trigger: manual, handler: async () => {} });
     });
-    const registry = createRegistry([feature]);
     expect(() =>
-      createJobRunner({
-        registry,
-        context: {},
-        redisUrl,
-        consumerLane: "worker",
-        queueNamePrefix: uniquePrefix("badvalue"),
-        jobRetention: { [field]: value },
-      }),
+      runnerFor(feature, uniquePrefix("badvalue"), { jobRetention: { [field]: value } }),
     ).toThrow(new RegExp(`jobRetention\\.${field} must be a positive integer`));
   });
 });

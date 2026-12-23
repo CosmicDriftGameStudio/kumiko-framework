@@ -12,15 +12,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { REDACTED_PII_PLACEHOLDER } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AuditQueries } from "../web/constants.ts";
 
@@ -48,15 +42,8 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      memberFeature,
-      createAuditFeature(),
-    ],
+    features: [...identityFeatures(), memberFeature, createAuditFeature()],
   });
-  await unsafeCreateEntityTable(stack.db, memberEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

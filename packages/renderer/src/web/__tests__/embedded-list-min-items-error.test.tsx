@@ -7,6 +7,7 @@ import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/u
 import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const euro = { kind: "literal", code: "EUR" } as const;
@@ -55,14 +56,7 @@ async function submit(dispatcher: Dispatcher, addRow: boolean): Promise<void> {
   const { container } = render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
-          route: { screenId: "demo:screen:receive" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "#",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        value={createStubNav({ route: { screenId: "demo:screen:receive" }, hrefFor: () => "#" })}
       >
         <KumikoScreen schema={schema} qn="demo:screen:receive" />
       </NavProvider>

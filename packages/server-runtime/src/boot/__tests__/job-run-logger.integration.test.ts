@@ -33,7 +33,6 @@ import {
   type TestDb,
   type TestRedis,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
@@ -226,7 +225,6 @@ describe("startDevJobRunners attaches the dispatcher", () => {
       // mirroring create-kumiko-server.ts.
       jobs: { queueNamePrefix: attachQueueNamePrefix },
     });
-    await unsafeCreateEntityTable(stack.db, attachNoteEntity);
 
     try {
       const { runners, stop } = await startDevJobRunners({

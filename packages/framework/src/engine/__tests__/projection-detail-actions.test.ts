@@ -1,253 +1,137 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
+import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
+import {
+  booting,
+  editScreen,
+  projectionDetail,
+  stubQuery,
+  stubWrite,
+  textEntity,
+  validateBoot,
+} from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+type Registrar = Parameters<Parameters<typeof defineFeature>[1]>[0];
+type Actions = NonNullable<ProjectionDetailScreenDefinition["actions"]>;
 
-// projectionDetail screens can declare header `actions`, reusing
-// RowAction (the displayed record stands in for the row). `rowClick` has no
-// row to target on a detail screen and is rejected outright; navigate/
-// writeHandler actions get the same existence checks as entityList/
-// projectionList rowActions/toolbarActions.
-describe("validateBoot projectionDetail actions", () => {
-  test("navigate action with rowClick: true throws, naming the screen and action", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        actions: [
-          {
-            kind: "navigate",
-            id: "edit",
-            label: "actions.edit",
-            screen: "rent-edit",
-            rowClick: true,
-          },
-        ],
-      });
-      r.screen({ id: "rent-edit", type: "custom", renderer: { react: "stub" } });
-    });
-    expect(() => validateBoot([feature])).toThrow(
-      /Screen "app:screen:rent-detail" \(projectionDetail\) action "edit" sets rowClick: true/,
-    );
+const detail = (rest: Partial<ProjectionDetailScreenDefinition>) =>
+  projectionDetail("rent-detail", "app:query:rent:detail", ["description"], rest);
+
+const bootingRent = (setup: (r: Registrar) => void) =>
+  booting("app", (r) => {
+    registerStubQueryHandler(r, "rent:detail");
+    setup(r);
   });
 
-  test("drawer action with rowClick: true throws, like navigate's", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        actions: [
-          {
-            kind: "drawer",
-            id: "edit",
-            label: "actions.note",
-            screen: "rent-note",
-            rowClick: true,
-          },
-        ],
-      });
-      r.screen({
-        id: "rent-note",
-        type: "actionForm",
-        handler: "app:write:rent:note",
-        fields: { note: { type: "text" } },
-        layout: { sections: [{ fields: ["note"] }] },
-      });
+const customEditScreen = (r: Registrar) =>
+  r.screen({ id: "rent-edit", type: "custom", renderer: { react: "stub" } });
+const noteForm = {
+  id: "rent-note",
+  type: "actionForm",
+  handler: "app:write:rent:note",
+  fields: { note: { type: "text" } },
+  layout: { sections: [{ fields: ["note"] }] },
+} as const;
+const edit = { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" } as const;
+const ghostArchive = {
+  kind: "writeHandler",
+  id: "archive",
+  label: "actions.archive",
+  handler: "app:write:ghost",
+} as const;
+const rowClickError =
+  /Screen "app:screen:rent-detail" \(projectionDetail\) action "edit" sets rowClick: true/;
+const ghostHandlerError =
+  /action "archive" handler "app:write:ghost" is not a registered write-handler/;
+
+// rowClick has no row to target on a detail screen; navigate/writeHandler actions get the
+// same existence checks as the rowActions of list screens.
+describe("validateBoot projectionDetail actions", () => {
+  test.each<[string, Actions, RegExp, (r: Registrar) => void]>([
+    [
+      "navigate action with rowClick: true",
+      [{ ...edit, rowClick: true }],
+      rowClickError,
+      customEditScreen,
+    ],
+    [
+      "drawer action with rowClick: true",
+      [
+        {
+          kind: "drawer",
+          id: "edit",
+          label: "actions.note",
+          screen: "rent-note",
+          rowClick: true,
+        },
+      ],
+      rowClickError,
+      (r) => r.screen(noteForm),
+    ],
+    [
+      "navigate action to an unregistered screen",
+      [{ ...edit, screen: "ghost-screen" }],
+      /action "edit" navigate-target "ghost-screen" does not resolve to a registered screen/,
+      () => {},
+    ],
+    [
+      "writeHandler action referencing an unregistered handler QN",
+      [ghostArchive],
+      ghostHandlerError,
+      () => {},
+    ],
+  ])("%s throws", (_case, actions, message, setup) => {
+    const boot = bootingRent((r) => {
+      r.screen(detail({ actions }));
+      setup(r);
     });
-    expect(() => validateBoot([feature])).toThrow(
-      /Screen "app:screen:rent-detail" \(projectionDetail\) action "edit" sets rowClick: true/,
-    );
+    expect(boot).toThrow(message);
   });
 
   test("valid navigate + writeHandler actions boot cleanly", () => {
+    const archive = { ...ghostArchive, handler: "app:write:archive" };
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        actions: [
-          { kind: "navigate", id: "edit", label: "actions.edit", screen: "rent-edit" },
-          {
-            kind: "writeHandler",
-            id: "archive",
-            label: "actions.archive",
-            handler: "app:write:archive",
-          },
-        ],
-      });
-      r.screen({ id: "rent-edit", type: "custom", renderer: { react: "stub" } });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
+      r.writeHandler(stubWrite("archive", { schema: z.object({ id: z.string() }) }));
+      r.screen(detail({ actions: [edit, archive] }));
+      customEditScreen(r);
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });
 
-  test("navigate action to an unregistered screen throws, via the same existence check as entityList/projectionList", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        actions: [{ kind: "navigate", id: "edit", label: "actions.edit", screen: "ghost-screen" }],
-      });
+  // params are a no-op on an update target.
+  test("params on a navigate to an entityEdit of the same entity (via detailFor) throw", () => {
+    const boot = bootingRent((r) => {
+      r.entity(textEntity("rent", ["name"]));
+      const actions: Actions = [{ ...edit, params: { pick: ["name"] } }];
+      r.screen(detail({ detailFor: "rent", actions }));
+      r.screen(editScreen("rent-edit", "rent", ["name"]));
     });
-    expect(() => validateBoot([feature])).toThrow(
-      /action "edit" navigate-target "ghost-screen" does not resolve to a registered screen/,
-    );
-  });
-
-  test("navigate action with params targeting an entityEdit of the SAME entity (via detailFor) throws — params are a no-op on an update target (review finding 3b)", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        detailFor: "rent",
-        actions: [
-          {
-            kind: "navigate",
-            id: "edit",
-            label: "actions.edit",
-            screen: "rent-edit",
-            params: { pick: ["name"] },
-          },
-        ],
-      });
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    expect(boot).toThrow(
       /rowAction "edit" sets params on navigate-target "rent-edit" which resolves to UPDATE mode \(same entity "rent" auto-fills row\["id"\]\)/,
-    );
-  });
-
-  test("writeHandler action referencing an unregistered handler QN throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        actions: [
-          {
-            kind: "writeHandler",
-            id: "archive",
-            label: "actions.archive",
-            handler: "app:write:ghost",
-          },
-        ],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
-      /action "archive" handler "app:write:ghost" is not a registered write-handler/,
     );
   });
 });
 
 describe("validateBoot projectionDetail field actions", () => {
   test("a field action naming an unregistered write handler throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          sections: [
-            {
-              title: "s",
-              fields: [
-                {
-                  field: "description",
-                  actions: [
-                    {
-                      kind: "writeHandler",
-                      id: "archive",
-                      label: "actions.archive",
-                      handler: "app:write:ghost",
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      });
+    const fields = [{ field: "description", actions: [ghostArchive] }];
+    const boot = bootingRent((r) => {
+      r.screen(detail({ layout: { sections: [{ title: "s", fields }] } }));
     });
-    expect(() => validateBoot([feature])).toThrow(
-      /action "archive" handler "app:write:ghost" is not a registered write-handler/,
-    );
+    expect(boot).toThrow(ghostHandlerError);
   });
 
   test("a field action on an actionForm field is rejected", () => {
-    const feature = defineFeature("app", (r) => {
-      r.writeHandler({
-        name: "rent:note",
-        schema: z.object({ note: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-note",
-        type: "actionForm",
-        handler: "app:write:rent:note",
-        fields: { note: { type: "text" } },
-        layout: {
-          sections: [
-            {
-              fields: [
-                {
-                  field: "note",
-                  actions: [
-                    { kind: "navigate", id: "go", label: "actions.go", screen: "rent-note" },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      });
+    const go = { kind: "navigate", id: "go", label: "actions.go", screen: "rent-note" } as const;
+    const boot = bootingRent((r) => {
+      r.writeHandler(stubWrite("rent:note", { schema: z.object({ note: z.string() }) }));
+      const sections = [{ fields: [{ field: "note", actions: [go] }] }];
+      r.screen({ ...noteForm, layout: { sections } });
     });
-    expect(() => validateBoot([feature])).toThrow(
+    expect(boot).toThrow(
       /field "note" sets actions, but field actions exist only on projectionDetail fields sections/,
     );
   });

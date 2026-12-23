@@ -79,25 +79,55 @@ const inviteConfig: AuthRoutesConfig["invite"] = {
   signupCompleteHandler: "auth:write:invite-signup-complete",
 };
 
-describe("POST /auth/login — invalid_body", () => {
-  test("400 when password field is missing", async () => {
-    let dispatched = false;
-    const dispatcher = createStubDispatcher({
-      async write(): Promise<WriteResult> {
-        dispatched = true;
-        return { isSuccess: true, data: { kind: "auth-session", session: TestUsers.user } };
-      },
-    });
+function recordingDispatcher(data: unknown) {
+  const writes: Array<{ qn: string; payload: unknown; user: SessionUser }> = [];
+  const dispatcher = createStubDispatcher({
+    async write(qn: HandlerType, payload: unknown, user: SessionUser): Promise<WriteResult> {
+      writes.push({ qn: resolveType(qn), payload, user });
+      return { isSuccess: true, data };
+    },
+  });
+  return { writes, dispatcher };
+}
+
+function post(app: Hono, path: string, body: unknown, token?: string) {
+  return app.request(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const session = { kind: "auth-session", session: TestUsers.user };
+const tenantId = TestUsers.otherTenant.tenantId as TenantId;
+
+describe("auth routes — invalid_body before dispatch", () => {
+  test("login: 400 when password field is missing", async () => {
+    const { writes, dispatcher } = recordingDispatcher(session);
     const { app } = await buildApp({}, dispatcher);
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c" }),
-    });
+    const res = await post(app, "/api/auth/login", { email: "a@b.c" });
     expect(res.status).toBe(400);
-    const body = (await res.json()) as { isSuccess: boolean; error: string };
-    expect(body.error).toBe("invalid_body");
-    expect(dispatched).toBe(false);
+    expect(await res.json()).toMatchObject({ error: "invalid_body" });
+    expect(writes).toEqual([]);
+  });
+
+  test.each([
+    ["invite-accept: 400 on an empty body", "/api/auth/invite-accept", {}],
+    [
+      "invite-accept-with-login: 400 when email missing",
+      "/api/auth/invite-accept-with-login",
+      { token: "t", password: "long-enough-pw" },
+    ],
+  ])("%s", async (_name, path, payload) => {
+    const { writes, dispatcher } = recordingDispatcher(session);
+    const { app, validToken } = await buildApp({ invite: inviteConfig }, dispatcher);
+    const res = await post(app, path, payload, validToken);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ isSuccess: false, error: "invalid_body" });
+    expect(writes).toEqual([]);
   });
 });
 
@@ -105,160 +135,39 @@ describe("POST /auth/invite-accept", () => {
   test("requires JWT — not a public route", async () => {
     expect(PUBLIC_API_PATHS.has("/api/auth/invite-accept")).toBe(false);
 
-    let dispatched = false;
-    const dispatcher = createStubDispatcher({
-      async write(): Promise<WriteResult> {
-        dispatched = true;
-        return { isSuccess: true, data: { kind: "noop" } };
-      },
-    });
+    const { writes, dispatcher } = recordingDispatcher({ kind: "noop" });
     const { app } = await buildApp({ invite: inviteConfig }, dispatcher);
-    const res = await app.request("/api/auth/invite-accept", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ inviteToken: "t" }),
-    });
+    const res = await post(app, "/api/auth/invite-accept", { inviteToken: "t" });
     expect(res.status).toBe(401);
-    expect(dispatched).toBe(false);
-  });
-
-  test("400 invalid_body before dispatch", async () => {
-    let dispatched = false;
-    const dispatcher = createStubDispatcher({
-      async write(): Promise<WriteResult> {
-        dispatched = true;
-        return {
-          isSuccess: true,
-          data: {
-            kind: "invite-accepted",
-            tenantId: TestUsers.otherTenant.tenantId,
-            role: "User",
-            alreadyMember: false,
-          },
-        };
-      },
-    });
-    const { app, validToken } = await buildApp({ invite: inviteConfig }, dispatcher);
-    const res = await app.request("/api/auth/invite-accept", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${validToken}`,
-      },
-      body: JSON.stringify({}),
-    });
-    expect(res.status).toBe(400);
-    expect((await res.json()) as { isSuccess: boolean; error: string }).toMatchObject({
-      isSuccess: false,
-      error: "invalid_body",
-    });
-    expect(dispatched).toBe(false);
+    expect(writes).toEqual([]);
   });
 
   test("success returns tenantId, role, alreadyMember", async () => {
-    const tenantId = TestUsers.otherTenant.tenantId as TenantId;
-    let receivedUser: SessionUser | undefined;
-    const dispatcher = createStubDispatcher({
-      async write(qn: HandlerType, payload: unknown, user: SessionUser): Promise<WriteResult> {
-        expect(resolveType(qn)).toBe(INVITE_ACCEPT_QN);
-        expect(payload).toEqual({ token: "invite-token-abc" });
-        receivedUser = user;
-        return {
-          isSuccess: true,
-          data: {
-            kind: "invite-accepted",
-            tenantId,
-            role: "Editor",
-            alreadyMember: true,
-          },
-        };
-      },
-    });
+    const accepted = { tenantId, role: "Editor", alreadyMember: true };
+    const { writes, dispatcher } = recordingDispatcher({ kind: "invite-accepted", ...accepted });
     const { app, validToken } = await buildApp({ invite: inviteConfig }, dispatcher);
-    const res = await app.request("/api/auth/invite-accept", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${validToken}`,
-      },
-      body: JSON.stringify({ token: "invite-token-abc" }),
-    });
+    const token = "invite-token-abc";
+    const res = await post(app, "/api/auth/invite-accept", { token }, validToken);
     expect(res.status).toBe(200);
-    expect(receivedUser?.id).toBe(TestUsers.user.id);
-    expect(await res.json()).toEqual({
-      isSuccess: true,
-      tenantId,
-      role: "Editor",
-      alreadyMember: true,
-    });
+    expect(writes.map((w) => [w.qn, w.payload, w.user.id])).toEqual([
+      [INVITE_ACCEPT_QN, { token }, TestUsers.user.id],
+    ]);
+    expect(await res.json()).toEqual({ isSuccess: true, ...accepted });
   });
 });
 
-describe("POST /auth/invite-accept-with-login — invalid_body + success", () => {
-  test("400 when email missing", async () => {
-    let dispatched = false;
-    const dispatcher = createStubDispatcher({
-      async write(): Promise<WriteResult> {
-        dispatched = true;
-        return { isSuccess: true, data: { kind: "auth-session", session: TestUsers.user } };
-      },
-    });
-    const { app } = await buildApp({ invite: inviteConfig }, dispatcher);
-    const res = await app.request("/api/auth/invite-accept-with-login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: "t", password: "long-enough-pw" }),
-    });
-    expect(res.status).toBe(400);
-    expect((await res.json()) as { error: string }).toMatchObject({
-      isSuccess: false,
-      error: "invalid_body",
-    });
-    expect(dispatched).toBe(false);
-  });
-
+describe("POST /auth/invite-accept-with-login — success", () => {
   test("success mints JWT + cookies", async () => {
-    const tenantId = TestUsers.otherTenant.tenantId as TenantId;
-    const dispatcher = createStubDispatcher({
-      async write(qn: HandlerType, payload: unknown): Promise<WriteResult> {
-        expect(resolveType(qn)).toBe(INVITE_LOGIN_QN);
-        expect(payload).toEqual({
-          token: "invite-t",
-          email: "user@example.com",
-          password: "password123",
-        });
-        return {
-          isSuccess: true,
-          data: {
-            kind: "auth-session",
-            session: TestUsers.user,
-            tenantId,
-            role: "User",
-          },
-        };
-      },
-    });
+    const data = { ...session, tenantId, role: "User" };
+    const { writes, dispatcher } = recordingDispatcher(data);
     const { app } = await buildApp({ invite: inviteConfig }, dispatcher);
-    const res = await app.request("/api/auth/invite-accept-with-login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token: "invite-t",
-        email: "user@example.com",
-        password: "password123",
-      }),
-    });
+    const credentials = { token: "invite-t", email: "user@example.com", password: "password123" };
+    const res = await post(app, "/api/auth/invite-accept-with-login", credentials);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      isSuccess: boolean;
-      token: string;
-      tenantId: TenantId;
-      role: string;
-    };
-    expect(body.isSuccess).toBe(true);
-    expect(typeof body.token).toBe("string");
-    expect(body.tenantId).toBe(tenantId);
-    expect(body.role).toBe("User");
+    expect(writes.map((w) => [w.qn, w.payload])).toEqual([[INVITE_LOGIN_QN, credentials]]);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ isSuccess: true, tenantId, role: "User" });
+    expect(typeof body["token"]).toBe("string");
     expect(getSetCookies(res).get(AUTH_COOKIE_BASE)).toBeDefined();
     expect(getSetCookies(res).get(CSRF_COOKIE_BASE)).toBeDefined();
   });

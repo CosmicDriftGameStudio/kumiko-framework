@@ -13,6 +13,7 @@ import {
   createNumberField,
   createTextField,
 } from "../factories.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
 const text = () => createTextField({ personal: false, reason: "test_fixture" });
 
@@ -53,17 +54,10 @@ function validateWith(
   validateSqlDerivedFields([feature]);
 }
 
+type RelatedSql = Extract<Extract<DerivedFieldDef, { sql: unknown }>["sql"], { kind: "related" }>;
+
 const related = (
-  overrides: Partial<{
-    entity: string;
-    on: { field: string; outer?: string };
-    measure: Extract<DerivedFieldDef, { sql: unknown }>["sql"] extends infer S
-      ? S extends { kind: "related"; measure: infer M }
-        ? M
-        : never
-      : never;
-    where: never[];
-  }>,
+  overrides: Partial<Omit<RelatedSql, "kind">> = {},
   valueType: "number" | "text" | "date" | "money" = "number",
 ): DerivedFieldDef =>
   createDerivedField({
@@ -77,27 +71,26 @@ const related = (
     },
   });
 
+const first = (field: string, label?: true) =>
+  ({
+    kind: "first",
+    field,
+    orderBy: "rank",
+    direction: "asc",
+    ...(label && { label }),
+  }) as const;
+const firstAmount = { ...first("amount"), direction: "desc" } as const;
+
+const coalesce = (fields: string[], valueType: "text" | "number" | "money" = "text") =>
+  createDerivedField({ valueType, sql: { kind: "coalesce", fields } });
+
 describe("validateSqlDerivedFields", () => {
   test("accepts well-formed related and coalesce definitions", () => {
     expect(() =>
       validateWith({
-        children: related({}),
-        latestStatus: related(
-          { measure: { kind: "first", field: "status", orderBy: "rank", direction: "desc" } },
-          "text",
-        ),
-        assignee: related(
-          {
-            measure: {
-              kind: "first",
-              field: "assigneeId",
-              orderBy: "rank",
-              direction: "asc",
-              label: true,
-            },
-          },
-          "text",
-        ),
+        children: related(),
+        latestStatus: related({ measure: { ...first("status"), direction: "desc" } }, "text"),
+        assignee: related({ measure: first("assigneeId", true) }, "text"),
         shown: createDerivedField({
           valueType: "text",
           sortable: true,
@@ -107,182 +100,112 @@ describe("validateSqlDerivedFields", () => {
     ).not.toThrow();
   });
 
-  test("rejects an unregistered related entity", () => {
-    expect(() => validateWith({ n: related({ entity: "ghost" }) })).toThrow(
+  test.each<[string, DerivedFieldDef]>([
+    [
+      "related first on a money field with valueType money",
+      related({ measure: firstAmount }, "money"),
+    ],
+    ["an entity deriving from itself", related({ entity: "unit", on: { field: "floor" } })],
+    // No join index needed: the column is not sortable.
+    ["a non-sortable count without an index", related()],
+  ])("accepts %s", (_name, derived) => {
+    expect(() => validateWith({ n: derived })).not.toThrow();
+  });
+
+  const jsWithSortable = {
+    ...createDerivedField({ valueType: "text", derive: () => "x" }),
+    sortable: true,
+  };
+
+  test.each<[string, DerivedFieldDef, RegExp]>([
+    [
+      "an unregistered related entity",
+      related({ entity: "ghost" }),
       /derived field "n".*related entity "ghost" is not registered/,
-    );
-  });
-
-  test("rejects an unknown on.field", () => {
-    expect(() => validateWith({ n: related({ on: { field: "nope" } }) })).toThrow(
-      /on\.field "nope" is not a field/,
-    );
-  });
-
-  test("rejects an unknown on.outer", () => {
-    expect(() => validateWith({ n: related({ on: { field: "unitId", outer: "nope" } }) })).toThrow(
+    ],
+    ["an unknown on.field", related({ on: { field: "nope" } }), /on\.field "nope" is not a field/],
+    [
+      "an unknown on.outer",
+      related({ on: { field: "unitId", outer: "nope" } }),
       /on\.outer "nope" is not a field/,
-    );
-  });
-
-  test("rejects a money field anywhere in the definition", () => {
-    expect(() =>
-      validateWith({
-        n: related({ measure: { kind: "countDistinct", field: "amount" } }),
-      }),
-    ).toThrow(/measure field "amount".*money/);
-  });
-
-  test("rejects a bigInt field, which a number valueType would round above 2^53", () => {
-    expect(() =>
-      validateWith({
-        n: related({ measure: { kind: "countDistinct", field: "counter" } }),
-      }),
-    ).toThrow(/measure field "counter" has type "bigInt"/);
-  });
-
-  describe("money", () => {
-    const firstAmount = {
-      kind: "first",
-      field: "amount",
-      orderBy: "rank",
-      direction: "desc",
-    } as const;
-
-    test("accepts related first on a money field with valueType money", () => {
-      expect(() =>
-        validateWith({ rent: related({ measure: firstAmount }, "money") }),
-      ).not.toThrow();
-    });
-
-    test("rejects a money field with another valueType", () => {
-      expect(() => validateWith({ rent: related({ measure: firstAmount }, "number") })).toThrow(
-        /valueType must be "money", got "number"/,
-      );
-    });
-
-    test("rejects valueType money on a non-money measure", () => {
-      expect(() =>
-        validateWith({
-          n: related(
-            { measure: { kind: "first", field: "title", orderBy: "rank", direction: "asc" } },
-            "money",
-          ),
-        }),
-      ).toThrow(/valueType must be "text", got "money"/);
-      expect(() => validateWith({ n: related({}, "money") })).toThrow(
-        /valueType must be "number", got "money"/,
-      );
-    });
-
-    test("rejects label on a money field", () => {
-      expect(() =>
-        validateWith({
-          rent: related({ measure: { ...firstAmount, label: true } }, "money"),
-        }),
-      ).toThrow(/label: true needs a reference field, not money/);
-    });
-
-    test("rejects money in coalesce and valueType money on a JS derive", () => {
-      expect(() =>
-        validateWith({
-          n: createDerivedField({
-            valueType: "money",
-            sql: { kind: "coalesce", fields: ["name"] },
-          }),
-        }),
-      ).toThrow(/valueType must be "text", got "money"/);
-      expect(() =>
-        validateWith({ n: createDerivedField({ valueType: "money", derive: () => 1 }) }),
-      ).toThrow(/needs a sql derived field/);
-    });
-  });
-
-  test("rejects an encrypted field", () => {
-    expect(() =>
-      validateWith({
-        n: related(
-          { measure: { kind: "first", field: "secret", orderBy: "rank", direction: "asc" } },
-          "text",
-        ),
-      }),
-    ).toThrow(/"secret" is encrypted or secret/);
-  });
-
-  test("rejects label: true on a reference without labelField and on a plain field", () => {
-    expect(() =>
-      validateWith({
-        n: related(
-          {
-            measure: {
-              kind: "first",
-              field: "plainRef",
-              orderBy: "rank",
-              direction: "asc",
-              label: true,
-            },
-          },
-          "text",
-        ),
-      }),
-    ).toThrow(/label: true needs a reference field with a labelField/);
-    expect(() =>
-      validateWith({
-        n: related(
-          {
-            measure: {
-              kind: "first",
-              field: "status",
-              orderBy: "rank",
-              direction: "asc",
-              label: true,
-            },
-          },
-          "text",
-        ),
-      }),
-    ).toThrow(/label: true needs a reference field/);
-  });
-
-  test("rejects a valueType that does not fit the measure", () => {
-    expect(() => validateWith({ n: related({}, "text") })).toThrow(/valueType must be "number"/);
-    expect(() =>
-      validateWith({
-        n: related(
-          { measure: { kind: "first", field: "startsOn", orderBy: "rank", direction: "asc" } },
-          "text",
-        ),
-      }),
-    ).toThrow(/valueType must be "date"/);
-  });
-
-  test("rejects activeOn on non-date fields", () => {
-    expect(() =>
-      validateWith({
-        n: createDerivedField({
-          valueType: "number",
-          sql: {
-            kind: "related",
-            entity: "child",
-            on: { field: "unitId" },
-            measure: { kind: "count" },
-            where: [{ activeOn: { from: "rank", to: "endsOn" } }],
-          },
-        }),
-      }),
-    ).toThrow(/activeOn field "rank" must be a date field/);
-  });
-
-  test("rejects coalesce over unknown fields, mixed types or a wrong valueType", () => {
-    const coalesce = (fields: string[], valueType: "text" | "number" = "text") =>
-      createDerivedField({ valueType, sql: { kind: "coalesce", fields } });
-    expect(() => validateWith({ n: coalesce(["name", "nope"]) })).toThrow(
+    ],
+    [
+      "a money field anywhere in the definition",
+      related({ measure: { kind: "countDistinct", field: "amount" } }),
+      /measure field "amount".*money/,
+    ],
+    // A number valueType would round a bigInt above 2^53.
+    [
+      "a bigInt field",
+      related({ measure: { kind: "countDistinct", field: "counter" } }),
+      /measure field "counter" has type "bigInt"/,
+    ],
+    [
+      "a money field with another valueType",
+      related({ measure: firstAmount }, "number"),
+      /valueType must be "money", got "number"/,
+    ],
+    [
+      "valueType money on a text measure",
+      related({ measure: first("title") }, "money"),
+      /valueType must be "text", got "money"/,
+    ],
+    ["valueType money on a count", related({}, "money"), /valueType must be "number", got "money"/],
+    [
+      "label on a money field",
+      related({ measure: { ...firstAmount, label: true } }, "money"),
+      /label: true needs a reference field, not money/,
+    ],
+    [
+      "money valueType in coalesce",
+      coalesce(["name"], "money"),
+      /valueType must be "text", got "money"/,
+    ],
+    [
+      "valueType money on a JS derive",
+      createDerivedField({ valueType: "money", derive: () => 1 }),
+      /needs a sql derived field/,
+    ],
+    [
+      "an encrypted field",
+      related({ measure: first("secret") }, "text"),
+      /"secret" is encrypted or secret/,
+    ],
+    [
+      "label on a reference without labelField",
+      related({ measure: first("plainRef", true) }, "text"),
+      /label: true needs a reference field with a labelField/,
+    ],
+    [
+      "label on a plain field",
+      related({ measure: first("status", true) }, "text"),
+      /label: true needs a reference field/,
+    ],
+    ["a text valueType on a count", related({}, "text"), /valueType must be "number"/],
+    [
+      "a text valueType on a date measure",
+      related({ measure: first("startsOn") }, "text"),
+      /valueType must be "date"/,
+    ],
+    [
+      "activeOn on non-date fields",
+      related({ where: [{ activeOn: { from: "rank", to: "endsOn" } }] }),
+      /activeOn field "rank" must be a date field/,
+    ],
+    [
+      "coalesce over an unknown field",
+      coalesce(["name", "nope"]),
       /coalesce field "nope" is not a field/,
-    );
-    expect(() => validateWith({ n: coalesce(["name", "floor"]) })).toThrow(/same type/);
-    expect(() => validateWith({ n: coalesce(["name", "nickname"], "number") })).toThrow(
+    ],
+    ["coalesce over mixed types", coalesce(["name", "floor"]), /same type/],
+    [
+      "coalesce with a wrong valueType",
+      coalesce(["name", "nickname"], "number"),
       /valueType must be "text"/,
-    );
+    ],
+    ["sortable on a JS derive", jsWithSortable, /sortable needs a sql derived field/],
+  ])("rejects %s", (_name, derived, error) => {
+    expect(() => validateWith({ n: derived })).toThrow(error);
   });
 
   describe("sortable join index", () => {
@@ -308,38 +231,18 @@ describe("validateSqlDerivedFields", () => {
       );
     });
 
-    test("accepts an index that starts with the join column, or tenantId then it", () => {
-      expect(() =>
-        validateWith(sortableCount(), [{ columns: ["unitId", "status"] }]),
-      ).not.toThrow();
-      expect(() =>
-        validateWith(sortableCount(), [{ columns: ["tenantId", "unitId"] }]),
-      ).not.toThrow();
+    test.each<[string, [string, ...string[]]]>([
+      ["the join column", ["unitId", "status"]],
+      ["tenantId then the join column", ["tenantId", "unitId"]],
+    ])("accepts an index that starts with %s", (_name, columns) => {
+      expect(() => validateWith(sortableCount(), [{ columns }])).not.toThrow();
     });
-
-    test("does not ask for an index when the column is not sortable", () => {
-      expect(() => validateWith({ n: related({}) })).not.toThrow();
-    });
-  });
-
-  test("accepts an entity deriving from itself", () => {
-    expect(() =>
-      validateWith({ n: related({ entity: "unit", on: { field: "floor" } }) }),
-    ).not.toThrow();
-  });
-
-  test("rejects sortable on a JS derive", () => {
-    const jsWithSortable = {
-      ...createDerivedField({ valueType: "text", derive: () => "x" }),
-      sortable: true,
-    };
-    expect(() => validateWith({ n: jsWithSortable })).toThrow(/sortable needs a sql derived field/);
   });
 });
 
 describe("entityList defaultSort over derived fields", () => {
-  const featureSortingBy = (field: string) =>
-    defineFeature("demo", (r) => {
+  const bootSortingBy = (field: string) => () => {
+    const feature = defineFeature("demo", (r) => {
       r.entity(
         createEntity({
           name: "item",
@@ -355,13 +258,11 @@ describe("entityList defaultSort over derived fields", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name", "shown", "plain"],
-        defaultSort: { field, dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name", "shown", "plain"], {
+          defaultSort: { field, dir: "asc" },
+        }),
+      );
       r.translations({
         keys: {
           "screen:item-list.title": { de: "Liste", en: "List" },
@@ -371,16 +272,14 @@ describe("entityList defaultSort over derived fields", () => {
         },
       });
     });
+    validateBootRaw(withBootValidatorFixture([feature]));
+  };
 
   test("a sortable SQL derived field is accepted as defaultSort", () => {
-    expect(() =>
-      validateBootRaw(withBootValidatorFixture([featureSortingBy("shown")])),
-    ).not.toThrow();
+    expect(bootSortingBy("shown")).not.toThrow();
   });
 
   test("a JS derived field is rejected as defaultSort", () => {
-    expect(() => validateBootRaw(withBootValidatorFixture([featureSortingBy("plain")]))).toThrow(
-      /defaultSort/,
-    );
+    expect(bootSortingBy("plain")).toThrow(/defaultSort/);
   });
 });

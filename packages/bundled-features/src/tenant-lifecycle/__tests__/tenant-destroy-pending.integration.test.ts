@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -11,18 +11,17 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
@@ -35,11 +34,7 @@ import {
   TENANT_DESTRUCTION_STAGE_STARTED_EVENT_QN,
   TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN,
 } from "../constants.ts";
-import {
-  createTenantLifecycleFeature,
-  resolveTenantLifecycleGate,
-  TenantLifecycleHandlers,
-} from "../index.ts";
+import { resolveTenantLifecycleGate, TenantLifecycleHandlers } from "../index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../lifecycle-gate.ts";
 import { runTenantDestructionSweep } from "../run-tenant-destroy.ts";
 
@@ -47,7 +42,6 @@ const STAGE_MAX_ATTEMPTS = 3;
 const EXTERNAL_STAGE = "external-resources";
 const tenantAdmin = TestUsers.admin;
 
-let stack: TestStack;
 let hookCalls = 0;
 let answerHook: (call: number) => TenantDestroyHookResult = () => ({ done: true });
 
@@ -63,18 +57,16 @@ const externalTeardownFeature = defineFeature("test-pending-external-teardown", 
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createTenantLifecycleFeature(),
       externalTeardownFeature,
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
@@ -84,11 +76,7 @@ beforeAll(async () => {
         return gate ? { status: gate.status } : null;
       },
     } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

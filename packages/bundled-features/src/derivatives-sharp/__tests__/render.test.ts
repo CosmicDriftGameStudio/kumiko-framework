@@ -80,68 +80,31 @@ async function rawPixel(buffer: Uint8Array, x: number, y: number) {
   return Array.from(data.subarray(offset, offset + info.channels));
 }
 
+const metaOf = (buffer: Uint8Array) => sharp(buffer).metadata();
+const renderedMeta = async (input: Uint8Array, spec: VariantSpec, mimeType = "image/jpeg") =>
+  metaOf(await renderImage(input, spec, mimeType));
+
 describe("renderImage — resize/fit", () => {
-  test("maxEdge + cover produces an exact square (the thumb preset)", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(input, { maxEdge: 160, fit: "cover" }, "image/jpeg");
-    const meta = await sharp(output).metadata();
-    expect(meta.width).toBe(160);
-    expect(meta.height).toBe(160);
-  });
-
-  test("size + inside preserves aspect ratio inside the box", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(
-      input,
-      { size: { width: 200, height: 200 }, fit: "inside" },
-      "image/jpeg",
-    );
-    const meta = await sharp(output).metadata();
-    expect(meta.width).toBe(200);
-    expect(meta.height).toBe(100);
-  });
-
-  test("contain pads to fill the exact box", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(
-      input,
-      { size: { width: 100, height: 100 }, fit: "contain" },
-      "image/jpeg",
-    );
-    const meta = await sharp(output).metadata();
-    expect(meta.width).toBe(100);
-    expect(meta.height).toBe(100);
-  });
-
-  test("inside with a maxEdge larger than the source never enlarges", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(input, { maxEdge: 4000, fit: "inside" }, "image/jpeg");
-    const meta = await sharp(output).metadata();
-    expect(meta.width).toBe(400);
-    expect(meta.height).toBe(200);
+  test.each<[string, VariantSpec, number, number]>([
+    ["maxEdge + cover produces an exact square", { maxEdge: 160, fit: "cover" }, 160, 160],
+    ["size + inside keeps ratio", { size: { width: 200, height: 200 }, fit: "inside" }, 200, 100],
+    ["contain pads to the box", { size: { width: 100, height: 100 }, fit: "contain" }, 100, 100],
+    ["inside with a larger maxEdge never enlarges", { maxEdge: 4000, fit: "inside" }, 400, 200],
+  ])("%s", async (_name, spec, width, height) => {
+    const meta = await renderedMeta(await jpegFixture(400, 200), spec);
+    expect(meta.width).toBe(width);
+    expect(meta.height).toBe(height);
   });
 });
 
 describe("renderImage — format contract", () => {
-  test("without spec.format the source format is preserved", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(input, { maxEdge: 100 }, "image/jpeg");
-    const meta = await sharp(output).metadata();
-    expect(meta.format).toBe("jpeg");
-  });
-
-  test("with spec.format the output switches format", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(input, { maxEdge: 100, format: "webp" }, "image/jpeg");
-    const meta = await sharp(output).metadata();
-    expect(meta.format).toBe("webp");
-  });
-
-  test("the image/jpg upload alias is accepted without spec.format", async () => {
-    const input = await jpegFixture(400, 200);
-    const output = await renderImage(input, { maxEdge: 100 }, "image/jpg");
-    const meta = await sharp(output).metadata();
-    expect(meta.format).toBe("jpeg");
+  test.each<[string, VariantSpec, string, "jpeg" | "webp"]>([
+    ["without spec.format the source format stays", { maxEdge: 100 }, "image/jpeg", "jpeg"],
+    ["spec.format switches format", { maxEdge: 100, format: "webp" }, "image/jpeg", "webp"],
+    ["the image/jpg upload alias is accepted", { maxEdge: 100 }, "image/jpg", "jpeg"],
+  ])("%s", async (_name, spec, mimeType, format) => {
+    const meta = await renderedMeta(await jpegFixture(400, 200), spec, mimeType);
+    expect(meta.format).toBe(format);
   });
 });
 
@@ -154,83 +117,64 @@ describe("renderImage — EXIF", () => {
       .withExif({ IFD0: { Copyright: "kumiko-test" } })
       .toBuffer();
 
-    const output = await renderImage(input, { maxEdge: 100 }, "image/jpeg");
-    const meta = await sharp(output).metadata();
-    expect(meta.exif).toBeUndefined();
+    expect((await renderedMeta(input, { maxEdge: 100 })).exif).toBeUndefined();
   });
 
   test("EXIF orientation is applied (dimensions swap) then normalized away", async () => {
-    const input = await orientedJpegFixture(400, 200, 6);
-    const output = await renderImage(input, {}, "image/jpeg");
-    const meta = await sharp(output).metadata();
+    const meta = await renderedMeta(await orientedJpegFixture(400, 200, 6), {});
     expect(meta.width).toBe(200);
     expect(meta.height).toBe(400);
   });
 });
 
+async function expectChanged(actual: Uint8Array, baseline: Uint8Array, x: number, y: number) {
+  expect(await rawPixel(actual, x, y)).not.toEqual(await rawPixel(baseline, x, y));
+}
+
+async function expectUnchanged(actual: Uint8Array, baseline: Uint8Array, x: number, y: number) {
+  expect(await rawPixel(actual, x, y)).toEqual(await rawPixel(baseline, x, y));
+}
+
 describe("renderImage — blurRegions", () => {
   test("burns blur into the region, leaves the rest byte-identical", async () => {
     const input = await twoColorPngFixture(200, 200);
     const baseline = await renderImage(input, {}, "image/png");
-    const spec: VariantSpec = {
-      blurRegions: [{ x: 0.35, y: 0.25, width: 0.3, height: 0.5 }],
-    };
+    const spec: VariantSpec = { blurRegions: [{ x: 0.35, y: 0.25, width: 0.3, height: 0.5 }] };
     const blurred = await renderImage(input, spec, "image/png");
 
-    // Region centre sits on the red/blue boundary (x≈0.5) — blur mixes the
-    // two colours there, so it must differ from the untouched baseline.
-    const centreBaseline = await rawPixel(baseline, 100, 100);
-    const centreBlurred = await rawPixel(blurred, 100, 100);
-    expect(centreBlurred).not.toEqual(centreBaseline);
-
+    // Region centre sits on the red/blue boundary, so blur mixes the two colours there.
+    await expectChanged(blurred, baseline, 100, 100);
     // Far outside the region: composite never touched these pixels.
-    const farBaseline = await rawPixel(baseline, 10, 10);
-    const farBlurred = await rawPixel(blurred, 10, 10);
-    expect(farBlurred).toEqual(farBaseline);
+    await expectUnchanged(blurred, baseline, 10, 10);
   });
 
-  test("two disjoint regions are each blurred at their own offset, the gap between them stays untouched", async () => {
+  test("two disjoint regions are blurred at their own offset, the gap stays untouched", async () => {
     const input = await twoColorPngFixture(200, 200);
     const baseline = await renderImage(input, {}, "image/png");
-    const blurred = await renderImage(
-      input,
-      {
-        blurRegions: [
-          { x: 0.35, y: 0.05, width: 0.3, height: 0.3 },
-          { x: 0.35, y: 0.65, width: 0.3, height: 0.3 },
-        ],
-      },
-      "image/png",
-    );
+    const blurRegions = [
+      { x: 0.35, y: 0.05, width: 0.3, height: 0.3 },
+      { x: 0.35, y: 0.65, width: 0.3, height: 0.3 },
+    ];
+    const blurred = await renderImage(input, { blurRegions }, "image/png");
 
-    expect(await rawPixel(blurred, 100, 45)).not.toEqual(await rawPixel(baseline, 100, 45));
-    expect(await rawPixel(blurred, 100, 155)).not.toEqual(await rawPixel(baseline, 100, 155));
-    expect(await rawPixel(blurred, 100, 100)).toEqual(await rawPixel(baseline, 100, 100));
-    expect(await rawPixel(blurred, 10, 10)).toEqual(await rawPixel(baseline, 10, 10));
+    await expectChanged(blurred, baseline, 100, 45);
+    await expectChanged(blurred, baseline, 100, 155);
+    await expectUnchanged(blurred, baseline, 100, 100);
+    await expectUnchanged(blurred, baseline, 10, 10);
   });
 
   test("a JPEG source with blurRegions stays JPEG at the source size", async () => {
-    const input = await jpegFixture(120, 80);
-    const out = await renderImage(
-      input,
-      { blurRegions: [{ x: 0.1, y: 0.1, width: 0.5, height: 0.5 }] },
-      "image/jpeg",
-    );
-    const meta = await sharp(out).metadata();
+    const meta = await renderedMeta(await jpegFixture(120, 80), {
+      blurRegions: [{ x: 0.1, y: 0.1, width: 0.5, height: 0.5 }],
+    });
     expect(meta.format).toBe("jpeg");
     expect(meta.width).toBe(120);
     expect(meta.height).toBe(80);
   });
 
   test("alpha outside a blurred region survives the raw intermediate", async () => {
-    const input = await sharp({
-      create: {
-        width: 100,
-        height: 100,
-        channels: 4,
-        background: { r: 10, g: 200, b: 10, alpha: 0.5 },
-      },
-    })
+    const background = { r: 10, g: 200, b: 10, alpha: 0.5 };
+    const input = await sharp({ create: { width: 100, height: 100, channels: 4, background } })
       .png()
       .toBuffer();
     const baseline = await renderImage(input, {}, "image/png");
@@ -239,20 +183,31 @@ describe("renderImage — blurRegions", () => {
       { blurRegions: [{ x: 0.5, y: 0.5, width: 0.4, height: 0.4 }] },
       "image/png",
     );
-    expect((await sharp(blurred).metadata()).hasAlpha).toBe(true);
-    expect(await rawPixel(blurred, 5, 5)).toEqual(await rawPixel(baseline, 5, 5));
+    expect((await metaOf(blurred)).hasAlpha).toBe(true);
+    await expectUnchanged(blurred, baseline, 5, 5);
   });
 });
 
 describe("renderImage — validation", () => {
-  test("blur sigma below sharp's supported range throws", async () => {
-    const input = await jpegFixture(50, 50);
-    await expect(renderImage(input, { blur: 0.1 }, "image/jpeg")).rejects.toThrow(/blur sigma/);
-  });
+  const sixtyFiveRegions = Array.from({ length: 65 }, () => ({
+    x: 0.1,
+    y: 0.1,
+    width: 0.1,
+    height: 0.1,
+  }));
 
-  test("quality out of range throws", async () => {
+  test.each<[string, VariantSpec, RegExp]>([
+    ["blur sigma below sharp's range", { blur: 0.1 }, /blur sigma/],
+    ["quality out of range", { quality: 0 }, /quality/],
+    ["blurRegions beyond the cap", { blurRegions: sixtyFiveRegions }, /blurRegions/],
+    ["size beyond MAX_OUTPUT_EDGE", { size: { width: 50000, height: 50000 } }, /size\.width/],
+    ["maxEdge beyond MAX_OUTPUT_EDGE", { maxEdge: 50000 }, /maxEdge/],
+    // 0 must not be silently ignored by the resize branch's truthiness check
+    ["maxEdge: 0", { maxEdge: 0 }, /maxEdge/],
+    ["a non-integer size.width", { size: { width: 100.5, height: 100 } }, /size\.width/],
+  ])("%s throws", async (_name, spec, message) => {
     const input = await jpegFixture(50, 50);
-    await expect(renderImage(input, { quality: 0 }, "image/jpeg")).rejects.toThrow(/quality/);
+    await expect(renderImage(input, spec, "image/jpeg")).rejects.toThrow(message);
   });
 
   test("real SVG bytes are rejected even with a spoofed sourceMimeType", async () => {
@@ -260,93 +215,43 @@ describe("renderImage — validation", () => {
   });
 
   test("real PNG bytes with a spoofed sourceMimeType encode as the declared type", async () => {
-    const input = await pngFixture(50, 50);
-    const output = await renderImage(input, {}, "image/jpeg");
-    const meta = await sharp(output).metadata();
+    const meta = await renderedMeta(await pngFixture(50, 50), {});
     expect(meta.format).toBe("jpeg");
   });
 
-  test("a source mimeType with no encoder mapping throws unless spec.format is set", async () => {
+  test("a mimeType with no encoder mapping throws unless spec.format is set", async () => {
     const input = await unmappedFormatFixture(50, 50);
     await expect(renderImage(input, {}, "image/bmp")).rejects.toThrow(/no output encoder/);
-
-    const output = await renderImage(input, { format: "webp" }, "image/bmp");
-    const meta = await sharp(output).metadata();
-    expect(meta.format).toBe("webp");
+    expect((await renderedMeta(input, { format: "webp" }, "image/bmp")).format).toBe("webp");
   });
 
-  test("a sourceMimeType matching an inherited Object.prototype key throws instead of using it as an encoder", async () => {
-    // Plain-object lookup on SOURCE_FORMAT_ENCODERS would resolve
-    // "constructor" to Object (an inherited key, not a real entry) without
-    // an Object.hasOwn guard — proving the throw path, not a silent pass-through.
+  test("an inherited Object.prototype key as mimeType throws, is no encoder", async () => {
+    // Without an Object.hasOwn guard, "constructor" would resolve to Object.
     const input = await unmappedFormatFixture(50, 50);
     await expect(renderImage(input, {}, "constructor")).rejects.toThrow(/no output encoder/);
   });
 
-  test("blurRegions beyond the cap throws instead of re-decoding the image once per region", async () => {
-    const input = await jpegFixture(50, 50);
-    const tooManyRegions = Array.from({ length: 65 }, () => ({
-      x: 0.1,
-      y: 0.1,
-      width: 0.1,
-      height: 0.1,
-    }));
-    await expect(renderImage(input, { blurRegions: tooManyRegions }, "image/jpeg")).rejects.toThrow(
-      /blurRegions/,
-    );
-  });
-
   test("64 blurRegions (at the cap) is accepted", async () => {
     const input = await jpegFixture(200, 200);
-    const regions = Array.from({ length: 64 }, (_, i) => ({
+    const blurRegions = Array.from({ length: 64 }, (_, i) => ({
       x: 0.01 * i,
       y: 0.01 * i,
       width: 0.01,
       height: 0.01,
     }));
-    await expect(renderImage(input, { blurRegions: regions }, "image/jpeg")).resolves.toBeTruthy();
+    await expect(renderImage(input, { blurRegions }, "image/jpeg")).resolves.toBeTruthy();
   });
 
-  test("size.width/size.height beyond MAX_OUTPUT_EDGE throws instead of allocating an oversized buffer", async () => {
-    const input = await jpegFixture(50, 50);
-    await expect(
-      renderImage(input, { size: { width: 50000, height: 50000 } }, "image/jpeg"),
-    ).rejects.toThrow(/size\.width/);
-  });
-
-  test("maxEdge beyond MAX_OUTPUT_EDGE throws", async () => {
-    const input = await jpegFixture(50, 50);
-    await expect(renderImage(input, { maxEdge: 50000 }, "image/jpeg")).rejects.toThrow(/maxEdge/);
-  });
-
-  test("maxEdge: 0 is rejected, not silently ignored by the resize branch's truthiness check", async () => {
-    const input = await jpegFixture(50, 50);
-    await expect(renderImage(input, { maxEdge: 0 }, "image/jpeg")).rejects.toThrow(/maxEdge/);
-  });
-
-  test("a non-integer size.width throws", async () => {
-    const input = await jpegFixture(50, 50);
-    await expect(
-      renderImage(input, { size: { width: 100.5, height: 100 } }, "image/jpeg"),
-    ).rejects.toThrow(/size\.width/);
-  });
-
-  test("image/png ignores spec.quality instead of switching into lossy palette quantization", async () => {
+  test("image/png ignores spec.quality instead of lossy palette quantization", async () => {
     const input = await pngFixture(50, 50);
     const withQuality = await renderImage(input, { quality: 10 }, "image/png");
     const withoutQuality = await renderImage(input, {}, "image/png");
-    const withQualityMeta = await sharp(withQuality).metadata();
-    // A quality-driven palette encode would quantize to a small color count;
-    // an ignored quality keeps the full-color (non-palette) PNG.
-    expect(withQualityMeta.format).toBe("png");
+    expect((await metaOf(withQuality)).format).toBe("png");
     expect(Buffer.compare(withQuality, withoutQuality)).toBe(0);
   });
 });
 
-// jsQR needs a plain RGBA buffer, not sharp's own metadata/format handling —
-// this is the one test proving the AC ("readable with a phone camera") for
-// real: a pixel/byte-presence check would only prove placement, not that the
-// QR survives resize + a lossy re-encode.
+// jsQR proves the QR survives resize + a lossy re-encode, not just that it was placed.
 async function decodeQr(buffer: Uint8Array): Promise<string | null> {
   const { data, info } = await sharp(buffer)
     .ensureAlpha()
@@ -367,49 +272,71 @@ async function tinyImageOverlayBase64(
   return buffer.toString("base64");
 }
 
+const OVERLAY_COLOR = { r: 10, g: 200, b: 10 };
+const TINY_IMAGE = await tinyImageOverlayBase64(10, 10, { r: 1, g: 1, b: 1 });
+const QR_URL = "https://example.com/v/abc123";
+
+type ImageLayer = Extract<ResolvedOverlayLayer, { kind: "image" }>;
+
+const imageLayer = (
+  widthPct: number,
+  overrides: Partial<ImageLayer> = {},
+): ResolvedOverlayLayer => ({
+  kind: "image",
+  imageBase64: TINY_IMAGE,
+  widthPct,
+  gravity: "center",
+  ...overrides,
+});
+const qrLayer = (widthPct: number, data = QR_URL): ResolvedOverlayLayer => ({
+  kind: "qr",
+  data,
+  widthPct,
+  gravity: "center",
+});
+
+async function rawImage(buffer: Uint8Array) {
+  const { data, info } = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
+  const isOverlayAt = (x: number, y: number) => {
+    const offset = (y * info.width + x) * info.channels;
+    return (
+      data[offset] === OVERLAY_COLOR.r &&
+      data[offset + 1] === OVERLAY_COLOR.g &&
+      data[offset + 2] === OVERLAY_COLOR.b
+    );
+  };
+  return { info, isOverlayAt };
+}
+
 describe("renderImage — overlays", () => {
   test("a qr overlay is actually scannable after resize + a lossy re-encode", async () => {
-    const input = await jpegFixture(800, 800);
-    const layer: ResolvedOverlayLayer = {
-      kind: "qr",
-      data: "https://example.com/v/abc123",
-      widthPct: 0.4,
-      gravity: "south-east",
-    };
-
     const output = await renderImage(
-      input,
-      { maxEdge: 400, format: "webp", resolvedOverlays: [layer] },
+      await jpegFixture(800, 800),
+      {
+        maxEdge: 400,
+        format: "webp",
+        resolvedOverlays: [{ ...qrLayer(0.4), gravity: "south-east" }],
+      },
       "image/jpeg",
     );
-
-    expect(await decodeQr(output)).toBe("https://example.com/v/abc123");
+    expect(await decodeQr(output)).toBe(QR_URL);
   });
 
-  test("an unresolved `overlays` field is inert for the renderer — only `resolvedOverlays` composites", async () => {
+  test("an unresolved `overlays` field is inert, only `resolvedOverlays` composites", async () => {
     const input = await jpegFixture(400, 400);
     const spec: VariantSpec = {
       overlays: [{ kind: "qr", dataToken: "vehicle-1", widthPct: 0.4, gravity: "center" }],
     };
-
     const output = await renderImage(input, spec, "image/jpeg");
     const baseline = await renderImage(input, {}, "image/jpeg");
     expect(Buffer.compare(output, baseline)).toBe(0);
   });
 
-  test("the overlay width is the same fraction of the output at two different aspect ratios", async () => {
-    // PNG in and out (spec.format unset preserves the source format) — the
-    // fraction assertion below needs exact pixel equality, which a lossy
-    // jpeg re-encode wouldn't guarantee.
+  test("the overlay width is the same fraction of the output at two aspect ratios", async () => {
+    // PNG in and out: the fraction assertion needs exact pixel equality.
     const input = await pngFixture(800, 800, { r: 250, g: 250, b: 250 });
-    const overlayColor = { r: 10, g: 200, b: 10 };
-    const imageBase64 = await tinyImageOverlayBase64(40, 40, overlayColor);
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64,
-      widthPct: 0.25,
-      gravity: "south-east",
-    };
+    const imageBase64 = await tinyImageOverlayBase64(40, 40, OVERLAY_COLOR);
+    const layer = imageLayer(0.25, { imageBase64, gravity: "south-east" });
 
     async function overlayPixelWidth(width: number, height: number): Promise<number> {
       const output = await renderImage(
@@ -417,17 +344,9 @@ describe("renderImage — overlays", () => {
         { size: { width, height }, fit: "cover", resolvedOverlays: [layer] },
         "image/png",
       );
-      const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
-      const y = height - 1;
+      const { isOverlayAt } = await rawImage(output);
       for (let x = 0; x < width; x++) {
-        const offset = (y * info.width + x) * info.channels;
-        if (
-          data[offset] === overlayColor.r &&
-          data[offset + 1] === overlayColor.g &&
-          data[offset + 2] === overlayColor.b
-        ) {
-          return width - x;
-        }
+        if (isOverlayAt(x, height - 1)) return width - x;
       }
       throw new Error("overlay color not found in bottom row");
     }
@@ -436,35 +355,22 @@ describe("renderImage — overlays", () => {
     expect(await overlayPixelWidth(400, 400)).toBe(Math.round(400 * 0.25));
   });
 
-  test("a square overlay on a wide output is clamped to the output height instead of overrunning it", async () => {
-    // widthPct alone would ask for an 800x800 layer (aspect-preserved from a
-    // square source) on a 1600x400 output — taller than the base image, which
-    // sharp's composite() rejects unless the resize also bounds height.
+  test("a square overlay on a wide output is clamped to the output height", async () => {
+    // widthPct alone asks for 800x800 on 1600x400, which sharp's composite() rejects.
     const outputWidth = 1600;
     const outputHeight = 400;
     const input = await pngFixture(outputWidth, outputHeight, { r: 250, g: 250, b: 250 });
-    const overlayColor = { r: 10, g: 200, b: 10 };
-    const imageBase64 = await tinyImageOverlayBase64(100, 100, overlayColor);
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64,
-      widthPct: 0.5,
-      gravity: "center",
-    };
+    const imageBase64 = await tinyImageOverlayBase64(100, 100, OVERLAY_COLOR);
+    const layer = imageLayer(0.5, { imageBase64 });
 
     const output = await renderImage(input, { resolvedOverlays: [layer] }, "image/png");
-    const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
+    const { info, isOverlayAt } = await rawImage(output);
 
     const centerX = Math.floor(info.width / 2);
     let minY = info.height;
     let maxY = -1;
     for (let y = 0; y < info.height; y++) {
-      const offset = (y * info.width + centerX) * info.channels;
-      if (
-        data[offset] === overlayColor.r &&
-        data[offset + 1] === overlayColor.g &&
-        data[offset + 2] === overlayColor.b
-      ) {
+      if (isOverlayAt(centerX, y)) {
         minY = Math.min(minY, y);
         maxY = Math.max(maxY, y);
       }
@@ -474,128 +380,55 @@ describe("renderImage — overlays", () => {
     expect(maxY - minY + 1).toBeLessThanOrEqual(outputHeight);
   });
 
-  test("an SVG overlay layer is rejected the same way a source SVG is", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64: Buffer.from(SVG_BYTES).toString("base64"),
-      widthPct: 0.3,
-      gravity: "center",
-    };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
-      /svg/i,
-    );
+  const svgLayer = imageLayer(0.3, {
+    imageBase64: Buffer.from(SVG_BYTES).toString("base64"),
   });
+  const nineLayers = Array.from({ length: 9 }, () => imageLayer(0.1, { imageBase64: "" }));
+  const oversized = Buffer.alloc(513 * 1024, 1).toString("base64");
+  const northWest = { gravity: "north-west" } as const;
 
-  test("more than MAX_OVERLAY_LAYERS throws instead of decoding+resizing each one", async () => {
-    const input = await jpegFixture(200, 200);
-    const overlays: ResolvedOverlayLayer[] = Array.from({ length: 9 }, () => ({
-      kind: "image",
-      imageBase64: "",
-      widthPct: 0.1,
-      gravity: "center",
-    }));
-
-    await expect(renderImage(input, { resolvedOverlays: overlays }, "image/jpeg")).rejects.toThrow(
-      /overlays has 9 entries/,
-    );
-  });
-
-  test("widthPct outside (0, 1] throws", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64: await tinyImageOverlayBase64(10, 10, { r: 1, g: 1, b: 1 }),
-      widthPct: 1.5,
-      gravity: "center",
-    };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
-      /widthPct/,
-    );
-  });
-
-  test("marginPct outside [0, 0.5) throws", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64: await tinyImageOverlayBase64(10, 10, { r: 1, g: 1, b: 1 }),
-      widthPct: 0.2,
-      marginPct: 0.5,
-      gravity: "north-west",
-    };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
+  test.each<[string, ResolvedOverlayLayer[], RegExp]>([
+    ["an SVG overlay layer (like a source SVG)", [svgLayer], /svg/i],
+    ["more than MAX_OVERLAY_LAYERS", nineLayers, /overlays has 9 entries/],
+    ["widthPct outside (0, 1]", [imageLayer(1.5)], /widthPct/],
+    [
+      "marginPct outside [0, 0.5)",
+      [imageLayer(0.2, { marginPct: 0.5, ...northWest })],
       /marginPct/,
-    );
-  });
-
-  test("a non-finite marginPct throws instead of reaching sharp", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64: await tinyImageOverlayBase64(10, 10, { r: 1, g: 1, b: 1 }),
-      widthPct: 0.2,
-      marginPct: Number.NaN,
-      gravity: "north-west",
-    };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
+    ],
+    [
+      "a non-finite marginPct",
+      [imageLayer(0.2, { marginPct: Number.NaN, ...northWest })],
       /marginPct/,
-    );
-  });
-
-  test("a qr data length beyond MAX_QR_DATA_LENGTH throws", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = {
-      kind: "qr",
-      data: "x".repeat(1025),
-      widthPct: 0.3,
-      gravity: "center",
-    };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
+    ],
+    [
+      "qr data beyond MAX_QR_DATA_LENGTH",
+      [qrLayer(0.3, "x".repeat(1025))],
       /qr overlay data length/,
-    );
-  });
-
-  test("an empty qr data throws instead of encoding an empty QR", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = { kind: "qr", data: "", widthPct: 0.3, gravity: "center" };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
-      /qr overlay data length/,
-    );
-  });
-
-  test("an overlay image beyond MAX_OVERLAY_IMAGE_BYTES throws", async () => {
-    const input = await jpegFixture(200, 200);
-    const oversized = Buffer.alloc(513 * 1024, 1).toString("base64");
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
-      imageBase64: oversized,
-      widthPct: 0.3,
-      gravity: "center",
-    };
-
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/jpeg")).rejects.toThrow(
+    ],
+    ["empty qr data", [qrLayer(0.3, "")], /qr overlay data length/],
+    [
+      "an image beyond MAX_OVERLAY_IMAGE_BYTES",
+      [imageLayer(0.3, { imageBase64: oversized })],
       /overlay image is/,
-    );
+    ],
+  ])("%s throws", async (_name, resolvedOverlays, message) => {
+    const input = await jpegFixture(200, 200);
+    await expect(renderImage(input, { resolvedOverlays }, "image/jpeg")).rejects.toThrow(message);
   });
 
-  test("a qr overlay on a flat output is checked against the output height, not just the width", async () => {
+  test("a qr overlay on a flat output is checked against the output height too", async () => {
     const input = await pngFixture(1600, 120);
-    const layer: ResolvedOverlayLayer = {
-      kind: "qr",
-      data: "https://example.com/v/abc123",
-      widthPct: 0.5,
-      gravity: "center",
-    };
+    await expect(
+      renderImage(input, { resolvedOverlays: [qrLayer(0.5)] }, "image/png"),
+    ).rejects.toThrow(/below the 160px minimum/);
+  });
 
-    await expect(renderImage(input, { resolvedOverlays: [layer] }, "image/png")).rejects.toThrow(
-      /below the 160px minimum/,
-    );
+  test("a qr overlay below MIN_QR_PIXEL_WIDTH throws, not an unscannable image", async () => {
+    const input = await jpegFixture(200, 200);
+    await expect(
+      renderImage(input, { maxEdge: 200, resolvedOverlays: [qrLayer(0.05)] }, "image/jpeg"),
+    ).rejects.toThrow(/below the 160px minimum/);
   });
 
   test("an overlay does not add a lossy generation outside the overlay area", async () => {
@@ -609,12 +442,10 @@ describe("renderImage — overlays", () => {
     const noisy = await sharp(raw, { raw: { width: 400, height: 400, channels: 3 } })
       .jpeg({ quality: 90 })
       .toBuffer();
-    const layer: ResolvedOverlayLayer = {
-      kind: "image",
+    const layer = imageLayer(0.1, {
       imageBase64: await tinyImageOverlayBase64(40, 40, { r: 0, g: 0, b: 0 }),
-      widthPct: 0.1,
       gravity: "south-east",
-    };
+    });
 
     const plain = await renderImage(noisy, { quality: 100 }, "image/jpeg");
     const overlaid = await renderImage(
@@ -623,8 +454,7 @@ describe("renderImage — overlays", () => {
       "image/jpeg",
     );
 
-    // Top-left region is far from the south-east overlay: one lossy generation
-    // (spec quality) must give the same pixels as with an overlay present.
+    // Top-left is far from the south-east overlay: the pixels must match the plain render.
     const crop = (buf: Uint8Array) =>
       sharp(buf).extract({ left: 0, top: 0, width: 200, height: 200 }).raw().toBuffer();
     const [a, b] = [await crop(plain), await crop(overlaid)];
@@ -633,32 +463,16 @@ describe("renderImage — overlays", () => {
       maxDiff = Math.max(maxDiff, Math.abs((a[i] ?? 0) - (b[i] ?? 0)));
     expect(maxDiff).toBeLessThanOrEqual(2);
   });
-
-  test("a qr overlay that would render below MIN_QR_PIXEL_WIDTH throws instead of caching an unscannable image", async () => {
-    const input = await jpegFixture(200, 200);
-    const layer: ResolvedOverlayLayer = {
-      kind: "qr",
-      data: "https://example.com/v/abc123",
-      widthPct: 0.05,
-      gravity: "center",
-    };
-
-    await expect(
-      renderImage(input, { maxEdge: 200, resolvedOverlays: [layer] }, "image/jpeg"),
-    ).rejects.toThrow(/below the 160px minimum/);
-  });
 });
 
 describe("imageMetadata", () => {
   test("returns width/height/format", async () => {
-    const input = await jpegFixture(320, 240);
-    const meta = await imageMetadata(input);
+    const meta = await imageMetadata(await jpegFixture(320, 240));
     expect(meta).toEqual({ width: 320, height: 240, format: "jpeg" });
   });
 
   test("returns auto-oriented dimensions for EXIF orientation 6", async () => {
-    const input = await orientedJpegFixture(400, 200, 6);
-    const meta = await imageMetadata(input);
+    const meta = await imageMetadata(await orientedJpegFixture(400, 200, 6));
     expect(meta.width).toBe(200);
     expect(meta.height).toBe(400);
   });

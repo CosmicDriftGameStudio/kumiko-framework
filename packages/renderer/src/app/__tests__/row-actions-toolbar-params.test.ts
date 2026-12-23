@@ -1,19 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
-import { createMockDispatcher } from "../../testing.ts";
-import type { NavApi } from "../nav.tsx";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
 import { rowDisabledPredicate } from "../row-actions.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 const parentRecord = { id: "p1", name: "Akte 7", status: "open" };
 

@@ -40,77 +40,45 @@ function colByName(table: unknown, dbName: string) {
 }
 
 describe("buildEntityTable — required: true → NOT NULL", () => {
-  test("text field — required true makes column NOT NULL", () => {
-    const entity = createEntity({
-      name: "widget",
-      fields: {
+  test.each<[string, Parameters<typeof createEntity>[0]["fields"], Record<string, boolean>]>([
+    [
+      "text field — required true makes column NOT NULL",
+      {
         title: createTextField({ required: true, personal: false, reason: "test_fixture" }),
         subtitle: createTextField({ personal: false, reason: "test_fixture" }),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "title").notNull).toBe(true);
-    expect(colByName(tbl, "subtitle").notNull).toBe(false);
-  });
-
-  test("select field — required true makes column NOT NULL", () => {
-    const entity = createEntity({
-      name: "widget",
-      fields: {
+      { title: true, subtitle: false },
+    ],
+    [
+      "select field — required true makes column NOT NULL",
+      {
         status: createSelectField({ options: ["a", "b"] as const, required: true }),
         tag: createSelectField({ options: ["x"] as const }),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "status").notNull).toBe(true);
-    expect(colByName(tbl, "tag").notNull).toBe(false);
-  });
-
-  test("number field — required true makes column NOT NULL", () => {
-    const entity = createEntity({
-      name: "widget",
-      fields: {
-        count: createNumberField({ required: true }),
-        optional: createNumberField({}),
-      },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "count").notNull).toBe(true);
-    expect(colByName(tbl, "optional").notNull).toBe(false);
-  });
-
-  test("boolean field — required true makes column NOT NULL even without default", () => {
-    const entity = createEntity({
-      name: "widget",
-      fields: {
-        active: createBooleanField({ required: true }),
-        archived: createBooleanField({}),
-      },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "active").notNull).toBe(true);
-    // A default without `required` still yields notNull: the default makes the
-    // column never-null.
-    expect(colByName(tbl, "archived").notNull).toBe(true);
-  });
-
-  test("reference single — required true makes column NOT NULL", () => {
-    const entity = createEntity({
-      name: "task",
-      fields: {
+      { status: true, tag: false },
+    ],
+    [
+      "number field — required true makes column NOT NULL",
+      { count: createNumberField({ required: true }), optional: createNumberField({}) },
+      { count: true, optional: false },
+    ],
+    // A default without `required` still yields NOT NULL: the column is never null.
+    [
+      "boolean field — NOT NULL when required, also via its implicit default",
+      { active: createBooleanField({ required: true }), archived: createBooleanField({}) },
+      { active: true, archived: true },
+    ],
+    [
+      "reference single — required true makes column NOT NULL",
+      {
         owner: refField({ entity: "user", required: true }),
         assignee: refField({ entity: "user" }),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "owner").notNull).toBe(true);
-    expect(colByName(tbl, "assignee").notNull).toBe(false);
-  });
-
-  test("date / timestamp / tz — required true makes column NOT NULL", () => {
-    const entity = createEntity({
-      name: "event",
-      fields: {
+      { owner: true, assignee: false },
+    ],
+    [
+      "date / timestamp / tz — required true makes column NOT NULL",
+      {
         bornOn: createDateField({ required: true }),
         bornOnOpt: createDateField({}),
         observedAt: createTimestampField({ required: true }),
@@ -118,38 +86,27 @@ describe("buildEntityTable — required: true → NOT NULL", () => {
         zone: createTzField({ required: true }),
         zoneOpt: createTzField({}),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "born_on").notNull).toBe(true);
-    expect(colByName(tbl, "born_on_opt").notNull).toBe(false);
-    expect(colByName(tbl, "observed_at").notNull).toBe(true);
-    expect(colByName(tbl, "observed_at_opt").notNull).toBe(false);
-    expect(colByName(tbl, "zone").notNull).toBe(true);
-    expect(colByName(tbl, "zone_opt").notNull).toBe(false);
-  });
-
-  test("locatedTimestamp — required true → BOTH columns NOT NULL", () => {
-    const entity = createEntity({
-      name: "transport",
-      fields: {
+      {
+        born_on: true,
+        born_on_opt: false,
+        observed_at: true,
+        observed_at_opt: false,
+        zone: true,
+        zone_opt: false,
+      },
+    ],
+    [
+      "locatedTimestamp — required true → BOTH columns NOT NULL",
+      {
         pickup: createLocatedTimestampField({ required: true }),
         dropoff: createLocatedTimestampField({}),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "pickup_utc").notNull).toBe(true);
-    expect(colByName(tbl, "pickup_tz").notNull).toBe(true);
-    expect(colByName(tbl, "dropoff_utc").notNull).toBe(false);
-    expect(colByName(tbl, "dropoff_tz").notNull).toBe(false);
-  });
-
-  test("multiSelect — always NOT NULL, required:false is intentionally ignored", () => {
-    // multiSelect has a default of `[]`, so the database column is structurally
-    // never-null. `required:false` would mean "may be absent", which conflicts
-    // with the array default; table-builder.ts therefore ignores required.
-    const entity = createEntity({
-      name: "acl",
-      fields: {
+      { pickup_utc: true, pickup_tz: true, dropoff_utc: false, dropoff_tz: false },
+    ],
+    // The `[]` default makes the column never null, so `required: false` is ignored.
+    [
+      "multiSelect — always NOT NULL, required:false is intentionally ignored",
+      {
         rolesDefault: createMultiSelectField({ options: ["admin", "user"] as const }),
         rolesOptional: createMultiSelectField({
           options: ["admin", "user"] as const,
@@ -160,67 +117,41 @@ describe("buildEntityTable — required: true → NOT NULL", () => {
           required: true,
         }),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "roles_default").notNull).toBe(true);
-    expect(colByName(tbl, "roles_optional").notNull).toBe(true);
-    expect(colByName(tbl, "roles_required").notNull).toBe(true);
-  });
-
-  test("embedded — always NOT NULL, required is intentionally ignored", () => {
-    // embedded has a default of `{}`, so it follows the same behavior as multiSelect.
-    const entity = createEntity({
-      name: "widget",
-      fields: {
+      { roles_default: true, roles_optional: true, roles_required: true },
+    ],
+    // embedded defaults to `{}`, so it behaves like multiSelect.
+    [
+      "embedded — always NOT NULL, required is intentionally ignored",
+      {
         meta: createEmbeddedField({ note: { type: "text" } }),
         metaOptional: createEmbeddedField({ note: { type: "text" } }, { required: false }),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "meta").notNull).toBe(true);
-    expect(colByName(tbl, "meta_optional").notNull).toBe(true);
-  });
-
-  test("reference multi — always NOT NULL, required is intentionally ignored", () => {
-    // This is a jsonb array of UUIDs with a default of `[]`, so it follows the same logic as
-    // multiSelect.
-    const entity = createEntity({
-      name: "post",
-      fields: {
+      { meta: true, meta_optional: true },
+    ],
+    // A jsonb array of UUIDs defaulting to `[]`: same logic as multiSelect.
+    [
+      "reference multi — always NOT NULL, required is intentionally ignored",
+      {
         tags: refField({ entity: "tag", multiple: true }),
         tagsOptional: refField({ entity: "tag", multiple: true, required: false }),
       },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "tags").notNull).toBe(true);
-    expect(colByName(tbl, "tags_optional").notNull).toBe(true);
-  });
-
-  test("money — required true → amount NOT NULL, currency always NOT NULL", () => {
-    const entity = createEntity({
-      name: "listing",
-      fields: {
-        price: createMoneyField({ required: true }),
-        discount: createMoneyField({}),
-      },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "price").notNull).toBe(true);
-    expect(colByName(tbl, "price_currency").notNull).toBe(true);
-    expect(colByName(tbl, "discount").notNull).toBe(false);
-    expect(colByName(tbl, "discount_currency").notNull).toBe(true);
-  });
-
-  test("image (single) — required true → NOT NULL", () => {
-    const entity = createEntity({
-      name: "profile",
-      fields: {
-        avatar: createImageField({ required: true }),
-        cover: createImageField({}),
-      },
-    });
-    const tbl = buildEntityTable(entity);
-    expect(colByName(tbl, "avatar").notNull).toBe(true);
-    expect(colByName(tbl, "cover").notNull).toBe(false);
+      { tags: true, tags_optional: true },
+    ],
+    [
+      "money — required true → amount NOT NULL, currency always NOT NULL",
+      { price: createMoneyField({ required: true }), discount: createMoneyField({}) },
+      { price: true, price_currency: true, discount: false, discount_currency: true },
+    ],
+    [
+      "image (single) — required true → NOT NULL",
+      { avatar: createImageField({ required: true }), cover: createImageField({}) },
+      { avatar: true, cover: false },
+    ],
+  ])("%s", (_, fields, expected) => {
+    const table = buildEntityTable(createEntity({ name: "widget", fields }));
+    const notNull = Object.fromEntries(
+      Object.keys(expected).map((column) => [column, colByName(table, column).notNull]),
+    );
+    expect(notNull).toEqual(expected);
   });
 });

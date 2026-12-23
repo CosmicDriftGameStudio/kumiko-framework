@@ -1,9 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_FEATURE, AuditQueries } from "../web/constants.ts";
 
@@ -11,28 +9,16 @@ const TENANT_WITH_TIER = testTenantId(21);
 const TENANT_WITHOUT_TIER = testTenantId(22);
 const ALWAYS_ON_FEATURES = ["config", "user", "tenant"];
 
-let stack: TestStack;
 const adminWithTier = createTestUser({ id: 1, tenantId: TENANT_WITH_TIER, roles: ["Admin"] });
 const adminWithoutTier = createTestUser({ id: 2, tenantId: TENANT_WITHOUT_TIER, roles: ["Admin"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuditFeature({ toggleable: { default: false } }),
-    ],
-    effectiveFeatures: (tenantId) =>
-      new Set(
-        tenantId === TENANT_WITH_TIER ? [...ALWAYS_ON_FEATURES, AUDIT_FEATURE] : ALWAYS_ON_FEATURES,
-      ),
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), createAuditFeature({ toggleable: { default: false } })],
+  effectiveFeatures: (tenantId) =>
+    new Set(
+      tenantId === TENANT_WITH_TIER ? [...ALWAYS_ON_FEATURES, AUDIT_FEATURE] : ALWAYS_ON_FEATURES,
+    ),
+}));
 
 describe("audit under a tier that excludes the feature", () => {
   test("the audit queries are rejected server-side for that tenant only", async () => {

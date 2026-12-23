@@ -11,19 +11,10 @@ import {
   expectErrorIncludes,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedTextBlock } from "../seeding.ts";
-import { templateResourceEntity } from "../table.ts";
-import {
-  type UserContentEntryRow,
-  userContentEntriesTable,
-  userContentEntryEntity,
-} from "../user-content-table.ts";
+import { type UserContentEntryRow, userContentEntriesTable } from "../user-content-table.ts";
 import { collectionHandlerName, collectionQueryName } from "../web/qualified-names.ts";
 
 const MANAGED_SLUG = "code-managed-imprint";
@@ -61,8 +52,6 @@ beforeAll(async () => {
       }),
     ],
   });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, userContentEntryEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   for (const slug of [MANAGED_SLUG, FREE_SLUG]) {
     await seedTextBlock(stack.db, {

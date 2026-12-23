@@ -2,13 +2,13 @@
 // deletes what stays unclaimed past the grace period. Time is injected, storage is the real
 // in-memory provider behind the real upload paths.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   createManualClock,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbTx } from "../../db/connection.ts";
 import { deleteMany, selectMany } from "../../db/query.ts";
@@ -140,20 +140,15 @@ const fixtureFeature = defineFeature("upload-ledger-fixture", (r) => {
   }
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), fixtureFeature],
     files: { storageProvider: provider },
     extraContext: { clock },
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [tenantA] },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 let fileRefCountBeforeTest = 0;

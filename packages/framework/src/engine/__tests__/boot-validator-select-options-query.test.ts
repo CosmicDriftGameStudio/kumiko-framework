@@ -1,26 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ConfigKeyDefinition } from "@cosmicdrift/kumiko-types/config";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { createSystemConfig, createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
+import { stubQuery, stubWrite, validateBoot } from "./boot-fixtures.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
-const OPEN_ACCESS = {
-  openToAll: { reason: "test handler callable by any signed-in test user" },
-} as const;
+const QUERY = "catalog:query:model-options";
+const GHOST = "catalog:query:ghost";
 
 const catalog = defineFeature("catalog", (r) => {
-  r.queryHandler({
-    name: "model-options",
-    schema: z.object({}),
-    handler: async () => ({ rows: [] }),
-    access: OPEN_ACCESS,
-  });
+  r.queryHandler(stubQuery("model-options", { result: { rows: [] } }));
+});
+const boot = (shop: ReturnType<typeof defineFeature>) => () => validateBoot([catalog, shop]);
+
+const select = (rest: Record<string, unknown> = {}) => ({ type: "select", options: [], ...rest });
+const multi = (rest: Record<string, unknown> = {}) => ({
+  type: "multiSelect",
+  options: [],
+  ...rest,
 });
 
 function featureWithConfigKey(key: ConfigKeyDefinition) {
@@ -33,61 +29,47 @@ describe("validateBoot — select optionsQuery on config keys", () => {
   test("a select key with a registered optionsQuery and payload boots", () => {
     const shop = featureWithConfigKey(
       createTenantConfig("select", {
-        optionsQuery: "catalog:query:model-options",
+        optionsQuery: QUERY,
         optionsQueryPayload: { modality: "text", provider: "anthropic" },
       }),
     );
-    expect(() => validateBoot([catalog, shop])).not.toThrow();
+    expect(boot(shop)).not.toThrow();
   });
 
-  test("a dead optionsQuery QN throws", () => {
-    const shop = featureWithConfigKey(
-      createTenantConfig("select", { optionsQuery: "catalog:query:ghost" }),
-    );
-    expect(() => validateBoot([catalog, shop])).toThrow(
+  test.each<[string, ConfigKeyDefinition, RegExp]>([
+    [
+      "a dead optionsQuery QN",
+      createTenantConfig("select", { optionsQuery: GHOST }),
       /Config key "model" optionsQuery query "catalog:query:ghost" is not a registered query-handler/,
-    );
-  });
-
-  test("optionsQuery on a non-select key throws", () => {
-    const shop = featureWithConfigKey({
-      ...createTenantConfig("text"),
-      optionsQuery: "catalog:query:model-options",
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/only valid on select keys/);
-  });
-
-  test("optionsQuery together with non-empty options throws", () => {
-    const shop = featureWithConfigKey(
-      createTenantConfig("select", {
-        options: ["a"],
-        optionsQuery: "catalog:query:model-options",
-      }),
-    );
-    expect(() => validateBoot([catalog, shop])).toThrow(/both options and optionsQuery/);
-  });
-
-  test("an empty optionsQuery string throws", () => {
-    const shop = featureWithConfigKey(createTenantConfig("select", { optionsQuery: "" }));
-    expect(() => validateBoot([catalog, shop])).toThrow(/empty optionsQuery/);
-  });
-
-  test("optionsQueryPayload without optionsQuery throws", () => {
-    const shop = featureWithConfigKey(
+    ],
+    [
+      "optionsQuery on a non-select key",
+      { ...createTenantConfig("text"), optionsQuery: QUERY },
+      /only valid on select keys/,
+    ],
+    [
+      "optionsQuery together with non-empty options",
+      createTenantConfig("select", { options: ["a"], optionsQuery: QUERY }),
+      /both options and optionsQuery/,
+    ],
+    [
+      "an empty optionsQuery string",
+      createTenantConfig("select", { optionsQuery: "" }),
+      /empty optionsQuery/,
+    ],
+    [
+      "optionsQueryPayload without optionsQuery",
       createTenantConfig("select", { optionsQueryPayload: { provider: "anthropic" } }),
-    );
-    expect(() => validateBoot([catalog, shop])).toThrow(/optionsQueryPayload without optionsQuery/);
+      /optionsQueryPayload without optionsQuery/,
+    ],
+  ])("%s throws", (_name, key, error) => {
+    expect(boot(featureWithConfigKey(key))).toThrow(error);
   });
 });
 
 function featureWithActionForm(fields: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.writeHandler({
-      name: "restock",
-      schema: { _type: "stub" } as never,
-      handler: async () => ({ isSuccess: true, data: {} }) as never,
-      access: OPEN_ACCESS,
-    });
+    r.writeHandler(stubWrite("restock", { schema: { _type: "stub" } as never }));
     r.screen({
       id: "restock",
       type: "actionForm",
@@ -99,214 +81,25 @@ function featureWithActionForm(fields: Record<string, unknown>) {
 }
 
 function featureWithConfigEdit(fields: Record<string, unknown>) {
+  const perField = <T>(value: (name: string) => T) =>
+    Object.fromEntries(Object.keys(fields).map((name) => [name, value(name)]));
   return defineFeature("shop", (r) => {
-    r.config({
-      keys: Object.fromEntries(
-        Object.keys(fields).map((name) => [name, createTenantConfig("text", { default: "" })]),
-      ),
-    });
+    r.config({ keys: perField(() => createTenantConfig("text", { default: "" })) });
     r.screen({
       id: "settings",
       type: "configEdit",
       scope: "tenant",
-      configKeys: Object.fromEntries(
-        Object.keys(fields).map((name) => [name, `shop:config:${name}`]),
-      ),
+      configKeys: perField((name) => `shop:config:${name}`),
       fields: fields as never,
       layout: { sections: [{ title: "Basics", fields: Object.keys(fields) }] } as never,
     });
   });
 }
 
-describe.each([
-  ["actionForm", featureWithActionForm],
-  ["configEdit", featureWithConfigEdit],
-] as const)("validateBoot — select optionsQuery on %s fields", (_screenType, build) => {
-  const query = "catalog:query:model-options";
-
-  test("empty options with a registered optionsQuery boots", () => {
-    const shop = build({
-      model: { type: "select", options: [], optionsQuery: query, optionsQueryPayload: { a: 1 } },
-    });
-    expect(() => validateBoot([catalog, shop])).not.toThrow();
-  });
-
-  test("a dead optionsQuery QN throws", () => {
-    const shop = build({
-      model: { type: "select", options: [], optionsQuery: "catalog:query:ghost" },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
-      /select field "model" optionsQuery query "catalog:query:ghost" is not a registered query-handler/,
-    );
-  });
-
-  test("non-empty options together with optionsQuery throws", () => {
-    const shop = build({ model: { type: "select", options: ["a"], optionsQuery: query } });
-    expect(() => validateBoot([catalog, shop])).toThrow(/both options and optionsQuery/);
-  });
-
-  test("an empty optionsQuery string throws", () => {
-    const shop = build({ model: { type: "select", options: [], optionsQuery: "" } });
-    expect(() => validateBoot([catalog, shop])).toThrow(/empty optionsQuery/);
-  });
-
-  test("optionsQueryPayload without optionsQuery throws", () => {
-    const shop = build({
-      model: { type: "select", options: ["a"], optionsQueryPayload: { a: 1 } },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/optionsQueryPayload without optionsQuery/);
-  });
-});
-
-describe("validateBoot — select optionsQuery on entity fields", () => {
-  test("a top-level entity select field with optionsQuery throws", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          model: { type: "select", options: [], optionsQuery: "catalog:query:model-options" },
-        } as never,
-      });
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
-      /Entity select field "item.model" declares optionsQuery.*not be validated against the query result/,
-    );
-  });
-
-  test("an embedded select sub-field with optionsQuery throws", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          meta: {
-            type: "embedded",
-            schema: {
-              model: { type: "select", options: [], optionsQuery: "catalog:query:model-options" },
-            },
-          },
-        } as never,
-      });
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
-      /Entity select field "item.meta.model" declares optionsQuery/,
-    );
-  });
-
-  test("a top-level entity multiSelect field with optionsQuery throws", () => {
-    const shop = defineFeature("shop", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          scopes: {
-            type: "multiSelect",
-            options: ["a"],
-            optionsQuery: "catalog:query:model-options",
-          },
-        } as never,
-      });
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
-      /Entity multiSelect field "item.scopes" declares optionsQuery/,
-    );
-  });
-});
-
-describe("validateBoot — multiSelect optionsQuery on form fields", () => {
-  const query = "catalog:query:model-options";
-  const kindField = { type: "select", options: ["staff", "owner"] };
-
-  test("a registered optionsQuery with empty options boots", () => {
-    const shop = featureWithActionForm({
-      scopes: { type: "multiSelect", options: [], optionsQuery: query },
-    });
-    expect(() => validateBoot([catalog, shop])).not.toThrow();
-  });
-
-  test("a dead optionsQuery QN throws", () => {
-    const shop = featureWithActionForm({
-      scopes: { type: "multiSelect", options: [], optionsQuery: "catalog:query:ghost" },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
-      /multiSelect field "scopes" optionsQuery query "catalog:query:ghost" is not a registered query-handler/,
-    );
-  });
-
-  test("an empty optionsQuery string throws", () => {
-    const shop = featureWithActionForm({
-      scopes: { type: "multiSelect", options: [], optionsQuery: "" },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/empty optionsQuery/);
-  });
-
-  test("non-empty options together with optionsQuery throws", () => {
-    const shop = featureWithActionForm({
-      scopes: { type: "multiSelect", options: ["a"], optionsQuery: query },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/both options and optionsQuery/);
-  });
-
-  test("optionsQuery together with optionsAvailabilityQuery throws", () => {
-    const shop = featureWithActionForm({
-      scopes: {
-        type: "multiSelect",
-        options: [],
-        optionsQuery: query,
-        optionsAvailabilityQuery: query,
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
-      /declares both optionsQuery and optionsAvailabilityQuery/,
-    );
-  });
-
-  test("optionsQueryPayload without optionsQuery throws", () => {
-    const shop = featureWithActionForm({
-      scopes: { type: "multiSelect", options: ["a"], optionsQueryPayload: { a: 1 } },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/optionsQueryPayload without optionsQuery/);
-  });
-
-  test("a { field } naming an unknown field throws", () => {
-    const shop = featureWithActionForm({
-      kind: kindField,
-      scopes: {
-        type: "multiSelect",
-        options: [],
-        optionsQuery: query,
-        optionsQueryPayload: { kind: { field: "ghost" } },
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/references unknown field "ghost"/);
-  });
-
-  test("a { field } naming a sibling field boots", () => {
-    const shop = featureWithActionForm({
-      kind: kindField,
-      scopes: {
-        type: "multiSelect",
-        options: [],
-        optionsQuery: query,
-        optionsQueryPayload: { kind: { field: "kind" } },
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).not.toThrow();
-  });
-});
-
 function featureWithWriteForm(fieldDefs: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "thing",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: OPEN_ACCESS,
-    });
-    r.writeHandler({
-      name: "save",
-      schema: { _type: "stub" } as never,
-      handler: async () => ({ isSuccess: true, data: {} }) as never,
-      access: OPEN_ACCESS,
-    });
+    r.queryHandler(stubQuery("thing", { result: { rows: [] } }));
+    r.writeHandler(stubWrite("save", { schema: { _type: "stub" } as never }));
     r.screen({
       id: "detail",
       type: "projectionDetail",
@@ -329,109 +122,170 @@ function featureWithWriteForm(fieldDefs: Record<string, unknown>) {
 describe.each([
   ["actionForm", featureWithActionForm],
   ["configEdit", featureWithConfigEdit],
+] as const)("validateBoot — select optionsQuery on %s fields", (_screenType, build) => {
+  test("empty options with a registered optionsQuery boots", () => {
+    const model = select({ optionsQuery: QUERY, optionsQueryPayload: { a: 1 } });
+    expect(boot(build({ model }))).not.toThrow();
+  });
+
+  test.each<[string, Record<string, unknown>, RegExp]>([
+    [
+      "a dead optionsQuery QN",
+      select({ optionsQuery: GHOST }),
+      /select field "model" optionsQuery query "catalog:query:ghost" is not a registered query-handler/,
+    ],
+    [
+      "non-empty options together with optionsQuery",
+      select({ options: ["a"], optionsQuery: QUERY }),
+      /both options and optionsQuery/,
+    ],
+    ["an empty optionsQuery string", select({ optionsQuery: "" }), /empty optionsQuery/],
+    [
+      "optionsQueryPayload without optionsQuery",
+      select({ options: ["a"], optionsQueryPayload: { a: 1 } }),
+      /optionsQueryPayload without optionsQuery/,
+    ],
+  ])("%s throws", (_name, model, error) => {
+    expect(boot(build({ model }))).toThrow(error);
+  });
+});
+
+describe("validateBoot — select optionsQuery on entity fields", () => {
+  const itemWith = (fields: Record<string, unknown>) =>
+    defineFeature("shop", (r) => {
+      r.entity({ name: "item", fields: fields as never });
+    });
+
+  test.each<[string, Record<string, unknown>, RegExp]>([
+    [
+      "a top-level select field",
+      { model: select({ optionsQuery: QUERY }) },
+      /Entity select field "item.model" declares optionsQuery.*not be validated against the query result/,
+    ],
+    [
+      "an embedded select sub-field",
+      { meta: { type: "embedded", schema: { model: select({ optionsQuery: QUERY }) } } },
+      /Entity select field "item.meta.model" declares optionsQuery/,
+    ],
+    [
+      "a top-level multiSelect field",
+      { scopes: multi({ options: ["a"], optionsQuery: QUERY }) },
+      /Entity multiSelect field "item.scopes" declares optionsQuery/,
+    ],
+  ])("%s with optionsQuery throws", (_name, fields, error) => {
+    expect(boot(itemWith(fields))).toThrow(error);
+  });
+});
+
+describe("validateBoot — multiSelect optionsQuery on form fields", () => {
+  const kind = { type: "select", options: ["staff", "owner"] };
+  const scopedByKind = (field: string) =>
+    multi({ optionsQuery: QUERY, optionsQueryPayload: { kind: { field } } });
+
+  test.each<[string, Record<string, unknown>]>([
+    ["a registered optionsQuery with empty options", { scopes: multi({ optionsQuery: QUERY }) }],
+    ["a { field } naming a sibling field", { kind, scopes: scopedByKind("kind") }],
+  ])("%s boots", (_name, fields) => {
+    expect(boot(featureWithActionForm(fields))).not.toThrow();
+  });
+
+  test.each<[string, Record<string, unknown>, RegExp]>([
+    [
+      "a dead optionsQuery QN",
+      { scopes: multi({ optionsQuery: GHOST }) },
+      /multiSelect field "scopes" optionsQuery query "catalog:query:ghost" is not a registered query-handler/,
+    ],
+    ["an empty optionsQuery string", { scopes: multi({ optionsQuery: "" }) }, /empty optionsQuery/],
+    [
+      "non-empty options together with optionsQuery",
+      { scopes: multi({ options: ["a"], optionsQuery: QUERY }) },
+      /both options and optionsQuery/,
+    ],
+    [
+      "optionsQuery together with optionsAvailabilityQuery",
+      { scopes: multi({ optionsQuery: QUERY, optionsAvailabilityQuery: QUERY }) },
+      /declares both optionsQuery and optionsAvailabilityQuery/,
+    ],
+    [
+      "optionsQueryPayload without optionsQuery",
+      { scopes: multi({ options: ["a"], optionsQueryPayload: { a: 1 } }) },
+      /optionsQueryPayload without optionsQuery/,
+    ],
+    [
+      "a { field } naming an unknown field",
+      { kind, scopes: scopedByKind("ghost") },
+      /references unknown field "ghost"/,
+    ],
+  ])("%s throws", (_name, fields, error) => {
+    expect(boot(featureWithActionForm(fields))).toThrow(error);
+  });
+});
+
+describe.each([
+  ["actionForm", featureWithActionForm],
+  ["configEdit", featureWithConfigEdit],
   ["writeForm", featureWithWriteForm],
 ] as const)("validateBoot — optionsQueryPayload { field } on %s fields", (_screenType, build) => {
-  const query = "catalog:query:model-options";
-  const provider = { type: "text" } as const;
+  const withRef = (field: string) =>
+    build({
+      provider: { type: "text" },
+      model: select({ optionsQuery: QUERY, optionsQueryPayload: { provider: { field } } }),
+    });
 
   test("a { field } naming a sibling field boots", () => {
-    const shop = build({
-      provider,
-      model: {
-        type: "select",
-        options: [],
-        optionsQuery: query,
-        optionsQueryPayload: { provider: { field: "provider" } },
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).not.toThrow();
+    expect(boot(withRef("provider"))).not.toThrow();
   });
 
   test("a { field } naming an unknown field throws", () => {
-    const shop = build({
-      provider,
-      model: {
-        type: "select",
-        options: [],
-        optionsQuery: query,
-        optionsQueryPayload: { provider: { field: "ghost" } },
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/references unknown field "ghost"/);
+    expect(boot(withRef("ghost"))).toThrow(/references unknown field "ghost"/);
   });
 
   test("a { field } naming the field itself throws", () => {
-    const shop = build({
-      provider,
-      model: {
-        type: "select",
-        options: [],
-        optionsQuery: query,
-        optionsQueryPayload: { provider: { field: "model" } },
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/references itself/);
+    expect(boot(withRef("model"))).toThrow(/references itself/);
   });
 });
 
-describe("validateBoot — writeForm select fields share the options XOR optionsQuery rule", () => {
-  test("non-empty options together with optionsQuery throws", () => {
-    const shop = featureWithWriteForm({
-      model: { type: "select", options: ["a"], optionsQuery: "catalog:query:model-options" },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(/both options and optionsQuery/);
-  });
-});
-
-describe("validateBoot — optionsQuery and optionsAvailabilityQuery are exclusive on form fields", () => {
-  test("a form select declaring both throws", () => {
-    const shop = featureWithWriteForm({
-      model: {
-        type: "select",
-        options: [],
-        optionsQuery: "catalog:query:model-options",
-        optionsAvailabilityQuery: "catalog:query:model-options",
-      },
-    });
-    expect(() => validateBoot([catalog, shop])).toThrow(
+describe("validateBoot — writeForm select fields share the form field option rules", () => {
+  test.each<[string, Record<string, unknown>, RegExp]>([
+    [
+      "non-empty options together with optionsQuery",
+      select({ options: ["a"], optionsQuery: QUERY }),
+      /both options and optionsQuery/,
+    ],
+    [
+      "optionsQuery together with optionsAvailabilityQuery",
+      select({ optionsQuery: QUERY, optionsAvailabilityQuery: QUERY }),
       /declares both optionsQuery and optionsAvailabilityQuery/,
-    );
+    ],
+  ])("%s throws", (_name, model, error) => {
+    expect(boot(featureWithWriteForm({ model }))).toThrow(error);
   });
 });
 
 describe("validateBoot — optionsQueryPayload { field } on config keys", () => {
-  const query = "catalog:query:model-options";
-
-  function featureWithKeys(payload: Record<string, { field: string }>) {
-    return defineFeature("shop", (r) => {
+  const featureWithKeys = (field: string) =>
+    defineFeature("shop", (r) => {
       r.config({
         keys: {
           provider: createTenantConfig("text", { default: "" }),
           model: createTenantConfig("select", {
-            optionsQuery: query,
-            optionsQueryPayload: payload,
+            optionsQuery: QUERY,
+            optionsQueryPayload: { provider: { field } },
           }),
         },
       });
     });
-  }
 
   test("a { field } naming another key of the feature boots", () => {
-    expect(() =>
-      validateBoot([catalog, featureWithKeys({ provider: { field: "provider" } })]),
-    ).not.toThrow();
+    expect(boot(featureWithKeys("provider"))).not.toThrow();
   });
 
   test("a { field } naming an unknown key throws", () => {
-    expect(() =>
-      validateBoot([catalog, featureWithKeys({ provider: { field: "ghost" } })]),
-    ).toThrow(/references unknown config key "ghost"/);
+    expect(boot(featureWithKeys("ghost"))).toThrow(/references unknown config key "ghost"/);
   });
 
   test("a { field } naming the key itself throws", () => {
-    expect(() =>
-      validateBoot([catalog, featureWithKeys({ provider: { field: "model" } })]),
-    ).toThrow(/references itself/);
+    expect(boot(featureWithKeys("model"))).toThrow(/references itself/);
   });
 });
 
@@ -441,13 +295,13 @@ describe.each([
 ] as const)("validateBoot — writeOnly on %s fieldDefs", (_screenType, build) => {
   test("a writeOnly field in the form fieldDefs throws", () => {
     const shop = build({ apiKey: { type: "text", writeOnly: true } });
-    expect(() => validateBoot([catalog, shop])).toThrow(/field "apiKey" declares writeOnly/);
+    expect(boot(shop)).toThrow(/field "apiKey" declares writeOnly/);
   });
 });
 
 describe("validateBoot — writeOnly on configEdit fields follows the key's encryption", () => {
-  function featureWithSecretKey(key: ConfigKeyDefinition, scope: "tenant" | "system" = "tenant") {
-    return defineFeature("shop", (r) => {
+  const withSecretKey = (key: ConfigKeyDefinition, scope: "tenant" | "system" = "tenant") => {
+    const shop = defineFeature("shop", (r) => {
       r.config({ keys: { token: key } });
       r.screen({
         id: "settings",
@@ -458,21 +312,20 @@ describe("validateBoot — writeOnly on configEdit fields follows the key's encr
         layout: { sections: [{ title: "Basics", fields: ["token"] }] } as never,
       });
     });
-  }
+    return () => validateBoot([shop]);
+  };
 
   test("a writeOnly field on an encrypted key boots", () => {
-    const shop = featureWithSecretKey(createTenantConfig("text", { encrypted: true }));
-    expect(() => validateBoot([shop])).not.toThrow();
+    expect(withSecretKey(createTenantConfig("text", { encrypted: true }))).not.toThrow();
   });
 
   test("a writeOnly field on a secrets-backed key boots", () => {
-    const shop = featureWithSecretKey(createSystemConfig("text", { backing: "secrets" }), "system");
-    expect(() => validateBoot([shop])).not.toThrow();
+    const key = createSystemConfig("text", { backing: "secrets" });
+    expect(withSecretKey(key, "system")).not.toThrow();
   });
 
   test("a writeOnly field on a plain key throws", () => {
-    const shop = featureWithSecretKey(createTenantConfig("text", { default: "" }));
-    expect(() => validateBoot([shop])).toThrow(
+    expect(withSecretKey(createTenantConfig("text", { default: "" }))).toThrow(
       /field "token" declares writeOnly but config key "shop:config:token" is not encrypted at rest/,
     );
   });
@@ -490,77 +343,69 @@ describe("validateBoot — select optionsAvailabilityQuery on entity fields", ()
     });
 
   test("a registered availability query boots next to static options", () => {
-    expect(() => validateBoot([catalog, planEntity("catalog:query:model-options")])).not.toThrow();
+    expect(boot(planEntity(QUERY))).not.toThrow();
   });
 
   test("a dead availability QN throws", () => {
-    expect(() => validateBoot([catalog, planEntity("catalog:query:ghost")])).toThrow(
+    expect(boot(planEntity(GHOST))).toThrow(
       /Select field "plan" on entity "item" declares optionsAvailabilityQuery "catalog:query:ghost" which is not a registered query-handler/,
     );
   });
 });
 
 describe("validateBoot — multiSelect optionsAvailabilityQuery", () => {
-  const roleEntity = (optionsAvailabilityQuery: string) =>
+  const roles = (optionsAvailabilityQuery: string) =>
+    ({ type: "multiSelect", options: ["a", "b"], optionsAvailabilityQuery }) as const;
+  const roleEntity = (query: string) =>
     defineFeature("shop", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          roles: { type: "multiSelect", options: ["a", "b"], optionsAvailabilityQuery },
-        },
-      });
+      r.entity({ name: "item", fields: { roles: roles(query) } });
     });
-
-  const roleForm = (optionsAvailabilityQuery: string) =>
+  const roleForm = (query: string) =>
     defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "set-roles",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: {} }),
-        access: OPEN_ACCESS,
-      });
+      r.writeHandler(stubWrite("set-roles"));
       r.screen({
         id: "roles-form",
         type: "actionForm",
         handler: "shop:write:set-roles",
-        fields: { roles: { type: "multiSelect", options: ["a", "b"], optionsAvailabilityQuery } },
+        fields: { roles: roles(query) },
         layout: { sections: [{ fields: ["roles"] }] },
       });
     });
 
   test("a registered availability query boots on entity and form fields", () => {
-    expect(() => validateBoot([catalog, roleEntity("catalog:query:model-options")])).not.toThrow();
-    expect(() => validateBoot([catalog, roleForm("catalog:query:model-options")])).not.toThrow();
+    expect(boot(roleEntity(QUERY))).not.toThrow();
+    expect(boot(roleForm(QUERY))).not.toThrow();
   });
 
   test("a dead availability QN throws on entity and form fields", () => {
-    expect(() => validateBoot([catalog, roleEntity("catalog:query:ghost")])).toThrow(
+    expect(boot(roleEntity(GHOST))).toThrow(
       /MultiSelect field "roles" on entity "item" declares optionsAvailabilityQuery "catalog:query:ghost" which is not a registered query-handler/,
     );
-    expect(() => validateBoot([catalog, roleForm("catalog:query:ghost")])).toThrow(
+    expect(boot(roleForm(GHOST))).toThrow(
       /multiSelect field "roles" optionsAvailabilityQuery.*catalog:query:ghost/,
     );
   });
 
   test("an empty availability QN throws on entity and form fields", () => {
-    expect(() => validateBoot([catalog, roleEntity("")])).toThrow(/optionsAvailabilityQuery ""/);
-    expect(() => validateBoot([catalog, roleForm("")])).toThrow(
+    expect(boot(roleEntity(""))).toThrow(/optionsAvailabilityQuery ""/);
+    expect(boot(roleForm(""))).toThrow(
       /multiSelect field "roles" has an empty optionsAvailabilityQuery/,
     );
   });
 });
 
+const stateEntity = (rest: Record<string, unknown>) =>
+  defineFeature("shop", (r) => {
+    r.entity({
+      name: "item",
+      fields: { state: { type: "select", options: ["open", "closed"], ...rest } } as never,
+    });
+  });
+
 describe("validateBoot — select optionTones", () => {
   test("an unknown tone on an entity select field throws, a known one boots", () => {
     const withTone = (tone: string) =>
-      defineFeature("shop", (r) => {
-        r.entity({
-          name: "item",
-          fields: {
-            state: { type: "select", options: ["open"], optionTones: { open: tone } },
-          } as never,
-        });
-      });
+      stateEntity({ options: ["open"], optionTones: { open: tone } });
     expect(() => validateBoot([withTone("ok")])).not.toThrow();
     expect(() => validateBoot([withTone("error")])).toThrow(
       /Entity select field "item.state" optionTones\["open"\] is "error"/,
@@ -570,14 +415,7 @@ describe("validateBoot — select optionTones", () => {
 
 describe("validateBoot — select optionDescriptions", () => {
   const withDescriptions = (optionDescriptions: Record<string, string>) =>
-    defineFeature("shop", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          state: { type: "select", options: ["open", "closed"], optionDescriptions },
-        } as never,
-      });
-    });
+    stateEntity({ optionDescriptions });
 
   test("descriptions keyed by options boot", () => {
     expect(() => validateBoot([withDescriptions({ open: "shop:state:open" })])).not.toThrow();
@@ -594,45 +432,39 @@ describe.each([
   ["actionForm", featureWithActionForm],
   ["configEdit", featureWithConfigEdit],
 ] as const)("validateBoot — select optionDescriptions on %s fields", (_screenType, build) => {
-  const state = (optionDescriptions: Record<string, string>) => ({
-    state: { type: "select", options: ["open", "closed"], optionDescriptions },
-  });
+  const withDescriptions = (optionDescriptions: Record<string, string>) =>
+    build({ state: { type: "select", options: ["open", "closed"], optionDescriptions } });
 
   test("descriptions keyed by options boot", () => {
-    expect(() => validateBoot([build(state({ open: "shop:state:open" }))])).not.toThrow();
+    expect(() => validateBoot([withDescriptions({ open: "shop:state:open" })])).not.toThrow();
   });
 
   test("select/option-description-not-an-option: a key outside options throws", () => {
-    expect(() => validateBoot([build(state({ ghost: "shop:state:ghost" }))])).toThrow(
+    expect(() => validateBoot([withDescriptions({ ghost: "shop:state:ghost" })])).toThrow(
       /select field "state" optionDescriptions has the key "ghost"/,
     );
   });
 });
 
 describe("validateBoot — select optionIcons", () => {
-  const withIcons = (optionIcons: Record<string, string>) =>
-    defineFeature("shop", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          state: { type: "select", options: ["open", "closed"], optionIcons },
-        } as never,
-      });
-    });
+  const withIcons = (optionIcons: Record<string, string>) => stateEntity({ optionIcons });
 
   test("registered icons on options boot", () => {
     expect(() => validateBoot([withIcons({ open: "dashboard" })])).not.toThrow();
   });
 
-  test("select/option-icon-invalid: an unknown icon key throws", () => {
-    expect(() => validateBoot([withIcons({ open: "no-such-icon" })])).toThrow(
+  test.each<[string, Record<string, string>, RegExp]>([
+    [
+      "option-icon-invalid: an unknown icon key",
+      { open: "no-such-icon" },
       /optionIcons\["open"\] is "no-such-icon"/,
-    );
-  });
-
-  test("select/option-icon-not-an-option: a key outside options throws", () => {
-    expect(() => validateBoot([withIcons({ ghost: "dashboard" })])).toThrow(
+    ],
+    [
+      "option-icon-not-an-option: a key outside options",
+      { ghost: "dashboard" },
       /optionIcons has the key "ghost"/,
-    );
+    ],
+  ])("select/%s throws", (_name, icons, error) => {
+    expect(() => validateBoot([withIcons(icons)])).toThrow(error);
   });
 });

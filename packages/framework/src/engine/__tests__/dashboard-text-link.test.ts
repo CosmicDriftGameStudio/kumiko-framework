@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { validateBoot } from "./boot-fixtures.ts";
 
 function dashboardWithLink(link: { readonly screen: string; readonly roles?: readonly string[] }) {
   return defineFeature("app", (r) => {

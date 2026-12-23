@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // Mint-form → one-time reveal → confirm. Shares its six inline-form checks
 // with actionForm (validateInlineFormScreen), plus its own reveal.fields
@@ -49,19 +44,9 @@ describe("secretMint screen", () => {
     };
     const confirmOverride = override.confirm;
     return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "token:mint",
-        schema: { _type: "stub" } as never,
-        handler: async () => ({ isSuccess: true, data: {} }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("token:mint", { schema: { _type: "stub" } as never }));
       if (confirmOverride !== undefined) {
-        r.writeHandler({
-          name: "token:confirm",
-          schema: { _type: "stub" } as never,
-          handler: async () => ({ isSuccess: true, data: {} }) as never,
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.writeHandler(stubWrite("token:confirm", { schema: { _type: "stub" } as never }));
       }
       r.screen({
         id: "mint-token",

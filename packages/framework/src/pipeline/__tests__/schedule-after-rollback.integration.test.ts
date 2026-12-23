@@ -1,13 +1,8 @@
 // ctx.lifecycle.afterRollback over real HTTP: the callback runs when the outermost transaction does
 // not commit, or when the enclosing savepoint rolls back, and never on a plain commit.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -152,7 +147,6 @@ const feature = defineFeature(FEATURE, (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = createTestUser({ id: 1, tenantId: testTenantId(9611), roles: ["Admin"] });
 
 async function reservedLabels(): Promise<string[]> {
@@ -162,14 +156,10 @@ async function reservedLabels(): Promise<string[]> {
   return rows.map((row) => row.label);
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafePushTables(stack.db, { sar_reservations: reservationTable });
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { sar_reservations: reservationTable });
 });
 
 beforeEach(async () => {

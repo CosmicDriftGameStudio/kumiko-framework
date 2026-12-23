@@ -1,25 +1,16 @@
 // remove-member and update-member-roles answer with their own flat payload, yet the membership
 // save/delete still has to reach postSave/postDelete hooks (withResponseData keeps the lifecycle).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
@@ -45,24 +36,15 @@ const probe = defineFeature("membership-probe", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature(), probe],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), probe],
+}));
 
 beforeEach(async () => {
   seenSaves.length = 0;
   seenDeletes.length = 0;
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, tenantTable, eventsTable]);
 });
-
-afterAll(() => stack.cleanup());
 
 async function seedMember(): Promise<string> {
   const { id } = await seedUser(stack.db, {

@@ -10,7 +10,7 @@
 
 import type { ReactNode } from "react";
 import { requestPasswordReset } from "./auth-client.ts";
-import { resolveReturnTo } from "./auth-redirect.ts";
+import { readFirstTimeFromWindow, resolveReturnTo } from "./auth-redirect.ts";
 import { EmailRequestScreen } from "./email-request-screen.tsx";
 
 export type ForgotPasswordScreenProps = {
@@ -22,6 +22,8 @@ export type ForgotPasswordScreenProps = {
   /** Page the reset mail should lead back to after the new password is set; defaults to the
    *  `returnTo` query parameter of this page. Unsafe values are dropped. */
   readonly returnTo?: string;
+  /** Wording for someone who never had a password; defaults to the `first=1` query parameter of this page. */
+  readonly firstTime?: boolean;
 };
 
 export function ForgotPasswordScreen({
@@ -29,6 +31,7 @@ export function ForgotPasswordScreen({
   subtitle,
   loginHref = "/login",
   returnTo,
+  firstTime = readFirstTimeFromWindow(),
 }: ForgotPasswordScreenProps): ReactNode {
   return (
     <EmailRequestScreen
@@ -37,13 +40,15 @@ export function ForgotPasswordScreen({
       loginHref={loginHref}
       fieldId="forgot-email"
       textKeys={{
-        title: "auth.forgotPassword.title",
-        intro: "auth.forgotPassword.intro",
+        title: firstTime ? "auth.forgotPassword.firstTitle" : "auth.forgotPassword.title",
+        intro: firstTime ? "auth.forgotPassword.firstIntro" : "auth.forgotPassword.intro",
         email: "auth.forgotPassword.email",
         submit: "auth.forgotPassword.submit",
         submitting: "auth.forgotPassword.submitting",
         successTitle: "auth.forgotPassword.successTitle",
-        successBody: "auth.forgotPassword.successBody",
+        successBody: firstTime
+          ? "auth.forgotPassword.firstSuccessBody"
+          : "auth.forgotPassword.successBody",
         backToLogin: "auth.forgotPassword.backToLogin",
         rateLimitedWithMinutes: "auth.errors.rateLimitedRetry",
       }}

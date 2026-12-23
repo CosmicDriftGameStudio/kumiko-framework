@@ -1,8 +1,8 @@
 // The event write path keeps the caller's tenant scope: a dispatched command in tenant scope cannot land a
 // projection row in another tenant (Postgres rejects it), while an explicit system scope can.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -37,6 +37,15 @@ const globalEntity = createEntity({
 const { table: globalTable, executor: globalExecutor } = createEntityExecutor(globalEntity);
 
 const crossTenantSchema = z.object({ label: z.string(), tenantId: z.uuid() });
+const access = { roles: ["Admin"] };
+
+type Created = Awaited<ReturnType<typeof noteExecutor.create>>;
+const idOnly = (result: Created) =>
+  result.isSuccess ? { isSuccess: true as const, data: { id: result.data.id } } : result;
+
+// The row's tenant comes from payload.tenantId, the stream stays in the caller's tenant.
+const createNote = async (...args: Parameters<typeof noteExecutor.create>) =>
+  idOnly(await noteExecutor.create(...args));
 
 const feature = defineFeature("wp", (r) => {
   r.entity(noteEntity);
@@ -45,39 +54,18 @@ const feature = defineFeature("wp", (r) => {
     defineWriteHandler({
       name: "create-global",
       schema: z.object({ label: z.string() }),
-      access: { roles: ["Admin"] },
-      handler: async (event, ctx) => {
-        const result = await globalExecutor.create(
-          { label: event.payload.label },
-          ctx.user,
-          ctx.db,
-        );
-        return result.isSuccess
-          ? { isSuccess: true as const, data: { id: result.data.id } }
-          : result;
-      },
+      access,
+      handler: async (event, ctx) =>
+        idOnly(await globalExecutor.create({ label: event.payload.label }, ctx.user, ctx.db)),
     }),
   );
-  r.writeHandler(
-    defineEntityCreateHandler("wp-note", noteEntity, { access: { roles: ["Admin"] } }),
-  );
-
-  // The row's tenant comes from payload.tenantId, the stream stays in the caller's tenant.
+  r.writeHandler(defineEntityCreateHandler("wp-note", noteEntity, { access }));
   r.writeHandler(
     defineWriteHandler({
       name: "create-for-tenant",
       schema: crossTenantSchema,
-      access: { roles: ["Admin"] },
-      handler: async (event, ctx) => {
-        const result = await noteExecutor.create(
-          { label: event.payload.label, tenantId: event.payload.tenantId },
-          ctx.user,
-          ctx.db,
-        );
-        return result.isSuccess
-          ? { isSuccess: true as const, data: { id: result.data.id } }
-          : result;
-      },
+      access,
+      handler: async (event, ctx) => createNote(event.payload, ctx.user, ctx.db),
     }),
   );
 
@@ -87,17 +75,9 @@ const feature = defineFeature("wp", (r) => {
     defineWriteHandler({
       name: "create-for-tenant-as-system-user",
       schema: crossTenantSchema,
-      access: { roles: ["Admin"] },
-      handler: async (event, ctx) => {
-        const result = await noteExecutor.create(
-          { label: event.payload.label, tenantId: event.payload.tenantId },
-          createSystemUser(ctx.user.tenantId),
-          ctx.db,
-        );
-        return result.isSuccess
-          ? { isSuccess: true as const, data: { id: result.data.id } }
-          : result;
-      },
+      access,
+      handler: async (event, ctx) =>
+        createNote(event.payload, createSystemUser(ctx.user.tenantId), ctx.db),
     }),
   );
 });
@@ -108,33 +88,19 @@ const systemFeature = defineFeature("wpsys", (r) => {
     defineWriteHandler({
       name: "create-for-tenant",
       schema: crossTenantSchema,
-      access: { roles: ["Admin"] },
+      access,
       handler: async (event, ctx) => {
         if (!ctx.systemDb) throw new Error("expected ctx.systemDb on a systemScope() handler");
-        const result = await noteExecutor.create(
-          { label: event.payload.label, tenantId: event.payload.tenantId },
-          ctx.user,
-          ctx.systemDb.acknowledgeCrossTenant(
-            "test seeds a note for another tenant like seedTenantMembership does",
-          ),
+        const db = ctx.systemDb.acknowledgeCrossTenant(
+          "test seeds a note for another tenant like seedTenantMembership does",
         );
-        return result.isSuccess
-          ? { isSuccess: true as const, data: { id: result.data.id } }
-          : result;
+        return createNote(event.payload, ctx.user, db);
       },
     }),
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature, systemFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature, systemFeature] }));
 
 const labelsIn = async (tenantId: string): Promise<string[]> =>
   (await selectMany<{ label: string; tenantId: string }>(stack.db, noteTable))

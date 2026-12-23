@@ -13,15 +13,13 @@
 // production would take once ops wires CreateApp. No createEventDispatcher
 // calls in the test — only the registry round-trip.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, sharedWidgetTable } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  sharedWidgetTable,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -81,7 +79,6 @@ const testFeature: FeatureDefinition = defineFeature("dispatchertest", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 let tdb: TenantDb;
 
 const qnA = "dispatchertest:projection:observer-a";
@@ -91,20 +88,16 @@ const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity,
   entityName: "widget",
 });
 
+const stack = setupTestStackForSuite(() => ({
+  features: [testFeature],
+  // Keep hooks off — we're testing the dispatcher, not the legacy postSave
+  // hook chain. SSE / search are irrelevant to cursor behaviour.
+  systemHooks: [],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [testFeature],
-    // Keep hooks off — we're testing the dispatcher, not the legacy postSave
-    // hook chain. SSE / search are irrelevant to cursor behaviour.
-    systemHooks: [],
-  });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
   await unsafePushTables(stack.db, { subscriberLog: subscriberLogTable });
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(async () => {

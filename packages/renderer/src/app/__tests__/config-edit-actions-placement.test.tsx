@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { type FieldProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createStubNav, createStubPrimitives } from "../../testing.ts";
 import { createMockDispatcher } from "../../web/__tests__/test-utils.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
@@ -62,16 +62,7 @@ describe("configEdit actions", () => {
     const view = render(
       <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en-US" })}>
         <DispatcherProvider dispatcher={createMockDispatcher()}>
-          <NavProvider
-            value={{
-              route: { screenId: "demo:settings" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
+          <NavProvider value={createStubNav({ route: { screenId: "demo:settings" } })}>
             <PrimitivesProvider value={primitives}>
               <KumikoScreen schema={schema} qn="demo:screen:settings" />
             </PrimitivesProvider>

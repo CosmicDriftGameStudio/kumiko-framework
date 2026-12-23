@@ -12,19 +12,15 @@
 // via payload, not via a wrapped DB handle. Tenant-isolation-via-MSP is
 // tested in multi-stream-projection.integration.ts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
+  setupTestStackForSuite,
   sharedWidgetEntity,
   sharedWidgetTable,
   sleep,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -82,20 +78,15 @@ const wiringFeature = defineFeature("wiring", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 let tdb: TenantDb;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [wiringFeature],
-    systemHooks: [],
-  });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [wiringFeature],
+  systemHooks: [],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 
 afterEach(async () => {
@@ -268,7 +259,6 @@ describe("E.1 — consumer-lag metric", () => {
       observability: recordingProvider,
     });
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
       const recTdb = createTenantDb({ db: recStack.db, tenantId: admin.tenantId });
       await executor.create({ name: "lag-check" }, admin, recTdb);
 

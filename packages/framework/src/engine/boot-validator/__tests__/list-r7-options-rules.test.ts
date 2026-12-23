@@ -2,9 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { textEntity } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { BootValidationError } from "../boot-rule.ts";
 
 function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly string[] {
@@ -19,12 +19,7 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
 
 function entityListFeature(screen: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "item",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("item", ["name"]));
     r.screen({
       id: "item-list",
       type: "entityList",
@@ -36,18 +31,18 @@ function entityListFeature(screen: Record<string, unknown>) {
   });
 }
 
+const SORT_OPTIONS = [{ field: "name", dir: "asc", label: "shop:sort:name" }];
+const entityIds = (screen: Record<string, unknown>) => ruleIdsOf([entityListFeature(screen)]);
+const projectionIds = (screen: Record<string, unknown>) =>
+  ruleIdsOf([projectionListFeature(screen)]);
+
 describe("reason box options", () => {
   test("reasonOpenField and reasonTitleField need reasonField", () => {
-    const ids = ruleIdsOf([
-      entityListFeature({ columns: [{ field: "name", hint: { reasonOpenField: "name" } }] }),
-    ]);
-    expect(ids).toContain("list/reason-option-without-reason-field");
-    const ok = ruleIdsOf([
-      entityListFeature({
-        columns: [{ field: "name", hint: { reasonField: "name", reasonTitleField: "name" } }],
-      }),
-    ]);
-    expect(ok).not.toContain("list/reason-option-without-reason-field");
+    const rule = "list/reason-option-without-reason-field";
+    const hinted = (hint: Record<string, string>) =>
+      entityIds({ columns: [{ field: "name", hint }] });
+    expect(hinted({ reasonOpenField: "name" })).toContain(rule);
+    expect(hinted({ reasonField: "name", reasonTitleField: "name" })).not.toContain(rule);
   });
 });
 
@@ -75,40 +70,27 @@ function projectionListFeature(screen: Record<string, unknown>) {
 
 describe("projection list toolbar options", () => {
   test("createCap needs a create button", () => {
-    expect(ruleIdsOf([entityListFeature({ createCap: "tasks", allowCreate: false })])).toContain(
-      "entity-list/create-cap-without-create",
-    );
-    expect(ruleIdsOf([entityListFeature({ createCap: "tasks" })])).not.toContain(
-      "entity-list/create-cap-without-create",
-    );
+    const rule = "entity-list/create-cap-without-create";
+    expect(entityIds({ createCap: "tasks", allowCreate: false })).toContain(rule);
+    expect(entityIds({ createCap: "tasks" })).not.toContain(rule);
   });
 
   test("toolbarSort needs sortOptions", () => {
-    expect(ruleIdsOf([projectionListFeature({ toolbarSort: true })])).toContain(
-      "entity-list/toolbar-sort-without-sort-options",
-    );
-    expect(
-      ruleIdsOf([
-        projectionListFeature({
-          toolbarSort: true,
-          sortOptions: [{ field: "name", dir: "asc", label: "shop:sort:name" }],
-        }),
-      ]),
-    ).not.toContain("entity-list/toolbar-sort-without-sort-options");
+    const rule = "entity-list/toolbar-sort-without-sort-options";
+    expect(projectionIds({ toolbarSort: true })).toContain(rule);
+    expect(projectionIds({ toolbarSort: true, sortOptions: SORT_OPTIONS })).not.toContain(rule);
   });
 
   test("toolbarActionsPlacement toolbar needs toolbarActions", () => {
-    expect(ruleIdsOf([projectionListFeature({ toolbarActionsPlacement: "toolbar" })])).toContain(
+    expect(projectionIds({ toolbarActionsPlacement: "toolbar" })).toContain(
       "list/toolbar-actions-placement-without-actions",
     );
-    expect(() =>
-      ruleIdsOf([projectionListFeature({ toolbarActionsPlacement: "header" })]),
-    ).not.toThrow();
-    expect(ruleIdsOf([projectionListFeature({ toolbarActionsPlacement: "header" })])).toEqual([]);
+    expect(() => projectionIds({ toolbarActionsPlacement: "header" })).not.toThrow();
+    expect(projectionIds({ toolbarActionsPlacement: "header" })).toEqual([]);
   });
 
   test("toolbarActionsPlacement rejects values outside header and toolbar", () => {
-    expect(ruleIdsOf([projectionListFeature({ toolbarActionsPlacement: "footer" })])).toContain(
+    expect(projectionIds({ toolbarActionsPlacement: "footer" })).toContain(
       "list/toolbar-actions-placement-invalid",
     );
   });
@@ -116,69 +98,51 @@ describe("projection list toolbar options", () => {
 
 describe("narrowFacets", () => {
   test("accepts pills and rejects other values on both list kinds", () => {
-    expect(ruleIdsOf([projectionListFeature({ narrowFacets: "pills" })])).toEqual([]);
-    expect(ruleIdsOf([entityListFeature({ narrowFacets: "pills" })])).toEqual([]);
-    expect(ruleIdsOf([projectionListFeature({ narrowFacets: "chips" })])).toContain(
-      "list/narrow-facets-invalid",
-    );
-    expect(ruleIdsOf([entityListFeature({ narrowFacets: "chips" })])).toContain(
-      "list/narrow-facets-invalid",
-    );
+    expect(projectionIds({ narrowFacets: "pills" })).toEqual([]);
+    expect(entityIds({ narrowFacets: "pills" })).toEqual([]);
+    expect(projectionIds({ narrowFacets: "chips" })).toContain("list/narrow-facets-invalid");
+    expect(entityIds({ narrowFacets: "chips" })).toContain("list/narrow-facets-invalid");
   });
 });
 
 describe("entity list toolbar options", () => {
   test("toolbarActionsPlacement needs toolbarActions", () => {
-    expect(ruleIdsOf([entityListFeature({ toolbarActionsPlacement: "toolbar" })])).toContain(
+    expect(entityIds({ toolbarActionsPlacement: "toolbar" })).toContain(
       "list/toolbar-actions-placement-without-actions",
     );
-    expect(ruleIdsOf([entityListFeature({ toolbarActionsPlacement: "header" })])).toEqual([]);
-    expect(ruleIdsOf([entityListFeature({ toolbarActionsPlacement: "footer" })])).toContain(
+    expect(entityIds({ toolbarActionsPlacement: "header" })).toEqual([]);
+    expect(entityIds({ toolbarActionsPlacement: "footer" })).toContain(
       "list/toolbar-actions-placement-invalid",
     );
-    expect(ruleIdsOf([entityListFeature({})])).toEqual([]);
+    expect(entityIds({})).toEqual([]);
   });
 
   test("createPlacement toolbar needs a create button", () => {
-    expect(
-      ruleIdsOf([entityListFeature({ createPlacement: "toolbar", allowCreate: false })]),
-    ).toContain("entity-list/create-placement-without-create");
-    expect(ruleIdsOf([entityListFeature({ createPlacement: "toolbar" })])).not.toContain(
-      "entity-list/create-placement-without-create",
-    );
+    const rule = "entity-list/create-placement-without-create";
+    expect(entityIds({ createPlacement: "toolbar", allowCreate: false })).toContain(rule);
+    expect(entityIds({ createPlacement: "toolbar" })).not.toContain(rule);
   });
 
   test("toolbarSort needs sortOptions", () => {
-    expect(ruleIdsOf([entityListFeature({ toolbarSort: true })])).toContain(
-      "entity-list/toolbar-sort-without-sort-options",
-    );
-    expect(
-      ruleIdsOf([
-        entityListFeature({
-          toolbarSort: true,
-          sortOptions: [{ field: "name", dir: "asc", label: "shop:sort:name" }],
-        }),
-      ]),
-    ).not.toContain("entity-list/toolbar-sort-without-sort-options");
+    const rule = "entity-list/toolbar-sort-without-sort-options";
+    expect(entityIds({ toolbarSort: true })).toContain(rule);
+    expect(entityIds({ toolbarSort: true, sortOptions: SORT_OPTIONS })).not.toContain(rule);
   });
 });
 
 describe("column emptyPlaceholder", () => {
   test("is rejected on a hint column, allowed on a plain column", () => {
-    expect(
-      ruleIdsOf([
-        entityListFeature({
-          columns: [{ field: "name", emptyPlaceholder: false, hint: { emptyLabel: "none" } }],
-        }),
-      ]),
-    ).toContain("list/hint-column-empty-placeholder");
-    expect(
-      ruleIdsOf([entityListFeature({ columns: [{ field: "name", emptyPlaceholder: false }] })]),
-    ).toEqual([]);
+    const column = (rest: Record<string, unknown>) =>
+      entityIds({ columns: [{ field: "name", emptyPlaceholder: false, ...rest }] });
+    expect(column({ hint: { emptyLabel: "none" } })).toContain(
+      "list/hint-column-empty-placeholder",
+    );
+    expect(column({})).toEqual([]);
   });
 });
 
 describe("projection list rowLink", () => {
+  const EMPTY_RULE = "list/guidance-field-empty";
   const withRowLink = (rowLink: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
     projectionListFeature({ rowLink, ...extra });
 
@@ -186,35 +150,32 @@ describe("projection list rowLink", () => {
     expect(ruleIdsOf([withRowLink({ screenField: "name", paramsField: "id" })])).toEqual([]);
   });
 
-  test("an empty or missing field name is rejected", () => {
-    expect(ruleIdsOf([withRowLink({ screenField: "" })])).toContain("list/guidance-field-empty");
-    expect(ruleIdsOf([withRowLink({ screenField: "name", paramsField: " " })])).toContain(
-      "list/guidance-field-empty",
-    );
-    expect(ruleIdsOf([withRowLink({})])).toContain("list/guidance-field-empty");
+  test.each<[string, Record<string, string>]>([
+    ["empty screenField", { screenField: "" }],
+    ["blank paramsField", { screenField: "name", paramsField: " " }],
+    ["missing screenField", {}],
+  ])("%s is rejected", (_case, rowLink) => {
+    expect(ruleIdsOf([withRowLink(rowLink)])).toContain(EMPTY_RULE);
   });
 
   test("together with a rowAction marked rowClick it is rejected", () => {
-    const rowAction = {
+    const rowClick = {
       kind: "navigate",
       id: "open",
       label: "open",
       screen: "item-rows",
       rowClick: true,
     };
-    expect(
-      ruleIdsOf([withRowLink({ screenField: "name" }, { rowActions: [rowAction] })]),
-    ).toContain("list/row-link-with-row-click-action");
+    const feature = withRowLink({ screenField: "name" }, { rowActions: [rowClick] });
+    expect(ruleIdsOf([feature])).toContain("list/row-link-with-row-click-action");
   });
 
-  test("a field missing from the query output names the option and the field", () => {
-    const boot = (rowLink: Record<string, unknown>) => () =>
-      validateBootRaw(withBootValidatorFixture([withRowLink(rowLink)]));
-    expect(boot({ screenField: "nope" })).toThrow(
-      /rowLink\.screenField references field "nope" which is not present in query/,
-    );
-    expect(boot({ screenField: "name", paramsField: "nope" })).toThrow(
-      /rowLink\.paramsField references field "nope" which is not present in query/,
+  test.each<[string, Record<string, string>]>([
+    ["screenField", { screenField: "nope" }],
+    ["paramsField", { screenField: "name", paramsField: "nope" }],
+  ])("a %s missing from the query output names the option and the field", (option, rowLink) => {
+    expect(() => validateBootRaw(withBootValidatorFixture([withRowLink(rowLink)]))).toThrow(
+      new RegExp(`rowLink\\.${option} references field "nope" which is not present in query`),
     );
   });
 });

@@ -1,22 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   runInRowLevelSecurityScope,
   runInSystemRowLevelSecurityScope,
+  setupTestStackForSuite,
   tenantRowLevelSecurityScope,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
 import { createAuthMfaFeature } from "../auth-mfa/index.ts";
-import { createConfigFeature } from "../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/feature.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
-import { createTenantFeature } from "../tenant/index.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 const CREDENTIAL_TABLES = [
   "read_users",
@@ -27,8 +25,6 @@ const CREDENTIAL_TABLES = [
 const SYSTEM_READABLE_TABLES = ["read_config_values"] as const;
 
 const tenantA = testTenantId(1);
-
-let stack: TestStack;
 
 type ColumnInfo = {
   column_name: string;
@@ -88,26 +84,21 @@ async function tenantIdsVisibleToTenantA(tableName: string): Promise<readonly st
   return rows.map((row) => row.tenant_id);
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createAuthEmailPasswordFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createAuthMfaFeature(testAuthMfaOptions),
+    createPersonalAccessTokensFeature({ scopes: {} }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createAuthMfaFeature(testAuthMfaOptions),
-      createPersonalAccessTokensFeature({ scopes: {} }),
-    ],
-  });
   for (const tableName of [...CREDENTIAL_TABLES, ...SYSTEM_READABLE_TABLES]) {
     await insertSystemTenantRow(tableName);
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("system tenant rows under a tenant scope (role kumiko_app, row level security on)", () => {

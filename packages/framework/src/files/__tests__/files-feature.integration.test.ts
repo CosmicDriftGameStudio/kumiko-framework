@@ -7,7 +7,8 @@
 //   3. DDL consistency: fileRefsTable (buildEntityTable) and fileRefEntity
 //      point to the same PostgreSQL structure (drift guard)
 
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { defineFeature, EXT_USER_DATA } from "../../engine/index.ts";
 import { fileRefsTable } from "../file-ref-table.ts";
 
@@ -17,20 +18,12 @@ import { fileRefsTable } from "../file-ref-table.ts";
 // feature-entity definitions declare.
 const KUMIKO_COLUMNS_SYMBOL = Symbol.for("kumiko:schema:Columns");
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createFilesFeature, fileRefEntity } from "../feature.ts";
-
-let stack: TestStack;
 
 const feature = createFilesFeature();
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 describe("files :: feature-definition smoke", () => {
   test("Boot is clean (PII annotations + event schema valid)", async () => {

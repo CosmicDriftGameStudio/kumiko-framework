@@ -61,87 +61,58 @@ function storeProvider(entityName = "mock-store"): ReturnType<typeof defineFeatu
   });
 }
 
+type Feature = ReturnType<typeof defineFeature>;
+
+const withAuth = (...features: Feature[]) =>
+  createRegistry([createAuthFoundationFeature(), ...features]);
+const patProvider = () => prefixProvider("pat-mock", "kpat_");
+
+function bootCheck(...features: Feature[]): () => void {
+  const registry = withAuth(...features);
+  return () => validateTokenVerifierMultiplicity([...registry.features.values()]);
+}
+
 describe("resolveTokenVerifier — middleware finds the matching provider", () => {
-  test("routes a prefixed token to the prefix-shape provider", async () => {
-    const registry = createRegistry([
-      createAuthFoundationFeature(),
-      prefixProvider("pat-mock", "kpat_"),
-    ]);
-    const user = await resolveTokenVerifier(
-      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
+  test.each([
+    [
+      "routes a prefixed token to the prefix-shape provider",
+      [patProvider()],
       "kpat_valid",
-    );
-    expect(user?.id).toBe("u-jwt");
-  });
-
-  test("routes a dot-separated token to the jwt-shape provider", async () => {
-    const registry = createRegistry([createAuthFoundationFeature(), jwtProvider()]);
-    const user = await resolveTokenVerifier(
-      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
+      "u-jwt",
+    ],
+    [
+      "routes a dot-separated token to the jwt-shape provider",
+      [jwtProvider()],
       "header.payload.sig",
-    );
-    expect(user?.id).toBe("u-jwt");
-  });
-
-  test("no provider's shape matches → null", async () => {
-    const registry = createRegistry([
-      createAuthFoundationFeature(),
-      prefixProvider("pat-mock", "kpat_"),
-    ]);
+      "u-jwt",
+    ],
+    ["no provider's shape matches → null", [patProvider()], "not-a-pat-token", null],
+    ["no providers registered at all → null", [], "anything", null],
+  ])("%s", async (_, providers, token, userId) => {
+    const registry = withAuth(...providers);
     const user = await resolveTokenVerifier(
       { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
-      "not-a-pat-token",
+      token,
     );
-    expect(user).toBeNull();
-  });
-
-  test("no providers registered at all → null", async () => {
-    const registry = createRegistry([createAuthFoundationFeature()]);
-    const user = await resolveTokenVerifier(
-      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
-      "anything",
-    );
-    expect(user).toBeNull();
+    expect(user === null ? null : user.id).toBe(userId);
   });
 });
 
 describe("validateTokenVerifierMultiplicity", () => {
+  test.each([
+    ["0 tokenVerifier + sessionStore (session-only)", [storeProvider()]],
+    ["tokenVerifier alone (PAT-only)", [patProvider()]],
+    ["1 provider per shape", [jwtProvider(), patProvider()]],
+  ])("%s → no throw", (_, features) => {
+    expect(bootCheck(...features)).not.toThrow();
+  });
+
   test("0 tokenVerifier + 0 sessionStore → throws (neither auth path mounted)", () => {
-    const registry = createRegistry([createAuthFoundationFeature()]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).toThrow(
-      /no tokenVerifier providers and no sessionStore registered/,
-    );
-  });
-
-  test("0 tokenVerifier + sessionStore → no throw (session-only)", () => {
-    const registry = createRegistry([createAuthFoundationFeature(), storeProvider()]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).not.toThrow();
-  });
-
-  test("tokenVerifier alone (PAT-only) → no throw", () => {
-    const registry = createRegistry([
-      createAuthFoundationFeature(),
-      prefixProvider("pat-mock", "kpat_"),
-    ]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).not.toThrow();
-  });
-
-  test("1 provider per shape → no throw", () => {
-    const registry = createRegistry([
-      createAuthFoundationFeature(),
-      jwtProvider(),
-      prefixProvider("pat-mock", "kpat_"),
-    ]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).not.toThrow();
+    expect(bootCheck()).toThrow(/no tokenVerifier providers and no sessionStore registered/);
   });
 
   test("≥2 providers claiming the same shape → throws a conflict error", () => {
-    const registry = createRegistry([
-      createAuthFoundationFeature(),
-      jwtProvider("jwt-mock-a"),
-      jwtProvider("jwt-mock-b"),
-    ]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).toThrow(
+    expect(bootCheck(jwtProvider("jwt-mock-a"), jwtProvider("jwt-mock-b"))).toThrow(
       /same shape "jwt"/,
     );
   });
@@ -151,10 +122,7 @@ describe("validateTokenVerifierMultiplicity", () => {
       // @ts-expect-error malformed plugin (no build) — proves the runtime guard rejects it too.
       r.applyExtension({ name: EXT_TOKEN_VERIFIER, entity: "broken", shape: { kind: "prefix" } });
     });
-    const registry = createRegistry([createAuthFoundationFeature(), broken]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).toThrow(
-      /without a valid AuthProviderPlugin/,
-    );
+    expect(bootCheck(broken)).toThrow(/without a valid AuthProviderPlugin/);
   });
 
   test("malformed shape (build present, prefix missing) → throws a malformed-plugin error", () => {
@@ -166,9 +134,6 @@ describe("validateTokenVerifierMultiplicity", () => {
         build: () => async () => null,
       });
     });
-    const registry = createRegistry([createAuthFoundationFeature(), broken]);
-    expect(() => validateTokenVerifierMultiplicity([...registry.features.values()])).toThrow(
-      /without a valid AuthProviderPlugin/,
-    );
+    expect(bootCheck(broken)).toThrow(/without a valid AuthProviderPlugin/);
   });
 });

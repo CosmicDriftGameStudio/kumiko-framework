@@ -13,16 +13,12 @@
 // every step inside a pipeline-form handler would be untraceable —
 // and we wouldn't notice until a prod incident lacks the breadcrumbs.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createRecordingProvider,
   type RecordingProvider,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -72,21 +68,16 @@ const obsFeature = defineFeature("obstest", (r) => {
   r.writeHandler(observedHandler);
 });
 
-let stack: TestStack;
 let provider: RecordingProvider;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createRecordingProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [obsFeature],
     systemHooks: [],
     observability: provider,
-  });
-  await unsafeCreateEntityTable(stack.db, obsEntity, "obs-thing");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

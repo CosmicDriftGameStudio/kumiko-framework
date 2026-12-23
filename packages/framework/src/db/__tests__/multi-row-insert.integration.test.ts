@@ -7,13 +7,9 @@
 // have a real footgun, or whether the showcase bug had a different root
 // cause.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -29,14 +25,11 @@ const linkEntity = createEntity({
 });
 const linkTable = buildEntityTable(linkEntity);
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   await unsafeCreateEntityTable(stack.db, linkEntity);
 });
-
-afterAll(async () => stack?.cleanup());
 
 describe("instant() customType is forgiving with ISO strings", () => {
   // While building publicstatus we hit a footgun: Zod insert-schemas

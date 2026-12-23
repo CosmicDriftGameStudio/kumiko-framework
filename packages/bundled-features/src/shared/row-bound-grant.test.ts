@@ -8,15 +8,27 @@ const PURPOSE = "waitlist-enrich";
 const SUBJECT = "row-42";
 const NOW = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
 
-function grantFor(anchor: string, ttlMinutes = 30): string {
+const FOREIGN_SECRET = "someone-elses-secret";
+const FORGED_SIGNATURE = "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY";
+
+function grantFor(
+  anchor: string,
+  over: { purpose?: string; secret?: string; subject?: string } = {},
+): string {
   return signRowBoundGrant({
     subject: SUBJECT,
     purpose: PURPOSE,
     anchor,
-    ttlMinutes,
+    ttlMinutes: 30,
     secret: SECRET,
     now: NOW,
+    ...over,
   }).token;
+}
+
+function tampered(token: string): string {
+  const [subject, expiresAt] = token.split(".");
+  return `${subject}.${expiresAt}.${FORGED_SIGNATURE}`;
 }
 
 function anchorIs(anchor: string | null): (subject: string) => Promise<string | null> {
@@ -39,16 +51,36 @@ function spendableAnchor(initial: string) {
   };
 }
 
+type RedeemArgs = Parameters<typeof redeemRowBoundGrant>[0];
+
+// A genuine grant against a matching row; each case overrides what it breaks.
+function redeem(over: Partial<RedeemArgs> = {}) {
+  return redeemRowBoundGrant({
+    token: grantFor("pending"),
+    purpose: PURPOSE,
+    secret: SECRET,
+    loadAnchor: anchorIs("pending"),
+    commitAnchor: SKIP_COMMIT,
+    now: NOW,
+    ...over,
+  });
+}
+
+async function redeemWithoutRow(over: Partial<RedeemArgs>) {
+  let looked = false;
+  const result = await redeem({
+    loadAnchor: async () => {
+      looked = true;
+      return "pending";
+    },
+    ...over,
+  });
+  return { result, looked };
+}
+
 describe("redeemRowBoundGrant", () => {
   test("accepts a grant whose row still carries the anchor it was minted for", async () => {
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
+    const result = await redeem();
 
     expect(result.ok).toBe(true);
     expect(result.ok && result.subject).toBe(SUBJECT);
@@ -57,16 +89,11 @@ describe("redeemRowBoundGrant", () => {
   test("passes the token's subject to loadAnchor so the row is looked up by it", async () => {
     const seen: string[] = [];
 
-    await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
+    await redeem({
       loadAnchor: async (subject) => {
         seen.push(subject);
         return "pending";
       },
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
     });
 
     expect(seen).toEqual([SUBJECT]);
@@ -75,67 +102,41 @@ describe("redeemRowBoundGrant", () => {
   test("rejects a replayed grant once the row moved on to another anchor", async () => {
     const token = grantFor("pending");
 
-    const first = await redeemRowBoundGrant({
-      token,
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-    const replayed = await redeemRowBoundGrant({
-      token,
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("enriched"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
+    const first = await redeem({ token });
+    const replayed = await redeem({ token, loadAnchor: anchorIs("enriched") });
 
     expect(first.ok).toBe(true);
     expect(replayed.ok).toBe(false);
   });
 
-  test("rejects when the row has no anchor at all", async () => {
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs(null),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-  });
-
-  test("rejects instead of surfacing a throwing row lookup", async () => {
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: async () => {
-        throw new Error("invalid input syntax for type uuid");
+  test.each<[string, Partial<RedeemArgs>]>([
+    ["the row has no anchor at all", { loadAnchor: anchorIs(null) }],
+    [
+      "the row lookup throws (instead of surfacing it)",
+      {
+        loadAnchor: async () => {
+          throw new Error("invalid input syntax for type uuid");
+        },
       },
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
+    ],
+    ["it is redeemed against a different purpose", { purpose: "waitlist-delete" }],
+    [
+      "(purpose 'p:a', anchor 'b') is redeemed as (purpose 'p', anchor 'a:b')",
+      { token: grantFor("b", { purpose: "p:a" }), purpose: "p", loadAnchor: anchorIs("a:b") },
+    ],
+    ["the signature is tampered", { token: tampered(grantFor("pending")) }],
+    ["the anchor can no longer be spent", { commitAnchor: async () => false }],
+  ])("rejects when %s", async (_name, over) => {
+    expect((await redeem(over)).ok).toBe(false);
   });
 
   test("logs a failing row lookup without leaking the subject or message", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await redeemRowBoundGrant({
-        token: grantFor("pending"),
-        purpose: PURPOSE,
-        secret: SECRET,
+      await redeem({
         loadAnchor: async () => {
           throw new Error(`connection refused for ${SUBJECT}`);
         },
-        commitAnchor: SKIP_COMMIT,
-        now: NOW,
       });
 
       expect(warn).toHaveBeenCalledTimes(1);
@@ -145,129 +146,34 @@ describe("redeemRowBoundGrant", () => {
     }
   });
 
-  test("rejects an expired grant", async () => {
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending", 30),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW.add({ minutes: 31 }),
-    });
-
-    expect(result.ok).toBe(false);
-  });
-
-  test("rejects a grant redeemed against a different purpose", async () => {
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: "waitlist-delete",
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-  });
-
-  test("a grant for (purpose 'p:a', anchor 'b') cannot be redeemed as (purpose 'p', anchor 'a:b')", async () => {
-    const { token } = signRowBoundGrant({
-      subject: SUBJECT,
-      purpose: "p:a",
-      anchor: "b",
-      ttlMinutes: 30,
-      secret: SECRET,
-      now: NOW,
-    });
-
-    const result = await redeemRowBoundGrant({
-      token,
-      purpose: "p",
-      secret: SECRET,
-      loadAnchor: anchorIs("a:b"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-  });
-
   test("refuses to mint a grant whose anchor or subject contains the delimiter", () => {
-    const base = { ttlMinutes: 30, secret: SECRET, now: NOW, purpose: PURPOSE };
-
-    expect(() => signRowBoundGrant({ ...base, subject: SUBJECT, anchor: "a:b" })).toThrow(/':'/);
-    expect(() => signRowBoundGrant({ ...base, subject: "b:s", anchor: "a" })).toThrow(/':'/);
-    expect(() => signRowBoundGrant({ ...base, subject: SUBJECT, anchor: "a.b" })).toThrow(/':'/);
-    expect(() => signRowBoundGrant({ ...base, subject: "b.s", anchor: "a" })).toThrow(/':'/);
+    expect(() => grantFor("a:b")).toThrow(/':'/);
+    expect(() => grantFor("a", { subject: "b:s" })).toThrow(/':'/);
+    expect(() => grantFor("a.b")).toThrow(/':'/);
+    expect(() => grantFor("a", { subject: "b.s" })).toThrow(/':'/);
   });
 
-  test("rejects a subject that carries the delimiter", async () => {
-    const forged = signToken(`b:s:pending`, `row-bound-grant:${PURPOSE}`, 30, SECRET, NOW).token;
-    let looked = false;
+  const whitespaceSecret = "   ";
 
-    const result = await redeemRowBoundGrant({
-      token: forged,
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: async () => {
-        looked = true;
-        return "pending";
-      },
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(looked).toBe(false);
-  });
-
-  async function redeemWithoutRow(token: string, now: Temporal.Instant = NOW) {
-    let looked = false;
-    const result = await redeemRowBoundGrant({
-      token,
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: async () => {
-        looked = true;
-        return "pending";
-      },
-      commitAnchor: SKIP_COMMIT,
-      now,
-    });
-    return { result, looked };
-  }
-
-  test("rejects a forged signature without touching the row", async () => {
-    const foreign = signRowBoundGrant({
-      subject: SUBJECT,
-      purpose: PURPOSE,
-      anchor: "pending",
-      ttlMinutes: 30,
-      secret: "someone-elses-secret",
-      now: NOW,
-    }).token;
-
-    const { result, looked } = await redeemWithoutRow(foreign);
-
-    expect(result.ok).toBe(false);
-    expect(looked).toBe(false);
-  });
-
-  test("rejects an expired grant without touching the row", async () => {
-    const { result, looked } = await redeemWithoutRow(
-      grantFor("pending", 30),
-      NOW.add({ minutes: 31 }),
-    );
-
-    expect(result.ok).toBe(false);
-    expect(looked).toBe(false);
-  });
-
-  test("rejects a token in the previous format, anchor only in the HMAC", async () => {
-    const legacy = signToken(SUBJECT, `${PURPOSE}:pending`, 30, SECRET, NOW).token;
-
-    const { result, looked } = await redeemWithoutRow(legacy);
+  test.each<[string, Partial<RedeemArgs>]>([
+    [
+      "a subject that carries the delimiter",
+      { token: signToken(`b:s:pending`, `row-bound-grant:${PURPOSE}`, 30, SECRET, NOW).token },
+    ],
+    ["a forged signature", { token: grantFor("pending", { secret: FOREIGN_SECRET }) }],
+    ["an expired grant", { now: NOW.add({ minutes: 31 }) }],
+    [
+      "a token in the previous format, anchor only in the HMAC",
+      { token: signToken(SUBJECT, `${PURPOSE}:pending`, 30, SECRET, NOW).token },
+    ],
+    ["any grant when no secret is configured", { secret: undefined }],
+    [
+      "a grant minted and redeemed with a whitespace-only secret",
+      { token: grantFor("pending", { secret: whitespaceSecret }), secret: whitespaceSecret },
+    ],
+    ["a malformed token", { token: "not-a-token" }],
+  ])("rejects %s without touching the row", async (_name, over) => {
+    const { result, looked } = await redeemWithoutRow(over);
 
     expect(result.ok).toBe(false);
     expect(looked).toBe(false);
@@ -276,193 +182,37 @@ describe("redeemRowBoundGrant", () => {
   test("rejects a plain signed token minted for the same purpose", async () => {
     const plain = signToken(`${SUBJECT}:pending`, PURPOSE, 30, SECRET, NOW).token;
 
-    const { result } = await redeemWithoutRow(plain);
+    const { result } = await redeemWithoutRow({ token: plain });
 
     expect(result.ok).toBe(false);
-  });
-
-  test("rejects a tampered signature", async () => {
-    const [subject, expiresAt] = grantFor("pending").split(".");
-
-    const result = await redeemRowBoundGrant({
-      token: `${subject}.${expiresAt}.YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY`,
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-  });
-
-  test("rejects a grant minted with a different secret", async () => {
-    const foreign = signRowBoundGrant({
-      subject: SUBJECT,
-      purpose: PURPOSE,
-      anchor: "pending",
-      ttlMinutes: 30,
-      secret: "someone-elses-secret",
-      now: NOW,
-    }).token;
-
-    const result = await redeemRowBoundGrant({
-      token: foreign,
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-  });
-
-  test("rejects without touching the row when no secret is configured", async () => {
-    let looked = false;
-
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: undefined,
-      loadAnchor: async () => {
-        looked = true;
-        return "pending";
-      },
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(looked).toBe(false);
-  });
-
-  test("rejects a grant minted and redeemed with a whitespace-only secret", async () => {
-    const whitespaceSecret = "   ";
-    const minted = signRowBoundGrant({
-      subject: SUBJECT,
-      purpose: PURPOSE,
-      anchor: "pending",
-      ttlMinutes: 30,
-      secret: whitespaceSecret,
-      now: NOW,
-    }).token;
-    let looked = false;
-
-    const result = await redeemRowBoundGrant({
-      token: minted,
-      purpose: PURPOSE,
-      secret: whitespaceSecret,
-      loadAnchor: async () => {
-        looked = true;
-        return "pending";
-      },
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(looked).toBe(false);
-  });
-
-  test("rejects a malformed token without touching the row", async () => {
-    let looked = false;
-
-    const result = await redeemRowBoundGrant({
-      token: "not-a-token",
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: async () => {
-        looked = true;
-        return "pending";
-      },
-      commitAnchor: SKIP_COMMIT,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(looked).toBe(false);
   });
 
   test("only one of two simultaneous redemptions of the same grant wins", async () => {
     const row = spendableAnchor("pending");
     const token = grantFor("pending");
-    const redeem = () =>
-      redeemRowBoundGrant({
-        token,
-        purpose: PURPOSE,
-        secret: SECRET,
-        loadAnchor: row.load,
-        commitAnchor: row.commit,
-        now: NOW,
-      });
+    const spend = () => redeem({ token, loadAnchor: row.load, commitAnchor: row.commit });
 
-    const [first, second] = await Promise.all([redeem(), redeem()]);
+    const [first, second] = await Promise.all([spend(), spend()]);
 
     expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
   });
 
   test("does not spend the anchor when the signed anchor differs from the row's", async () => {
     const row = spendableAnchor("pending");
+    const live = { loadAnchor: row.load, commitAnchor: row.commit };
 
-    const rejected = await redeemRowBoundGrant({
-      token: grantFor("some-other-anchor"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: row.load,
-      commitAnchor: row.commit,
-      now: NOW,
-    });
-    const legitimate = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: row.load,
-      commitAnchor: row.commit,
-      now: NOW,
-    });
+    const rejected = await redeem({ ...live, token: grantFor("some-other-anchor") });
+    const legitimate = await redeem(live);
 
     expect(rejected.ok).toBe(false);
     expect(legitimate.ok).toBe(true);
   });
 
-  test("refuses an unsafeSkip without a reason", async () => {
-    const redeem = redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: { unsafeSkip: { reason: "  " } },
-      now: NOW,
-    });
-
-    await expect(redeem).rejects.toThrow(/non-empty reason/);
-  });
-
-  test("refuses an unsafeSkip without a reason even for an invalid token", async () => {
-    const redeem = redeemRowBoundGrant({
-      token: "garbage",
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: { unsafeSkip: { reason: "" } },
-      now: NOW,
-    });
-
-    await expect(redeem).rejects.toThrow(/non-empty reason/);
-  });
-
-  test("rejects when the anchor can no longer be spent", async () => {
-    const result = await redeemRowBoundGrant({
-      token: grantFor("pending"),
-      purpose: PURPOSE,
-      secret: SECRET,
-      loadAnchor: anchorIs("pending"),
-      commitAnchor: async () => false,
-      now: NOW,
-    });
-
-    expect(result.ok).toBe(false);
+  test.each<[string, Partial<RedeemArgs>]>([
+    ["a genuine token", { commitAnchor: { unsafeSkip: { reason: "  " } } }],
+    ["an invalid token", { token: "garbage", commitAnchor: { unsafeSkip: { reason: "" } } }],
+  ])("refuses an unsafeSkip without a reason, even for %s", async (_name, over) => {
+    await expect(redeem(over)).rejects.toThrow(/non-empty reason/);
   });
 });
 
@@ -490,30 +240,17 @@ describe("verifyRowBoundGrant", () => {
     expect(verifyRowBoundGrant({ ...args, secret: "" }).ok).toBe(false);
     expect(verifyRowBoundGrant({ ...args, secret: undefined }).ok).toBe(false);
 
-    const emptyKeyToken = signRowBoundGrant({
-      subject: SUBJECT,
-      purpose: PURPOSE,
-      anchor: "pending",
-      ttlMinutes: 30,
-      secret: "",
-      now: NOW,
-    }).token;
+    const emptyKeyToken = grantFor("pending", { secret: "" });
     expect(verifyRowBoundGrant({ ...args, token: emptyKeyToken, secret: "" }).ok).toBe(false);
   });
 
   test("rejects a wrong purpose, a foreign secret, a tampered signature and an expired grant", () => {
     const token = grantFor("pending");
-    const [body, expiresAt] = token.split(".");
     const base = { token, purpose: PURPOSE, secret: SECRET, now: NOW };
 
     expect(verifyRowBoundGrant({ ...base, purpose: "waitlist-delete" }).ok).toBe(false);
-    expect(verifyRowBoundGrant({ ...base, secret: "someone-elses-secret" }).ok).toBe(false);
-    expect(
-      verifyRowBoundGrant({
-        ...base,
-        token: `${body}.${expiresAt}.YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY`,
-      }).ok,
-    ).toBe(false);
+    expect(verifyRowBoundGrant({ ...base, secret: FOREIGN_SECRET }).ok).toBe(false);
+    expect(verifyRowBoundGrant({ ...base, token: tampered(token) }).ok).toBe(false);
     expect(verifyRowBoundGrant({ ...base, now: NOW.add({ minutes: 31 }) }).ok).toBe(false);
   });
 });

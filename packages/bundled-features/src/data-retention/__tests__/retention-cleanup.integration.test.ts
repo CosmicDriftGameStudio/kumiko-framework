@@ -12,7 +12,7 @@
 // "createdAt", but the column is named inserted_at) and both active strategies
 // (batched hardDelete, softDelete).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
@@ -25,14 +25,14 @@ import {
 import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { seedRowViaEventStore, waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+  waitFor,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 // hardDelete, default-reference (createdAt → alias insertedAt → Spalte inserted_at).
@@ -189,35 +189,19 @@ const noopLogger: JobContext["obs"]["log"] = {
 const T1 = "11111111-1111-1111-1111-111111111111";
 const T2 = "22222222-2222-2222-2222-222222222222";
 
-let stack: TestStack;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 let pastIso: string;
 let withinIso: string;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createDataRetentionFeature(), c7Feature],
+  jobs: { consumerLane: "worker", getActiveTenantIds: async () => [T1] },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createDataRetentionFeature(), c7Feature],
-    jobs: { consumerLane: "worker", getActiveTenantIds: async () => [T1] },
-  });
-  for (const e of [
-    tenantRetentionOverrideEntity,
-    widgetEntity,
-    gadgetEntity,
-    plainEntity,
-    staleEntity,
-    retainedEntity,
-    anonEntity,
-    bareEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, e);
-  }
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60d old → past cutoff
   withinIso = now.subtract({ hours: 10 * 24 }).toString(); // 10d alt → innerhalb
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // Back-dated create events give the row its inserted_at, the column the retention policy reads.
@@ -246,20 +230,35 @@ function seedAnonAt(label: string, note: string, insertedAtIso: string): Promise
   return seedAt(anonEntity, { tenantId: T1, label, note }, insertedAtIso);
 }
 
+async function query<Row>(sql: string, params: unknown[] = []): Promise<Row[]> {
+  return (await asRawClient(stack.db).unsafe(sql, params)) as Row[];
+}
+
 async function labels(table: string, tenantId: string): Promise<string[]> {
-  const rows = (await asRawClient(stack.db).unsafe(
+  const rows = await query<{ label: string }>(
     `SELECT label FROM ${table} WHERE tenant_id = $1 ORDER BY label`,
     [tenantId],
-  )) as { label: string }[];
+  );
   return rows.map((r) => r.label);
 }
 
 async function liveGadgetLabels(tenantId: string): Promise<string[]> {
-  const rows = (await asRawClient(stack.db).unsafe(
+  const rows = await query<{ label: string }>(
     `SELECT label FROM read_c7_gadget WHERE tenant_id = $1 AND is_deleted = false ORDER BY label`,
     [tenantId],
-  )) as { label: string }[];
+  );
   return rows.map((r) => r.label);
+}
+
+function cleanupT1(options: { readonly batchLimit?: number } = {}) {
+  return runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: T1,
+    preloadedTenantPreset: null,
+    now,
+    ...options,
+  });
 }
 
 beforeEach(async () => {
@@ -283,13 +282,7 @@ describe("runRetentionCleanup :: real postgres", () => {
     await seed(widgetEntity, T1, "fresh-t1", withinIso);
     await seed(widgetEntity, T2, "expired-t2", pastIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
     expect(result.hardDeleted).toBe(1);
     expect(await labels("read_c7_widget", T1)).toEqual(["fresh-t1"]); // within bleibt
@@ -300,13 +293,7 @@ describe("runRetentionCleanup :: real postgres", () => {
     await seed(gadgetEntity, T1, "expired", pastIso);
     await seed(gadgetEntity, T1, "fresh", withinIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
     expect(result.softDeleted).toBe(1);
     expect(await liveGadgetLabels(T1)).toEqual(["fresh"]);
@@ -316,28 +303,14 @@ describe("runRetentionCleanup :: real postgres", () => {
 
   test("Entity without a policy remains completely untouched", async () => {
     await seed(plainEntity, T1, "ancient", pastIso);
-
-    await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
-
+    await cleanupT1();
     expect(await labels("read_c7_plain", T1)).toEqual(["ancient"]);
   });
 
   test("missing reference column → skip instead of mass delete", async () => {
     await seed(staleEntity, T1, "should-survive", pastIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
     expect(await labels("read_c7_stale", T1)).toEqual(["should-survive"]);
     expect(result.skipped).toContainEqual({
@@ -399,38 +372,24 @@ describe("runRetentionCleanup :: real postgres", () => {
     await seed(retainedEntity, T1, "in-hold", withinIso);
     await seed(retainedEntity, T1, "hold-expired", pastIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
     // Beide Rows physisch da — blockDelete darf NIE loeschen.
     expect((await labels("read_c7_retained", T1)).sort()).toEqual(["[ANONYMIZED]", "in-hold"]);
-    expect(result.hardDeleted).toBe(0);
-    expect(result.softDeleted).toBe(0);
-    expect(result.anonymized).toBe(1);
+    expect(result).toMatchObject({ hardDeleted: 0, softDeleted: 0, anonymized: 1 });
   });
 
   test("anonymize: expired row gets field functions applied, other fields + fresh rows untouched", async () => {
     await seedAnonAt("old-pii", "business-note", pastIso);
     await seedAnonAt("fresh-pii", "fresh-note", withinIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
     expect(result.anonymized).toBe(1);
-    const rows = (await asRawClient(stack.db).unsafe(
+    const rows = await query(
       `SELECT label, note FROM read_c7_anon WHERE tenant_id = $1 ORDER BY note`,
       [T1],
-    )) as { label: string; note: string }[];
+    );
     expect(rows).toEqual([
       { label: "[ANONYMIZED]", note: "business-note" }, // PII raus, Geschaeftsdaten bleiben
       { label: "fresh-pii", note: "fresh-note" }, // innerhalb keepFor: unangetastet
@@ -439,125 +398,64 @@ describe("runRetentionCleanup :: real postgres", () => {
 
   test("anonymize is idempotent: second run appends ZERO events (no daily event spam)", async () => {
     await seedAnonAt("old-pii", "n", pastIso);
+    const eventCount = async () =>
+      (await query<{ n: number }>(`SELECT count(*)::int AS n FROM kumiko_events`))[0]?.n;
 
-    const first = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
-    expect(first.anonymized).toBe(1);
-
-    const eventsAfterFirst = (await asRawClient(stack.db).unsafe(
-      `SELECT count(*)::int AS n FROM kumiko_events`,
-    )) as { n: number }[];
-
-    const second = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
-    expect(second.anonymized).toBe(0);
-
-    const eventsAfterSecond = (await asRawClient(stack.db).unsafe(
-      `SELECT count(*)::int AS n FROM kumiko_events`,
-    )) as { n: number }[];
-    expect(eventsAfterSecond[0]?.n).toBe(eventsAfterFirst[0]?.n);
+    expect((await cleanupT1()).anonymized).toBe(1);
+    const eventsAfterFirst = await eventCount();
+    expect((await cleanupT1()).anonymized).toBe(0);
+    expect(await eventCount()).toBe(eventsAfterFirst);
   });
 
   test("anonymize converges under batchLimit=1: cursor pages past already-anonymized rows", async () => {
     for (const label of ["a-pii", "b-pii", "c-pii"]) {
       await seedAnonAt(label, `note-${label}`, pastIso);
     }
-
-    const run = () =>
-      runRetentionCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        tenantId: T1,
-        preloadedTenantPreset: null,
-        now,
-        batchLimit: 1,
-      });
+    const run = () => cleanupT1({ batchLimit: 1 });
 
     expect((await run()).anonymized).toBe(1);
     expect((await run()).anonymized).toBe(1); // Cursor must advance past the already-processed row
     expect((await run()).anonymized).toBe(1);
     expect((await run()).anonymized).toBe(0); // konvergiert
 
-    const rows = (await asRawClient(stack.db).unsafe(
+    const rows = await query<{ label: string }>(
       `SELECT label FROM read_c7_anon WHERE tenant_id = $1`,
       [T1],
-    )) as { label: string }[];
+    );
     expect(rows.map((r) => r.label)).toEqual(["[ANONYMIZED]", "[ANONYMIZED]", "[ANONYMIZED]"]);
   });
 
-  test("anonymize strategy without anonymize fields → skipped with reason, rows untouched", async () => {
-    await seed(bareEntity, T1, "survives", pastIso);
+  test.each([
+    ["anonymize strategy without anonymize fields", bareEntity, "c7-bare", "read_c7_bare"],
+    [
+      "blockDelete with a personal field but no anonymize function",
+      personalHoldEntity,
+      "c7-personalhold",
+      "read_c7_personalhold",
+    ],
+  ])("%s → skipped missing_anonymize_fields, rows untouched", async (_, entity, name, table) => {
+    await seed(entity, T1, "survives", pastIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
-    expect(await labels("read_c7_bare", T1)).toEqual(["survives"]);
-    expect(result.skipped).toContainEqual({
-      entityName: "c7-bare",
-      reason: "missing_anonymize_fields",
-    });
+    expect(await labels(table, T1)).toEqual(["survives"]);
+    expect(result.skipped).toContainEqual({ entityName: name, reason: "missing_anonymize_fields" });
   });
 
-  test("blockDelete without anonymize fields → no skipped entry, rows untouched", async () => {
-    await seed(bareHoldEntity, T1, "survives", pastIso);
+  test.each([
+    ["blockDelete without anonymize fields", bareHoldEntity, "c7-barehold", "read_c7_barehold"],
+    [
+      "blockDelete with only a subjectRef field",
+      subjectRefHoldEntity,
+      "c7-holdsubjectref",
+      "read_c7_holdsubjectref",
+    ],
+  ])("%s → pure hold, no skipped entry, rows untouched", async (_, entity, name, table) => {
+    await seed(entity, T1, "survives", pastIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await cleanupT1();
 
-    expect(await labels("read_c7_barehold", T1)).toEqual(["survives"]);
-    expect(result.skipped.map((s) => s.entityName)).not.toContain("c7-barehold");
-  });
-
-  test("blockDelete with only a subjectRef field → pure hold, no skipped entry, rows untouched", async () => {
-    await seed(subjectRefHoldEntity, T1, "survives", pastIso);
-
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
-
-    expect(await labels("read_c7_holdsubjectref", T1)).toEqual(["survives"]);
-    expect(result.skipped.map((s) => s.entityName)).not.toContain("c7-holdsubjectref");
-  });
-
-  test("blockDelete with a personal field but no anonymize function → still skipped missing_anonymize_fields", async () => {
-    await seed(personalHoldEntity, T1, "survives", pastIso);
-
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
-
-    expect(await labels("read_c7_personalhold", T1)).toEqual(["survives"]);
-    expect(result.skipped).toContainEqual({
-      entityName: "c7-personalhold",
-      reason: "missing_anonymize_fields",
-    });
+    expect(await labels(table, T1)).toEqual(["survives"]);
+    expect(result.skipped.map((s) => s.entityName)).not.toContain(name);
   });
 });

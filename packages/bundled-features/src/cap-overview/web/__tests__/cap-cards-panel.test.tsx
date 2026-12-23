@@ -3,11 +3,11 @@ import {
   createStaticLocaleResolver,
   type ExtensionSectionProps,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { DispatcherError } from "@cosmicdrift/kumiko-renderer/headless";
+import { createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -58,14 +58,10 @@ mockModuleForFile(
 
 const navigateSpy = mock((_target: unknown) => {});
 
-const navApi: NavApi = {
-  route: undefined,
+const navApi = createStubNav({
   navigate: navigateSpy,
-  replace: () => {},
   hrefFor: (target) => ("screenId" in target ? `/${target.screenId}` : "/"),
-  searchParams: {},
-  setSearchParams: () => {},
-};
+});
 
 const EN_COPY = {
   en: {
@@ -88,7 +84,7 @@ function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
-function renderPanel(filterParams: ExtensionSectionProps["filterParams"]): void {
+function renderPanel(filterParams?: ExtensionSectionProps["filterParams"]): void {
   render(
     <Wrapper>
       <CapCardsPanel
@@ -98,6 +94,14 @@ function renderPanel(filterParams: ExtensionSectionProps["filterParams"]): void 
       />
     </Wrapper>,
   );
+}
+
+function setRows(...rows: CapUsageWithMeta[]): void {
+  queryState = { data: { rows }, loading: false, error: null };
+}
+
+function cardAt(index: number): HTMLElement | undefined {
+  return screen.getAllByTestId("cap-card")[index];
 }
 
 function capRow(overrides: Partial<CapUsageWithMeta> = {}): CapUsageWithMeta {
@@ -140,25 +144,19 @@ function unlimitedCapRow(overrides: Partial<CapUsageWithMeta> = {}): CapUsageWit
 }
 
 beforeEach(() => {
-  queryState = { data: { rows: [] }, loading: false, error: null };
+  setRows();
   useQuerySpy.mockClear();
   navigateSpy.mockClear();
 });
 
 describe("CapCardsPanel", () => {
   test("renders one card per row, with the row's label and used/limit value", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "c1", label: "Storage", used: 3, limit: 10 }),
-          capRow({ id: "c2", label: "Seats", used: 7, limit: 20 }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "c1", label: "Storage", used: 3, limit: 10 }),
+      capRow({ id: "c2", label: "Seats", used: 7, limit: 20 }),
+    );
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     screen.getByText("Storage");
@@ -168,16 +166,10 @@ describe("CapCardsPanel", () => {
   });
 
   test("shows the translated sub-label with its params under the card", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ subLabel: "cap.plan", subLabelParams: { tier: "Pro" } }),
-          capRow({ id: "c2", subLabel: "Literal text" }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ subLabel: "cap.plan", subLabelParams: { tier: "Pro" } }),
+      capRow({ id: "c2", subLabel: "Literal text" }),
+    );
 
     render(
       <LocaleProvider
@@ -196,43 +188,20 @@ describe("CapCardsPanel", () => {
     screen.getByText("Literal text");
   });
 
-  test("maps the default tone to the muted StatusBadge tone", () => {
-    queryState = {
-      data: { rows: [capRow({ tone: "default", percent: 12 })] },
-      loading: false,
-      error: null,
-    };
+  test.each<[CapUsageTone, number, string, string]>([
+    ["default", 12, "12%", "muted"],
+    ["warn", 80, "80%", "warn"],
+    ["danger", 99, "99%", "critical"],
+  ])("maps the %s tone to its StatusBadge tone", (tone, percent, badge, statusTone) => {
+    setRows(capRow({ tone, percent }));
 
-    renderPanel(undefined);
+    renderPanel();
 
-    expect(screen.getByText("12%").getAttribute("data-tone")).toBe("muted");
-  });
-
-  test("maps the warn tone to the warn StatusBadge tone", () => {
-    queryState = {
-      data: { rows: [capRow({ tone: "warn", percent: 80 })] },
-      loading: false,
-      error: null,
-    };
-
-    renderPanel(undefined);
-
-    expect(screen.getByText("80%").getAttribute("data-tone")).toBe("warn");
-  });
-
-  test("maps the danger tone to the critical StatusBadge tone", () => {
-    const tone: CapUsageTone = "danger";
-    queryState = { data: { rows: [capRow({ tone, percent: 99 })] }, loading: false, error: null };
-
-    renderPanel(undefined);
-
-    expect(screen.getByText("99%").getAttribute("data-tone")).toBe("critical");
+    expect(screen.getByText(badge).getAttribute("data-tone")).toBe(statusTone);
   });
 
   test("empty rows without loading show the empty state and no cards", () => {
-    queryState = { data: { rows: [] }, loading: false, error: null };
-
-    renderPanel(undefined);
+    renderPanel();
 
     screen.getByTestId("cap-cards-panel-empty");
     expect(screen.queryAllByTestId("cap-card")).toHaveLength(0);
@@ -250,29 +219,22 @@ describe("CapCardsPanel", () => {
       },
     };
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getByTestId("cap-cards-panel-error").textContent).toContain("caps usage failed");
     expect(screen.queryAllByTestId("cap-card")).toHaveLength(0);
   });
 
   test("capKeys in filterParams limits the cards in query order and stays out of the query payload", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "users", label: "Seats", used: 1, limit: 5 }),
-          capRow({ id: "apps", label: "Apps", used: 2, limit: 3 }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "users", label: "Seats", used: 1, limit: 5 }),
+      capRow({ id: "apps", label: "Apps", used: 2, limit: 3 }),
+    );
 
     renderPanel({ capKeys: ["apps", 7, "missing"], tenantId: "t-1" });
 
-    const cards = screen.getAllByTestId("cap-card");
-    expect(cards).toHaveLength(1);
-    expect(cards[0]?.textContent).toContain("Apps");
+    expect(screen.getAllByTestId("cap-card")).toHaveLength(1);
+    expect(cardAt(0)?.textContent).toContain("Apps");
     expect(useQuerySpy).toHaveBeenCalledWith(
       CapOverviewContracts.capsUsage,
       { tenantId: "t-1" },
@@ -281,11 +243,7 @@ describe("CapCardsPanel", () => {
   });
 
   test("a non-array capKeys restricts nothing", () => {
-    queryState = {
-      data: { rows: [capRow({ id: "apps", label: "Apps", used: 2, limit: 3 })] },
-      loading: false,
-      error: null,
-    };
+    setRows(capRow({ id: "apps", label: "Apps", used: 2, limit: 3 }));
 
     renderPanel({ capKeys: "apps" });
 
@@ -293,58 +251,38 @@ describe("CapCardsPanel", () => {
   });
 
   test("a measured limited cap shows the remaining amount, formatted by unit", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "plain", label: "Seats", used: 2, limit: 20 }),
-          capRow({ id: "storage", label: "Storage", used: 1024, limit: 5120, unit: "mb" }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "plain", label: "Seats", used: 2, limit: 20 }),
+      capRow({ id: "storage", label: "Storage", used: 1024, limit: 5120, unit: "mb" }),
+    );
 
-    renderPanel(undefined);
+    renderPanel();
 
     const remaining = screen.getAllByTestId("cap-card-remaining").map((node) => node.textContent);
     expect(remaining).toEqual(["18 left", "4 GB left"]);
   });
 
   test("a cap at or over its limit shows the none-left text", () => {
-    queryState = {
-      data: { rows: [capRow({ id: "over", label: "Seats", used: 25, limit: 20 })] },
-      loading: false,
-      error: null,
-    };
+    setRows(capRow({ id: "over", label: "Seats", used: 25, limit: 20 }));
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getByTestId("cap-card-remaining").textContent).toBe("None left");
   });
 
   test("unlimited and not-included caps have no remaining line", () => {
-    queryState = {
-      data: {
-        rows: [unlimitedCapRow(), capRow({ id: "none", label: "Mail", used: 0, limit: 0 })],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(unlimitedCapRow(), capRow({ id: "none", label: "Mail", used: 0, limit: 0 }));
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     expect(screen.queryByTestId("cap-card-remaining")).toBeNull();
   });
 
   test("capKeys adds a view-all link to the my-caps screen, no capKeys adds none", () => {
-    queryState = {
-      data: { rows: [capRow({ id: "apps", label: "Apps", used: 2, limit: 3 })] },
-      loading: false,
-      error: null,
-    };
+    setRows(capRow({ id: "apps", label: "Apps", used: 2, limit: 3 }));
 
-    renderPanel(undefined);
+    renderPanel();
     expect(screen.queryByTestId("cap-cards-view-all")).toBeNull();
     cleanup();
 
@@ -358,28 +296,20 @@ describe("CapCardsPanel", () => {
   });
 
   test("one limited card holds the view-all link, several cards share one below the grid", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "apps", label: "Apps", used: 2, limit: 3 }),
-          unlimitedCapRow({ id: "seats" }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "apps", label: "Apps", used: 2, limit: 3 }),
+      unlimitedCapRow({ id: "seats" }),
+    );
+    const cardHoldsLink = () =>
+      screen.getByTestId("cap-card").contains(screen.getByTestId("cap-cards-view-all"));
 
     renderPanel({ capKeys: ["apps"] });
     expect(screen.getAllByTestId("cap-cards-view-all")).toHaveLength(1);
-    expect(screen.getByTestId("cap-card").contains(screen.getByTestId("cap-cards-view-all"))).toBe(
-      true,
-    );
+    expect(cardHoldsLink()).toBe(true);
     cleanup();
 
     renderPanel({ capKeys: ["seats"] });
-    expect(screen.getByTestId("cap-card").contains(screen.getByTestId("cap-cards-view-all"))).toBe(
-      true,
-    );
+    expect(cardHoldsLink()).toBe(true);
     cleanup();
 
     renderPanel({ capKeys: ["apps", "seats"] });
@@ -400,25 +330,20 @@ describe("CapCardsPanel", () => {
     );
   });
 
-  test("missing or non-string tenantId in filterParams omits the tenantId key", () => {
-    renderPanel(undefined);
-    const [, undefinedFilterArgs] = useQuerySpy.mock.calls[0] as [string, Record<string, unknown>];
-    expect("tenantId" in undefinedFilterArgs).toBe(false);
+  test.each<[string, ExtensionSectionProps["filterParams"]]>([
+    ["missing", undefined],
+    ["non-string", { tenantId: 123 }],
+  ])("a %s tenantId in filterParams omits the tenantId key", (_kind, filterParams) => {
+    renderPanel(filterParams);
 
-    useQuerySpy.mockClear();
-    renderPanel({ tenantId: 123 });
-    const [, numericTenantIdArgs] = useQuerySpy.mock.calls[0] as [string, Record<string, unknown>];
-    expect("tenantId" in numericTenantIdArgs).toBe(false);
+    const [, queryArgs] = useQuerySpy.mock.calls[0] as [string, Record<string, unknown>];
+    expect("tenantId" in queryArgs).toBe(false);
   });
 
   test("a card with used: null shows the em-dash value and not-measured text, no bar or percent badge", () => {
-    queryState = {
-      data: { rows: [nullCapRow()] },
-      loading: false,
-      error: null,
-    };
+    setRows(nullCapRow());
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getByTestId("cap-card").textContent).toContain("—");
     screen.getByTestId("cap-usage-not-measured");
@@ -428,15 +353,9 @@ describe("CapCardsPanel", () => {
   });
 
   test("a null-usage card and a measured card in the same panel each render their own state", () => {
-    queryState = {
-      data: {
-        rows: [capRow({ id: "c1", label: "Storage", used: 3, limit: 10 }), nullCapRow()],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(capRow({ id: "c1", label: "Storage", used: 3, limit: 10 }), nullCapRow());
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     screen.getByText("3 / 10");
@@ -445,64 +364,46 @@ describe("CapCardsPanel", () => {
   });
 
   test("an unlimited cap (limit: null) shows the raw used count, no denominator, no percent badge, no bar", () => {
-    queryState = {
-      data: { rows: [unlimitedCapRow()] },
-      loading: false,
-      error: null,
-    };
+    setRows(unlimitedCapRow());
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getByTestId("cap-card").textContent).toContain("165");
-    expect(screen.queryByText("165 / null")).toBeNull();
-    expect(screen.queryByText("165 / 0")).toBeNull();
-    expect(screen.queryByText("null%")).toBeNull();
-    expect(screen.queryByText("0%")).toBeNull();
+    for (const absent of ["165 / null", "165 / 0", "null%", "0%"]) {
+      expect(screen.queryByText(absent)).toBeNull();
+    }
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(screen.getByTestId("cap-card").querySelector(".mt-3")).toBeNull();
   });
 
   test("a counter-only card (limit hidden by the server) shows only the count next to a normal limited card", () => {
-    queryState = {
-      data: {
-        rows: [
-          unlimitedCapRow({ id: "counter", label: "Notes", used: 7 }),
-          capRow({ id: "limited", label: "Mail", used: 30, limit: 100, percent: 30 }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      unlimitedCapRow({ id: "counter", label: "Notes", used: 7 }),
+      capRow({ id: "limited", label: "Mail", used: 30, limit: 100, percent: 30 }),
+    );
 
-    renderPanel(undefined);
+    renderPanel();
 
-    const [counterCard, limitedCard] = screen.getAllByTestId("cap-card");
-    expect(counterCard?.textContent).toContain("7");
-    expect(counterCard?.textContent).not.toMatch(/unlimited|\/|%|left|null/i);
-    expect(counterCard?.querySelector("[data-testid='cap-usage-bar']")).toBeNull();
-    expect(limitedCard?.textContent).toContain("30");
-    expect(limitedCard?.textContent).toContain("100");
+    expect(cardAt(0)?.textContent).toContain("7");
+    expect(cardAt(0)?.textContent).not.toMatch(/unlimited|\/|%|left|null/i);
+    expect(cardAt(0)?.querySelector("[data-testid='cap-usage-bar']")).toBeNull();
+    expect(cardAt(1)?.textContent).toContain("30");
+    expect(cardAt(1)?.textContent).toContain("100");
   });
 
   test("a limited card and an unlimited card in the same panel each render their own state", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "c1", label: "Storage", used: 3, limit: 10, tone: "default", percent: 30 }),
-          unlimitedCapRow({ id: "c2", label: "Api calls" }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "c1", label: "Storage", used: 3, limit: 10, tone: "default", percent: 30 }),
+      unlimitedCapRow({ id: "c2", label: "Api calls" }),
+    );
 
-    renderPanel(undefined);
+    renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     screen.getByText("3 / 10");
     screen.getByText("30%");
     expect(screen.getAllByTestId("cap-usage-bar")).toHaveLength(1);
-    expect(screen.getAllByTestId("cap-card")[1]?.textContent).toContain("165");
+    expect(cardAt(1)?.textContent).toContain("165");
     expect(screen.queryByText("165 / null")).toBeNull();
     expect(screen.queryByText("null%")).toBeNull();
   });
@@ -510,25 +411,19 @@ describe("CapCardsPanel", () => {
   test("loading with empty rows shows the loading text instead of the empty state", () => {
     queryState = { data: null, loading: true, error: null };
 
-    renderPanel(undefined);
+    renderPanel();
 
     screen.getByText("cap-overview.cards.loading");
     expect(screen.queryByTestId("cap-cards-panel-empty")).toBeNull();
   });
 
   test("limit 0 shows the not-included text, no badge, no bar, also when not measured", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "c1", used: 0, limit: 0, percent: 0 }),
-          nullCapRow({ id: "c2", limit: 0 }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "c1", used: 0, limit: 0, percent: 0 }),
+      nullCapRow({ id: "c2", limit: 0 }),
+    );
 
-    renderPanel(undefined);
+    renderPanel();
 
     for (const card of screen.getAllByTestId("cap-card")) {
       expect(card.textContent).toContain("cap-overview.notIncluded");
@@ -539,13 +434,9 @@ describe("CapCardsPanel", () => {
   });
 
   test("limit 0 with usage above zero keeps the overage visible", () => {
-    queryState = {
-      data: { rows: [capRow({ id: "c1", used: 5, limit: 0, percent: 0 })] },
-      loading: false,
-      error: null,
-    };
+    setRows(capRow({ id: "c1", used: 5, limit: 0, percent: 0 }));
 
-    renderPanel(undefined);
+    renderPanel();
 
     const card = screen.getByTestId("cap-card");
     expect(card.textContent).toContain("cap-overview.notIncludedButUsed");
@@ -553,23 +444,16 @@ describe("CapCardsPanel", () => {
   });
 
   test("formats values by unit and groups plain numbers", () => {
-    queryState = {
-      data: {
-        rows: [
-          capRow({ id: "c1", used: 1536, limit: 102400, percent: 2, unit: "mb" }),
-          capRow({ id: "c2", used: 1500, limit: 150000, percent: 1, unit: "count" }),
-          unlimitedCapRow({ id: "c3", used: 2048, unit: "mb" }),
-        ],
-      },
-      loading: false,
-      error: null,
-    };
+    setRows(
+      capRow({ id: "c1", used: 1536, limit: 102400, percent: 2, unit: "mb" }),
+      capRow({ id: "c2", used: 1500, limit: 150000, percent: 1, unit: "count" }),
+      unlimitedCapRow({ id: "c3", used: 2048, unit: "mb" }),
+    );
 
-    renderPanel(undefined);
+    renderPanel();
 
-    const cards = screen.getAllByTestId("cap-card");
-    expect(cards[0]?.textContent).toMatch(/1\.5.GB \/ 100.GB/);
-    expect(cards[1]?.textContent).toContain("1,500 / 150,000");
-    expect(cards[2]?.textContent).toMatch(/2.GB/);
+    expect(cardAt(0)?.textContent).toMatch(/1\.5.GB \/ 100.GB/);
+    expect(cardAt(1)?.textContent).toContain("1,500 / 150,000");
+    expect(cardAt(2)?.textContent).toMatch(/2.GB/);
   });
 });

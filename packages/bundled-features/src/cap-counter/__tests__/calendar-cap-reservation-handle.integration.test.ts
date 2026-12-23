@@ -1,15 +1,6 @@
 // calendarCapReservationHandle over real HTTP: a handler reserves, later requests consume per unit.
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setSystemTime,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
@@ -18,12 +9,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { burst, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  burst,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
@@ -41,29 +31,45 @@ const PERIOD = "2026-09-01T00:00:00Z";
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 
+const target = { capName: z.string(), reservationId: z.string() };
 const reservePayload = z.object({
   capName: z.string(),
   limit: z.number(),
   amount: z.number().int().min(1),
 });
-const handlePayload = z.object({
-  capName: z.string(),
-  reservationId: z.string(),
-  units: z.number().int().min(1),
-});
-const releasePayload = handlePayload.omit({ units: true });
-const settlePayload = releasePayload.extend({
-  actual: z.number().int().min(0),
-});
+const consumePayload = z.object({ ...target, units: z.number().int().min(1) });
+const releasePayload = z.object(target);
+const settlePayload = z.object({ ...target, actual: z.number().int().min(0) });
 const sweepPayload = z.object({ capName: z.string() });
 
-const capHandleFeature = defineFeature("caphandle", (r) => {
-  r.writeHandler({
-    name: "reserve",
-    schema: reservePayload,
+type HandlerCtx = Parameters<WriteHandlerDef["handler"]>[1];
+
+function handler<S extends z.ZodType>(
+  name: string,
+  schema: S,
+  run: (ctx: HandlerCtx, payload: z.infer<S>) => Promise<object>,
+): WriteHandlerDef {
+  return {
+    name,
+    schema,
     access: { roles: ["TenantAdmin"] },
     handler: async (event, ctx) => {
-      const payload = reservePayload.parse(event.payload);
+      const data = await run(ctx, schema.parse(event.payload));
+      return { isSuccess: true as const, data };
+    },
+  };
+}
+
+function handleFor(ctx: HandlerCtx, payload: z.infer<typeof releasePayload>) {
+  return calendarCapReservationHandle(ctx, payload.reservationId, {
+    capName: payload.capName,
+    periodStartIso: PERIOD,
+  });
+}
+
+const capHandleFeature = defineFeature("caphandle", (r) => {
+  r.writeHandler(
+    handler("reserve", reservePayload, async (ctx, payload) => {
       const reservation = await reserveCalendarCapUsage(ctx, {
         capName: payload.capName,
         periodStartIso: PERIOD,
@@ -71,59 +77,37 @@ const capHandleFeature = defineFeature("caphandle", (r) => {
         profile: "hardSlot",
         amount: payload.amount,
       });
-      return { isSuccess: true as const, data: { reservationId: reservation.reservationId } };
-    },
-  } satisfies WriteHandlerDef);
-  r.writeHandler({
-    name: "consume",
-    schema: handlePayload,
-    access: { roles: ["TenantAdmin"] },
-    handler: async (event, ctx) => {
-      const payload = handlePayload.parse(event.payload);
-      await calendarCapReservationHandle(ctx, payload.reservationId, {
-        capName: payload.capName,
-        periodStartIso: PERIOD,
-      }).consume(payload.units);
-      return { isSuccess: true as const, data: {} };
-    },
-  } satisfies WriteHandlerDef);
-  r.writeHandler({
-    name: "release",
-    schema: releasePayload,
-    access: { roles: ["TenantAdmin"] },
-    handler: async (event, ctx) => {
-      const payload = releasePayload.parse(event.payload);
-      await calendarCapReservationHandle(ctx, payload.reservationId, {
-        capName: payload.capName,
-        periodStartIso: PERIOD,
-      }).release();
-      return { isSuccess: true as const, data: {} };
-    },
-  } satisfies WriteHandlerDef);
-  r.writeHandler({
-    name: "settle",
-    schema: settlePayload,
-    access: { roles: ["TenantAdmin"] },
-    handler: async (event, ctx) => {
-      const payload = settlePayload.parse(event.payload);
+      return { reservationId: reservation.reservationId };
+    }),
+  );
+  r.writeHandler(
+    handler("consume", consumePayload, async (ctx, payload) => {
+      await handleFor(ctx, payload).consume(payload.units);
+      return {};
+    }),
+  );
+  r.writeHandler(
+    handler("release", releasePayload, async (ctx, payload) => {
+      await handleFor(ctx, payload).release();
+      return {};
+    }),
+  );
+  r.writeHandler(
+    handler("settle", settlePayload, async (ctx, payload) => {
       await settleCalendarCapReservation(ctx, payload.reservationId, {
         capName: payload.capName,
         periodStartIso: PERIOD,
         actualAmount: payload.actual,
       });
-      return { isSuccess: true as const, data: {} };
-    },
-  } satisfies WriteHandlerDef);
-  r.writeHandler({
-    name: "sweep",
-    schema: sweepPayload,
-    access: { roles: ["TenantAdmin"] },
-    handler: async (event, ctx) => {
-      const payload = sweepPayload.parse(event.payload);
+      return {};
+    }),
+  );
+  r.writeHandler(
+    handler("sweep", sweepPayload, async (ctx, payload) => {
       await releaseExpiredCapReservations(ctx, payload.capName);
-      return { isSuccess: true as const, data: {} };
-    },
-  } satisfies WriteHandlerDef);
+      return {};
+    }),
+  );
 });
 
 const RESERVE_QN = "caphandle:write:reserve";
@@ -132,16 +116,9 @@ const RELEASE_QN = "caphandle:write:release";
 const SETTLE_QN = "caphandle:write:settle";
 const SWEEP_QN = "caphandle:write:sweep";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), capHandleFeature] });
-  await unsafeCreateEntityTable(stack.db, capCounterEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), capHandleFeature],
+}));
 
 afterEach(() => {
   setSystemTime();
@@ -159,24 +136,31 @@ function adminFor(tenantNumber: number) {
   });
 }
 
-function readCounterValue(user: ReturnType<typeof adminFor>, capName: string) {
-  return fetchCounterValue(stack, user, capName, PERIOD);
-}
-
-async function sweepAfterTtl(user: ReturnType<typeof adminFor>, capName: string) {
-  setSystemTime(
-    Temporal.Now.instant().add({ minutes: CAP_RESERVATION_TTL_MINUTES + 1 }).epochMilliseconds,
-  );
-  await stack.http.writeOk(SWEEP_QN, { capName }, user);
-}
-
-async function reserve(user: ReturnType<typeof adminFor>, capName: string, amount: number) {
-  const data = await stack.http.writeOk<{ reservationId: string }>(
+async function reserve(tenantNumber: number, capName: string, amount: number) {
+  const user = adminFor(tenantNumber);
+  const { reservationId } = await stack.http.writeOk<{ reservationId: string }>(
     RESERVE_QN,
     { capName, limit: 10, amount },
     user,
   );
-  return data.reservationId;
+  const id = { capName, reservationId };
+  return {
+    user,
+    reservationId,
+    counter: () => fetchCounterValue(stack, user, capName, PERIOD),
+    consume: (units: number) => stack.http.writeOk(CONSUME_QN, { ...id, units }, user),
+    consumeErr: (units: number) => stack.http.writeErr(CONSUME_QN, { ...id, units }, user),
+    release: () => stack.http.writeOk(RELEASE_QN, id, user),
+    settle: (actual: number) => stack.http.writeOk(SETTLE_QN, { ...id, actual }, user),
+    settleErr: (actual: number) => stack.http.writeErr(SETTLE_QN, { ...id, actual }, user),
+    sweep: () => stack.http.writeOk(SWEEP_QN, { capName }, user),
+    async sweepAfterTtl() {
+      setSystemTime(
+        Temporal.Now.instant().add({ minutes: CAP_RESERVATION_TTL_MINUTES + 1 }).epochMilliseconds,
+      );
+      await stack.http.writeOk(SWEEP_QN, { capName }, user);
+    },
+  };
 }
 
 describe("calendarCapReservationHandle", () => {
@@ -197,248 +181,176 @@ describe("calendarCapReservationHandle", () => {
 
     expect(outcomes.map((outcome) => outcome.status).sort()).toEqual([200, 429]);
     expect(outcomes.filter((outcome) => outcome.code === "cap_exceeded")).toHaveLength(1);
-    expect(await readCounterValue(user, "race-cap")).toBe(9);
+    expect(await fetchCounterValue(stack, user, "race-cap", PERIOD)).toBe(9);
   });
 
   test("partial consume then release raises the counter only by the consumed units", async () => {
-    const user = adminFor(3202);
-    const reservationId = await reserve(user, "partial-cap", 5);
-    expect(await readCounterValue(user, "partial-cap")).toBe(5);
+    const cap = await reserve(3202, "partial-cap", 5);
+    expect(await cap.counter()).toBe(5);
 
-    await stack.http.writeOk(CONSUME_QN, { capName: "partial-cap", reservationId, units: 1 }, user);
-    await stack.http.writeOk(CONSUME_QN, { capName: "partial-cap", reservationId, units: 1 }, user);
-    expect(await readCounterValue(user, "partial-cap")).toBe(5);
+    await cap.consume(1);
+    await cap.consume(1);
+    expect(await cap.counter()).toBe(5);
 
-    await stack.http.writeOk(RELEASE_QN, { capName: "partial-cap", reservationId }, user);
-    expect(await readCounterValue(user, "partial-cap")).toBe(2);
+    await cap.release();
+    expect(await cap.counter()).toBe(2);
 
-    await stack.http.writeOk(RELEASE_QN, { capName: "partial-cap", reservationId }, user);
-    expect(await readCounterValue(user, "partial-cap")).toBe(2);
+    await cap.release();
+    expect(await cap.counter()).toBe(2);
   });
 
   test("consume beyond the reserved rest is rejected and changes nothing", async () => {
-    const user = adminFor(3203);
-    const reservationId = await reserve(user, "over-cap", 3);
-    await stack.http.writeOk(CONSUME_QN, { capName: "over-cap", reservationId, units: 2 }, user);
+    const cap = await reserve(3203, "over-cap", 3);
+    await cap.consume(2);
 
-    const rejected = await stack.http.writeErr(
-      CONSUME_QN,
-      { capName: "over-cap", reservationId, units: 2 },
-      user,
-    );
+    const rejected = await cap.consumeErr(2);
 
     expect(rejected.httpStatus).toBe(422);
-    expect(await readCounterValue(user, "over-cap")).toBe(3);
-    await stack.http.writeOk(CONSUME_QN, { capName: "over-cap", reservationId, units: 1 }, user);
-    await stack.http.writeOk(RELEASE_QN, { capName: "over-cap", reservationId }, user);
-    expect(await readCounterValue(user, "over-cap")).toBe(3);
+    expect(await cap.counter()).toBe(3);
+    await cap.consume(1);
+    await cap.release();
+    expect(await cap.counter()).toBe(3);
   });
 
   test("consume after the TTL sweep books the units on top of the freed capacity", async () => {
-    const user = adminFor(3204);
-    const reservationId = await reserve(user, "ttl-cap", 3);
+    const cap = await reserve(3204, "ttl-cap", 3);
     await updateMany(
       stack.db,
       capReservationsTable,
       { expiresAt: Temporal.Now.instant().subtract({ minutes: 1 }) },
       { tenantId: testTenantId(3204), capName: "ttl-cap" },
     );
-    await reserve(user, "ttl-cap", 1);
-    expect(await readCounterValue(user, "ttl-cap")).toBe(1);
+    await reserve(3204, "ttl-cap", 1);
+    expect(await cap.counter()).toBe(1);
 
-    await stack.http.writeOk(CONSUME_QN, { capName: "ttl-cap", reservationId, units: 1 }, user);
-    await stack.http.writeOk(CONSUME_QN, { capName: "ttl-cap", reservationId, units: 1 }, user);
+    await cap.consume(1);
+    await cap.consume(1);
 
-    expect(await readCounterValue(user, "ttl-cap")).toBe(3);
+    expect(await cap.counter()).toBe(3);
   });
 
   test("consume after a settle is rejected, release gives nothing back", async () => {
-    const user = adminFor(3205);
-    const reservationId = await reserve(user, "settled-cap", 4);
-    await stack.http.writeOk(SETTLE_QN, { capName: "settled-cap", reservationId, actual: 2 }, user);
-    expect(await readCounterValue(user, "settled-cap")).toBe(2);
+    const cap = await reserve(3205, "settled-cap", 4);
+    await cap.settle(2);
+    expect(await cap.counter()).toBe(2);
 
-    const rejected = await stack.http.writeErr(
-      CONSUME_QN,
-      { capName: "settled-cap", reservationId, units: 1 },
-      user,
-    );
-    await stack.http.writeOk(RELEASE_QN, { capName: "settled-cap", reservationId }, user);
+    const rejected = await cap.consumeErr(1);
+    await cap.release();
 
     expect(rejected.httpStatus).toBe(422);
-    expect(await readCounterValue(user, "settled-cap")).toBe(2);
+    expect(await cap.counter()).toBe(2);
   });
 
   test("settle after a partial consume books the total once and rejects less than consumed", async () => {
-    const user = adminFor(3206);
-    const reservationId = await reserve(user, "total-cap", 5);
-    await stack.http.writeOk(CONSUME_QN, { capName: "total-cap", reservationId, units: 3 }, user);
+    const cap = await reserve(3206, "total-cap", 5);
+    await cap.consume(3);
 
-    const tooLow = await stack.http.writeErr(
-      SETTLE_QN,
-      { capName: "total-cap", reservationId, actual: 2 },
-      user,
-    );
+    const tooLow = await cap.settleErr(2);
     expect(tooLow.httpStatus).toBe(422);
-    expect(await readCounterValue(user, "total-cap")).toBe(5);
+    expect(await cap.counter()).toBe(5);
 
-    await stack.http.writeOk(SETTLE_QN, { capName: "total-cap", reservationId, actual: 5 }, user);
-    expect(await readCounterValue(user, "total-cap")).toBe(5);
+    await cap.settle(5);
+    expect(await cap.counter()).toBe(5);
   });
 
   test("settle after a sweep of a partly consumed reservation books the total exactly once", async () => {
-    const user = adminFor(3207);
-    const reservationId = await reserve(user, "sweep-settle-cap", 5);
-    await stack.http.writeOk(
-      CONSUME_QN,
-      { capName: "sweep-settle-cap", reservationId, units: 2 },
-      user,
-    );
+    const cap = await reserve(3207, "sweep-settle-cap", 5);
+    await cap.consume(2);
 
-    await sweepAfterTtl(user, "sweep-settle-cap");
-    expect(await readCounterValue(user, "sweep-settle-cap")).toBe(2);
+    await cap.sweepAfterTtl();
+    expect(await cap.counter()).toBe(2);
 
-    await stack.http.writeOk(
-      SETTLE_QN,
-      { capName: "sweep-settle-cap", reservationId, actual: 5 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-settle-cap")).toBe(5);
+    await cap.settle(5);
+    expect(await cap.counter()).toBe(5);
 
-    await stack.http.writeOk(
-      SETTLE_QN,
-      { capName: "sweep-settle-cap", reservationId, actual: 5 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-settle-cap")).toBe(5);
+    await cap.settle(5);
+    expect(await cap.counter()).toBe(5);
   });
 
   test("release after a sweep of a partly consumed reservation gives nothing back twice", async () => {
-    const user = adminFor(3208);
-    const reservationId = await reserve(user, "sweep-release-cap", 5);
-    await stack.http.writeOk(
-      CONSUME_QN,
-      { capName: "sweep-release-cap", reservationId, units: 2 },
-      user,
-    );
+    const cap = await reserve(3208, "sweep-release-cap", 5);
+    await cap.consume(2);
 
-    await sweepAfterTtl(user, "sweep-release-cap");
-    await stack.http.writeOk(RELEASE_QN, { capName: "sweep-release-cap", reservationId }, user);
-    expect(await readCounterValue(user, "sweep-release-cap")).toBe(2);
+    await cap.sweepAfterTtl();
+    await cap.release();
+    expect(await cap.counter()).toBe(2);
 
-    await stack.http.writeOk(RELEASE_QN, { capName: "sweep-release-cap", reservationId }, user);
-    expect(await readCounterValue(user, "sweep-release-cap")).toBe(2);
+    await cap.release();
+    expect(await cap.counter()).toBe(2);
   });
 
   test("consume after a sweep is remembered so the later settle does not count it twice", async () => {
-    const user = adminFor(3209);
-    const reservationId = await reserve(user, "sweep-consume-cap", 5);
-    await stack.http.writeOk(
-      CONSUME_QN,
-      { capName: "sweep-consume-cap", reservationId, units: 2 },
-      user,
-    );
-    await sweepAfterTtl(user, "sweep-consume-cap");
+    const cap = await reserve(3209, "sweep-consume-cap", 5);
+    await cap.consume(2);
+    await cap.sweepAfterTtl();
 
-    await stack.http.writeOk(
-      CONSUME_QN,
-      { capName: "sweep-consume-cap", reservationId, units: 1 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-consume-cap")).toBe(3);
+    await cap.consume(1);
+    expect(await cap.counter()).toBe(3);
 
-    await stack.http.writeOk(
-      SETTLE_QN,
-      { capName: "sweep-consume-cap", reservationId, actual: 5 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-consume-cap")).toBe(5);
+    await cap.settle(5);
+    expect(await cap.counter()).toBe(5);
   });
 
   test("a consume just before the tombstone expires keeps it, so the later settle books the total once", async () => {
-    const user = adminFor(3216);
-    const capName = "tombstone-ttl-cap";
-    const reservationId = await reserve(user, capName, 5);
-    await stack.http.writeOk(CONSUME_QN, { capName, reservationId, units: 2 }, user);
+    const cap = await reserve(3216, "tombstone-ttl-cap", 5);
+    await cap.consume(2);
     const sweptAt = Temporal.Now.instant().add({ minutes: CAP_RESERVATION_TTL_MINUTES + 1 });
     setSystemTime(sweptAt.epochMilliseconds);
-    await stack.http.writeOk(SWEEP_QN, { capName }, user);
+    await cap.sweep();
 
     const justBeforeExpiry = sweptAt.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES - 1 });
     setSystemTime(justBeforeExpiry.epochMilliseconds);
-    await stack.http.writeOk(CONSUME_QN, { capName, reservationId, units: 1 }, user);
+    await cap.consume(1);
 
     setSystemTime(
       sweptAt.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES + 5 }).epochMilliseconds,
     );
-    await stack.http.writeOk(SWEEP_QN, { capName }, user);
-    await stack.http.writeOk(SETTLE_QN, { capName, reservationId, actual: 5 }, user);
+    await cap.sweep();
+    await cap.settle(5);
 
-    expect(await readCounterValue(user, capName)).toBe(5);
+    expect(await cap.counter()).toBe(5);
   });
 
   test("settle below the units consumed before a sweep is rejected and changes nothing", async () => {
-    const user = adminFor(3210);
-    const reservationId = await reserve(user, "sweep-low-cap", 5);
-    await stack.http.writeOk(
-      CONSUME_QN,
-      { capName: "sweep-low-cap", reservationId, units: 2 },
-      user,
-    );
-    await sweepAfterTtl(user, "sweep-low-cap");
+    const cap = await reserve(3210, "sweep-low-cap", 5);
+    await cap.consume(2);
+    await cap.sweepAfterTtl();
 
-    const rejected = await stack.http.writeErr(
-      SETTLE_QN,
-      { capName: "sweep-low-cap", reservationId, actual: 1 },
-      user,
-    );
+    const rejected = await cap.settleErr(1);
 
     expect(rejected.httpStatus).toBe(422);
     expect(rejected.details).toMatchObject({ reason: "cap_settle_below_consumed" });
-    expect(await readCounterValue(user, "sweep-low-cap")).toBe(2);
+    expect(await cap.counter()).toBe(2);
   });
 
   test("consume and settle after a sweep of an unconsumed reservation count the total exactly once", async () => {
-    const user = adminFor(3211);
-    const reservationId = await reserve(user, "sweep-unused-cap", 5);
+    const cap = await reserve(3211, "sweep-unused-cap", 5);
 
-    await sweepAfterTtl(user, "sweep-unused-cap");
-    expect(await readCounterValue(user, "sweep-unused-cap")).toBe(0);
+    await cap.sweepAfterTtl();
+    expect(await cap.counter()).toBe(0);
 
-    await stack.http.writeOk(
-      CONSUME_QN,
-      { capName: "sweep-unused-cap", reservationId, units: 2 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-unused-cap")).toBe(2);
+    await cap.consume(2);
+    expect(await cap.counter()).toBe(2);
 
-    await stack.http.writeOk(
-      SETTLE_QN,
-      { capName: "sweep-unused-cap", reservationId, actual: 5 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-unused-cap")).toBe(5);
+    await cap.settle(5);
+    expect(await cap.counter()).toBe(5);
 
-    await stack.http.writeOk(
-      SETTLE_QN,
-      { capName: "sweep-unused-cap", reservationId, actual: 5 },
-      user,
-    );
-    expect(await readCounterValue(user, "sweep-unused-cap")).toBe(5);
+    await cap.settle(5);
+    expect(await cap.counter()).toBe(5);
   });
 
   test("parallel consume and settle on a swept, deleted reservation end at the settled amount", async () => {
-    const user = adminFor(3212);
     const ROUNDS = 5;
     for (let round = 0; round < ROUNDS; round++) {
       const capName = `sweep-race-cap-${round}`;
-      const reservationId = await reserve(user, capName, 5);
-      await sweepAfterTtl(user, capName);
+      const cap = await reserve(3212, capName, 5);
+      await cap.sweepAfterTtl();
+      const id = { capName, reservationId: cap.reservationId };
 
       const { responses } = await burst(stack, 2, (index) =>
         index === 0
-          ? stack.http.write(CONSUME_QN, { capName, reservationId, units: 2 }, user)
-          : stack.http.write(SETTLE_QN, { capName, reservationId, actual: 5 }, user),
+          ? stack.http.write(CONSUME_QN, { ...id, units: 2 }, cap.user)
+          : stack.http.write(SETTLE_QN, { ...id, actual: 5 }, cap.user),
       );
       const [consumeResponse, settleResponse] = responses;
 
@@ -451,24 +363,24 @@ describe("calendarCapReservationHandle", () => {
         };
         expect(body.error?.details?.reason).toBe("cap_reservation_settled");
       }
-      expect(await readCounterValue(user, capName)).toBe(5);
+      expect(await cap.counter()).toBe(5);
     }
   });
 
   test("parallel consumes on a swept, deleted reservation both book their units", async () => {
-    const user = adminFor(3213);
     const ROUNDS = 5;
     for (let round = 0; round < ROUNDS; round++) {
       const capName = `sweep-consume-race-cap-${round}`;
-      const reservationId = await reserve(user, capName, 5);
-      await sweepAfterTtl(user, capName);
+      const cap = await reserve(3213, capName, 5);
+      await cap.sweepAfterTtl();
+      const payload = { capName, reservationId: cap.reservationId, units: 2 };
 
       const { responses } = await burst(stack, 2, () =>
-        stack.http.write(CONSUME_QN, { capName, reservationId, units: 2 }, user),
+        stack.http.write(CONSUME_QN, payload, cap.user),
       );
 
       expect(responses.map((response) => response.status)).toEqual([200, 200]);
-      expect(await readCounterValue(user, capName)).toBe(4);
+      expect(await cap.counter()).toBe(4);
     }
   });
 });

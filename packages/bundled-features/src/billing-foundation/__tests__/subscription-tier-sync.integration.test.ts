@@ -23,14 +23,7 @@ import {
   testRunQueueNamePrefix,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import type { TierMap } from "../../tier-engine/compose-app.ts";
 import { tierAssignmentEntity } from "../../tier-engine/entity.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
@@ -86,10 +79,7 @@ function mockProviderFeature(
 }
 
 const sharedBaseFeatures = () => [
-  createConfigFeature(),
-  createTenantFeature(),
-  createComplianceProfilesFeature(),
-  createTenantLifecycleFeature(),
+  ...tenantLifecycleFeatures(),
   createBillingFoundationFeature(),
   mockProviderFeature(),
 ];
@@ -100,8 +90,6 @@ async function bootStack(
   options: Omit<Parameters<typeof setupTestStack>[0], "features" | "extraRoutes"> = {},
 ): Promise<TestStack> {
   const stack = await setupTestStack({ features, extraRoutes, ...options });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   return stack;
@@ -144,48 +132,73 @@ async function postWebhook(stack: TestStack, path: string, event: SubscriptionEv
   });
 }
 
+const tierSyncOptions = { isTierName, defaultTier: "free" } as const;
+
+const withTierEngine = () => [
+  ...sharedBaseFeatures(),
+  createTierEngineFeature({ defaultTier: "free", tierMap: TEST_TIER_MAP }),
+];
+
+async function bootTierSync(
+  features: ReturnType<typeof sharedBaseFeatures>,
+  onSyncError?: "fail-webhook",
+) {
+  const sync = createSubscriptionTierSync<TestTier>({
+    ...tierSyncOptions,
+    ...(onSyncError !== undefined && { onSyncError }),
+  });
+  const route = sync.createWebhookRoute();
+  return { stack: await bootStack(features, [route]), path: route.path };
+}
+
+function systemAdminOf(tenantNumber: number) {
+  const tenantId = testTenantId(tenantNumber);
+  return createTestUser({ id: tenantNumber, tenantId, roles: ["SystemAdmin"] });
+}
+
+async function assignmentRows(stack: TestStack, tenantNumber: number) {
+  const listed = await stack.http.queryOk(TierEngineQueries.list, {}, systemAdminOf(tenantNumber));
+  return (listed as { rows: Array<Record<string, unknown>> }).rows;
+}
+
+function canceledEvent(tenantId: string, eventId: string, subscriptionId: string, tier: string) {
+  return buildEvent(tenantId, eventId, {
+    type: SubscriptionEventTypes.canceled,
+    status: SubscriptionStatuses.canceled,
+    tier,
+    providerSubscriptionId: subscriptionId,
+  });
+}
+
 // =============================================================================
 // onSyncError — tier-engine deliberately NOT mounted, so the sync's
 // dispatchSystemQuery(TierEngineQueries.list) throws a real NotFoundError.
 // =============================================================================
 
 describe("createSubscriptionTierSync onSyncError", () => {
-  let logStack: TestStack;
-  let failStack: TestStack;
-  let logPath: string;
-  let failPath: string;
+  let logging: Awaited<ReturnType<typeof bootTierSync>>;
+  let failing: Awaited<ReturnType<typeof bootTierSync>>;
 
   beforeAll(async () => {
-    const logSync = createSubscriptionTierSync<TestTier>({ isTierName, defaultTier: "free" });
-    const logRoute = logSync.createWebhookRoute();
-    logStack = await bootStack(sharedBaseFeatures(), [logRoute]);
-    logPath = logRoute.path;
-
-    const failSync = createSubscriptionTierSync<TestTier>({
-      isTierName,
-      defaultTier: "free",
-      onSyncError: "fail-webhook",
-    });
-    const failRoute = failSync.createWebhookRoute();
-    failStack = await bootStack(sharedBaseFeatures(), [failRoute]);
-    failPath = failRoute.path;
+    logging = await bootTierSync(sharedBaseFeatures());
+    failing = await bootTierSync(sharedBaseFeatures(), "fail-webhook");
   });
 
   afterAll(async () => {
-    await logStack.cleanup();
-    await failStack.cleanup();
+    await logging.stack.cleanup();
+    await failing.stack.cleanup();
     resetPiiSubjectKmsForTests();
   });
 
   test("default ('log'): a tier-sync failure still returns a successful webhook response", async () => {
-    const tenantId = testTenantId(9001);
-    const res = await postWebhook(logStack, logPath, buildEvent(tenantId, "evt_log_1"));
+    const event = buildEvent(testTenantId(9001), "evt_log_1");
+    const res = await postWebhook(logging.stack, logging.path, event);
     expect(res.status).toBe(200);
   });
 
   test("'fail-webhook': a tier-sync failure also fails the webhook response", async () => {
-    const tenantId = testTenantId(9002);
-    const res = await postWebhook(failStack, failPath, buildEvent(tenantId, "evt_fail_1"));
+    const event = buildEvent(testTenantId(9002), "evt_fail_1");
+    const res = await postWebhook(failing.stack, failing.path, event);
     expect(res.status).toBe(500);
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("subscription_webhook_processing_failed");
@@ -202,16 +215,7 @@ describe("createSubscriptionTierSync — tier-sync effect", () => {
   let webhookPath: string;
 
   beforeAll(async () => {
-    const sync = createSubscriptionTierSync<TestTier>({ isTierName, defaultTier: "free" });
-    const route = sync.createWebhookRoute();
-    webhookPath = route.path;
-    stack = await bootStack(
-      [
-        ...sharedBaseFeatures(),
-        createTierEngineFeature({ defaultTier: "free", tierMap: TEST_TIER_MAP }),
-      ],
-      [route],
-    );
+    ({ stack, path: webhookPath } = await bootTierSync(withTierEngine()));
   });
 
   afterAll(async () => {
@@ -219,163 +223,99 @@ describe("createSubscriptionTierSync — tier-sync effect", () => {
     resetPiiSubjectKmsForTests();
   });
 
-  test("active subscription → tier-assignment created with the subscription's tier", async () => {
-    const tenantId = testTenantId(9101);
-    const res = await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_create_1", { status: SubscriptionStatuses.active, tier: "pro" }),
-    );
-    expect(res.status).toBe(200);
+  const post = (event: SubscriptionEvent) => postWebhook(stack, webhookPath, event);
 
-    const admin = createTestUser({ id: 9101, tenantId, roles: ["SystemAdmin"] });
-    const listed = (await stack.http.queryOk(TierEngineQueries.list, {}, admin)) as {
-      rows: Array<Record<string, unknown>>;
-    };
-    expect(listed.rows).toHaveLength(1);
-    expect(listed.rows[0]?.["tier"]).toBe("pro");
+  const ownRows = async (tenantNumber: number) => {
+    const rows = await assignmentRows(stack, tenantNumber);
+    return rows.filter((row) => row["tenantId"] === testTenantId(tenantNumber));
+  };
+
+  const grantProManually = (tenantNumber: number) =>
+    stack.http.writeOk(
+      TierEngineHandlers.setTenantTier,
+      { tenantId: testTenantId(tenantNumber), tier: "pro" },
+      systemAdminOf(tenantNumber),
+    );
+
+  test("active subscription → tier-assignment created with the subscription's tier", async () => {
+    const event = buildEvent(testTenantId(9101), "evt_create_1", { tier: "pro" });
+    expect((await post(event)).status).toBe(200);
+
+    const rows = await assignmentRows(stack, 9101);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["tier"]).toBe("pro");
   });
 
   test("subsequent canceled event → tier-assignment updated to the default tier", async () => {
     const tenantId = testTenantId(9102);
-    await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_create_2", { status: SubscriptionStatuses.active, tier: "pro" }),
-    );
+    await post(buildEvent(tenantId, "evt_create_2", { tier: "pro" }));
 
-    const res = await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_cancel_2", {
-        type: SubscriptionEventTypes.canceled,
-        status: SubscriptionStatuses.canceled,
-        tier: "pro",
-        providerSubscriptionId: "sub_evt_create_2",
-      }),
-    );
+    const res = await post(canceledEvent(tenantId, "evt_cancel_2", "sub_evt_create_2", "pro"));
     expect(res.status).toBe(200);
 
-    const admin = createTestUser({ id: 9102, tenantId, roles: ["SystemAdmin"] });
-    const listed = (await stack.http.queryOk(TierEngineQueries.list, {}, admin)) as {
-      rows: Array<Record<string, unknown>>;
-    };
-    expect(listed.rows).toHaveLength(1);
-    expect(listed.rows[0]?.["tier"]).toBe("free");
+    const rows = await assignmentRows(stack, 9102);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["tier"]).toBe("free");
   });
-
-  async function listAssignmentRows(tenantId: string, userId: number) {
-    const admin = createTestUser({
-      id: userId,
-      tenantId: testTenantId(userId),
-      roles: ["SystemAdmin"],
-    });
-    const listed = (await stack.http.queryOk(TierEngineQueries.list, {}, admin)) as {
-      rows: Array<Record<string, unknown>>;
-    };
-    return listed.rows.filter((row) => row["tenantId"] === tenantId);
-  }
 
   test("manual grant survives subscription created and canceled webhooks", async () => {
     const tenantId = testTenantId(9103);
-    const admin = createTestUser({ id: 9103, tenantId, roles: ["SystemAdmin"] });
-    await stack.http.writeOk(TierEngineHandlers.setTenantTier, { tenantId, tier: "pro" }, admin);
+    await grantProManually(9103);
+    const manualPro = [
+      expect.objectContaining({ tier: "pro", source: TierAssignmentSources.manual }),
+    ];
 
-    const created = await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_create_3", {
-        status: SubscriptionStatuses.active,
-        tier: "free",
-      }),
-    );
+    const created = await post(buildEvent(tenantId, "evt_create_3", { tier: "free" }));
     expect(created.status).toBe(200);
-    let rows = await listAssignmentRows(tenantId, 9103);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["tier"]).toBe("pro");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.manual);
+    expect(await ownRows(9103)).toEqual(manualPro);
 
-    const canceled = await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_cancel_3", {
-        type: SubscriptionEventTypes.canceled,
-        status: SubscriptionStatuses.canceled,
-        tier: "free",
-        providerSubscriptionId: "sub_evt_create_3",
-      }),
+    const canceled = await post(
+      canceledEvent(tenantId, "evt_cancel_3", "sub_evt_create_3", "free"),
     );
     expect(canceled.status).toBe(200);
-    rows = await listAssignmentRows(tenantId, 9103);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["tier"]).toBe("pro");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.manual);
+    expect(await ownRows(9103)).toEqual(manualPro);
   });
 
   test("handing a manual grant back to billing lets the next sync overwrite it", async () => {
     const tenantId = testTenantId(9105);
-    const admin = createTestUser({ id: 9105, tenantId, roles: ["SystemAdmin"] });
-    await stack.http.writeOk(TierEngineHandlers.setTenantTier, { tenantId, tier: "pro" }, admin);
+    await grantProManually(9105);
 
-    await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_create_5", {
-        status: SubscriptionStatuses.active,
-        tier: "enterprise",
-      }),
-    );
-    let rows = await listAssignmentRows(tenantId, 9105);
-    expect(rows[0]?.["tier"]).toBe("pro");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.manual);
+    await post(buildEvent(tenantId, "evt_create_5", { tier: "enterprise" }));
+    expect((await ownRows(9105))[0]).toMatchObject({
+      tier: "pro",
+      source: TierAssignmentSources.manual,
+    });
 
     await stack.http.writeOk(
       TierEngineHandlers.setTenantTier,
       { tenantId, tier: "pro", source: TierAssignmentSources.billing },
-      admin,
+      systemAdminOf(9105),
     );
-    await postWebhook(
-      stack,
-      webhookPath,
+    await post(
       buildEvent(tenantId, "evt_update_5", {
         type: SubscriptionEventTypes.updated,
-        status: SubscriptionStatuses.active,
         tier: "enterprise",
         providerSubscriptionId: "sub_evt_create_5",
       }),
     );
 
-    rows = await listAssignmentRows(tenantId, 9105);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["tier"]).toBe("enterprise");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.billing);
+    expect(await ownRows(9105)).toEqual([
+      expect.objectContaining({ tier: "enterprise", source: TierAssignmentSources.billing }),
+    ]);
   });
 
   test("without a manual grant the tier follows the subscription and is marked as billing", async () => {
     const tenantId = testTenantId(9104);
-    await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_create_4", { status: SubscriptionStatuses.active, tier: "pro" }),
-    );
-    let rows = await listAssignmentRows(tenantId, 9104);
-    expect(rows[0]?.["tier"]).toBe("pro");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.billing);
+    await post(buildEvent(tenantId, "evt_create_4", { tier: "pro" }));
+    expect((await ownRows(9104))[0]).toMatchObject({
+      tier: "pro",
+      source: TierAssignmentSources.billing,
+    });
 
-    await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_cancel_4", {
-        type: SubscriptionEventTypes.canceled,
-        status: SubscriptionStatuses.canceled,
-        tier: "pro",
-        providerSubscriptionId: "sub_evt_create_4",
-      }),
-    );
-    rows = await listAssignmentRows(tenantId, 9104);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["tier"]).toBe("free");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.billing);
+    await post(canceledEvent(tenantId, "evt_cancel_4", "sub_evt_create_4", "pro"));
+    expect(await ownRows(9104)).toEqual([
+      expect.objectContaining({ tier: "free", source: TierAssignmentSources.billing }),
+    ]);
   });
 });
 
@@ -391,20 +331,7 @@ describe("createSubscriptionTierSync 'fail-webhook' — provider retry", () => {
   let webhookPath: string;
 
   beforeAll(async () => {
-    const sync = createSubscriptionTierSync<TestTier>({
-      isTierName,
-      defaultTier: "free",
-      onSyncError: "fail-webhook",
-    });
-    const route = sync.createWebhookRoute();
-    webhookPath = route.path;
-    stack = await bootStack(
-      [
-        ...sharedBaseFeatures(),
-        createTierEngineFeature({ defaultTier: "free", tierMap: TEST_TIER_MAP }),
-      ],
-      [route],
-    );
+    ({ stack, path: webhookPath } = await bootTierSync(withTierEngine(), "fail-webhook"));
   });
 
   afterAll(async () => {
@@ -413,11 +340,7 @@ describe("createSubscriptionTierSync 'fail-webhook' — provider retry", () => {
   });
 
   test("500 on the failed sync, then the same providerEventId retries as duplicate and fixes the tier", async () => {
-    const tenantId = testTenantId(9201);
-    const event = buildEvent(tenantId, "evt_retry_1", {
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-    });
+    const event = buildEvent(testTenantId(9201), "evt_retry_1", { tier: "pro" });
 
     await asRawClient(stack.db).unsafe("DROP TABLE read_tier_assignments");
     const first = await postWebhook(stack, webhookPath, event);
@@ -428,12 +351,9 @@ describe("createSubscriptionTierSync 'fail-webhook' — provider retry", () => {
     expect(retry.status).toBe(200);
     expect(((await retry.json()) as { duplicate: boolean }).duplicate).toBe(true);
 
-    const admin = createTestUser({ id: 9201, tenantId, roles: ["SystemAdmin"] });
-    const listed = (await stack.http.queryOk(TierEngineQueries.list, {}, admin)) as {
-      rows: Array<Record<string, unknown>>;
-    };
-    expect(listed.rows).toHaveLength(1);
-    expect(listed.rows[0]?.["tier"]).toBe("pro");
+    const rows = await assignmentRows(stack, 9201);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["tier"]).toBe("pro");
   });
 });
 
@@ -448,15 +368,12 @@ describe("createSubscriptionTierSync createFeature — drift sync reaches the ti
   let driftSnapshot: ProviderSubscriptionSnapshot | null = null;
 
   beforeAll(async () => {
-    const tierSync = createSubscriptionTierSync<TestTier>({ isTierName, defaultTier: "free" });
+    const tierSync = createSubscriptionTierSync<TestTier>(tierSyncOptions);
     const route = tierSync.createWebhookRoute();
     webhookPath = route.path;
     stack = await bootStack(
       [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature(),
         mockProviderFeature(async () => driftSnapshot),
         createTierEngineFeature({ defaultTier: "free", tierMap: TEST_TIER_MAP }),
@@ -478,22 +395,10 @@ describe("createSubscriptionTierSync createFeature — drift sync reaches the ti
   });
 
   test("a cancellation found by sync-subscription moves the tier back to the default", async () => {
-    const tenantId = testTenantId(9301);
-    const admin = createTestUser({ id: 9301, tenantId, roles: ["SystemAdmin"] });
-    const listRows = async () =>
-      (
-        (await stack.http.queryOk(TierEngineQueries.list, {}, admin)) as {
-          rows: Array<Record<string, unknown>>;
-        }
-      ).rows;
-
-    const res = await postWebhook(
-      stack,
-      webhookPath,
-      buildEvent(tenantId, "evt_drift_1", { status: SubscriptionStatuses.active, tier: "pro" }),
-    );
+    const event = buildEvent(testTenantId(9301), "evt_drift_1", { tier: "pro" });
+    const res = await postWebhook(stack, webhookPath, event);
     expect(res.status).toBe(200);
-    expect((await listRows())[0]?.["tier"]).toBe("pro");
+    expect((await assignmentRows(stack, 9301))[0]?.["tier"]).toBe("pro");
 
     driftSnapshot = {
       providerCustomerId: "cus_evt_drift_1",
@@ -504,12 +409,17 @@ describe("createSubscriptionTierSync createFeature — drift sync reaches the ti
       cancelAt: null,
     };
     expect(
-      await stack.http.writeOk(SubscriptionFoundationHandlers.syncSubscription, {}, admin),
+      await stack.http.writeOk(
+        SubscriptionFoundationHandlers.syncSubscription,
+        {},
+        systemAdminOf(9301),
+      ),
     ).toEqual({ synced: true });
     await stack.drainJobs();
 
-    const rows = await listRows();
-    expect(rows[0]?.["tier"]).toBe("free");
-    expect(rows[0]?.["source"]).toBe(TierAssignmentSources.billing);
+    expect((await assignmentRows(stack, 9301))[0]).toMatchObject({
+      tier: "free",
+      source: TierAssignmentSources.billing,
+    });
   });
 });

@@ -1,265 +1,145 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { LoginFailure } from "../../../auth-foundation/web/login-failure.ts";
 import { confirmMfaSetupPreauth, startMfaSetupPreauth, verifyMfaChallenge } from "../mfa-client.ts";
 
 const originalFetch = globalThis.fetch;
 
+function stubFetch(response: () => Response) {
+  const fetchMock = mock(async () => response());
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
 beforeEach(() => {
-  globalThis.fetch = mock(
-    async () => new Response(null, { status: 200 }),
-  ) as unknown as typeof fetch;
+  stubFetch(() => new Response(null, { status: 200 }));
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status });
+function json(body: unknown): () => Response {
+  return () => new Response(JSON.stringify(body), { status: 200 });
 }
+const tooMany = () => new Response(null, { status: 429 });
+const failed = (error: unknown) => json({ isSuccess: false, error });
+
+const verify = (code = "000000") => verifyMfaChallenge("challenge-1", code);
+const start = () => startMfaSetupPreauth("preauth-1", "user@example.com");
+const confirm = (code = "000000") => confirmMfaSetupPreauth("setup-1", code);
+
+const enrolment = {
+  setupToken: "setup-1",
+  otpauthUri: "otpauth://totp/App:user@example.com?secret=ABCD&issuer=App",
+  recoveryCodes: ["r1", "r2"],
+};
+
+async function expectPost(call: () => Promise<unknown>, url: string, body: object) {
+  const fetchMock = stubFetch(json({ isSuccess: true }));
+  await call();
+  expect(fetchMock).toHaveBeenCalledWith(
+    url,
+    expect.objectContaining({
+      method: "POST",
+      credentials: "same-origin",
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+type FailureRow = [string, () => Response, LoginFailure];
 
 describe("verifyMfaChallenge", () => {
   test("posts challengeToken + code to /api/auth/mfa/verify", async () => {
-    const fetchMock = mock(async () =>
-      jsonResponse({ isSuccess: true, token: "t", user: { id: "u1", tenantId: "t1", roles: [] } }),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    await verifyMfaChallenge("challenge-1", "123456");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/auth/mfa/verify",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "same-origin",
-        body: JSON.stringify({ challengeToken: "challenge-1", code: "123456" }),
-      }),
-    );
+    await expectPost(() => verify("123456"), "/api/auth/mfa/verify", {
+      challengeToken: "challenge-1",
+      code: "123456",
+    });
   });
 
   test("success → kind:success with token+user", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: true,
-        token: "test-token",
-        user: { id: "u1", tenantId: "t1", roles: ["Admin"] },
+    const data = { token: "test-token", user: { id: "u1", tenantId: "t1", roles: ["Admin"] } };
+    stubFetch(json({ isSuccess: true, ...data }));
+    expect(await verify("123456")).toEqual({ kind: "success", data });
+  });
+
+  test.each<FailureRow>([
+    ["HTTP 429 (without body parsing)", tooMany, { reason: "rate_limited" }],
+    ["error as string", failed("invalid_totp_code"), { reason: "invalid_totp_code" }],
+    [
+      "details.reason wins, message + retryAfterSeconds preserved",
+      failed({
+        code: "mfa_verify_failed",
+        message: "too many attempts",
+        details: { reason: "too_many_attempts", retryAfterSeconds: 60 },
       }),
-    ) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "123456");
-
-    expect(res).toEqual({
-      kind: "success",
-      data: { token: "test-token", user: { id: "u1", tenantId: "t1", roles: ["Admin"] } },
-    });
-  });
-
-  test("HTTP 429 → kind:failure reason:rate_limited (without body parsing)", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 429 }),
-    ) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "000000");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "rate_limited" } });
-  });
-
-  test("error as string → kind:failure reason:<string>", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: "invalid_totp_code" }),
-    ) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "000000");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "invalid_totp_code" } });
-  });
-
-  test("error object with details.reason → reason from details, message+retryAfterSeconds preserved", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: false,
-        error: {
-          code: "mfa_verify_failed",
-          message: "too many attempts",
-          details: { reason: "too_many_attempts", retryAfterSeconds: 60 },
-        },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "000000");
-
-    expect(res).toEqual({
-      kind: "failure",
-      error: { reason: "too_many_attempts", message: "too many attempts", retryAfterSeconds: 60 },
-    });
-  });
-
-  test("error object without details.reason → falls back to error.code", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: { code: "invalid_challenge_token" } }),
-    ) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "000000");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "invalid_challenge_token" } });
-  });
-
-  test("no error field, no isSuccess → default reason mfa_verify_failed", async () => {
-    globalThis.fetch = mock(async () => jsonResponse({})) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "000000");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "mfa_verify_failed" } });
-  });
-
-  test("kaputtes JSON → leeres Body-Objekt, default reason", async () => {
-    globalThis.fetch = mock(
-      async () => new Response("not json", { status: 200 }),
-    ) as unknown as typeof fetch;
-
-    const res = await verifyMfaChallenge("challenge-1", "000000");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "mfa_verify_failed" } });
+      { reason: "too_many_attempts", message: "too many attempts", retryAfterSeconds: 60 },
+    ],
+    [
+      "without details.reason → error.code",
+      failed({ code: "invalid_challenge_token" }),
+      { reason: "invalid_challenge_token" },
+    ],
+    ["no error field, no isSuccess → default", json({}), { reason: "mfa_verify_failed" }],
+    ["broken JSON → default", () => new Response("not json"), { reason: "mfa_verify_failed" }],
+  ])("failure: %s", async (_name, response, error) => {
+    stubFetch(response);
+    expect(await verify()).toEqual({ kind: "failure", error });
   });
 });
 
 describe("startMfaSetupPreauth", () => {
-  test("posts preauthSetupToken + accountLabel to /api/auth/mfa/preauth-enable-start", async () => {
-    const fetchMock = mock(async () =>
-      jsonResponse({
-        isSuccess: true,
-        setupToken: "setup-1",
-        otpauthUri: "otpauth://totp/App:user@example.com?secret=ABCD&issuer=App",
-        recoveryCodes: ["r1", "r2"],
-      }),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    await startMfaSetupPreauth("preauth-1", "user@example.com");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/auth/mfa/preauth-enable-start",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "same-origin",
-        body: JSON.stringify({ preauthSetupToken: "preauth-1", accountLabel: "user@example.com" }),
-      }),
-    );
-  });
-
-  test("success → kind:success with setupToken/otpauthUri/recoveryCodes", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: true,
-        setupToken: "setup-1",
-        otpauthUri: "otpauth://totp/App:user@example.com?secret=ABCD&issuer=App",
-        recoveryCodes: ["r1", "r2"],
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await startMfaSetupPreauth("preauth-1", "user@example.com");
-
-    expect(res).toEqual({
-      kind: "success",
-      data: {
-        setupToken: "setup-1",
-        otpauthUri: "otpauth://totp/App:user@example.com?secret=ABCD&issuer=App",
-        recoveryCodes: ["r1", "r2"],
-      },
+  test("posts preauthSetupToken + accountLabel to preauth-enable-start", async () => {
+    await expectPost(start, "/api/auth/mfa/preauth-enable-start", {
+      preauthSetupToken: "preauth-1",
+      accountLabel: "user@example.com",
     });
   });
 
-  test("HTTP 429 → kind:failure reason:rate_limited", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 429 }),
-    ) as unknown as typeof fetch;
-
-    const res = await startMfaSetupPreauth("preauth-1", "user@example.com");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "rate_limited" } });
+  test("success → kind:success with setupToken/otpauthUri/recoveryCodes", async () => {
+    stubFetch(json({ isSuccess: true, ...enrolment }));
+    expect(await start()).toEqual({ kind: "success", data: enrolment });
   });
 
-  test("error as string → kind:failure reason:<string>", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: "invalid_challenge_token" }),
-    ) as unknown as typeof fetch;
-
-    const res = await startMfaSetupPreauth("preauth-1", "user@example.com");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "invalid_challenge_token" } });
-  });
-
-  test("error object without details.reason → falls back to error.code", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: { code: "mfa_already_enabled" } }),
-    ) as unknown as typeof fetch;
-
-    const res = await startMfaSetupPreauth("preauth-1", "user@example.com");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "mfa_already_enabled" } });
+  test.each<FailureRow>([
+    ["HTTP 429", tooMany, { reason: "rate_limited" }],
+    ["error as string", failed("invalid_challenge_token"), { reason: "invalid_challenge_token" }],
+    [
+      "without details.reason → error.code",
+      failed({ code: "mfa_already_enabled" }),
+      { reason: "mfa_already_enabled" },
+    ],
+  ])("failure: %s", async (_name, response, error) => {
+    stubFetch(response);
+    expect(await start()).toEqual({ kind: "failure", error });
   });
 });
 
 describe("confirmMfaSetupPreauth", () => {
   test("posts setupToken + code to /api/auth/mfa/preauth-confirm", async () => {
-    const fetchMock = mock(async () =>
-      jsonResponse({ isSuccess: true, token: "t", user: { id: "u1", tenantId: "t1", roles: [] } }),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    await confirmMfaSetupPreauth("setup-1", "123456");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/auth/mfa/preauth-confirm",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "same-origin",
-        body: JSON.stringify({ setupToken: "setup-1", code: "123456" }),
-      }),
-    );
+    await expectPost(() => confirm("123456"), "/api/auth/mfa/preauth-confirm", {
+      setupToken: "setup-1",
+      code: "123456",
+    });
   });
 
   test("success → kind:success with token+user", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: true,
-        token: "test-token",
-        user: { id: "u1", tenantId: "t1", roles: ["User"] },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await confirmMfaSetupPreauth("setup-1", "123456");
-
-    expect(res).toEqual({
-      kind: "success",
-      data: { token: "test-token", user: { id: "u1", tenantId: "t1", roles: ["User"] } },
-    });
+    const data = { token: "test-token", user: { id: "u1", tenantId: "t1", roles: ["User"] } };
+    stubFetch(json({ isSuccess: true, ...data }));
+    expect(await confirm("123456")).toEqual({ kind: "success", data });
   });
 
-  test("HTTP 429 → kind:failure reason:rate_limited", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 429 }),
-    ) as unknown as typeof fetch;
-
-    const res = await confirmMfaSetupPreauth("setup-1", "000000");
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "rate_limited" } });
-  });
-
-  test("error object with details.reason → reason + retryAfterSeconds preserved", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: false,
-        error: {
-          code: "mfa_setup_confirm_failed",
-          details: { reason: "too_many_attempts", retryAfterSeconds: 30 },
-        },
+  test.each<FailureRow>([
+    ["HTTP 429", tooMany, { reason: "rate_limited" }],
+    [
+      "details.reason + retryAfterSeconds preserved",
+      failed({
+        code: "mfa_setup_confirm_failed",
+        details: { reason: "too_many_attempts", retryAfterSeconds: 30 },
       }),
-    ) as unknown as typeof fetch;
-
-    const res = await confirmMfaSetupPreauth("setup-1", "000000");
-
-    expect(res).toEqual({
-      kind: "failure",
-      error: { reason: "too_many_attempts", retryAfterSeconds: 30 },
-    });
+      { reason: "too_many_attempts", retryAfterSeconds: 30 },
+    ],
+  ])("failure: %s", async (_name, response, error) => {
+    stubFetch(response);
+    expect(await confirm()).toEqual({ kind: "failure", error });
   });
 });

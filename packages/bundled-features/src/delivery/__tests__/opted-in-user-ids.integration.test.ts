@@ -2,15 +2,12 @@
 // event store (upsertPreference), the query is called in-process as a tenant's job system user (JWT verification strips the system
 // role, so system identities cannot reach a handler over HTTP).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
@@ -18,7 +15,6 @@ import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { userTable } from "../../user/index.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { notificationPoliciesTable, notificationPreferencesTable } from "../tables.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
 import { upsertPreference } from "../upsert-preference.ts";
 
@@ -84,21 +80,12 @@ const appFeature = defineFeature("app", (r) => {
   }
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature(), appFeature],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature(), appFeature],
-  });
-  await unsafePushTables(stack.db, {
-    notificationPoliciesTable,
-    notificationPreferencesTable,
-    userTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  await unsafePushTables(stack.db, { userTable });
 });
 
 async function setPreference(

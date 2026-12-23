@@ -5,9 +5,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { Project, type SourceFile } from "ts-morph";
+import { Project } from "ts-morph";
 import type * as z from "zod";
-import { parseFeatureFile, parseSourceFile } from "../parse.ts";
+import { parseFeatureFile } from "../parse.ts";
 import { applyChanges, type PatternId } from "../patch.ts";
 import {
   PATTERN_SCHEMAS_BY_KIND,
@@ -16,6 +16,7 @@ import {
 } from "../pattern-change-schema.ts";
 import { PATTERN_ID_SCHEMAS_BY_KIND, patternIdSchema } from "../pattern-id-schema.ts";
 import type { FeaturePattern, FeaturePatternKind } from "../patterns.ts";
+import { featureSource, findPattern, parseSource, sourceFile } from "./source-fixtures.ts";
 
 // Compile-time guard (AC5): every pattern/patternId schema's z.output must
 // have exactly the same keys as, and be assignable to, the domain type it
@@ -78,631 +79,375 @@ const REAL_FEATURE_PATHS: readonly string[] = [
 
 function collectRecipeFeaturePaths(): readonly string[] {
   const project = new Project({ skipAddingFilesFromTsConfig: true });
-  const matches = project
+  return project
     .addSourceFilesAtPaths(resolve(REPO_ROOT, "samples/recipes/**/src/feature.ts"))
     .map((sf) => sf.getFilePath());
-  return matches;
+}
+
+function accepted(input: unknown) {
+  const result = parsePatternChanges(input);
+  if (!result.ok) {
+    throw new Error(`rejected: ${JSON.stringify(result.issues)}\ninput: ${JSON.stringify(input)}`);
+  }
+  return result.changes;
+}
+
+function rejected(input: unknown) {
+  const result = parsePatternChanges(input);
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error("expected an error result");
+  return result.issues;
 }
 
 describe("parsePatternChanges — round-trip guard against real features", () => {
-  const allPaths = [
-    ...REAL_FEATURE_PATHS.map((p) => resolve(REPO_ROOT, p)),
-    ...collectRecipeFeaturePaths(),
-  ];
+  const relativePaths = [...REAL_FEATURE_PATHS, ...collectRecipeFeaturePaths()].map((path) =>
+    resolve(REPO_ROOT, path).replace(`${REPO_ROOT}/`, ""),
+  );
 
-  for (const path of allPaths) {
-    test(`every parsed pattern in ${path.replace(`${REPO_ROOT}/`, "")} round-trips through parsePatternChanges`, () => {
-      const result = parseFeatureFile(path);
-      for (const pattern of result.patterns) {
-        const parsed = parsePatternChanges([{ op: "add", pattern }]);
-        if (!parsed.ok) {
-          throw new Error(
-            `pattern kind=${pattern.kind} failed to round-trip: ${JSON.stringify(parsed.issues)}\n` +
-              `pattern: ${JSON.stringify(pattern)}`,
-          );
-        }
-        expect(parsed.changes).toEqual([{ op: "add", pattern }]);
-      }
-    });
-  }
+  test.each(relativePaths)("every parsed pattern in %s round-trips", (path) => {
+    for (const pattern of parseFeatureFile(resolve(REPO_ROOT, path)).patterns) {
+      const changes = [{ op: "add", pattern }];
+      expect<unknown>(accepted(changes)).toEqual(changes);
+    }
+  });
 });
 
-describe("parsePatternChanges — structural validation", () => {
-  test("non-array input is rejected with path 'changes'", () => {
-    const result = parsePatternChanges({ not: "an array" });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toEqual([{ path: "changes", message: "must be an array" }]);
-  });
+const BODIES = { schemaSource: "z.object({})", handlerBody: "async () => {}" };
+const WRITE_X = { kind: "writeHandler", handlerName: "x", ...BODIES };
+const ID_X = { kind: "writeHandler", handlerName: "x" };
+const DELETE_ID = { kind: "writeHandler", handlerName: "customer:delete" };
+const TENANT_ADMIN = { roles: ["TenantAdmin"] };
 
-  test("nested access under a stray `definition` key is rejected with the exact contract path", () => {
-    const result = parsePatternChanges([
-      {
-        op: "replace",
-        id: { kind: "writeHandler", handlerName: "customer:delete" },
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "customer:delete",
-          schemaSource: "z.object({})",
-          handlerBody: "async () => {}",
-          definition: { access: { roles: ["TenantAdmin"] } },
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toContainEqual({
-      path: "changes[0].pattern.definition.access",
-      message: "unexpected key; access belongs at top level of the pattern",
-    });
-  });
+function add(pattern: object) {
+  return { op: "add", pattern };
+}
 
-  test("a stray `definition.access` on a kind without top-level access gets the plain unexpected-key issue", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
+function update(changes: { set?: object; unset?: string[] }, id: object = ID_X) {
+  return { op: "update", id, ...changes };
+}
+
+describe("parsePatternChanges — exact issue list", () => {
+  const CASES: ReadonlyArray<[string, unknown, object[]]> = [
+    [
+      "non-array input is rejected with path 'changes'",
+      { not: "an array" },
+      [{ path: "changes", message: "must be an array" }],
+    ],
+    [
+      "a stray `definition.access` on a kind without top-level access is a plain unexpected key",
+      [
+        add({
           kind: "hook",
           hookType: "postSave",
           target: "customer:create",
           fnBody: "async () => {}",
-          definition: { access: { roles: ["TenantAdmin"] } },
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toEqual([
-      { path: "changes[0].pattern.definition", message: "unexpected key" },
-    ]);
-  });
+          definition: { access: TENANT_ADMIN },
+        }),
+      ],
+      [{ path: "changes[0].pattern.definition", message: "unexpected key" }],
+    ],
+  ];
 
-  test("F11-form partial replace (access only, no schema/handler body) is rejected at both paths", () => {
-    const result = parsePatternChanges([
+  test.each(CASES)("%s", (_title, input, issues) => {
+    expect<unknown>(rejected(input)).toEqual(issues);
+  });
+});
+
+describe("parsePatternChanges — rejected at an exact path", () => {
+  const CASES: ReadonlyArray<[string, object, Array<{ path: string; message?: string }>]> = [
+    [
+      "nested access under a stray `definition` key names the contract path",
       {
         op: "replace",
-        id: { kind: "writeHandler", handlerName: "customer:delete" },
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "customer:delete",
-          access: { roles: ["TenantAdmin"] },
-        },
+        id: DELETE_ID,
+        pattern: { ...DELETE_ID, ...BODIES, definition: { access: TENANT_ADMIN } },
       },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    const paths = result.issues.map((i) => i.path);
-    expect(paths).toContain("changes[0].pattern.schemaSource");
-    expect(paths).toContain("changes[0].pattern.handlerBody");
-  });
-
-  test("malformed access rules are rejected", () => {
-    const base = {
-      kind: "writeHandler" as const,
-      handlerName: "x",
-      schemaSource: "z.object({})",
-      handlerBody: "async () => {}",
-    };
-    const whitespaceReason = parsePatternChanges([
-      { op: "add", pattern: { ...base, access: { openToAll: { reason: "  " } } } },
-    ]);
-    expect(whitespaceReason.ok).toBe(false);
-    if (!whitespaceReason.ok) {
-      expect(whitespaceReason.issues).toContainEqual(
-        expect.objectContaining({ path: "changes[0].pattern.access.openToAll.reason" }),
-      );
-    }
-
-    const wrongRolesType = parsePatternChanges([
-      { op: "add", pattern: { ...base, access: { roles: "Admin" } } },
-    ]);
-    expect(wrongRolesType.ok).toBe(false);
-    if (!wrongRolesType.ok) {
-      expect(
-        wrongRolesType.issues.some((i) => i.path.startsWith("changes[0].pattern.access")),
-      ).toBe(true);
-    }
-
-    const extraKey = parsePatternChanges([
-      { op: "add", pattern: { ...base, access: { roles: ["Admin"], extra: true } } },
-    ]);
-    expect(extraKey.ok).toBe(false);
-    if (!extraKey.ok) {
-      // zod 4.4 reports the failed union at `access`, zod >=4.6 the stray key below it.
-      expect(extraKey.issues.some((i) => i.path.startsWith("changes[0].pattern.access"))).toBe(
-        true,
-      );
-    }
-  });
-
-  test("entity field-type validation reports the exact path", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "entity",
-          entityName: "invoice",
-          definition: { fields: { payload: { type: "json" } } },
+      [
+        {
+          path: "changes[0].pattern.definition.access",
+          message: "unexpected key; access belongs at top level of the pattern",
         },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({ path: "changes[0].pattern.definition.fields.payload.type" }),
-    );
-  });
-
-  test("an opaque handler reference with a set header key is rejected (header would be silently dropped)", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          source: "someRef",
-          access: { roles: ["Admin"] },
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({ path: "changes[0].pattern.access" }),
-    );
-  });
-
-  test("id.kind / pattern.kind mismatch is rejected", () => {
-    const result = parsePatternChanges([
+      ],
+    ],
+    [
+      "F11-form partial replace (access only, no schema/handler body) fails at both paths",
+      { op: "replace", id: DELETE_ID, pattern: { ...DELETE_ID, access: TENANT_ADMIN } },
+      [{ path: "changes[0].pattern.schemaSource" }, { path: "changes[0].pattern.handlerBody" }],
+    ],
+    [
+      "a whitespace-only openToAll reason",
+      add({ ...WRITE_X, access: { openToAll: { reason: "  " } } }),
+      [{ path: "changes[0].pattern.access.openToAll.reason" }],
+    ],
+    [
+      "an unknown entity field type",
+      add({
+        kind: "entity",
+        entityName: "invoice",
+        definition: { fields: { payload: { type: "json" } } },
+      }),
+      [{ path: "changes[0].pattern.definition.fields.payload.type" }],
+    ],
+    [
+      "an opaque handler reference with a set header key (header would be silently dropped)",
+      add({ kind: "writeHandler", source: "someRef", access: { roles: ["Admin"] } }),
+      [{ path: "changes[0].pattern.access" }],
+    ],
+    [
+      "id.kind / pattern.kind mismatch",
       {
         op: "replace",
         id: { kind: "metric", shortName: "created_total" },
         pattern: { kind: "secret", shortName: "created_total", options: {} },
       },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({ path: "changes[0].pattern.kind" }),
-    );
-  });
-
-  test("secretNamespace add and remove changes are accepted", () => {
-    const result = parsePatternChanges([
+      [{ path: "changes[0].pattern.kind" }],
+    ],
+    [
+      "update: set.handlerBody / set.schemaSource are not header fields",
+      update({ set: BODIES }),
+      [{ path: "changes[0].set.handlerBody" }, { path: "changes[0].set.schemaSource" }],
+    ],
+    [
+      "update: id.kind not writeHandler/queryHandler/streamHandler",
+      update({ set: { access: {} } }, { kind: "entity", entityName: "item" }),
+      [{ path: "changes[0].id.kind" }],
+    ],
+    [
+      "update: overlap between set and unset",
+      update({ set: { description: "new" }, unset: ["description"] }),
+      [{ path: "changes[0].unset[0]", message: "key is also in set" }],
+    ],
+    ["update: empty set and unset", update({}), [{ path: "changes[0].set" }]],
+    [
+      'update: unset ["access"], access is required',
+      update({ unset: ["access"] }),
+      [{ path: "changes[0].unset[0]", message: "access is required and cannot be unset" }],
+    ],
+    [
+      "update: streamHandler has no description header field",
+      update({ set: { description: "not allowed" } }, { kind: "streamHandler", handlerName: "x" }),
+      [{ path: "changes[0].set.description" }],
+    ],
+    [
+      "add: a whitespace-only escapeHatch reason",
+      add({ ...WRITE_X, escapeHatch: { reason: "   ", grants: ["systemIdentity"] } }),
+      [{ path: "changes[0].pattern.escapeHatch.reason" }],
+    ],
+    [
+      "replace: a whitespace-only escapeHatch reason",
       {
-        op: "add",
-        pattern: {
-          kind: "secretNamespace",
-          shortName: "webhook-auth",
-          options: { label: { en: "x" }, scope: "tenant" },
-        },
+        op: "replace",
+        id: ID_X,
+        pattern: { ...WRITE_X, escapeHatch: { reason: "\t", grants: ["systemIdentity"] } },
       },
+      [{ path: "changes[0].pattern.escapeHatch.reason" }],
+    ],
+  ];
+
+  test.each(CASES)("%s", (_title, change, expected) => {
+    const issues = rejected([change]);
+    for (const issue of expected) {
+      expect(issues).toContainEqual(expect.objectContaining(issue));
+    }
+  });
+});
+
+// The issue may sit below the prefix: zod 4.4 reports a failed union at `access`,
+// zod >=4.6 the stray key below it.
+describe("parsePatternChanges — rejected somewhere under a path", () => {
+  const CASES: ReadonlyArray<[string, object, string]> = [
+    [
+      "access.roles of the wrong type",
+      add({ ...WRITE_X, access: { roles: "Admin" } }),
+      "changes[0].pattern.access",
+    ],
+    [
+      "an extra key in access",
+      add({ ...WRITE_X, access: { roles: ["Admin"], extra: true } }),
+      "changes[0].pattern.access",
+    ],
+    [
+      "update: an invalid access value",
+      update({ set: { access: { roles: "Admin" } } }),
+      "changes[0].set.access",
+    ],
+    // update.set stays as strict as the extractor's structured output: a
+    // Designer/AI-authored value must be a literal, never a raw reference or
+    // a header shape that only ever comes from parsed source.
+    [
+      "update: set.access as a raw sentinel",
+      update({ set: { access: { __raw: "ADMIN" } } }),
+      "changes[0].set.access",
+    ],
+    [
+      "update: set.rateLimit as a disabled shape",
+      update({ set: { rateLimit: { disabled: true, reason: "x" } } }),
+      "changes[0].set.rateLimit",
+    ],
+    [
+      "update: a whitespace-only escapeHatch reason",
+      update({ set: { escapeHatch: { reason: "  ", grants: ["systemIdentity"] } } }),
+      "changes[0].set.escapeHatch",
+    ],
+  ];
+
+  test.each(CASES)("%s", (_title, change, prefix) => {
+    expect(rejected([change]).some((issue) => issue.path.startsWith(prefix))).toBe(true);
+  });
+});
+
+describe("parsePatternChanges — rejected", () => {
+  const WRITE = { kind: "writeHandler", handlerName: "task:create", ...BODIES };
+  const CASES: ReadonlyArray<[string, object]> = [
+    ["unknown op", { op: "upsert", pattern: { kind: "systemScope" } }],
+    ["uiHints without a non-empty source.raw", add({ kind: "uiHints", source: "" })],
+    [
+      "unknown pattern without a non-empty source.raw",
+      add({ kind: "unknown", methodName: "r.somethingNew", source: "" }),
+    ],
+    ["a raw sentinel with an extra key", add({ ...WRITE, access: { __raw: "X", extra: 1 } })],
+    ["a rateLimit disabled shape without reason", add({ ...WRITE, rateLimit: { disabled: true } })],
+    [
+      "a rateLimit disabled shape with an empty reason",
+      add({ ...WRITE, rateLimit: { disabled: true, reason: "  " } }),
+    ],
+  ];
+
+  test.each(CASES)("%s", (_title, change) => {
+    rejected([change]);
+  });
+});
+
+describe("parsePatternChanges — accepted", () => {
+  test("secretNamespace add and remove changes are accepted", () => {
+    const changes = accepted([
+      add({
+        kind: "secretNamespace",
+        shortName: "webhook-auth",
+        options: { label: { en: "x" }, scope: "tenant" },
+      }),
       { op: "remove", id: { kind: "secretNamespace", shortName: "webhook-auth" } },
     ]);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.changes.map((c) => c.op)).toEqual(["add", "remove"]);
+    expect(changes.map((c) => c.op)).toEqual(["add", "remove"]);
   });
 
-  test("unknown op is rejected", () => {
-    const result = parsePatternChanges([{ op: "upsert", pattern: { kind: "systemScope" } }]);
-    expect(result.ok).toBe(false);
-  });
-
-  test("uiHints/unknown patterns without a non-empty source.raw are rejected", () => {
-    const uiHints = parsePatternChanges([{ op: "add", pattern: { kind: "uiHints", source: "" } }]);
-    expect(uiHints.ok).toBe(false);
-
-    const unknownKind = parsePatternChanges([
-      { op: "add", pattern: { kind: "unknown", methodName: "r.somethingNew", source: "" } },
-    ]);
-    expect(unknownKind.ok).toBe(false);
+  test("a multiStreamProjection keeps irreversibleWithoutEntryHandler", () => {
+    const body = `  r.multiStreamProjection({
+    name: "audit-log",
+    apply: { "task.created": async () => {} },
+    irreversibleWithoutEntryHandler: "rebuildable-derived-data",
+  });`;
+    const [pattern] = parseSource(featureSource(body)).patterns;
+    expect(pattern).toMatchObject({ irreversibleWithoutEntryHandler: "rebuildable-derived-data" });
+    const changes = [{ op: "add", pattern }];
+    expect<unknown>(accepted(changes)).toEqual(changes);
   });
 
   test("rationale is accepted on the wire and dropped from the parsed output", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        rationale: "operator asked for this",
-        pattern: { kind: "systemScope" },
-      },
+    const changes = accepted([
+      { op: "add", rationale: "operator asked for this", pattern: { kind: "systemScope" } },
     ]);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.changes[0]).toEqual({
+    expect<unknown>(changes[0]).toEqual({
       op: "add",
       pattern: { kind: "systemScope", source: expect.any(Object) },
     });
-    expect(result.changes[0]).not.toHaveProperty("rationale");
+    expect(changes[0]).not.toHaveProperty("rationale");
   });
 });
 
 describe("parsePatternChanges — extractEntity uses the same field-type catalogue", () => {
-  const STARTER = (fieldExpr: string) => `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-
-defineFeature("billing", (r) => {
-  r.entity({ name: "invoice", fields: { payload: ${fieldExpr} } });
-});
-`;
-
-  let fileCounter = 0;
-  function makeSourceFile(content: string): SourceFile {
-    const project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      skipFileDependencyResolution: true,
-      useInMemoryFileSystem: true,
-    });
-    fileCounter += 1;
-    return project.createSourceFile(`f-${fileCounter}.ts`, content);
+  function entityError(fieldType: string, preamble = "") {
+    const body = `  r.entity({ name: "invoice", fields: { payload: { type: ${fieldType} } } });`;
+    const result = parseSource(featureSource(body, { name: "billing", preamble }));
+    const error = result.errors.find((e) => e.methodName === "entity");
+    return { result, error };
   }
 
   test("unknown field type produces a ParseError with the expected message", () => {
-    const result = parseSourceFile(makeSourceFile(STARTER('{ type: "json" }')));
-    const error = result.errors.find((e) => e.methodName === "entity");
-    expect(error).toBeDefined();
-    expect(error?.reason).toContain('definition.fields.payload.type: unknown field type "json"');
-  });
-
-  test("unknown field type in object-form r.entity(...) also produces a ParseError", () => {
-    const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-
-defineFeature("billing", (r) => {
-  r.entity({ name: "invoice", fields: { payload: { type: "json" } } });
-});
-`;
-    const result = parseSourceFile(makeSourceFile(source));
-    const error = result.errors.find((e) => e.methodName === "entity");
+    const { error } = entityError('"json"');
     expect(error).toBeDefined();
     expect(error?.reason).toContain('definition.fields.payload.type: unknown field type "json"');
   });
 
   test("a real field type (jsonb) does not error", () => {
-    const result = parseSourceFile(makeSourceFile(STARTER('{ type: "jsonb" }')));
-    expect(result.errors.find((e) => e.methodName === "entity")).toBeUndefined();
+    expect(entityError('"jsonb"').error).toBeUndefined();
   });
 
-  test("an unresolvable identifier field-type sentinel does not error and still extracts the entity", () => {
-    const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { SOME_TYPE } from "./somewhere";
-
-defineFeature("billing", (r) => {
-  r.entity({ name: "invoice", fields: { payload: { type: SOME_TYPE } } });
-});
-`;
-    const result = parseSourceFile(makeSourceFile(source));
-    expect(result.errors.find((e) => e.methodName === "entity")).toBeUndefined();
-    const entity = result.patterns.find(
-      (p): p is Extract<FeaturePattern, { kind: "entity" }> => p.kind === "entity",
+  test("an unresolvable identifier field-type sentinel still extracts the entity", () => {
+    const { result, error } = entityError(
+      "SOME_TYPE",
+      'import { SOME_TYPE } from "./somewhere";\n',
     );
-    expect(entity).toBeDefined();
-    expect(entity?.entityName).toBe("invoice");
+    expect(error).toBeUndefined();
+    expect(findPattern(result.patterns, "entity").entityName).toBe("invoice");
   });
 });
 
 describe("parsePatternChanges — applyChanges integration for opaque bodies", () => {
-  const STARTER = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+  const SCHEMA = "z.object({ title: z.string() })";
+  const HANDLER = "async (event, ctx) => { return { ok: true }; }";
+  const ID_SCHEMA = "z.object({ id: z.string() })";
+  const CASES: ReadonlyArray<[string, string, object, unknown, unknown, string]> = [
+    ["string-form", "task:create", { roles: ["Admin"] }, SCHEMA, HANDLER, SCHEMA],
+    [
+      "{raw} object-form",
+      "task:archive",
+      { openToAll: { reason: "internal tool" } },
+      { raw: ID_SCHEMA },
+      { raw: HANDLER },
+      ID_SCHEMA,
+    ],
+  ];
 
-defineFeature("inventory", (r) => {
-});
-`;
+  test.each(CASES)(
+    "%s bodies re-parse with identical handlerName/access/raw text",
+    (_form, handlerName, access, schemaSource, handlerBody, schemaText) => {
+      const changes = accepted([
+        add({ kind: "writeHandler", handlerName, access, schemaSource, handlerBody }),
+      ]);
+      const sf = sourceFile(featureSource("", { name: "inventory" }));
+      applyChanges(sf, changes);
 
-  let fileCounter = 0;
-  function makeSourceFile(content: string): SourceFile {
-    const project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      skipFileDependencyResolution: true,
-      useInMemoryFileSystem: true,
-    });
-    fileCounter += 1;
-    return project.createSourceFile(`f-${fileCounter}.ts`, content);
-  }
-
-  test("string-form bodies re-parse with identical handlerName/access/raw text", () => {
-    const parsed = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "task:create",
-          access: { roles: ["Admin"] },
-          schemaSource: "z.object({ title: z.string() })",
-          handlerBody: "async (event, ctx) => { return { ok: true }; }",
-        },
-      },
-    ]);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-
-    const sf = makeSourceFile(STARTER);
-    applyChanges(sf, parsed.changes);
-    const reparsed = parseSourceFile(sf);
-    const handler = reparsed.patterns.find(
-      (p): p is Extract<FeaturePattern, { kind: "writeHandler" }> => p.kind === "writeHandler",
-    );
-    expect(handler?.handlerName).toBe("task:create");
-    expect(handler?.access).toEqual({ roles: ["Admin"] });
-    expect(handler?.schemaSource?.raw).toBe("z.object({ title: z.string() })");
-    expect(handler?.handlerBody?.raw).toBe("async (event, ctx) => { return { ok: true }; }");
-  });
-
-  test("{raw} object-form bodies re-parse with identical handlerName/access/raw text", () => {
-    const parsed = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "task:archive",
-          access: { openToAll: { reason: "internal tool" } },
-          schemaSource: { raw: "z.object({ id: z.string() })" },
-          handlerBody: { raw: "async (event, ctx) => { return { ok: true }; }" },
-        },
-      },
-    ]);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-
-    const sf = makeSourceFile(STARTER);
-    applyChanges(sf, parsed.changes);
-    const reparsed = parseSourceFile(sf);
-    const handler = reparsed.patterns.find(
-      (p): p is Extract<FeaturePattern, { kind: "writeHandler" }> => p.kind === "writeHandler",
-    );
-    expect(handler?.handlerName).toBe("task:archive");
-    expect(handler?.access).toEqual({ openToAll: { reason: "internal tool" } });
-    expect(handler?.schemaSource?.raw).toBe("z.object({ id: z.string() })");
-    expect(handler?.handlerBody?.raw).toBe("async (event, ctx) => { return { ok: true }; }");
-  });
+      const handler = findPattern(parseSource(sf.getFullText()).patterns, "writeHandler");
+      expect(handler.handlerName).toBe(handlerName);
+      expect<unknown>(handler.access).toEqual(access);
+      expect(handler.schemaSource?.raw).toBe(schemaText);
+      expect(handler.handlerBody?.raw).toBe(HANDLER);
+    },
+  );
 });
 
 describe('parsePatternChanges — op: "update"', () => {
   test("F11-form: set access only, no schema/handler body", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { access: { roles: ["TenantAdmin"] } },
-      },
-    ]);
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("expected an ok result");
-    expect(result.changes).toEqual([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { access: { roles: ["TenantAdmin"] } },
-      },
-    ]);
-  });
-
-  test("set.handlerBody / set.schemaSource are not header fields — rejected", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { handlerBody: "async () => {}", schemaSource: "z.object({})" },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    const paths = result.issues.map((i) => i.path);
-    expect(paths).toContain("changes[0].set.handlerBody");
-    expect(paths).toContain("changes[0].set.schemaSource");
-  });
-
-  test("id.kind not writeHandler/queryHandler/streamHandler is rejected at id.kind", () => {
-    const result = parsePatternChanges([
-      { op: "update", id: { kind: "entity", entityName: "item" }, set: { access: {} } },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues).toContainEqual(expect.objectContaining({ path: "changes[0].id.kind" }));
-  });
-
-  test("overlap between set and unset is rejected at unset[j]", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { description: "new" },
-        unset: ["description"],
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({ path: "changes[0].unset[0]", message: "key is also in set" }),
-    );
-  });
-
-  test("empty set and unset is rejected at changes[i].set", () => {
-    const result = parsePatternChanges([
-      { op: "update", id: { kind: "writeHandler", handlerName: "x" } },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues).toContainEqual(expect.objectContaining({ path: "changes[0].set" }));
-  });
-
-  test('unset: ["access"] is rejected — access is required', () => {
-    const result = parsePatternChanges([
-      { op: "update", id: { kind: "writeHandler", handlerName: "x" }, unset: ["access"] },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({
-        path: "changes[0].unset[0]",
-        message: "access is required and cannot be unset",
-      }),
-    );
-  });
-
-  test("invalid access value is rejected at changes[i].set.access...", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { access: { roles: "Admin" } },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues.some((i) => i.path.startsWith("changes[0].set.access"))).toBe(true);
-  });
-
-  test("streamHandler rejects set.description — not a streamHandler header field", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "streamHandler", handlerName: "x" },
-        set: { description: "not allowed" },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({ path: "changes[0].set.description" }),
-    );
-  });
-
-  // update.set stays as strict as the extractor's structured output: a
-  // Designer/AI-authored value must be a literal, never a raw reference or
-  // a header shape that only ever comes from parsed source.
-  test("set.access as a raw sentinel is rejected", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { access: { __raw: "ADMIN" } },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues.some((i) => i.path.startsWith("changes[0].set.access"))).toBe(true);
-  });
-
-  test("set.rateLimit as a disabled shape is rejected", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { rateLimit: { disabled: true, reason: "x" } },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues.some((i) => i.path.startsWith("changes[0].set.rateLimit"))).toBe(true);
+    const changes = [update({ set: { access: TENANT_ADMIN } })];
+    expect<unknown>(accepted(changes)).toEqual(changes);
   });
 
   test("end-to-end: parsePatternChanges → applyChanges → re-parse", () => {
-    const starter = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-
-defineFeature("inventory", (r) => {
-  r.writeHandler({
+    const id = { kind: "writeHandler", handlerName: "item:create" };
+    const changes = accepted([update({ set: { access: TENANT_ADMIN } }, id)]);
+    const sf = sourceFile(
+      featureSource(
+        `  r.writeHandler({
     name: "item:create",
     schema: z.object({}),
     handler: async () => {},
     access: { openToAll: { reason: "test" } },
-  });
-});
-`;
-    const parsed = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "item:create" },
-        set: { access: { roles: ["TenantAdmin"] } },
-      },
-    ]);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) throw new Error("expected an ok result");
+  });`,
+        { name: "inventory" },
+      ),
+    );
+    applyChanges(sf, changes);
 
-    const project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      skipFileDependencyResolution: true,
-      useInMemoryFileSystem: true,
-    });
-    const sf = project.createSourceFile("e2e.ts", starter);
-    applyChanges(sf, parsed.changes);
-    const reparsed = parseSourceFile(sf);
+    const reparsed = parseSource(sf.getFullText());
     expect(reparsed.errors).toEqual([]);
-    expect(reparsed.patterns.find((p) => p.kind === "writeHandler")).toMatchObject({
-      access: { roles: ["TenantAdmin"] },
-    });
-  });
-});
-
-describe("escapeHatch.reason must be non-empty after trim", () => {
-  test("update rejects a whitespace-only reason", () => {
-    const result = parsePatternChanges([
-      {
-        op: "update",
-        id: { kind: "writeHandler", handlerName: "x" },
-        set: { escapeHatch: { reason: "  ", grants: ["systemIdentity"] } },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues.some((i) => i.path.startsWith("changes[0].set.escapeHatch"))).toBe(true);
-  });
-
-  test("add rejects a whitespace-only reason", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "x",
-          schemaSource: "z.object({})",
-          handlerBody: "async () => {}",
-          escapeHatch: { reason: "   ", grants: ["systemIdentity"] },
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues.some((i) => i.path === "changes[0].pattern.escapeHatch.reason")).toBe(
-      true,
-    );
-  });
-
-  test("replace rejects a whitespace-only reason", () => {
-    const result = parsePatternChanges([
-      {
-        op: "replace",
-        id: { kind: "writeHandler", handlerName: "x" },
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "x",
-          schemaSource: "z.object({})",
-          handlerBody: "async () => {}",
-          escapeHatch: { reason: "\t", grants: ["systemIdentity"] },
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected an error result");
-    expect(result.issues.some((i) => i.path === "changes[0].pattern.escapeHatch.reason")).toBe(
-      true,
-    );
+    expect(findPattern(reparsed.patterns, "writeHandler")).toMatchObject({ access: TENANT_ADMIN });
   });
 });
 
 describe("round-trip guard: handler headers authored as references", () => {
-  const SOURCE = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { ADMIN } from "./access-consts";
-import { ROLE_X } from "./roles";
-import { REASON } from "./reasons";
-
-const LOCAL = { roles: ["Admin"] };
-
-defineFeature("f", (r) => {
-  r.writeHandler({
+  const SOURCE = featureSource(
+    `  r.writeHandler({
     name: "x",
     schema: z.object({}),
     handler: async () => {},
@@ -726,23 +471,20 @@ defineFeature("f", (r) => {
     escapeHatch: { reason: "r", grants: ["systemIdentity"] },
   });
 
-  r.hook({ type: "postSave", target: "z", handler: async (event, ctx) => {}, escapeHatch: { reason: REASON } });
-});
-`;
+  r.hook({ type: "postSave", target: "z", handler: async (event, ctx) => {}, escapeHatch: { reason: REASON } });`,
+    {
+      preamble: `import { z } from "zod";
+import { ADMIN } from "./access-consts";
+import { ROLE_X } from "./roles";
+import { REASON } from "./reasons";
 
-  let fileCounter = 0;
-  function makeSourceFile(content: string): SourceFile {
-    const project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      skipFileDependencyResolution: true,
-      useInMemoryFileSystem: true,
-    });
-    fileCounter += 1;
-    return project.createSourceFile(`f-${fileCounter}.ts`, content);
-  }
+const LOCAL = { roles: ["Admin"] };
+`,
+    },
+  );
 
   test("every handler pattern round-trips through parsePatternChanges", () => {
-    const result = parseSourceFile(makeSourceFile(SOURCE));
+    const result = parseSource(SOURCE);
     expect(result.errors).toEqual([]);
     const handlers = result.patterns.filter(
       (p) =>
@@ -753,87 +495,29 @@ defineFeature("f", (r) => {
     );
     expect(handlers).toHaveLength(4);
     for (const pattern of handlers) {
-      const parsed = parsePatternChanges([{ op: "add", pattern }]);
-      expect(parsed.ok).toBe(true);
-      if (!parsed.ok) continue;
-      expect(parsed.changes).toEqual([{ op: "add", pattern }]);
+      const changes = [{ op: "add", pattern }];
+      expect<unknown>(accepted(changes)).toEqual(changes);
     }
   });
 
-  test("a raw sentinel with an extra key is rejected", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "task:create",
-          access: { __raw: "X", extra: 1 },
-          schemaSource: "z.object({})",
-          handlerBody: "async () => {}",
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-  });
-
-  test("a rateLimit disabled shape without reason is rejected", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "task:create",
-          rateLimit: { disabled: true },
-          schemaSource: "z.object({})",
-          handlerBody: "async () => {}",
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-  });
-
-  test("a rateLimit disabled shape with an empty reason is rejected", () => {
-    const result = parsePatternChanges([
-      {
-        op: "add",
-        pattern: {
-          kind: "writeHandler",
-          handlerName: "task:create",
-          rateLimit: { disabled: true, reason: "  " },
-          schemaSource: "z.object({})",
-          handlerBody: "async () => {}",
-        },
-      },
-    ]);
-    expect(result.ok).toBe(false);
-  });
-
-  test("an opaque handler pattern (top-level spread) round-trips through parsePatternChanges", () => {
-    const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-const BASE = { description: "shared" };
-
-defineFeature("f", (r) => {
-  r.writeHandler({
+  test("an opaque handler pattern (top-level spread) round-trips", () => {
+    const result = parseSource(
+      featureSource(
+        `  r.writeHandler({
     ...BASE,
     name: "x",
     schema: z.object({}),
     handler: async () => {},
     access: { roles: ["Admin"] },
-  });
-});
-`;
-    const result = parseSourceFile(makeSourceFile(source));
+  });`,
+        { preamble: 'import { z } from "zod";\n\nconst BASE = { description: "shared" };\n' },
+      ),
+    );
     expect(result.errors).toEqual([]);
-    const pattern = result.patterns.find((p) => p.kind === "writeHandler");
-    if (!pattern) throw new Error("no writeHandler pattern found");
+    const pattern = findPattern(result.patterns, "writeHandler");
     expect(pattern.handlerName).toBeUndefined();
-    const parsed = parsePatternChanges([{ op: "add", pattern }]);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.changes).toEqual([{ op: "add", pattern }]);
+    const changes = [{ op: "add", pattern }];
+    expect<unknown>(accepted(changes)).toEqual(changes);
   });
 });
 

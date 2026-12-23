@@ -8,18 +8,17 @@ import {
   EXT_STORAGE_PROVIDER,
   EXT_TENANT_DATA,
   EXT_USER_DATA,
+  type FeatureDefinition,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import * as z from "zod";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createDataRetentionFeature } from "../../data-retention/feature.ts";
+import {
+  identityFeatures,
+  tenantLifecycleFeatures,
+  userDataRightsFeatures,
+} from "../../__tests__/feature-bundles.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
 
 function projectionProbeTable(name: string): SchemaTable {
   return table(name, {
@@ -31,7 +30,6 @@ function projectionProbeTable(name: string): SchemaTable {
 import { createFormDraftFeature } from "../../form-draft/index.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/index.ts";
 import { createMailTransportInMemoryFeature } from "../../mail-transport-inmemory/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/feature.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 
@@ -46,32 +44,58 @@ import { createUserDataRightsFeature } from "../feature.ts";
 // just the guard logic.
 function baseFeatures() {
   return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuthFoundationFeature(),
+    ...identityFeatures(),
+    ...userDataRightsFeatures(),
     createPersonalAccessTokensFeature({ scopes: {} }),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
   ];
 }
 
-// Minimal tenant-lifecycle assembly with NO user-data-rights* mounted at all
-// — proves V4 fires from tenant-lifecycle's own mount, not from a sibling
-// feature accidentally re-gating it.
-function minimalTenantLifecycleFeatures() {
-  return [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
-  ];
+const contactEntity = (name: string) =>
+  createEntity({ name, fields: { email: createTextField({ personal: "self", find: "none" }) } });
+
+const taskEntity = () =>
+  createEntity({ name: "task", fields: { assigneeId: createTextField({ personal: "ref" }) } });
+
+const subscriptionEntity = () =>
+  createEntity({
+    name: "subscription",
+    fields: { providerCustomerId: createTextField({ personal: "tenant", find: "none" }) },
+  });
+
+const featureWithSubscription = (name: string) =>
+  defineFeature(name, (r) => {
+    r.entity(subscriptionEntity());
+  });
+
+const userDataHooks = { export: async () => null, delete: async () => {} };
+
+// A pii entity that exists only as a projection's entity (no r.entity).
+function projectionOnlyContact(
+  featureName: string,
+  tableName: string,
+  eventName: string,
+  hooked: boolean,
+): FeatureDefinition {
+  return defineFeature(featureName, (r) => {
+    if (hooked) r.requires({ features: ["user-data-rights"] });
+    const contactCreated = r.defineEvent(eventName, z.unknown(), { piiFields: "none" });
+    r.projection({
+      name: "contact-summary",
+      source: "contact",
+      table: projectionProbeTable(tableName),
+      apply: { [contactCreated.name]: async () => {} },
+      entity: contactEntity("entity"),
+    });
+    if (hooked) {
+      r.applyExtension({ name: EXT_USER_DATA, entity: "contact-summary", ...userDataHooks });
+    }
+  });
 }
 
+// `tenantLifecycleFeatures()` mounts no user-data-rights*: V4 fires from tenant-lifecycle's own
+// mount, not from a sibling feature re-gating it.
 describe("GDPR-storage boot guards V2-V4 (via r.bootCheck)", () => {
   test("known-good assembly boot-validates (baseline)", () => {
     expect(() => validateBoot(baseFeatures())).not.toThrow();
@@ -81,21 +105,36 @@ describe("GDPR-storage boot guards V2-V4 (via r.bootCheck)", () => {
     expect(() => validateBoot([...baseFeatures(), createFormDraftFeature()])).not.toThrow();
   });
 
-  test("an entity with a subjectRef ownerId and no EXT_USER_DATA hook → V3 throws", () => {
-    const bad = defineFeature("drafts-without-hook", (r) => {
-      r.entity(
-        createEntity({
-          name: "scratch-draft",
-          table: "read_scratch_drafts",
-          fields: {
-            ownerId: createTextField({
-              personal: "ref",
-              required: true,
-            }),
-          },
-        }),
-      );
-    });
+  test.each<[string, FeatureDefinition]>([
+    [
+      "an entity with a subjectRef ownerId",
+      defineFeature("drafts-without-hook", (r) => {
+        r.entity(
+          createEntity({
+            name: "scratch-draft",
+            table: "read_scratch_drafts",
+            fields: { ownerId: createTextField({ personal: "ref", required: true }) },
+          }),
+        );
+      }),
+    ],
+    [
+      "a pii entity",
+      defineFeature("crm", (r) => {
+        r.entity(contactEntity("contact"));
+      }),
+    ],
+    [
+      "a pii field on a projection-only entity (no r.entity)",
+      projectionOnlyContact("crm", "crm_contact_summary", "contact-created", false),
+    ],
+    [
+      "a subjectRef field (FK to user, no pii/userOwned annotation)",
+      defineFeature("tasks", (r) => {
+        r.entity(taskEntity());
+      }),
+    ],
+  ])("V3: %s without EXT_USER_DATA hook → throws the guard's own message", (_case, bad) => {
     expect(() => validateBoot([...baseFeatures(), bad])).toThrow(/EXT_USER_DATA hook.*Art\.17 gap/);
   });
 
@@ -116,151 +155,27 @@ describe("GDPR-storage boot guards V2-V4 (via r.bootCheck)", () => {
     expect(() => validateBoot([...baseFeatures(), bad])).toThrow(/neither an export nor a delete/);
   });
 
-  test("V3: pii entity without any EXT_USER_DATA hook → throws the guard's own message", () => {
-    const bad = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "contact",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([...baseFeatures(), bad])).toThrow(/EXT_USER_DATA hook.*Art\.17 gap/);
-  });
-
-  test("V3: pii field on a projection-only entity (no r.entity) is still caught", () => {
-    const projectionTable = projectionProbeTable("crm_contact_summary");
-    const bad = defineFeature("crm", (r) => {
-      const contactCreated = r.defineEvent("contact-created", z.unknown(), { piiFields: "none" });
-      r.projection({
-        name: "contact-summary",
-        source: "contact",
-        table: projectionTable,
-        apply: { [contactCreated.name]: async () => {} },
-        entity: createEntity({
-          name: "entity",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-        }),
-      });
-    });
-    expect(() => validateBoot([...baseFeatures(), bad])).toThrow(/EXT_USER_DATA hook.*Art\.17 gap/);
-  });
-
-  test("V3: subjectRef field (FK to user, no pii/userOwned annotation) without EXT_USER_DATA hook → throws", () => {
-    const bad = defineFeature("tasks", (r) => {
-      r.entity(
-        createEntity({
-          name: "task",
-          fields: {
-            assigneeId: createTextField({
-              personal: "ref",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([...baseFeatures(), bad])).toThrow(/EXT_USER_DATA hook.*Art\.17 gap/);
-  });
-
   test("V3: subjectRef field WITH EXT_USER_DATA hook registered → no throw", () => {
     const hooked = defineFeature("tasks-hooked", (r) => {
       r.requires({ features: ["user-data-rights"] });
-      r.entity(
-        createEntity({
-          name: "task",
-          fields: {
-            assigneeId: createTextField({
-              personal: "ref",
-            }),
-          },
-        }),
-      );
-      r.applyExtension({
-        name: EXT_USER_DATA,
-        entity: "task",
-        export: async () => null,
-        delete: async () => {},
-      });
+      r.entity(taskEntity());
+      r.applyExtension({ name: EXT_USER_DATA, entity: "task", ...userDataHooks });
     });
     expect(() => validateBoot([...baseFeatures(), hooked])).not.toThrow();
   });
 
   test("V3: projection-only pii entity WITH EXT_USER_DATA hook registered for its entity name → no throw", () => {
-    const projectionTable = projectionProbeTable("crm_contact_summary_hooked");
-    const hooked = defineFeature("crm-hooked", (r) => {
-      r.requires({ features: ["user-data-rights"] });
-      const contactCreated = r.defineEvent("contact-hooked-created", z.unknown(), {
-        piiFields: "none",
-      });
-      r.projection({
-        name: "contact-summary",
-        source: "contact",
-        table: projectionTable,
-        apply: { [contactCreated.name]: async () => {} },
-        entity: createEntity({
-          name: "entity",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-        }),
-      });
-      r.applyExtension({
-        name: EXT_USER_DATA,
-        entity: "contact-summary",
-        export: async () => null,
-        delete: async () => {},
-      });
-    });
+    const hooked = projectionOnlyContact(
+      "crm-hooked",
+      "crm_contact_summary_hooked",
+      "contact-hooked-created",
+      true,
+    );
     expect(() => validateBoot([...baseFeatures(), hooked])).not.toThrow();
   });
 
-  test("V4: tenantOwned entity without EXT_TENANT_DATA hook, tenant-lifecycle mounted → throws the guard's own message", () => {
-    const bad = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "subscription",
-          fields: {
-            providerCustomerId: createTextField({
-              personal: "tenant",
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([...minimalTenantLifecycleFeatures(), bad])).toThrow(
-      /EXT_TENANT_DATA destroy hook/,
-    );
-  });
-
-  test("V4: fires with no user-data-rights* mounted at all — trigger is tenant-lifecycle's own mount", () => {
-    const bad = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "subscription",
-          fields: {
-            providerCustomerId: createTextField({
-              personal: "tenant",
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
-    const features = minimalTenantLifecycleFeatures().concat(bad);
+  test("V4: tenantOwned entity without EXT_TENANT_DATA hook throws with only tenant-lifecycle mounted", () => {
+    const features = tenantLifecycleFeatures().concat(featureWithSubscription("billing"));
     expect(features.some((f) => f.name.startsWith("user-data-rights"))).toBe(false);
     expect(() => validateBoot(features)).toThrow(/EXT_TENANT_DATA destroy hook/);
   });
@@ -271,45 +186,23 @@ describe("GDPR-storage boot guards V2-V4 (via r.bootCheck)", () => {
       // @ts-expect-error destroyTenant is required — simulates a JS plugin or cast slipping past the type check
       r.applyExtension({ name: EXT_STORAGE_PROVIDER, entity: "bad-entity" });
     });
-    expect(() => validateBoot([...minimalTenantLifecycleFeatures(), bad])).toThrow(
+    expect(() => validateBoot([...tenantLifecycleFeatures(), bad])).toThrow(
       /storageProvider registration for "bad-entity".*no destroyTenant function/,
     );
   });
 
   test("V4: tenant-lifecycle not mounted → tenantOwned entity does not throw", () => {
-    const notMounted = defineFeature("billing-standalone", (r) => {
-      r.entity(
-        createEntity({
-          name: "subscription",
-          fields: {
-            providerCustomerId: createTextField({
-              personal: "tenant",
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
+    const notMounted = featureWithSubscription("billing-standalone");
     expect(() => validateBoot([...baseFeatures(), notMounted])).not.toThrow();
   });
 
   test("V4: tenantOwned entity WITH EXT_TENANT_DATA hook registered → no throw", () => {
     const hooked = defineFeature("billing-hooked", (r) => {
       r.requires({ features: ["tenant-lifecycle"] });
-      r.entity(
-        createEntity({
-          name: "subscription",
-          fields: {
-            providerCustomerId: createTextField({
-              personal: "tenant",
-              find: "none",
-            }),
-          },
-        }),
-      );
+      r.entity(subscriptionEntity());
       r.applyExtension({ name: EXT_TENANT_DATA, entity: "subscription", destroy: async () => {} });
     });
-    expect(() => validateBoot([...minimalTenantLifecycleFeatures(), hooked])).not.toThrow();
+    expect(() => validateBoot([...tenantLifecycleFeatures(), hooked])).not.toThrow();
   });
 });
 

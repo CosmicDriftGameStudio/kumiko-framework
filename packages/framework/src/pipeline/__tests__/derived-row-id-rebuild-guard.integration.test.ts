@@ -2,14 +2,9 @@
 // (tenant-salted uuidv5) declares it as `rowIdOf`; the rebuild's ghost-row guard
 // then checks live rows against the derived ids. The source aggregate id does not
 // fold in the tenant, so two tenants can record the same run id.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { v5 as uuidv5 } from "uuid";
 import * as z from "zod";
 import type { DbTx } from "../../db/connection.ts";
@@ -83,18 +78,10 @@ const runViewFeature = defineFeature("wfsalted", (r) => {
   });
 });
 
-let stack: TestStack;
 const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [runViewFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, runViewEntity, "wf-salted-run-view");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [runViewFeature], systemHooks: [] }));
 
 beforeEach(async () => {
   await resetEventStore(stack, ["read_wf_salted_run_views"]);

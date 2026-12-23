@@ -1,10 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestRedis,
-  setupTestStack,
   type TestRedis,
-  type TestStack,
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue } from "bullmq";
@@ -75,18 +73,10 @@ const attemptFixtureFeature = defineFeature("attemptfixture", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [attemptFixtureFeature],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [attemptFixtureFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(() => {
   retryRuns.length = 0;

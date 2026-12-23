@@ -9,7 +9,7 @@ import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { asRawClient } from "../../db/query.ts";
-import { createEntity, createTextField, from } from "../../engine/index.ts";
+import { createEntity, createTextField, from, type SessionUser } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
@@ -18,60 +18,47 @@ import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb } from "../tenant-db.ts";
 import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
 
+const textField = () => createTextField({ personal: false, reason: "test_fixture" });
+const requiredText = () =>
+  createTextField({ required: true, personal: false, reason: "test_fixture" });
+
 const customerEntity = createEntity({
   name: "refSortCustomer",
   table: "read_ref_sort_customers",
   softDelete: true,
-  fields: { name: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
+  fields: { name: requiredText() },
 });
 const customerTable = buildEntityTable(customerEntity);
+
+const customerRef = {
+  type: "reference",
+  entity: "refSortCustomer",
+  labelField: "name",
+  sortable: true,
+} as const;
 
 const orderEntity = createEntity({
   name: "refSortOrder",
   table: "read_ref_sort_orders",
-  fields: {
-    note: createTextField({ personal: false, reason: "test_fixture" }),
-    customerId: {
-      type: "reference",
-      entity: "refSortCustomer",
-      labelField: "name",
-      sortable: true,
-    },
-  },
+  fields: { note: textField(), customerId: customerRef },
 });
 const orderTable = buildEntityTable(orderEntity);
 
 const nullsFirstOrderEntity = createEntity({
   name: "refSortNullsFirstOrder",
   table: "read_ref_sort_nulls_first_orders",
-  fields: {
-    note: createTextField({ personal: false, reason: "test_fixture" }),
-    customerId: {
-      type: "reference",
-      entity: "refSortCustomer",
-      labelField: "name",
-      sortable: true,
-      sortNulls: "first",
-    },
-  },
+  fields: { note: textField(), customerId: { ...customerRef, sortNulls: "first" } },
 });
 const nullsFirstOrderTable = buildEntityTable(nullsFirstOrderEntity);
 
-// Same shape, but the reference column is Admin-only: a caller who cannot read
-// the column must not be able to probe its target's label through the ordering
-// (the read path gates sorting like projection).
+// The reference column is Admin-only: a caller who cannot read the column must not be able to
+// probe its target's label through the ordering (the read path gates sorting like projection).
 const restrictedOrderEntity = createEntity({
   name: "refSortRestrictedOrder",
   table: "read_ref_sort_restricted_orders",
   fields: {
-    note: createTextField({ personal: false, reason: "test_fixture" }),
-    customerId: {
-      type: "reference",
-      entity: "refSortCustomer",
-      labelField: "name",
-      sortable: true,
-      access: { read: { Admin: "all" } },
-    },
+    note: textField(),
+    customerId: { ...customerRef, access: { read: { Admin: "all" } } },
   },
 });
 const restrictedOrderTable = buildEntityTable(restrictedOrderEntity);
@@ -80,13 +67,8 @@ const restrictedOrderTable = buildEntityTable(restrictedOrderEntity);
 const ownedCustomerEntity = createEntity({
   name: "refSortOwnedCustomer",
   table: "read_ref_sort_owned_customers",
-  fields: {
-    ownerId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
-  access: {
-    read: { Admin: "all", User: from("user:id", "ownerId") },
-  },
+  fields: { ownerId: requiredText(), name: requiredText() },
+  access: { read: { Admin: "all", User: from("user:id", "ownerId") } },
 });
 const ownedCustomerTable = buildEntityTable(ownedCustomerEntity);
 
@@ -101,15 +83,13 @@ const labelRestrictedCustomerEntity = createEntity({
       access: { read: { Admin: "all" } },
     }),
   },
-  access: {
-    read: { Admin: "all", User: "all" },
-  },
+  access: { read: { Admin: "all", User: "all" } },
 });
 const labelRestrictedCustomerTable = buildEntityTable(labelRestrictedCustomerEntity);
 
-const CUSTOMER_MIKE = "11111111-1111-4111-8111-111111111111";
-const CUSTOMER_ALPHA = "22222222-2222-4222-8222-222222222222";
-const CUSTOMER_ZULU = "33333333-3333-4333-8333-333333333333";
+const mike = { id: "11111111-1111-4111-8111-111111111111", name: "Mike" };
+const alpha = { id: "22222222-2222-4222-8222-222222222222", name: "Alpha" };
+const zulu = { id: "33333333-3333-4333-8333-333333333333", name: "Zulu" };
 
 // Own ids ascend a < b < c while the labels they point at do not, so the three
 // candidate orderings are pairwise different:
@@ -119,20 +99,32 @@ const CUSTOMER_ZULU = "33333333-3333-4333-8333-333333333333";
 const ORDER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ORDER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ORDER_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ORDER_D = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const BY_LABEL = [ORDER_C, ORDER_B, ORDER_A];
+const BY_OWN_ID = [ORDER_A, ORDER_B, ORDER_C];
 
-function resolveEntity(name: string): EntityDefinition | undefined {
-  return name === "refSortCustomer" ? customerEntity : undefined;
+const orders = [
+  { id: ORDER_A, note: "a", customerId: zulu.id },
+  { id: ORDER_B, note: "b", customerId: mike.id },
+  { id: ORDER_C, note: "c", customerId: alpha.id },
+];
+
+function sortBy(
+  targetEntityName: string,
+  resolveEntity: (name: string) => EntityDefinition | undefined,
+) {
+  return {
+    fields: [{ fieldName: "customerId", targetEntityName, labelField: "name" }],
+    resolveEntity,
+  };
 }
-
-const referenceSort = {
-  fields: [{ fieldName: "customerId", targetEntityName: "refSortCustomer", labelField: "name" }],
-  resolveEntity,
-};
+const referenceSort = sortBy("refSortCustomer", (name) =>
+  name === "refSortCustomer" ? customerEntity : undefined,
+);
 
 let testDb: BunTestDb;
 let tdbA: TenantDb;
 const admin = TestUsers.admin;
-const otherTenantAdmin = TestUsers.otherTenant;
 const orderExec = createEventStoreExecutor(orderTable, orderEntity, { entityName: "refSortOrder" });
 const nullsFirstOrderExec = createEventStoreExecutor(nullsFirstOrderTable, nullsFirstOrderEntity, {
   entityName: "refSortNullsFirstOrder",
@@ -141,30 +133,39 @@ const restrictedOrderExec = createEventStoreExecutor(restrictedOrderTable, restr
   entityName: "refSortRestrictedOrder",
 });
 
-async function seedFixture(): Promise<void> {
+// Rows land in the admin's tenant unless the row names another one.
+async function plant(
+  table: Parameters<typeof seedRows>[1],
+  rows: Array<Record<string, unknown>>,
+): Promise<void> {
   await seedRows(
     testDb.db,
-    customerTable,
-    [
-      { id: CUSTOMER_MIKE, tenantId: admin.tenantId, name: "Mike" },
-      { id: CUSTOMER_ALPHA, tenantId: admin.tenantId, name: "Alpha" },
-      { id: CUSTOMER_ZULU, tenantId: admin.tenantId, name: "Zulu" },
-    ],
-    { projectionOnly: "fixture plants a projection row without its event" },
-  );
-  await seedRows(
-    testDb.db,
-    orderTable,
-    [
-      { id: ORDER_A, tenantId: admin.tenantId, note: "a", customerId: CUSTOMER_ZULU },
-      { id: ORDER_B, tenantId: admin.tenantId, note: "b", customerId: CUSTOMER_MIKE },
-      { id: ORDER_C, tenantId: admin.tenantId, note: "c", customerId: CUSTOMER_ALPHA },
-    ],
+    table,
+    rows.map((row) => ({ tenantId: admin.tenantId, ...row })),
     { projectionOnly: "fixture plants a projection row without its event" },
   );
 }
 
+async function seedFixture(): Promise<void> {
+  await plant(customerTable, [mike, alpha, zulu]);
+  await plant(orderTable, orders);
+}
+
 const idsOf = (rows: readonly Record<string, unknown>[]): unknown[] => rows.map((r) => r["id"]);
+
+type Sort = ReturnType<typeof sortBy>;
+
+async function sortedIds(
+  sort: Sort = referenceSort,
+  user: SessionUser = admin,
+  exec: Pick<typeof orderExec, "list"> = orderExec,
+  sortDirection: "asc" | "desc" = "asc",
+): Promise<unknown[]> {
+  const res = await exec.list({ sort: "customerId", sortDirection }, user, tdbA, {
+    referenceSort: sort,
+  });
+  return idsOf(res.rows);
+}
 
 beforeAll(async () => {
   await ensureTemporalPolyfill();
@@ -199,38 +200,18 @@ beforeEach(async () => {
 describe("event-store-executor.list — sortable reference fields", () => {
   test("orders ascending by the target row's label, not by the FK UUID", async () => {
     await seedFixture();
-
-    const res = await orderExec.list({ sort: "customerId", sortDirection: "asc" }, admin, tdbA, {
-      referenceSort,
-    });
-
-    expect(idsOf(res.rows)).toEqual([ORDER_C, ORDER_B, ORDER_A]);
+    expect(await sortedIds()).toEqual(BY_LABEL);
   });
 
   test("orders descending by the target row's label", async () => {
     await seedFixture();
-
-    const res = await orderExec.list({ sort: "customerId", sortDirection: "desc" }, admin, tdbA, {
-      referenceSort,
-    });
-
-    expect(idsOf(res.rows)).toEqual([ORDER_A, ORDER_B, ORDER_C]);
+    const ids = await sortedIds(referenceSort, admin, orderExec, "desc");
+    expect(ids).toEqual([ORDER_A, ORDER_B, ORDER_C]);
   });
 
   test("sortNulls first puts orders without a reference ahead of the labels, across cursor pages", async () => {
-    const noReference = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     await seedFixture();
-    await seedRows(
-      testDb.db,
-      nullsFirstOrderTable,
-      [
-        { id: ORDER_A, tenantId: admin.tenantId, note: "a", customerId: CUSTOMER_ZULU },
-        { id: ORDER_B, tenantId: admin.tenantId, note: "b", customerId: CUSTOMER_MIKE },
-        { id: ORDER_C, tenantId: admin.tenantId, note: "c", customerId: CUSTOMER_ALPHA },
-        { id: noReference, tenantId: admin.tenantId, note: "none" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
+    await plant(nullsFirstOrderTable, [...orders, { id: ORDER_D, note: "none" }]);
 
     const ids: unknown[] = [];
     let cursor: string | undefined;
@@ -245,14 +226,12 @@ describe("event-store-executor.list — sortable reference fields", () => {
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined);
 
-    expect(ids).toEqual([noReference, ORDER_C, ORDER_B, ORDER_A]);
+    expect(ids).toEqual([ORDER_D, ...BY_LABEL]);
   });
 
   test("does not leak the sort-label projection into the returned rows", async () => {
     await seedFixture();
-
     const res = await orderExec.list({ sort: "customerId" }, admin, tdbA, { referenceSort });
-
     for (const row of res.rows) {
       expect(Object.keys(row)).not.toContain("__kumiko_sort_label");
     }
@@ -260,284 +239,112 @@ describe("event-store-executor.list — sortable reference fields", () => {
 
   test("pages through the label order with a keyset cursor, no gaps or repeats", async () => {
     await seedFixture();
+    const query = {
+      sort: "customerId",
+      sortDirection: "asc",
+      limit: 2,
+      totalCount: true,
+    } as const;
 
-    const page1 = await orderExec.list(
-      { sort: "customerId", sortDirection: "asc", limit: 2, totalCount: true },
-      admin,
-      tdbA,
-      { referenceSort },
-    );
+    const page1 = await orderExec.list(query, admin, tdbA, { referenceSort });
     expect(idsOf(page1.rows)).toEqual([ORDER_C, ORDER_B]);
     expect(page1.total).toBe(3);
     expect(page1.nextCursor).not.toBeNull();
 
     const page2 = await orderExec.list(
-      {
-        sort: "customerId",
-        sortDirection: "asc",
-        limit: 2,
-        cursor: page1.nextCursor as string,
-        totalCount: true,
-      },
+      { ...query, cursor: page1.nextCursor as string },
       admin,
       tdbA,
       { referenceSort },
     );
     expect(idsOf(page2.rows)).toEqual([ORDER_A]);
-    // totalCount counts the same WHERE the page used, so a cursored page counts
-    // what is left. The assertion that matters here is that it answers at all:
-    // the count binds only the WHERE params while ORDER BY now adds its own,
-    // and Postgres rejects a statement handed more parameters than it uses.
+    // totalCount counts the same WHERE the page used, so a cursored page counts what is left.
+    // What matters is that it answers at all: the count binds only the WHERE params while
+    // ORDER BY adds its own, and Postgres rejects a statement handed more parameters than it uses.
     expect(page2.total).toBe(1);
   });
 
-  test("a target row in a foreign tenant contributes no label and sorts last", async () => {
+  test.each([
+    // Reference UUIDs carry no FK constraint, so a tenant-A row can point at a tenant-B target.
+    // Resolving it would sort "AAA Foreign" first and leak its existence.
+    [
+      "a target row in a foreign tenant contributes no label and sorts last",
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        tenantId: TestUsers.otherTenant.tenantId,
+        name: "AAA Foreign",
+      },
+    ],
+    [
+      "a soft-deleted target row contributes no label and sorts last",
+      { id: "55555555-5555-4555-8555-555555555555", name: "AAA Deleted", isDeleted: true },
+    ],
+  ])("%s", async (_name, hiddenCustomer) => {
     await seedFixture();
-    const foreignCustomer = "44444444-4444-4444-8444-444444444444";
-    await seedRows(
-      testDb.db,
-      customerTable,
-      [
-        // Reference UUIDs carry no FK constraint, so a tenant-A row can point at
-        // a tenant-B target. The tenant-scoped lookup must not resolve it —
-        // otherwise "AAA Foreign" would sort first and leak its existence.
-        { id: foreignCustomer, tenantId: otherTenantAdmin.tenantId, name: "AAA Foreign" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    const orderD = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    await seedRows(
-      testDb.db,
-      orderTable,
-      [{ id: orderD, tenantId: admin.tenantId, note: "d", customerId: foreignCustomer }],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
+    await plant(customerTable, [hiddenCustomer]);
+    await plant(orderTable, [{ id: ORDER_D, note: "d", customerId: hiddenCustomer.id }]);
 
-    const res = await orderExec.list({ sort: "customerId", sortDirection: "asc" }, admin, tdbA, {
-      referenceSort,
-    });
-
-    expect(idsOf(res.rows)).toEqual([ORDER_C, ORDER_B, ORDER_A, orderD]);
-  });
-
-  test("a soft-deleted target row contributes no label and sorts last", async () => {
-    await seedFixture();
-    const deletedCustomer = "55555555-5555-4555-8555-555555555555";
-    await seedRows(
-      testDb.db,
-      customerTable,
-      [{ id: deletedCustomer, tenantId: admin.tenantId, name: "AAA Deleted", isDeleted: true }],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    const orderD = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    await seedRows(
-      testDb.db,
-      orderTable,
-      [{ id: orderD, tenantId: admin.tenantId, note: "d", customerId: deletedCustomer }],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-
-    const res = await orderExec.list({ sort: "customerId", sortDirection: "asc" }, admin, tdbA, {
-      referenceSort,
-    });
-
-    expect(idsOf(res.rows)).toEqual([ORDER_C, ORDER_B, ORDER_A, orderD]);
+    expect(await sortedIds()).toEqual([...BY_LABEL, ORDER_D]);
   });
 
   test("a reference field that did not opt into sortable falls back to id order, never UUID order", async () => {
     await seedFixture();
-
-    const res = await orderExec.list({ sort: "customerId", sortDirection: "asc" }, admin, tdbA, {
-      referenceSort: { fields: [], resolveEntity },
-    });
-
-    expect(idsOf(res.rows)).toEqual([ORDER_A, ORDER_B, ORDER_C]);
+    const sort = { fields: [], resolveEntity: referenceSort.resolveEntity };
+    expect(await sortedIds(sort)).toEqual(BY_OWN_ID);
   });
 
   test("an unresolvable target entity falls back to id order, never UUID order", async () => {
     await seedFixture();
-
-    const res = await orderExec.list({ sort: "customerId", sortDirection: "asc" }, admin, tdbA, {
-      referenceSort: { fields: referenceSort.fields, resolveEntity: () => undefined },
-    });
-
-    expect(idsOf(res.rows)).toEqual([ORDER_A, ORDER_B, ORDER_C]);
+    const sort = { fields: referenceSort.fields, resolveEntity: () => undefined };
+    expect(await sortedIds(sort)).toEqual(BY_OWN_ID);
   });
 
   test("a caller without read access to the reference column gets id order, an Admin gets label order", async () => {
-    await seedRows(
-      testDb.db,
-      customerTable,
-      [
-        { id: CUSTOMER_MIKE, tenantId: admin.tenantId, name: "Mike" },
-        { id: CUSTOMER_ALPHA, tenantId: admin.tenantId, name: "Alpha" },
-        { id: CUSTOMER_ZULU, tenantId: admin.tenantId, name: "Zulu" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    await seedRows(
-      testDb.db,
-      restrictedOrderTable,
-      [
-        { id: ORDER_A, tenantId: admin.tenantId, note: "a", customerId: CUSTOMER_ZULU },
-        { id: ORDER_B, tenantId: admin.tenantId, note: "b", customerId: CUSTOMER_MIKE },
-        { id: ORDER_C, tenantId: admin.tenantId, note: "c", customerId: CUSTOMER_ALPHA },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
+    await plant(customerTable, [mike, alpha, zulu]);
+    await plant(restrictedOrderTable, orders);
 
-    const asUser = await restrictedOrderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      TestUsers.user,
-      tdbA,
-      { referenceSort },
-    );
-    expect(idsOf(asUser.rows)).toEqual([ORDER_A, ORDER_B, ORDER_C]);
-
-    const asAdmin = await restrictedOrderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      admin,
-      tdbA,
-      { referenceSort },
-    );
-    expect(idsOf(asAdmin.rows)).toEqual([ORDER_C, ORDER_B, ORDER_A]);
+    const asUser = await sortedIds(referenceSort, TestUsers.user, restrictedOrderExec);
+    expect(asUser).toEqual(BY_OWN_ID);
+    expect(await sortedIds(referenceSort, admin, restrictedOrderExec)).toEqual(BY_LABEL);
   });
 
+  const ownedSort = sortBy("refSortOwnedCustomer", (name) =>
+    name === "refSortOwnedCustomer" ? ownedCustomerEntity : undefined,
+  );
+
   test("target rows the caller may not read contribute no label and sort last", async () => {
-    await seedRows(
-      testDb.db,
-      ownedCustomerTable,
-      [
-        { id: CUSTOMER_MIKE, tenantId: admin.tenantId, ownerId: TestUsers.user.id, name: "Mike" },
-        { id: CUSTOMER_ALPHA, tenantId: admin.tenantId, ownerId: admin.id, name: "Alpha" },
-        { id: CUSTOMER_ZULU, tenantId: admin.tenantId, ownerId: TestUsers.user.id, name: "Zulu" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    await seedRows(
-      testDb.db,
-      orderTable,
-      [
-        { id: ORDER_A, tenantId: admin.tenantId, note: "a", customerId: CUSTOMER_ZULU },
-        { id: ORDER_B, tenantId: admin.tenantId, note: "b", customerId: CUSTOMER_MIKE },
-        { id: ORDER_C, tenantId: admin.tenantId, note: "c", customerId: CUSTOMER_ALPHA },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    const ownedSort = {
-      fields: [
-        { fieldName: "customerId", targetEntityName: "refSortOwnedCustomer", labelField: "name" },
-      ],
-      resolveEntity: (name: string) =>
-        name === "refSortOwnedCustomer" ? ownedCustomerEntity : undefined,
-    };
+    await plant(ownedCustomerTable, [
+      { ...mike, ownerId: TestUsers.user.id },
+      { ...alpha, ownerId: admin.id },
+      { ...zulu, ownerId: TestUsers.user.id },
+    ]);
+    await plant(orderTable, orders);
 
     // Alpha belongs to the admin: its label must not influence the User's order.
-    const asUser = await orderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      TestUsers.user,
-      tdbA,
-      { referenceSort: ownedSort },
-    );
-    expect(idsOf(asUser.rows)).toEqual([ORDER_B, ORDER_A, ORDER_C]);
-
-    const asAdmin = await orderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      admin,
-      tdbA,
-      { referenceSort: ownedSort },
-    );
-    expect(idsOf(asAdmin.rows)).toEqual([ORDER_C, ORDER_B, ORDER_A]);
+    const asUser = await sortedIds(ownedSort, TestUsers.user);
+    expect(asUser).toEqual([ORDER_B, ORDER_A, ORDER_C]);
+    expect(await sortedIds(ownedSort)).toEqual(BY_LABEL);
   });
 
   test("a target without any read grant for the caller gets id order", async () => {
-    await seedRows(
-      testDb.db,
+    await plant(
       ownedCustomerTable,
-      [
-        { id: CUSTOMER_MIKE, tenantId: admin.tenantId, ownerId: admin.id, name: "Mike" },
-        { id: CUSTOMER_ALPHA, tenantId: admin.tenantId, ownerId: admin.id, name: "Alpha" },
-        { id: CUSTOMER_ZULU, tenantId: admin.tenantId, ownerId: admin.id, name: "Zulu" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
+      [mike, alpha, zulu].map((customer) => ({ ...customer, ownerId: admin.id })),
     );
-    await seedRows(
-      testDb.db,
-      orderTable,
-      [
-        { id: ORDER_A, tenantId: admin.tenantId, note: "a", customerId: CUSTOMER_ZULU },
-        { id: ORDER_B, tenantId: admin.tenantId, note: "b", customerId: CUSTOMER_MIKE },
-        { id: ORDER_C, tenantId: admin.tenantId, note: "c", customerId: CUSTOMER_ALPHA },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
+    await plant(orderTable, orders);
 
-    const res = await orderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      TestUsers.driver,
-      tdbA,
-      {
-        referenceSort: {
-          fields: [
-            {
-              fieldName: "customerId",
-              targetEntityName: "refSortOwnedCustomer",
-              labelField: "name",
-            },
-          ],
-          resolveEntity: () => ownedCustomerEntity,
-        },
-      },
-    );
-    expect(idsOf(res.rows)).toEqual([ORDER_A, ORDER_B, ORDER_C]);
+    expect(await sortedIds(ownedSort, TestUsers.driver)).toEqual(BY_OWN_ID);
   });
 
   test("a label field with restricted read access is not sortable through the reference", async () => {
-    await seedRows(
-      testDb.db,
-      labelRestrictedCustomerTable,
-      [
-        { id: CUSTOMER_MIKE, tenantId: admin.tenantId, name: "Mike" },
-        { id: CUSTOMER_ALPHA, tenantId: admin.tenantId, name: "Alpha" },
-        { id: CUSTOMER_ZULU, tenantId: admin.tenantId, name: "Zulu" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
+    await plant(labelRestrictedCustomerTable, [mike, alpha, zulu]);
+    await plant(orderTable, orders);
+    const restrictedSort = sortBy(
+      "refSortLabelRestrictedCustomer",
+      () => labelRestrictedCustomerEntity,
     );
-    await seedRows(
-      testDb.db,
-      orderTable,
-      [
-        { id: ORDER_A, tenantId: admin.tenantId, note: "a", customerId: CUSTOMER_ZULU },
-        { id: ORDER_B, tenantId: admin.tenantId, note: "b", customerId: CUSTOMER_MIKE },
-        { id: ORDER_C, tenantId: admin.tenantId, note: "c", customerId: CUSTOMER_ALPHA },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    const restrictedSort = {
-      fields: [
-        {
-          fieldName: "customerId",
-          targetEntityName: "refSortLabelRestrictedCustomer",
-          labelField: "name",
-        },
-      ],
-      resolveEntity: () => labelRestrictedCustomerEntity,
-    };
 
-    const asUser = await orderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      TestUsers.user,
-      tdbA,
-      { referenceSort: restrictedSort },
-    );
-    expect(idsOf(asUser.rows)).toEqual([ORDER_A, ORDER_B, ORDER_C]);
-
-    const asAdmin = await orderExec.list(
-      { sort: "customerId", sortDirection: "asc" },
-      admin,
-      tdbA,
-      { referenceSort: restrictedSort },
-    );
-    expect(idsOf(asAdmin.rows)).toEqual([ORDER_C, ORDER_B, ORDER_A]);
+    expect(await sortedIds(restrictedSort, TestUsers.user)).toEqual(BY_OWN_ID);
+    expect(await sortedIds(restrictedSort)).toEqual(BY_LABEL);
   });
 });

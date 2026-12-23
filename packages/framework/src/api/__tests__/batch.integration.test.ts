@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -193,17 +193,12 @@ const itemFeature = defineFeature("batch", (r) => {
 type ParallelismEvent = { hook: "A" | "B"; start?: number; end?: number };
 const parallelismWindows: ParallelismEvent[] = [];
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [itemFeature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity);
-  await unsafeCreateEntityTable(stack.db, auditEntity);
-});
+const stack = setupTestStackForSuite(() => ({ features: [itemFeature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, auditEntity);
 });
 
 beforeEach(async () => {

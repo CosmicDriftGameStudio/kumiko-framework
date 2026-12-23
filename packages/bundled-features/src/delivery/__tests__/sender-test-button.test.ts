@@ -3,21 +3,14 @@
 
 import { describe, expect, test } from "bun:test";
 import { buildAppSchema, createRegistry } from "@cosmicdrift/kumiko-framework/engine";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { SENDER_SETTINGS_SCREEN_ID } from "../sender-settings.ts";
 
-const base = () => [
-  createConfigFeature(),
-  createUserFeature(),
-  createTenantFeature(),
-  createDeliveryFeature(),
-];
+const base = () => [...identityFeatures(), createDeliveryFeature()];
 
 function senderTestButtons(features: ReturnType<typeof base>): readonly string[] {
   const delivery = buildAppSchema(createRegistry(features)).features.find(

@@ -1,26 +1,23 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import { waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Platform } = await import("react-native");
 const { NativeField } = await import("../field.tsx");
 const { NativeInput } = await import("../input.tsx");
 const { COLORS } = await import("../palette.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 const { NativeHeading } = await import("../text.tsx");
 const { Group } = await import("../home-parts.tsx");
+const { onPlatform } = await import("./native-test-utils.tsx");
 
 afterEach(cleanup);
-
-const originalOs = Platform.OS;
-function setPlatform(os: "android" | "ios"): void {
-  Object.defineProperty(Platform, "OS", { value: os, configurable: true });
-}
 
 const noop = (): void => {};
 
@@ -39,87 +36,71 @@ const labelOf = (id: string): HTMLElement => screen.getByTestId(`${id}-label-out
 const outlineColor = (id: string): string => rgbOf(getComputedStyle(outlineOf(id)).borderColor);
 const labelSize = (id: string): string => getComputedStyle(labelOf(id)).fontSize;
 
+type FieldProps = Partial<Omit<ComponentProps<typeof NativeField>, "id" | "label" | "children">> & {
+  readonly value?: string;
+  readonly icon?: FieldIconKey;
+};
+
+function renderTextField(
+  id: string,
+  label: string,
+  { value = "", icon, ...rest }: FieldProps = {},
+) {
+  render(
+    <NativeField id={id} label={label} {...rest}>
+      <NativeInput kind="text" id={id} name={id} icon={icon} value={value} onChange={noop} />
+    </NativeField>,
+  );
+}
+
+const textbox = (name: string) => screen.getByRole("textbox", { name });
+
 describe("Android outlined fields", () => {
-  beforeEach(() => setPlatform("android"));
-  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+  onPlatform("android");
 
   test("an empty text field keeps its label inside; a filled one carries it on the top edge", () => {
-    render(
-      <NativeField id="empty" label="Titel">
-        <NativeInput kind="text" id="empty" name="empty" value="" onChange={noop} />
-      </NativeField>,
-    );
-    render(
-      <NativeField id="filled" label="Notiz">
-        <NativeInput kind="text" id="filled" name="filled" value="x" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("empty", "Titel");
+    renderTextField("filled", "Notiz", { value: "x" });
     expect(labelSize("empty")).toBe("16px");
     expect(labelSize("filled")).toBe("12px");
   });
 
   test("the label moves up on focus", async () => {
-    render(
-      <NativeField id="title" label="Titel">
-        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("title", "Titel");
     expect(labelSize("title")).toBe("16px");
-    await userEvent.click(screen.getByRole("textbox", { name: "Titel" }));
+    await userEvent.click(textbox("Titel"));
     await waitFor(() => expect(labelSize("title")).toBe("12px"));
     expect(outlineColor("title")).toBe(hexRgb(COLORS.primary));
   });
 
   test("a required field marks its label with a star and shows no required placeholder", () => {
-    render(
-      <NativeField id="title" label="Titel" required>
-        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("title", "Titel", { required: true });
     expect(labelOf("title").textContent).toContain("Titel *");
-    expect(screen.getByRole("textbox", { name: "Titel" }).getAttribute("placeholder")).toBeNull();
+    expect(textbox("Titel").getAttribute("placeholder")).toBeNull();
   });
 
   test("an error draws the outline in the error colour and the text below", () => {
-    render(
-      <NativeField
-        id="title"
-        label="Titel"
-        issues={[{ path: "title", code: "required", i18nKey: "kumiko.validation.required" }]}
-      >
-        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("title", "Titel", {
+      issues: [{ path: "title", code: "required", i18nKey: "kumiko.validation.required" }],
+    });
     expect(outlineColor("title")).toBe(hexRgb(COLORS.destructive));
     screen.getByRole("alert");
   });
 
   test("a resting outline uses the outline colour", () => {
-    render(
-      <NativeField id="title" label="Titel">
-        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("title", "Titel");
     expect(outlineColor("title")).toBe(hexRgb(COLORS.mutedForeground));
   });
 
   test("a field with an icon rests its label at the same place as one without and floats it like any other", async () => {
-    render(
-      <NativeField id="plain" label="Hausnummer">
-        <NativeInput kind="text" id="plain" name="plain" value="" onChange={noop} />
-      </NativeField>,
-    );
-    render(
-      <NativeField id="named" label="Name">
-        <NativeInput kind="text" id="named" name="named" icon="building" value="" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("plain", "Hausnummer");
+    renderTextField("named", "Name", { icon: "building" });
     expect(labelOf("named").textContent).toBe("Name");
     expect(labelSize("named")).toBe("16px");
     expect(labelSize("plain")).toBe("16px");
     const leftOf = (id: string): number => Number.parseFloat(getComputedStyle(labelOf(id)).left);
     expect(leftOf("named")).toBe(leftOf("plain"));
-    await userEvent.click(screen.getByRole("textbox", { name: "Name" }));
+    await userEvent.click(textbox("Name"));
     await waitFor(() => expect(labelSize("named")).toBe("12px"));
     expect(labelOf("named").textContent).toBe("Name");
   });
@@ -175,8 +156,7 @@ function renderSelect(disabled: boolean): void {
 }
 
 describe("Android select field arrow", () => {
-  beforeEach(() => setPlatform("android"));
-  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+  onPlatform("android");
 
   test("an open field shows the arrow, a blocked one does not", () => {
     renderSelect(false);
@@ -188,8 +168,7 @@ describe("Android select field arrow", () => {
 });
 
 describe("Android section headings", () => {
-  beforeEach(() => setPlatform("android"));
-  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+  onPlatform("android");
 
   test("a section heading is sentence case in the primary colour without tracking", () => {
     render(<NativeHeading variant="section">Konto Einstellungen</NativeHeading>);
@@ -206,8 +185,7 @@ describe("Android section headings", () => {
 });
 
 describe("section headings off Android", () => {
-  beforeEach(() => setPlatform("ios"));
-  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+  onPlatform("ios");
 
   test("a section heading keeps its case, grey and as large as the rows", () => {
     render(<NativeHeading variant="section">Konto Einstellungen</NativeHeading>);
@@ -224,16 +202,11 @@ describe("section headings off Android", () => {
 });
 
 describe("iOS fields stay grouped rows", () => {
-  beforeEach(() => setPlatform("ios"));
-  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+  onPlatform("ios");
 
   test("a text line draws no outlined field and no required placeholder", () => {
-    render(
-      <NativeField id="title" label="Titel" required>
-        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
-      </NativeField>,
-    );
+    renderTextField("title", "Titel", { required: true });
     expect(screen.queryByTestId("title-label-outline")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Titel" }).getAttribute("placeholder")).toBeNull();
+    expect(textbox("Titel").getAttribute("placeholder")).toBeNull();
   });
 });

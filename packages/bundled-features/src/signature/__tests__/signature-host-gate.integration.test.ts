@@ -1,7 +1,7 @@
 // A request is visible and workable only while its host row is readable through the host entity's
 // own `access.read`; everything else answers like a missing record.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -19,18 +19,18 @@ import {
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTenantDb, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTenantDb,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { PDFDocument } from "pdf-lib";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import { signatureRequestTable, signatureSignerTable } from "../entity.ts";
 import { createSignatureFeature } from "../feature.ts";
 import { SIGNATURE_REQUEST_STATUS, SignatureHandlers, SignatureQueries } from "../web/constants.ts";
@@ -96,7 +96,6 @@ const leaseExecutor = createEventStoreExecutor(buildEntityTable(leaseEntity), le
 const provider = createInMemoryFileProvider();
 const deliveredLinks: string[] = [];
 const deliveredUrls = new Map<string, string>();
-let stack: TestStack;
 let leaseA: string;
 let leaseB: string;
 
@@ -122,11 +121,7 @@ async function seedLease(teamId: string): Promise<string> {
 function stackFeatures(linkSecret: string) {
   return [
     createUserFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createUserDataRightsFeature(),
+    ...userDataRightsFeatures(),
     createFilesFeature(),
     createTemplateResolverFeature(),
     createRendererFoundationFeature(),
@@ -145,16 +140,10 @@ function stackFeatures(linkSecret: string) {
   ];
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: stackFeatures("signature-host-gate-test-link-secret-0123456789"),
-    files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: stackFeatures("signature-host-gate-test-link-secret-0123456789"),
+  files: { storageProvider: provider },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

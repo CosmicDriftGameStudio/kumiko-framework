@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
@@ -41,12 +42,26 @@ const garage = defineFeature("garage", (r) => {
 
 const registry = createRegistry([garage]);
 
+type Definition = Parameters<FeatureRegistrar<"shop">["defineWebhookEvent"]>[0];
+
+const definition = (rest: Partial<Definition> = {}): Definition => ({
+  name: "order-paid",
+  description: "An order was paid.",
+  payload: z.object({ id: z.uuid() }),
+  version: 1,
+  ...rest,
+});
+const shopWith = (rest: Partial<Definition> = {}) =>
+  defineFeature("shop", (r) => {
+    r.defineWebhookEvent(definition(rest));
+  });
+const contractOf = (qn: string) => registry.getWebhookEventContract(qn);
+
 describe("defineWebhookEvent", () => {
   test("registers a qualified, versioned contract outside the internal events", () => {
     expect(garage.webhookEvents?.["garage:car-sold"]?.version).toBe(2);
     expect(garage.events?.["garage:car-sold"]).toBeUndefined();
-    const contract = registry.getWebhookEventContract("garage:car-sold");
-    expect(contract).toMatchObject({
+    expect(contractOf("garage:car-sold")).toMatchObject({
       qn: "garage:car-sold",
       origin: "declared",
       description: "A car was sold.",
@@ -54,68 +69,36 @@ describe("defineWebhookEvent", () => {
   });
 
   test("wireName defaults to the unqualified name, derived entity events keep entity.verb", () => {
-    expect(registry.getWebhookEventContract("garage:car-sold")?.wireName).toBe("car-sold");
-    expect(registry.getWebhookEventContract("car.created")?.wireName).toBe("car.created");
-    const renamed = defineFeature("shop", (r) => {
-      r.defineWebhookEvent({
-        name: "order-paid",
-        wireName: "order.paid",
-        description: "An order was paid.",
-        payload: z.object({ id: z.uuid() }),
-        version: 1,
-      });
-    });
-    expect(createRegistry([renamed]).getWebhookEventContract("shop:order-paid")?.wireName).toBe(
-      "order.paid",
-    );
+    expect(contractOf("garage:car-sold")?.wireName).toBe("car-sold");
+    expect(contractOf("car.created")?.wireName).toBe("car.created");
+    const renamed = createRegistry([shopWith({ wireName: "order.paid" })]);
+    expect(renamed.getWebhookEventContract("shop:order-paid")?.wireName).toBe("order.paid");
   });
 
   test("unreleased events of different features may share a name; the registry still builds", () => {
     const declare = (feature: string) =>
       defineFeature(feature, (r) => {
-        r.defineWebhookEvent({
-          name: "status-changed",
-          description: "Something happened.",
-          payload: z.object({ id: z.uuid() }),
-          version: 1,
-        });
+        r.defineWebhookEvent(definition({ name: "status-changed" }));
       });
-    const registry = createRegistry([declare("shop"), declare("billing")]);
-    expect(registry.getWebhookEventContract("shop:status-changed")?.wireName).toBe(
-      "status-changed",
-    );
-    expect(registry.getWebhookEventContract("billing:status-changed")?.wireName).toBe(
-      "status-changed",
-    );
+    const both = createRegistry([declare("shop"), declare("billing")]);
+    expect(both.getWebhookEventContract("shop:status-changed")?.wireName).toBe("status-changed");
+    expect(both.getWebhookEventContract("billing:status-changed")?.wireName).toBe("status-changed");
   });
 
-  test("rejects payload schemas that would let undeclared keys through", () => {
-    const open: Record<string, z.ZodObject> = {
-      looseObject: z.looseObject({ id: z.uuid() }),
-      passthrough: z.object({ id: z.uuid() }).passthrough(),
-      catchall: z.object({ id: z.uuid() }).catchall(z.string()),
-      nestedLoose: z.object({ items: z.array(z.looseObject({ id: z.uuid() })).optional() }),
-      recordValue: z.object({ byId: z.record(z.string(), z.looseObject({ id: z.uuid() })) }),
-      mapValue: z.object({ byId: z.map(z.string(), z.looseObject({ id: z.uuid() })) }),
-      setValue: z.object({ rows: z.set(z.looseObject({ id: z.uuid() })) }),
-      intersectionRight: z.object({ both: z.object({ id: z.uuid() }).and(z.looseObject({})) }),
-      intersectionLeft: z.object({ both: z.looseObject({}).and(z.object({ id: z.uuid() })) }),
-      lazyLoose: z.object({ row: z.lazy(() => z.looseObject({ id: z.uuid() })) }),
-    };
-    for (const [label, payload] of Object.entries(open)) {
-      expect(
-        () =>
-          defineFeature("shop", (r) => {
-            r.defineWebhookEvent({
-              name: "order-paid",
-              description: "An order was paid.",
-              payload,
-              version: 1,
-            });
-          }),
-        label,
-      ).toThrow(/undeclared keys/);
-    }
+  const looseRow = z.looseObject({ id: z.uuid() });
+  test.each<[string, z.ZodObject]>([
+    ["looseObject", looseRow],
+    ["passthrough", z.object({ id: z.uuid() }).passthrough()],
+    ["catchall", z.object({ id: z.uuid() }).catchall(z.string())],
+    ["nestedLoose", z.object({ items: z.array(looseRow).optional() })],
+    ["recordValue", z.object({ byId: z.record(z.string(), looseRow) })],
+    ["mapValue", z.object({ byId: z.map(z.string(), looseRow) })],
+    ["setValue", z.object({ rows: z.set(looseRow) })],
+    ["intersectionRight", z.object({ both: z.object({ id: z.uuid() }).and(z.looseObject({})) })],
+    ["intersectionLeft", z.object({ both: z.looseObject({}).and(z.object({ id: z.uuid() })) })],
+    ["lazyLoose", z.object({ row: z.lazy(() => looseRow) })],
+  ])("rejects a payload schema letting undeclared keys through: %s", (_label, payload) => {
+    expect(() => shopWith({ payload })).toThrow(/undeclared keys/);
   });
 
   test("accepts a recursive closed schema without looping", () => {
@@ -124,82 +107,38 @@ describe("defineWebhookEvent", () => {
       id: z.uuid(),
       children: z.array(z.lazy(() => node)),
     });
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.defineWebhookEvent({
-          name: "order-paid",
-          description: "An order was paid.",
-          payload: z.object({ tree: node }),
-          version: 1,
-        });
-      }),
-    ).not.toThrow();
+    expect(() => shopWith({ payload: z.object({ tree: node }) })).not.toThrow();
   });
 
-  test("accepts explicitly declared record and unknown fields", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.defineWebhookEvent({
-          name: "order-paid",
-          description: "An order was paid.",
-          payload: z.object({
-            customFields: z.record(z.string(), z.unknown()),
-            meta: z.unknown(),
-          }),
-          version: 1,
-        });
-      }),
-    ).not.toThrow();
-  });
-
-  test("accepts strict nested payloads", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.defineWebhookEvent({
-          name: "order-paid",
-          description: "An order was paid.",
-          payload: z.object({
-            id: z.uuid(),
-            lines: z.array(z.object({ sku: z.string() })).nullable(),
-          }),
-          version: 1,
-        });
-      }),
-    ).not.toThrow();
+  test.each<[string, z.ZodObject]>([
+    [
+      "explicitly declared record and unknown fields",
+      z.object({ customFields: z.record(z.string(), z.unknown()), meta: z.unknown() }),
+    ],
+    [
+      "strict nested payloads",
+      z.object({ id: z.uuid(), lines: z.array(z.object({ sku: z.string() })).nullable() }),
+    ],
+  ])("accepts %s", (_label, payload) => {
+    expect(() => shopWith({ payload })).not.toThrow();
   });
 
   test("rejects an empty wireName", () => {
-    expect(() =>
-      defineFeature("shop", (r) => {
-        r.defineWebhookEvent({
-          name: "order-paid",
-          wireName: " ",
-          description: "An order was paid.",
-          payload: z.object({ id: z.uuid() }),
-          version: 1,
-        });
-      }),
-    ).toThrow(/wireName must be a non-empty string/);
+    expect(() => shopWith({ wireName: " " })).toThrow(/wireName must be a non-empty string/);
   });
 
   test("returns a handle carrying the qualified name", () => {
     let handleName = "";
     defineFeature("shop", (r) => {
-      handleName = r.defineWebhookEvent({
-        name: "order-paid",
-        description: "An order was paid.",
-        payload: z.object({ id: z.uuid() }),
-        version: 1,
-      }).name;
+      handleName = r.defineWebhookEvent(definition()).name;
     });
     expect(handleName).toBe("shop:order-paid");
   });
 
   test("getWebhookEventContracts lists declared contracts sorted by qualified name", () => {
     const feature = defineFeature("zeta", (r) => {
-      for (const name of ["b-event", "a-event"]) {
-        r.defineWebhookEvent({ name, description: "x.", payload: z.object({}), version: 1 });
-      }
+      r.defineWebhookEvent(definition({ name: "b-event", payload: z.object({}) }));
+      r.defineWebhookEvent(definition({ name: "a-event", payload: z.object({}) }));
     });
     expect(
       createRegistry([feature, garage])
@@ -211,32 +150,20 @@ describe("defineWebhookEvent", () => {
   test("rejects a duplicate name in the same feature", () => {
     expect(() =>
       defineFeature("dup", (r) => {
-        const definition = { name: "x-y", description: "d.", payload: z.object({}), version: 1 };
-        r.defineWebhookEvent(definition);
-        r.defineWebhookEvent(definition);
+        r.defineWebhookEvent(definition());
+        r.defineWebhookEvent(definition());
       }),
     ).toThrow(/already registered/);
   });
 
-  const register = (definition: Record<string, unknown>) => () =>
-    defineFeature("bad", (r) => {
-      r.defineWebhookEvent({
-        name: "ok-name",
-        description: "d.",
-        payload: z.object({}),
-        version: 1,
-        ...definition,
-      });
-    });
-
-  test.each([
+  test.each<[Record<string, unknown>, RegExp]>([
     [{ name: "NotKebab" }, /kebab-case/],
     [{ description: " " }, /description/],
     [{ payload: z.string() }, /zod object/],
     [{ version: 0 }, /positive integer/],
     [{ version: 1.5 }, /positive integer/],
-  ])("rejects invalid input %#", (definition, message) => {
-    expect(register(definition)).toThrow(message);
+  ])("rejects invalid input %#", (override, message) => {
+    expect(() => shopWith(override)).toThrow(message);
   });
 
   test("rejects the positional call form", () => {
@@ -250,12 +177,11 @@ describe("defineWebhookEvent", () => {
 });
 
 describe("derived entity contracts", () => {
-  const shape = (qn: string) =>
-    Object.keys(registry.getWebhookEventContract(qn)?.payload.shape ?? {});
+  const shape = (qn: string) => Object.keys(contractOf(qn)?.payload.shape ?? {}).sort();
 
   test("created carries the releasable fields without PII and excluded fields", () => {
-    expect(shape("car.created").sort()).toEqual(["id", "model", "vin"]);
-    expect(registry.getWebhookEventContract("car.created")).toMatchObject({
+    expect(shape("car.created")).toEqual(["id", "model", "vin"]);
+    expect(contractOf("car.created")).toMatchObject({
       origin: "entity",
       entity: "car",
       verb: "created",
@@ -263,85 +189,71 @@ describe("derived entity contracts", () => {
     });
   });
 
-  test("updated carries changes and the old values of the changed keys", () => {
-    expect(shape("car.updated").sort()).toEqual(["changes", "id", "previous"]);
-    const result = parseWebhookPayload(registry.getWebhookEventContract("car.updated")!, {
-      id: ID,
-      changes: { model: "T", owner: "leak" },
-      previous: { model: "S", owner: "leak", unknownField: "x" },
-    });
+  test("updated and deleted carry the id with the changed or previous values", () => {
+    expect(shape("car.updated")).toEqual(["changes", "id", "previous"]);
+    expect(shape("car.deleted")).toEqual(["id", "previous"]);
+  });
+
+  test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      "carries changes and the old values of the changed keys",
+      { model: "T", owner: "leak" },
+      { model: "S", owner: "leak", unknownField: "x" },
+    ],
+    [
+      "strips an id inside previous instead of failing the parse",
+      { model: "T" },
+      { id: ID, model: "S" },
+    ],
+  ])("updated %s", (_case, changes, previous) => {
+    const result = parseWebhookPayload(contractOf("car.updated")!, { id: ID, changes, previous });
     expect(result).toEqual({
       ok: true,
       payload: { id: ID, changes: { model: "T" }, previous: { model: "S" } },
     });
   });
 
-  test("updated strips an id inside previous instead of failing the parse", () => {
-    const result = parseWebhookPayload(registry.getWebhookEventContract("car.updated")!, {
-      id: ID,
-      changes: { model: "T" },
-      previous: { id: ID, model: "S" },
+  const updatedPayload = {
+    changes: { model: "T", owner: "leak" },
+    previous: { id: ID, vin: "V1", owner: "leak" },
+  };
+  test.each<["created" | "updated" | "deleted", Record<string, unknown>]>([
+    ["created", { vin: "V1", model: "T", owner: "leak" }],
+    ["updated", updatedPayload],
+    ["deleted", updatedPayload],
+  ])("toEntityWebhookPayload maps a stored %s event and drops personal fields", (verb, payload) => {
+    const result = toEntityWebhookPayload(contractOf(`car.${verb}`)!, {
+      aggregateId: ID,
+      payload,
     });
-    expect(result).toEqual({
-      ok: true,
-      payload: { id: ID, changes: { model: "T" }, previous: { model: "S" } },
-    });
+    expect(result.ok).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("leak");
+    expect(result.ok && result.payload["id"]).toBe(ID);
   });
-
-  test("deleted carries the id and the previous row", () => {
-    expect(shape("car.deleted").sort()).toEqual(["id", "previous"]);
-  });
-
-  test.each(["created", "updated", "deleted"] as const)(
-    "toEntityWebhookPayload maps a stored %s event and drops personal fields",
-    (verb) => {
-      const stored =
-        verb === "created"
-          ? { vin: "V1", model: "T", owner: "leak" }
-          : {
-              changes: { model: "T", owner: "leak" },
-              previous: { id: ID, vin: "V1", owner: "leak" },
-            };
-      const result = toEntityWebhookPayload(registry.getWebhookEventContract(`car.${verb}`)!, {
-        aggregateId: ID,
-        payload: stored,
-      });
-      expect(result.ok).toBe(true);
-      expect(JSON.stringify(result)).not.toContain("leak");
-      expect(result.ok && result.payload["id"]).toBe(ID);
-    },
-  );
 
   test("unknown entity or verb has no contract", () => {
-    expect(registry.getWebhookEventContract("plane.created")).toBeUndefined();
-    expect(registry.getWebhookEventContract("car.renamed")).toBeUndefined();
-    expect(registry.getWebhookEventContract("garage:car:created")).toBeUndefined();
+    expect(contractOf("plane.created")).toBeUndefined();
+    expect(contractOf("car.renamed")).toBeUndefined();
+    expect(contractOf("garage:car:created")).toBeUndefined();
   });
 
   describe("declared entity verbs", () => {
-    const ticketFields = {
-      title: createTextField({ personal: false, reason: "test_fixture" }),
-    };
+    const fields = { title: createTextField({ personal: false, reason: "test_fixture" }) };
+    const verbs = { archived: {} };
     const withWebhooks = createEntity({
       name: "ticket",
       table: "webhook_tickets",
       webhookEvents: true,
-      fields: ticketFields,
-      verbs: { archived: {} },
+      fields,
+      verbs,
     });
-    const withoutWebhooks = createEntity({
-      name: "note",
-      table: "webhook_notes",
-      fields: ticketFields,
-      verbs: { archived: {} },
-    });
-    const features = [
+    const withoutWebhooks = createEntity({ name: "note", table: "webhook_notes", fields, verbs });
+    const resolver = createWebhookContractResolver([
       defineFeature("support", (r) => {
         r.entity(withWebhooks);
         r.entity(withoutWebhooks);
       }),
-    ];
-    const resolver = createWebhookContractResolver(features);
+    ]);
 
     test("a declared verb derives an updated-shaped contract under its own name", () => {
       const contract = resolver.get("ticket.archived");
@@ -353,14 +265,9 @@ describe("derived entity contracts", () => {
         verb: "updated",
       });
       if (contract === undefined) throw new Error("expected a derived contract");
-      const result = toEntityWebhookPayload(contract, {
-        aggregateId: ID,
-        payload: { changes: { title: "T" }, previous: { title: "S" } },
-      });
-      expect(result).toEqual({
-        ok: true,
-        payload: { id: ID, changes: { title: "T" }, previous: { title: "S" } },
-      });
+      const changed = { changes: { title: "T" }, previous: { title: "S" } };
+      const result = toEntityWebhookPayload(contract, { aggregateId: ID, payload: changed });
+      expect(result).toEqual({ ok: true, payload: { id: ID, ...changed } });
     });
 
     test("without webhookEvents there is no contract", () => {

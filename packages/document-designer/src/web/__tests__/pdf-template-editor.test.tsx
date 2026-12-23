@@ -15,7 +15,6 @@ import {
   kumikoDefaultTranslations,
   LocaleProvider,
   mergeTranslations,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   ScreenFocusProvider,
@@ -25,6 +24,7 @@ import {
 import type { Dispatcher, QueryResult } from "@cosmicdrift/kumiko-renderer/headless";
 import {
   createMockDispatcher,
+  createStubNav,
   type MockQueryHandler,
   type MockWriteHandler,
 } from "@cosmicdrift/kumiko-renderer/testing";
@@ -218,14 +218,7 @@ function createFakeDispatcher(options: FakeOptions): {
   return { dispatcher, writes, queries };
 }
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "#",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav({ hrefFor: () => "#" });
 
 function renderEditor(
   options: FakeOptions,

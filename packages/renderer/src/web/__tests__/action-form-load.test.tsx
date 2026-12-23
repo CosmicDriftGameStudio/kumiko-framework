@@ -9,6 +9,7 @@ import type {
 import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const renameForm: ActionFormScreenDefinition = {
@@ -69,14 +70,10 @@ function renderForm(options: {
   render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "shop:screen:rename-form" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
           searchParams: options.searchParams ?? {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={{

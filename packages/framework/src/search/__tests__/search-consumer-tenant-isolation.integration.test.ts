@@ -3,12 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { generateId as uuid } from "@cosmicdrift/kumiko-framework/utils";
 import { liveMeiliConnection, meiliAvailable } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Meilisearch } from "meilisearch";
 import { buildEntityTable, createEventStoreExecutor, createTenantDb } from "../../db/index.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
@@ -113,7 +108,6 @@ describe.skipIf(!MEILI_UP)("search consumer tenant isolation (live Meilisearch)"
     indexPrefix = `test_isolation_${uuid().replaceAll("-", "")}_`;
     meiliAdapter = createMeilisearchAdapter({ url: MEILI_URL, apiKey: MEILI_KEY, indexPrefix });
     stack = await setupTestStack({ features: [noteFeature], systemHooks: [] });
-    await unsafeCreateEntityTable(stack.db, noteEntity, "note");
     meiliAdapter.setDefaultConfig?.({ searchableFields: ["title"] });
   });
 

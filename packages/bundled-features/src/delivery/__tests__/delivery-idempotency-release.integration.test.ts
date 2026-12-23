@@ -14,11 +14,7 @@ import {
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -26,7 +22,6 @@ import { DELIVERY_CHANNEL_EXTENSION, deliveryIdempotencyRedisKey } from "../cons
 import { releaseIdempotencyIfNothingDelivered } from "../delivery-idempotency.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 
 const admin = createTestUser({ roles: ["TenantAdmin"] });
@@ -122,7 +117,6 @@ async function buildStack(withJobs: boolean): Promise<TestStack> {
         addressCipher: createTestEnvelopeCipher(),
       }),
   });
-  await unsafePushTables(stack.db, { deliveryAttemptsTable });
   return stack;
 }
 

@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { requiredKeysFromFeature } from "../../i18n/required-surface-keys.ts";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createSelectField, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 function shopFeature(options: {
   readonly labelEntity?: string;
@@ -26,12 +21,9 @@ function shopFeature(options: {
         },
       }),
     );
-    r.writeHandler({
-      name: "set-status",
-      schema: z.object({ status: z.string(), comment: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.writeHandler(
+      stubWrite("set-status", { schema: z.object({ status: z.string(), comment: z.string() }) }),
+    );
     r.screen({
       id: "set-status",
       type: "actionForm",

@@ -2,12 +2,8 @@
 // raw queries that bypass the executor, so a locked child has to block the parent delete in
 // the delete lifecycle's cascade.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor, WritePurposes } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
@@ -25,19 +21,23 @@ import {
 } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
+const optional = { personal: false, reason: "test_fixture" } as const;
+const required = { ...optional, required: true } as const;
+const flag = createBooleanField({ default: false });
+
 const projectEntity = createEntity({
   name: "project",
   table: "lock_cascade_projects",
-  fields: { name: createTextField({ personal: false, reason: "test_fixture", required: true }) },
+  fields: { name: createTextField(required) },
 });
 
 const taskEntity = createEntity({
   name: "task",
   table: "lock_cascade_tasks",
   fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    projectId: createTextField({ personal: false, reason: "test_fixture" }),
-    isDone: createBooleanField({ default: false }),
+    title: createTextField(required),
+    projectId: createTextField(optional),
+    isDone: flag,
   },
   lockedWhen: { field: "isDone", eq: true },
 });
@@ -46,9 +46,9 @@ const noteEntity = createEntity({
   name: "note",
   table: "lock_cascade_notes",
   fields: {
-    text: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    projectId: createTextField({ personal: false, reason: "test_fixture" }),
-    isFrozen: createBooleanField({ default: false }),
+    text: createTextField(required),
+    projectId: createTextField(optional),
+    isFrozen: flag,
   },
   lockedWhen: { field: "isFrozen", eq: true },
 });
@@ -58,9 +58,9 @@ const choreEntity = createEntity({
   table: "lock_cascade_chores",
   softDelete: true,
   fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    projectId: createTextField({ personal: false, reason: "test_fixture" }),
-    isDone: createBooleanField({ default: false }),
+    title: createTextField(required),
+    projectId: createTextField(optional),
+    isDone: flag,
   },
   lockedWhen: { field: "isDone", eq: true },
 });
@@ -69,9 +69,9 @@ const subtaskEntity = createEntity({
   name: "subtask",
   table: "lock_cascade_subtasks",
   fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    taskId: createTextField({ personal: false, reason: "test_fixture" }),
-    isDone: createBooleanField({ default: false }),
+    title: createTextField(required),
+    taskId: createTextField(optional),
+    isDone: flag,
   },
   lockedWhen: { field: "isDone", eq: true },
 });
@@ -80,9 +80,9 @@ const pinEntity = createEntity({
   name: "pin",
   table: "lock_cascade_pins",
   fields: {
-    projectId: createTextField({ personal: false, reason: "test_fixture" }),
-    noteId: createTextField({ personal: false, reason: "test_fixture" }),
-    isPinned: createBooleanField({ default: false }),
+    projectId: createTextField(optional),
+    noteId: createTextField(optional),
+    isPinned: flag,
   },
   lockedWhen: { field: "isPinned", eq: true },
 });
@@ -92,6 +92,8 @@ const projectTable = buildEntityTable(projectEntity);
 const ROLES = { access: { roles: ["Admin"] } } as const;
 // A hard delete from a custom handler is irreversible and needs agent risk "high".
 const IRREVERSIBLE = { ...ROLES, agent: { risk: "high" } } as const;
+const idPayload = z.object({ id: z.uuid() });
+const skipLock = { unsafeSkipLockGuard: true };
 
 const cascadeFeature = defineFeature("lockcascade", (r) => {
   r.entity(projectEntity);
@@ -147,22 +149,22 @@ const cascadeFeature = defineFeature("lockcascade", (r) => {
   r.writeHandler({
     name: "project:system-delete",
     schema: z.object({ id: z.uuid(), purpose: z.enum(["none", "retention"]) }),
-    handler: async (event, ctx) =>
-      projectExecutor.delete(
+    handler: async (event, ctx) => {
+      const retention = event.payload.purpose === "retention";
+      return projectExecutor.delete(
         { id: event.payload.id },
         createSystemUser(event.user.tenantId),
         ctx.db,
-        event.payload.purpose === "retention" ? { writePurpose: WritePurposes.retention } : {},
-      ),
+        retention ? { writePurpose: WritePurposes.retention } : {},
+      );
+    },
     ...IRREVERSIBLE,
   });
   r.writeHandler({
     name: "project:unlocking-delete",
-    schema: z.object({ id: z.uuid() }),
+    schema: idPayload,
     handler: async (event, ctx) =>
-      projectExecutor.delete({ id: event.payload.id }, event.user, ctx.db, {
-        unsafeSkipLockGuard: true,
-      }),
+      projectExecutor.delete({ id: event.payload.id }, event.user, ctx.db, skipLock),
     ...IRREVERSIBLE,
   });
 
@@ -171,11 +173,9 @@ const cascadeFeature = defineFeature("lockcascade", (r) => {
   });
   r.writeHandler({
     name: "chore:unlocking-delete",
-    schema: z.object({ id: z.uuid() }),
+    schema: idPayload,
     handler: async (event, ctx) =>
-      choreExecutor.delete({ id: event.payload.id }, event.user, ctx.db, {
-        unsafeSkipLockGuard: true,
-      }),
+      choreExecutor.delete({ id: event.payload.id }, event.user, ctx.db, skipLock),
     ...ROLES,
   });
 
@@ -193,22 +193,9 @@ const cascadeFeature = defineFeature("lockcascade", (r) => {
   }
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [cascadeFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, projectEntity, "project");
-  await unsafeCreateEntityTable(stack.db, taskEntity, "task");
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, choreEntity, "chore");
-  await unsafeCreateEntityTable(stack.db, subtaskEntity, "subtask");
-  await unsafeCreateEntityTable(stack.db, pinEntity, "pin");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [cascadeFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await withEsMaintenance(stack.db, (tx) =>
@@ -219,59 +206,26 @@ afterEach(async () => {
   await stack.eventDispatcher?.ensureRegistered();
 });
 
-async function createProject(): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lockcascade:write:project:create",
-    { name: "p" },
-    admin,
-  );
-  return created.id;
+const write = (command: string, payload: object) =>
+  stack.http.writeOk(`lockcascade:write:${command}`, payload, admin);
+
+async function create(entity: string, row: object): Promise<string> {
+  const command = `lockcascade:write:${entity}:create`;
+  return (await stack.http.writeOk<{ id: string }>(command, row, admin)).id;
 }
 
-async function createTask(projectId: string, isDone: boolean): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lockcascade:write:task:create",
-    { title: "t", projectId, isDone },
-    admin,
-  );
-  return created.id;
-}
+const createProject = () => create("project", { name: "p" });
+const createTask = (projectId: string, isDone: boolean) =>
+  create("task", { title: "t", projectId, isDone });
+const createSubtask = (taskId: string, isDone: boolean) =>
+  create("subtask", { title: "s", taskId, isDone });
+const createNote = (projectId: string, isFrozen: boolean) =>
+  create("note", { text: "n", projectId, isFrozen });
 
-async function createSubtask(taskId: string, isDone: boolean): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lockcascade:write:subtask:create",
-    { title: "s", taskId, isDone },
-    admin,
-  );
-  return created.id;
-}
+const detail = <T = unknown>(entity: string, id: string) =>
+  stack.http.queryOk<T>(`lockcascade:query:${entity}:detail`, { id }, admin);
 
-async function createPin(projectId: string, noteId: string, isPinned: boolean): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lockcascade:write:pin:create",
-    { projectId, noteId, isPinned },
-    admin,
-  );
-  return created.id;
-}
-
-async function createNote(projectId: string, isFrozen: boolean): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lockcascade:write:note:create",
-    { text: "n", projectId, isFrozen },
-    admin,
-  );
-  return created.id;
-}
-
-async function createChore(projectId: string, isDone: boolean): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lockcascade:write:chore:create",
-    { title: "c", projectId, isDone },
-    admin,
-  );
-  return created.id;
-}
+const deleteProject = (id: string) => write("project:delete", { id, version: 1 });
 
 async function countRows(table: string, id: string): Promise<number> {
   const rows = await asRawClient(stack.db).unsafe(`SELECT id FROM ${table} WHERE id = $1`, [id]);
@@ -282,11 +236,8 @@ async function expectParentLocked(
   projectId: string,
   ...hiddenIds: readonly string[]
 ): Promise<void> {
-  const err = await stack.http.writeErr(
-    "lockcascade:write:project:delete",
-    { id: projectId, version: 1 },
-    admin,
-  );
+  const command = "lockcascade:write:project:delete";
+  const err = await stack.http.writeErr(command, { id: projectId, version: 1 }, admin);
   expect(err.httpStatus).toBe(409);
   expect(err.code).toBe("record_locked");
   expect(err.details).toMatchObject({ entityName: "project", entityId: projectId });
@@ -296,62 +247,33 @@ async function expectParentLocked(
 }
 
 describe("lockedWhen children block a parent delete", () => {
-  test("a locked onDelete cascade child blocks the parent delete and nothing changes", async () => {
+  test.each<[string, string, (projectId: string) => Promise<string>]>([
+    ["cascade", "task", (projectId) => createTask(projectId, true)],
+    ["setNull", "note", (projectId) => createNote(projectId, true)],
+  ])("a locked onDelete %s child blocks the parent delete and stays", async (_, entity, child) => {
     const projectId = await createProject();
-    const taskId = await createTask(projectId, true);
+    const childId = await child(projectId);
 
-    await expectParentLocked(projectId, taskId);
+    await expectParentLocked(projectId, childId);
 
-    await stack.http.queryOk("lockcascade:query:project:detail", { id: projectId }, admin);
-    const task = await stack.http.queryOk<{ projectId: string }>(
-      "lockcascade:query:task:detail",
-      { id: taskId },
-      admin,
-    );
-    expect(task.projectId).toBe(projectId);
-  });
-
-  test("a locked onDelete setNull child blocks the parent delete and keeps its foreign key", async () => {
-    const projectId = await createProject();
-    const noteId = await createNote(projectId, true);
-
-    await expectParentLocked(projectId, noteId);
-
-    await stack.http.queryOk("lockcascade:query:project:detail", { id: projectId }, admin);
-    const note = await stack.http.queryOk<{ projectId: string | null }>(
-      "lockcascade:query:note:detail",
-      { id: noteId },
-      admin,
-    );
-    expect(note.projectId).toBe(projectId);
+    await detail("project", projectId);
+    expect((await detail<{ projectId: string }>(entity, childId)).projectId).toBe(projectId);
   });
 
   test("an unlocked cascade child is deleted with the parent", async () => {
     const projectId = await createProject();
     const taskId = await createTask(projectId, false);
 
-    await stack.http.writeOk(
-      "lockcascade:write:project:delete",
-      { id: projectId, version: 1 },
-      admin,
-    );
+    await deleteProject(projectId);
 
-    const rows = await asRawClient(stack.db).unsafe(
-      "SELECT id FROM lock_cascade_tasks WHERE id = $1",
-      [taskId],
-    );
-    expect(rows).toHaveLength(0);
+    expect(await countRows("lock_cascade_tasks", taskId)).toBe(0);
   });
 
   test("an unlocked setNull child is detached from the deleted parent", async () => {
     const projectId = await createProject();
     const noteId = await createNote(projectId, false);
 
-    await stack.http.writeOk(
-      "lockcascade:write:project:delete",
-      { id: projectId, version: 1 },
-      admin,
-    );
+    await deleteProject(projectId);
 
     const rows = await asRawClient(stack.db).unsafe<{ project_id: string | null }>(
       "SELECT project_id FROM lock_cascade_notes WHERE id = $1",
@@ -365,11 +287,7 @@ describe("lockedWhen children block a parent delete", () => {
     const projectId = await createProject();
     const taskId = await createTask(projectId, true);
 
-    await stack.http.writeOk(
-      "lockcascade:write:project:system-delete",
-      { id: projectId, purpose: "retention" },
-      admin,
-    );
+    await write("project:system-delete", { id: projectId, purpose: "retention" });
 
     expect(await countRows("lock_cascade_tasks", taskId)).toBe(0);
     expect(await countRows("lock_cascade_projects", projectId)).toBe(0);
@@ -379,11 +297,8 @@ describe("lockedWhen children block a parent delete", () => {
     const projectId = await createProject();
     const taskId = await createTask(projectId, true);
 
-    const err = await stack.http.writeErr(
-      "lockcascade:write:project:system-delete",
-      { id: projectId, purpose: "none" },
-      admin,
-    );
+    const command = "lockcascade:write:project:system-delete";
+    const err = await stack.http.writeErr(command, { id: projectId, purpose: "none" }, admin);
 
     expect(err.code).toBe("record_locked");
     expect(await countRows("lock_cascade_tasks", taskId)).toBe(1);
@@ -393,11 +308,7 @@ describe("lockedWhen children block a parent delete", () => {
     const projectId = await createProject();
     const taskId = await createTask(projectId, true);
 
-    await stack.http.writeOk(
-      "lockcascade:write:project:unlocking-delete",
-      { id: projectId },
-      admin,
-    );
+    await write("project:unlocking-delete", { id: projectId });
 
     expect(await countRows("lock_cascade_tasks", taskId)).toBe(0);
   });
@@ -419,11 +330,7 @@ describe("lockedWhen children block a parent delete", () => {
     const taskId = await createTask(projectId, false);
     const subtaskId = await createSubtask(taskId, true);
 
-    await stack.http.writeOk(
-      "lockcascade:write:project:unlocking-delete",
-      { id: projectId },
-      admin,
-    );
+    await write("project:unlocking-delete", { id: projectId });
 
     expect(await countRows("lock_cascade_subtasks", subtaskId)).toBe(0);
     expect(await countRows("lock_cascade_tasks", taskId)).toBe(0);
@@ -432,7 +339,7 @@ describe("lockedWhen children block a parent delete", () => {
   test("a locked link row of a manyToMany cascade blocks the parent delete", async () => {
     const projectId = await createProject();
     const noteId = await createNote(projectId, false);
-    const pinId = await createPin(projectId, noteId, true);
+    const pinId = await create("pin", { projectId, noteId, isPinned: true });
 
     await expectParentLocked(projectId, pinId);
 
@@ -441,14 +348,10 @@ describe("lockedWhen children block a parent delete", () => {
 
   test("a soft-deleted locked child does not block the parent delete", async () => {
     const projectId = await createProject();
-    const choreId = await createChore(projectId, true);
-    await stack.http.writeOk("lockcascade:write:chore:unlocking-delete", { id: choreId }, admin);
+    const choreId = await create("chore", { title: "c", projectId, isDone: true });
+    await write("chore:unlocking-delete", { id: choreId });
 
-    await stack.http.writeOk(
-      "lockcascade:write:project:delete",
-      { id: projectId, version: 1 },
-      admin,
-    );
+    await deleteProject(projectId);
 
     expect(await countRows("lock_cascade_projects", projectId)).toBe(0);
   });

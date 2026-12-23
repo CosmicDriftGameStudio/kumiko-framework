@@ -1,17 +1,33 @@
 import { describe, expect, it } from "bun:test";
 import { Project } from "ts-morph";
 import { transformDefineHandlers } from "../scripts/codemod/define-handler.ts";
+import { ENGINE, replaced } from "./source-fixtures.ts";
 
 const FILE = "/repo/src/billing/handlers/sample.write.ts";
-const ENGINE = "@cosmicdrift/kumiko-framework/engine";
 const WRITE_TYPE_IMPORT = `import type { WriteHandlerDef } from "${ENGINE}";`;
 const QUERY_TYPE_IMPORT = `import type { QueryHandlerDef } from "${ENGINE}";`;
 const WRITE_VALUE_IMPORT = `import { defineWriteHandler } from "${ENGINE}";`;
 const QUERY_VALUE_IMPORT = `import { defineQueryHandler } from "${ENGINE}";`;
 const ZOD_IMPORT = `import { z } from "zod";`;
+const ADMIN = `  access: { roles: ["Admin"] },`;
+const NOOP = `  handler: async () => ({ isSuccess: true as const, data: {} }),`;
+const EMPTY_SCHEMA = `const schema = z.object({});`;
+const ID_SCHEMA = `const schema = z.object({ id: z.string() });`;
 
-function lines(...rows: readonly string[]): string {
-  return `${rows.join("\n")}\n`;
+const lines = (...rows: readonly string[]): string => `${rows.join("\n")}\n`;
+
+function constHandler(name: string, ...fields: readonly string[]): string[] {
+  return [`export const ${name}: WriteHandlerDef = {`, `  name: "${name}",`, ...fields, `};`];
+}
+
+// The three edits every annotated handler const goes through.
+function converted(input: string): string {
+  return replaced(
+    input,
+    [WRITE_TYPE_IMPORT, WRITE_VALUE_IMPORT],
+    [": WriteHandlerDef = {", " = defineWriteHandler({"],
+    ["\n};\n", "\n});\n"],
+  );
 }
 
 function transformFiles(sources: Readonly<Record<string, string>>) {
@@ -20,484 +36,355 @@ function transformFiles(sources: Readonly<Record<string, string>>) {
   return transformDefineHandlers(project, Object.keys(sources));
 }
 
-function transformOne(source: string, file: string = FILE) {
+function transformOne(source: string) {
   return (
-    transformFiles({ [file]: source }).get(file) ?? { output: source, rewrites: [], manual: [] }
+    transformFiles({ [FILE]: source }).get(FILE) ?? { output: source, rewrites: [], manual: [] }
   );
 }
 
-interface RewriteFixture {
-  readonly name: string;
-  readonly input: string;
-  readonly expected: string;
-  readonly rewrites: number;
+const CAST_MARKER =
+  "    // @cast-boundary engine-payload: the dispatcher parsed it against schema\n";
+
+function archiveHandler(...beforePayload: readonly string[]): string {
+  return lines(
+    WRITE_TYPE_IMPORT,
+    ZOD_IMPORT,
+    ``,
+    ID_SCHEMA,
+    `type Payload = z.infer<typeof schema>;`,
+    ``,
+    `export const archiveHandler: WriteHandlerDef = {`,
+    `  name: "archive",`,
+    `  schema,`,
+    ADMIN,
+    `  handler: async (event) => {`,
+    ...beforePayload,
+    `    const payload = event.payload as Payload;`,
+    `    return { isSuccess: true as const, data: { id: payload.id } };`,
+    `  },`,
+    `};`,
+  );
 }
 
-const REWRITE_FIXTURES: readonly RewriteFixture[] = [
-  {
-    name: "a const with a cast, its marker comment and the payload alias",
-    input: lines(
-      WRITE_TYPE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({ id: z.string() });`,
-      `type Payload = z.infer<typeof schema>;`,
-      ``,
-      `export const archiveHandler: WriteHandlerDef = {`,
-      `  name: "archive",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async (event) => {`,
-      `    // @cast-boundary engine-payload: the dispatcher parsed it against schema`,
-      `    const payload = event.payload as Payload;`,
-      `    return { isSuccess: true as const, data: { id: payload.id } };`,
-      `  },`,
-      `};`,
+function convertedArchive(input: string): string {
+  return replaced(
+    converted(input),
+    ["type Payload = z.infer<typeof schema>;\n", ""],
+    [CAST_MARKER, ""],
+    ["event.payload as Payload;", "event.payload;"],
+  );
+}
+
+const ARCHIVE = archiveHandler(CAST_MARKER.trimEnd());
+const COMMENTED_ARCHIVE = archiveHandler(
+  "    // Archived rows stay readable for the audit trail.",
+  CAST_MARKER.trimEnd(),
+  "    // The id is never reused after archiving.",
+);
+
+const REPARSING_FACTORY = lines(
+  QUERY_TYPE_IMPORT,
+  `import { MAX_LIST_LIMIT } from "./limits";`,
+  ZOD_IMPORT,
+  ``,
+  `const schema = z.object({ limit: z.number().max(MAX_LIST_LIMIT) });`,
+  ``,
+  `export function createListQuery(): QueryHandlerDef {`,
+  `  return {`,
+  `    name: "list",`,
+  `    schema,`,
+  `  ${ADMIN}`,
+  `    handler: async (query) => {`,
+  `      const { limit } = schema.parse(query.payload);`,
+  `      return { isSuccess: true as const, data: { limit } };`,
+  `    },`,
+  `  };`,
+  `}`,
+);
+
+const ARROW_FACTORY = lines(
+  QUERY_TYPE_IMPORT,
+  ZOD_IMPORT,
+  ``,
+  EMPTY_SCHEMA,
+  ``,
+  `export const createPing = (): QueryHandlerDef => ({`,
+  `  name: "ping",`,
+  `  schema,`,
+  ADMIN,
+  NOOP,
+  `});`,
+);
+
+const WRAPPED_FACTORY = lines(
+  WRITE_TYPE_IMPORT,
+  ZOD_IMPORT,
+  ``,
+  EMPTY_SCHEMA,
+  ``,
+  `function createBase(): WriteHandlerDef {`,
+  `  return {`,
+  `    name: "base",`,
+  `    schema,`,
+  `  ${ADMIN}`,
+  `  ${NOOP}`,
+  `  };`,
+  `}`,
+  ``,
+  `export function createWrapped(): WriteHandlerDef {`,
+  `  return createBase();`,
+  `}`,
+);
+
+const SPREAD_AND_LINT_COMMENT = lines(
+  WRITE_TYPE_IMPORT,
+  ZOD_IMPORT,
+  ``,
+  EMPTY_SCHEMA,
+  `const isPublic = true;`,
+  ``,
+  ...constHandler(
+    "submit",
+    `  schema,`,
+    ADMIN,
+    `  ...(isPublic && { tenantlessAnonymous: true }),`,
+    `  // kumiko-lint-ignore complexity-budget: sequential steps`,
+    NOOP,
+  ),
+);
+
+const CAP_WRAPPED = lines(
+  WRITE_TYPE_IMPORT,
+  ZOD_IMPORT,
+  `import { withCapEnforcement } from "./cap";`,
+  ``,
+  EMPTY_SCHEMA,
+  ``,
+  `const inner: WriteHandlerDef = {`,
+  `  name: "inner",`,
+  `  schema,`,
+  ADMIN,
+  NOOP,
+  `};`,
+  ``,
+  `export const capped = withCapEnforcement(inner, registrar);`,
+);
+
+const TYPE_ONLY_NEIGHBOUR = lines(
+  `import type { HandlerContext, WriteHandlerDef } from "${ENGINE}";`,
+  ZOD_IMPORT,
+  ``,
+  ...constHandler(
+    "touch",
+    `  schema: z.object({}),`,
+    ADMIN,
+    `  handler: async (_event, ctx: HandlerContext) => ({ isSuccess: true as const, data: {} }),`,
+  ),
+);
+
+const REWRITE_FIXTURES: ReadonlyArray<[string, string, string, number]> = [
+  [
+    "a const with a cast, its marker comment and the payload alias",
+    ARCHIVE,
+    convertedArchive(ARCHIVE),
+    1,
+  ],
+  [
+    "a marker line inside a comment block that also explains something else",
+    COMMENTED_ARCHIVE,
+    convertedArchive(COMMENTED_ARCHIVE),
+    1,
+  ],
+  [
+    "a factory whose handler re-parses the payload with its own schema",
+    REPARSING_FACTORY,
+    replaced(
+      REPARSING_FACTORY,
+      [QUERY_TYPE_IMPORT, QUERY_VALUE_IMPORT],
+      ["(): QueryHandlerDef {", "() {"],
+      ["return {\n    name", "return defineQueryHandler({\n    name"],
+      ["\n  };\n}", "\n  });\n}"],
+      ["schema.parse(query.payload)", "query.payload"],
     ),
-    expected: lines(
-      WRITE_VALUE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({ id: z.string() });`,
-      ``,
-      `export const archiveHandler = defineWriteHandler({`,
-      `  name: "archive",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async (event) => {`,
-      `    const payload = event.payload;`,
-      `    return { isSuccess: true as const, data: { id: payload.id } };`,
-      `  },`,
-      `});`,
+    1,
+  ],
+  [
+    "an arrow factory with an expression body",
+    ARROW_FACTORY,
+    replaced(
+      ARROW_FACTORY,
+      [QUERY_TYPE_IMPORT, QUERY_VALUE_IMPORT],
+      ["(): QueryHandlerDef => ({", "() => defineQueryHandler({"],
     ),
-    rewrites: 1,
-  },
-  {
-    name: "a marker line inside a comment block that also explains something else",
-    input: lines(
-      WRITE_TYPE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({ id: z.string() });`,
-      `type Payload = z.infer<typeof schema>;`,
-      ``,
-      `export const archiveHandler: WriteHandlerDef = {`,
-      `  name: "archive",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async (event) => {`,
-      `    // Archived rows stay readable for the audit trail.`,
-      `    // @cast-boundary engine-payload: the dispatcher parsed it against schema`,
-      `    // The id is never reused after archiving.`,
-      `    const payload = event.payload as Payload;`,
-      `    return { isSuccess: true as const, data: { id: payload.id } };`,
-      `  },`,
-      `};`,
+    1,
+  ],
+  [
+    "a wrapper that returns a converted factory (only the annotation goes)",
+    WRAPPED_FACTORY,
+    replaced(
+      WRAPPED_FACTORY,
+      [WRITE_TYPE_IMPORT, WRITE_VALUE_IMPORT],
+      ["createBase(): WriteHandlerDef {", "createBase() {"],
+      ["createWrapped(): WriteHandlerDef {", "createWrapped() {"],
+      ["return {", "return defineWriteHandler({"],
+      ["\n  };\n}", "\n  });\n}"],
     ),
-    expected: lines(
-      WRITE_VALUE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({ id: z.string() });`,
-      ``,
-      `export const archiveHandler = defineWriteHandler({`,
-      `  name: "archive",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async (event) => {`,
-      `    // Archived rows stay readable for the audit trail.`,
-      `    // The id is never reused after archiving.`,
-      `    const payload = event.payload;`,
-      `    return { isSuccess: true as const, data: { id: payload.id } };`,
-      `  },`,
-      `});`,
+    2,
+  ],
+  [
+    "a conditional spread and a lint-ignore comment inside the handler",
+    SPREAD_AND_LINT_COMMENT,
+    converted(SPREAD_AND_LINT_COMMENT),
+    1,
+  ],
+  ["a handler passed first to withCapEnforcement", CAP_WRAPPED, converted(CAP_WRAPPED), 1],
+  [
+    "a type-only import next to other specifiers",
+    TYPE_ONLY_NEIGHBOUR,
+    replaced(
+      TYPE_ONLY_NEIGHBOUR,
+      [
+        "import type { HandlerContext, WriteHandlerDef }",
+        "import { type HandlerContext, defineWriteHandler }",
+      ],
+      [": WriteHandlerDef = {", " = defineWriteHandler({"],
+      ["\n};\n", "\n});\n"],
     ),
-    rewrites: 1,
-  },
-  {
-    name: "a factory whose handler re-parses the payload with its own schema",
-    input: lines(
-      QUERY_TYPE_IMPORT,
-      `import { MAX_LIST_LIMIT } from "./limits";`,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({ limit: z.number().max(MAX_LIST_LIMIT) });`,
-      ``,
-      `export function createListQuery(): QueryHandlerDef {`,
-      `  return {`,
-      `    name: "list",`,
-      `    schema,`,
-      `    access: { roles: ["Admin"] },`,
-      `    handler: async (query) => {`,
-      `      const { limit } = schema.parse(query.payload);`,
-      `      return { isSuccess: true as const, data: { limit } };`,
-      `    },`,
-      `  };`,
-      `}`,
-    ),
-    expected: lines(
-      QUERY_VALUE_IMPORT,
-      `import { MAX_LIST_LIMIT } from "./limits";`,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({ limit: z.number().max(MAX_LIST_LIMIT) });`,
-      ``,
-      `export function createListQuery() {`,
-      `  return defineQueryHandler({`,
-      `    name: "list",`,
-      `    schema,`,
-      `    access: { roles: ["Admin"] },`,
-      `    handler: async (query) => {`,
-      `      const { limit } = query.payload;`,
-      `      return { isSuccess: true as const, data: { limit } };`,
-      `    },`,
-      `  });`,
-      `}`,
-    ),
-    rewrites: 1,
-  },
-  {
-    name: "an arrow factory with an expression body",
-    input: lines(
-      QUERY_TYPE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({});`,
-      ``,
-      `export const createPing = (): QueryHandlerDef => ({`,
-      `  name: "ping",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `});`,
-    ),
-    expected: lines(
-      QUERY_VALUE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({});`,
-      ``,
-      `export const createPing = () => defineQueryHandler({`,
-      `  name: "ping",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `});`,
-    ),
-    rewrites: 1,
-  },
-  {
-    name: "a wrapper that returns a converted factory (only the annotation goes)",
-    input: lines(
-      WRITE_TYPE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({});`,
-      ``,
-      `function createBase(): WriteHandlerDef {`,
-      `  return {`,
-      `    name: "base",`,
-      `    schema,`,
-      `    access: { roles: ["Admin"] },`,
-      `    handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `  };`,
-      `}`,
-      ``,
-      `export function createWrapped(): WriteHandlerDef {`,
-      `  return createBase();`,
-      `}`,
-    ),
-    expected: lines(
-      WRITE_VALUE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({});`,
-      ``,
-      `function createBase() {`,
-      `  return defineWriteHandler({`,
-      `    name: "base",`,
-      `    schema,`,
-      `    access: { roles: ["Admin"] },`,
-      `    handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `  });`,
-      `}`,
-      ``,
-      `export function createWrapped() {`,
-      `  return createBase();`,
-      `}`,
-    ),
-    rewrites: 2,
-  },
-  {
-    name: "a conditional spread and a lint-ignore comment inside the handler",
-    input: lines(
-      WRITE_TYPE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({});`,
-      `const isPublic = true;`,
-      ``,
-      `export const submit: WriteHandlerDef = {`,
-      `  name: "submit",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  ...(isPublic && { tenantlessAnonymous: true }),`,
-      `  // kumiko-lint-ignore complexity-budget: sequential steps`,
-      `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `};`,
-    ),
-    expected: lines(
-      WRITE_VALUE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `const schema = z.object({});`,
-      `const isPublic = true;`,
-      ``,
-      `export const submit = defineWriteHandler({`,
-      `  name: "submit",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  ...(isPublic && { tenantlessAnonymous: true }),`,
-      `  // kumiko-lint-ignore complexity-budget: sequential steps`,
-      `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `});`,
-    ),
-    rewrites: 1,
-  },
-  {
-    name: "a handler passed first to withCapEnforcement",
-    input: lines(
-      WRITE_TYPE_IMPORT,
-      ZOD_IMPORT,
-      `import { withCapEnforcement } from "./cap";`,
-      ``,
-      `const schema = z.object({});`,
-      ``,
-      `const inner: WriteHandlerDef = {`,
-      `  name: "inner",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `};`,
-      ``,
-      `export const capped = withCapEnforcement(inner, registrar);`,
-    ),
-    expected: lines(
-      WRITE_VALUE_IMPORT,
-      ZOD_IMPORT,
-      `import { withCapEnforcement } from "./cap";`,
-      ``,
-      `const schema = z.object({});`,
-      ``,
-      `const inner = defineWriteHandler({`,
-      `  name: "inner",`,
-      `  schema,`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-      `});`,
-      ``,
-      `export const capped = withCapEnforcement(inner, registrar);`,
-    ),
-    rewrites: 1,
-  },
-  {
-    name: "a type-only import next to other specifiers",
-    input: lines(
-      `import type { HandlerContext, WriteHandlerDef } from "${ENGINE}";`,
-      ZOD_IMPORT,
-      ``,
-      `export const touch: WriteHandlerDef = {`,
-      `  name: "touch",`,
-      `  schema: z.object({}),`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async (_event, ctx: HandlerContext) => ({ isSuccess: true as const, data: {} }),`,
-      `};`,
-    ),
-    expected: lines(
-      `import { type HandlerContext, defineWriteHandler } from "${ENGINE}";`,
-      ZOD_IMPORT,
-      ``,
-      `export const touch = defineWriteHandler({`,
-      `  name: "touch",`,
-      `  schema: z.object({}),`,
-      `  access: { roles: ["Admin"] },`,
-      `  handler: async (_event, ctx: HandlerContext) => ({ isSuccess: true as const, data: {} }),`,
-      `});`,
-    ),
-    rewrites: 1,
-  },
+    1,
+  ],
 ];
 
 const CAST_MISMATCH_INPUT = lines(
   WRITE_TYPE_IMPORT,
   ZOD_IMPORT,
   ``,
-  `const schema = z.object({ id: z.string() });`,
+  ID_SCHEMA,
   `const other = z.object({ count: z.number() });`,
   ``,
-  `export const mismatch: WriteHandlerDef = {`,
-  `  name: "mismatch",`,
-  `  schema,`,
-  `  access: { roles: ["Admin"] },`,
-  `  handler: async (event) => {`,
-  `    const payload = event.payload as z.infer<typeof other>;`,
-  `    return { isSuccess: true as const, data: { count: payload.count } };`,
-  `  },`,
-  `};`,
+  ...constHandler(
+    "mismatch",
+    `  schema,`,
+    ADMIN,
+    `  handler: async (event) => {`,
+    `    const payload = event.payload as z.infer<typeof other>;`,
+    `    return { isSuccess: true as const, data: { count: payload.count } };`,
+    `  },`,
+  ),
 );
 
-const CAST_MISMATCH_EXPECTED = lines(
-  WRITE_VALUE_IMPORT,
-  ZOD_IMPORT,
-  ``,
-  `const schema = z.object({ id: z.string() });`,
-  `const other = z.object({ count: z.number() });`,
-  ``,
-  `export const mismatch = defineWriteHandler({`,
-  `  name: "mismatch",`,
-  `  schema,`,
-  `  access: { roles: ["Admin"] },`,
-  `  handler: async (event) => {`,
-  `    const payload = event.payload as z.infer<typeof other>;`,
-  `    return { isSuccess: true as const, data: { count: payload.count } };`,
-  `  },`,
-  `});`,
-);
+const WRAPPED_STAYS = "not a registrar call, re-export or cap wrapper at";
 
-interface UnchangedFixture {
-  readonly name: string;
-  readonly input: string;
-  readonly line: number;
-  readonly description: string;
-}
-
-const HANDLER_BODY = [
-  `  access: { roles: ["Admin"] },`,
-  `  handler: async () => ({ isSuccess: true as const, data: {} }),`,
-];
-
-const UNCHANGED_FIXTURES: readonly UnchangedFixture[] = [
-  {
-    name: "a handler that spreads another handler",
-    input: lines(
+// [name, input, reported line, reported description]
+const UNCHANGED_FIXTURES: ReadonlyArray<[string, string, number, string]> = [
+  [
+    "a handler that spreads another handler",
+    lines(
       WRITE_TYPE_IMPORT,
       `import { baseHandler } from "./base";`,
       ``,
       `export const wrapped: WriteHandlerDef = { ...baseHandler, name: "wrapped" };`,
     ),
-    line: 4,
-    description:
-      "WriteHandlerDef wrapped stays: the literal spreads another value into the handler",
-  },
-  {
-    name: "a dynamic schema",
-    input: lines(
+    4,
+    "WriteHandlerDef wrapped stays: the literal spreads another value into the handler",
+  ],
+  [
+    "a dynamic schema",
+    lines(
       WRITE_TYPE_IMPORT,
       `import { entity } from "./entity";`,
       `import { buildInsertSchema } from "./schema";`,
       ``,
-      `export const insert: WriteHandlerDef = {`,
-      `  name: "insert",`,
-      `  schema: buildInsertSchema(entity),`,
-      ...HANDLER_BODY,
-      `};`,
+      ...constHandler("insert", `  schema: buildInsertSchema(entity),`, ADMIN, NOOP),
     ),
-    line: 5,
-    description: "WriteHandlerDef insert stays: the schema is built dynamically",
-  },
-  {
-    name: "a schema that is a local of the factory",
-    input: lines(
+    5,
+    "WriteHandlerDef insert stays: the schema is built dynamically",
+  ],
+  [
+    "a schema that is a local of the factory",
+    lines(
       WRITE_TYPE_IMPORT,
       ZOD_IMPORT,
       ``,
       `export function createLocal(): WriteHandlerDef {`,
-      `  const schema = z.object({});`,
+      `  ${EMPTY_SCHEMA}`,
       `  return {`,
       `    name: "local",`,
       `    schema,`,
-      `    access: { roles: ["Admin"] },`,
-      `    handler: async () => ({ isSuccess: true as const, data: {} }),`,
+      `  ${ADMIN}`,
+      `  ${NOOP}`,
       `  };`,
       `}`,
     ),
-    line: 4,
-    description: "WriteHandlerDef createLocal stays: the schema is built dynamically",
-  },
-  {
-    name: "a satisfies form",
-    input: lines(
+    4,
+    "WriteHandlerDef createLocal stays: the schema is built dynamically",
+  ],
+  [
+    "a satisfies form",
+    lines(
       WRITE_TYPE_IMPORT,
       ``,
       `export const checked = { name: "checked" } satisfies WriteHandlerDef;`,
     ),
-    line: 3,
-    description: "WriteHandlerDef: satisfies/as form, type the handler by hand",
-  },
-  {
-    name: "an as form",
-    input: lines(
-      QUERY_TYPE_IMPORT,
-      ``,
-      `export const forced = { name: "forced" } as QueryHandlerDef;`,
-    ),
-    line: 3,
-    description: "QueryHandlerDef: satisfies/as form, type the handler by hand",
-  },
-  {
-    name: "a handler that is not an object literal",
-    input: lines(
+    3,
+    "WriteHandlerDef: satisfies/as form, type the handler by hand",
+  ],
+  [
+    "an as form",
+    lines(QUERY_TYPE_IMPORT, ``, `export const forced = { name: "forced" } as QueryHandlerDef;`),
+    3,
+    "QueryHandlerDef: satisfies/as form, type the handler by hand",
+  ],
+  [
+    "a handler that is not an object literal",
+    lines(
       WRITE_TYPE_IMPORT,
       `import { make } from "./make";`,
       ``,
       `export const made: WriteHandlerDef = make();`,
     ),
-    line: 4,
-    description: "WriteHandlerDef: the initializer is not an object literal",
-  },
-  {
-    name: "a handler with excludedFields",
-    input: lines(
+    4,
+    "WriteHandlerDef: the initializer is not an object literal",
+  ],
+  [
+    "a handler with excludedFields",
+    lines(
       WRITE_TYPE_IMPORT,
       ZOD_IMPORT,
       ``,
-      `export const excluding: WriteHandlerDef = {`,
-      `  name: "excluding",`,
-      `  schema: z.object({}),`,
-      `  excludedFields: ["secret"],`,
-      ...HANDLER_BODY,
-      `};`,
+      ...constHandler(
+        "excluding",
+        `  schema: z.object({}),`,
+        `  excludedFields: ["secret"],`,
+        ADMIN,
+        NOOP,
+      ),
     ),
-    line: 4,
-    description: "WriteHandlerDef excluding stays: the literal carries excludedFields",
-  },
+    4,
+    "WriteHandlerDef excluding stays: the literal carries excludedFields",
+  ],
 ];
 
 describe("define-handler codemod", () => {
-  for (const fixture of REWRITE_FIXTURES) {
-    it(`rewrites ${fixture.name}`, () => {
-      const result = transformOne(fixture.input);
+  it.each(REWRITE_FIXTURES)("rewrites %s", (_name, input, expected, rewrites) => {
+    const result = transformOne(input);
+    expect(result.output).toBe(expected);
+    expect(result.rewrites).toHaveLength(rewrites);
+    expect(result.manual).toEqual([]);
+  });
 
-      expect(result.output).toBe(fixture.expected);
-      expect(result.rewrites).toHaveLength(fixture.rewrites);
-      expect(result.manual).toEqual([]);
-    });
-
-    it(`${fixture.name}: a second run changes nothing`, () => {
-      const second = transformOne(fixture.expected);
-
-      expect(second.output).toBe(fixture.expected);
-      expect(second.rewrites).toEqual([]);
-      expect(second.manual).toEqual([]);
-    });
-  }
+  it.each(REWRITE_FIXTURES)("%s: a second run changes nothing", (_name, _input, expected) => {
+    const second = transformOne(expected);
+    expect(second.output).toBe(expected);
+    expect(second.rewrites).toEqual([]);
+    expect(second.manual).toEqual([]);
+  });
 
   it("converts the definition and keeps a cast on a foreign schema, reporting it", () => {
+    const expected = converted(CAST_MISMATCH_INPUT);
     const result = transformOne(CAST_MISMATCH_INPUT);
     const castLine =
       CAST_MISMATCH_INPUT.split("\n").findIndex((row) => row.includes("event.payload as")) + 1;
-
-    expect(result.output).toBe(CAST_MISMATCH_EXPECTED);
+    expect(result.output).toBe(expected);
     expect(result.rewrites).toHaveLength(1);
     expect(result.manual).toEqual([
       {
@@ -506,27 +393,23 @@ describe("define-handler codemod", () => {
         description: "payload cast does not match the schema, the definition is converted",
       },
     ]);
-    expect(transformOne(CAST_MISMATCH_EXPECTED).output).toBe(CAST_MISMATCH_EXPECTED);
+    expect(transformOne(expected).output).toBe(expected);
   });
 
-  for (const fixture of UNCHANGED_FIXTURES) {
-    it(`leaves ${fixture.name} unchanged and reports it`, () => {
-      const result = transformOne(fixture.input);
-
-      expect(result.output).toBe(fixture.input);
+  it.each(UNCHANGED_FIXTURES)(
+    "leaves %s unchanged and reports it",
+    (_name, input, line, description) => {
+      const result = transformOne(input);
+      expect(result.output).toBe(input);
       expect(result.rewrites).toEqual([]);
-      expect(result.manual).toEqual([
-        { file: FILE, line: fixture.line, description: fixture.description },
-      ]);
-    });
-  }
+      expect(result.manual).toEqual([{ file: FILE, line, description }]);
+    },
+  );
 
   it("skips test paths", () => {
     const file = "/repo/src/billing/__tests__/sample.write.ts";
-    const input = REWRITE_FIXTURES[0]?.input ?? "";
-
-    expect(transformFiles({ [file]: input }).size).toBe(0);
-    expect(transformFiles({ "/repo/src/billing/sample.test.ts": input }).size).toBe(0);
+    expect(transformFiles({ [file]: ARCHIVE }).size).toBe(0);
+    expect(transformFiles({ "/repo/src/billing/sample.test.ts": ARCHIVE }).size).toBe(0);
   });
 
   it("converts a handler used by r.writeHandler and keeps the ones used elsewhere", () => {
@@ -535,43 +418,20 @@ describe("define-handler codemod", () => {
         WRITE_TYPE_IMPORT,
         ZOD_IMPORT,
         ``,
-        `export const ${name}: WriteHandlerDef = {`,
-        `  name: "${name}",`,
-        `  schema: z.object({}),`,
-        ...HANDLER_BODY,
-        `};`,
+        ...constHandler(name, `  schema: z.object({}),`, ADMIN, NOOP),
       );
-    const converted = lines(
-      WRITE_VALUE_IMPORT,
-      ZOD_IMPORT,
-      ``,
-      `export const a = defineWriteHandler({`,
-      `  name: "a",`,
-      `  schema: z.object({}),`,
-      ...HANDLER_BODY,
-      `});`,
-    );
-    const wrap = lines(
-      `import { b } from "./handlers/b.write";`,
-      ``,
-      `function withAudit(handler: unknown): unknown {`,
-      `  return handler;`,
-      `}`,
-      ``,
-      `export const audited = withAudit(b);`,
-    );
-    const annotatedTest = lines(
-      WRITE_TYPE_IMPORT,
-      `import { c } from "./c.write";`,
-      ``,
-      `export const annotated: WriteHandlerDef = c;`,
-    );
+    const path = (name: string): string => `/repo/src/handlers/${name}`;
 
     const results = transformFiles({
-      "/repo/src/handlers/a.write.ts": handler("a"),
-      "/repo/src/handlers/b.write.ts": handler("b"),
-      "/repo/src/handlers/c.write.ts": handler("c"),
-      "/repo/src/handlers/c.test.ts": annotatedTest,
+      [path("a.write.ts")]: handler("a"),
+      [path("b.write.ts")]: handler("b"),
+      [path("c.write.ts")]: handler("c"),
+      [path("c.test.ts")]: lines(
+        WRITE_TYPE_IMPORT,
+        `import { c } from "./c.write";`,
+        ``,
+        `export const annotated: WriteHandlerDef = c;`,
+      ),
       "/repo/src/feature.ts": lines(
         `import { a } from "./handlers/a.write";`,
         ``,
@@ -579,33 +439,36 @@ describe("define-handler codemod", () => {
         `  registrar.writeHandler(a);`,
         `}`,
       ),
-      "/repo/src/wrap.ts": wrap,
+      "/repo/src/wrap.ts": lines(
+        `import { b } from "./handlers/b.write";`,
+        ``,
+        `function withAudit(handler: unknown): unknown {`,
+        `  return handler;`,
+        `}`,
+        ``,
+        `export const audited = withAudit(b);`,
+      ),
     });
 
-    const a = results.get("/repo/src/handlers/a.write.ts");
-    const b = results.get("/repo/src/handlers/b.write.ts");
-    const c = results.get("/repo/src/handlers/c.write.ts");
-    expect(a?.output).toBe(converted);
+    const a = results.get(path("a.write.ts"));
+    expect(a?.output).toBe(converted(handler("a")));
     expect(a?.manual).toEqual([]);
-    expect(b?.output).toBe(handler("b"));
-    expect(b?.rewrites).toEqual([]);
-    expect(b?.manual).toEqual([
+    expect(results.get(path("b.write.ts"))).toMatchObject({ output: handler("b"), rewrites: [] });
+    expect(results.get(path("b.write.ts"))?.manual).toEqual([
       {
-        file: "/repo/src/handlers/b.write.ts",
+        file: path("b.write.ts"),
         line: 4,
-        description:
-          "WriteHandlerDef b stays: used as CallExpression, not a registrar call, re-export or cap wrapper at /repo/src/wrap.ts:7",
+        description: `WriteHandlerDef b stays: used as CallExpression, ${WRAPPED_STAYS} /repo/src/wrap.ts:7`,
       },
     ]);
-    expect(c?.output).toBe(handler("c"));
-    expect(c?.manual).toEqual([
+    expect(results.get(path("c.write.ts"))?.output).toBe(handler("c"));
+    expect(results.get(path("c.write.ts"))?.manual).toEqual([
       {
-        file: "/repo/src/handlers/c.write.ts",
+        file: path("c.write.ts"),
         line: 4,
-        description:
-          "WriteHandlerDef c stays: used as VariableDeclaration, not a registrar call, re-export or cap wrapper at /repo/src/handlers/c.test.ts:4",
+        description: `WriteHandlerDef c stays: used as VariableDeclaration, ${WRAPPED_STAYS} /repo/src/handlers/c.test.ts:4`,
       },
     ]);
-    expect(results.has("/repo/src/handlers/c.test.ts")).toBe(false);
+    expect(results.has(path("c.test.ts"))).toBe(false);
   });
 });

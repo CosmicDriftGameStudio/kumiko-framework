@@ -146,6 +146,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Si el correo existe en nuestro sistema, te hemos enviado un mensaje con un enlace para restablecer la contraseña. Revisa tu bandeja de entrada.",
   "auth.forgotPassword.successTitle": "Correo enviado",
   "auth.forgotPassword.title": "Restablecer contraseña",
+  "auth.forgotPassword.firstSuccessBody":
+    "Si el correo existe en nuestro sistema, va en camino un mensaje con un enlace para establecer tu contraseña. Revisa tu bandeja de entrada.",
+  "auth.forgotPassword.firstIntro":
+    "Introduce tu correo. Si existe una cuenta, te enviaremos un enlace para establecer tu contraseña.",
+  "auth.forgotPassword.firstTitle": "Establecer contraseña",
   "auth.inviteAccept.acceptButton": "Aceptar",
   "auth.inviteAccept.email": "Correo electrónico",
   "auth.inviteAccept.goToLogin": "Ir a iniciar sesión",
@@ -172,6 +177,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.confirm.failed": "No ha funcionado. Inténtalo de nuevo.",
   "auth.login.email": "Correo electrónico",
   "auth.login.forgotPassword": "¿Olvidaste tu contraseña?",
+  "auth.login.firstTime": "¿Primera vez aquí? Establece tu contraseña",
   "auth.login.password": "Contraseña",
   "auth.login.resendError": "No se pudo enviar. Inténtalo de nuevo.",
   "auth.login.resendRateLimited": "Espera un momento e inténtalo de nuevo.",
@@ -229,8 +235,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.greeting": "Hola,",
   "auth.mail.initialPassword.ignore": "Si no esperabas esta cuenta, puedes ignorar este correo.",
   "auth.mail.initialPassword.intro":
-    "tu cuenta ha sido creada. Haz clic en el siguiente enlace para establecer tu contraseña:",
+    "Haz clic en el siguiente enlace para establecer tu contraseña:",
   "auth.mail.initialPassword.subject": "Tu acceso: establece tu contraseña",
+  "auth.mail.initialPassword.appLine": "Se ha creado una cuenta para ti en {app}.",
+  "auth.mail.initialPassword.subjectApp": "Tu acceso a {app}: establece tu contraseña",
   "auth.mail.invite.button": "Aceptar invitación",
   "auth.mail.invite.expiry": "El enlace es válido durante {duration} (hasta {when}).",
   "auth.mail.invite.greeting": "Hola,",
@@ -261,10 +269,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.expiry": "El enlace es válido durante {duration} (hasta {when}).",
   "auth.mail.reset.greeting": "Hola,",
   "auth.mail.reset.ignore":
-    "Si no has solicitado un restablecimiento, puedes ignorar este correo — tu contraseña no cambiará.",
-  "auth.mail.reset.intro":
-    "has solicitado restablecer la contraseña. Haz clic en el siguiente enlace para establecer una nueva:",
-  "auth.mail.reset.subject": "Restablecer contraseña",
+    "Si no lo has solicitado, puedes ignorar este correo — tu contraseña no cambiará.",
+  "auth.mail.reset.intro": "Haz clic en el siguiente enlace para establecer una nueva contraseña:",
+  "auth.mail.reset.subject": "Establecer contraseña",
+  "auth.mail.reset.appLine": "Se trata de tu acceso a {app}.",
+  "auth.mail.reset.subjectApp": "Establecer contraseña de {app}",
   "auth.mail.loginCode.subject": "{code} es tu código de acceso",
   "auth.mail.loginCode.title": "Tu código de acceso",
   "auth.mail.loginCode.intro": "Usa este código para iniciar sesión:",

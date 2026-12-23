@@ -63,7 +63,7 @@ screen.
 // searchable sub-fields registered, field access on sub-fields E2E
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { EntityId, SaveContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { EntityId, SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { embeddedFeature } from "../feature";
@@ -85,19 +85,39 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
+function createContact(payload: Record<string, unknown>) {
+  return stack.http.writeOk<SaveContext>("contacts:write:contact:create", payload, admin);
+}
+
+function detailOf<Row = Record<string, unknown>>(
+  entity: "contact" | "invoice",
+  id: EntityId,
+  by: SessionUser = admin,
+) {
+  return stack.http.queryOk<Row>(`contacts:query:${entity}:detail`, { id }, by);
+}
+
+async function expectInvalidField(
+  entity: "contact" | "invoice",
+  payload: Record<string, unknown>,
+  path: string,
+) {
+  const error = await stack.http.writeErr(`contacts:write:${entity}:create`, payload, admin);
+  expect(error).toMatchObject({
+    code: "validation_error",
+    details: { fields: expect.arrayContaining([expect.objectContaining({ path })]) },
+  });
+}
+
 // --- Create + Read ---
 
 describe("create and read embedded objects", () => {
   test("create contact with required address succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      {
-        name: "Max Mustermann",
-        email: "max@test.de",
-        address: { street: "Hauptstr. 1", zip: "10115", city: "Berlin", country: "DE" },
-      },
-      admin,
-    );
+    const data = await createContact({
+      name: "Max Mustermann",
+      email: "max@test.de",
+      address: { street: "Hauptstr. 1", zip: "10115", city: "Berlin", country: "DE" },
+    });
     expect(data.isNew).toBe(true);
     expect(data.data["address"]).toEqual({
       street: "Hauptstr. 1",
@@ -108,20 +128,12 @@ describe("create and read embedded objects", () => {
   });
 
   test("detail returns embedded object intact", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      {
-        name: "Detail Test",
-        address: { street: "Musterweg 5", zip: "80331", city: "München" },
-      },
-      admin,
-    );
+    const created = await createContact({
+      name: "Detail Test",
+      address: { street: "Musterweg 5", zip: "80331", city: "München" },
+    });
 
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:contact:detail",
-      { id: created.id },
-      admin,
-    );
+    const detail = await detailOf("contact", created.id);
     expect(detail["name"]).toBe("Detail Test");
     const addr = detail["address"] as Record<string, unknown>;
     expect(addr["street"]).toBe("Musterweg 5");
@@ -129,34 +141,26 @@ describe("create and read embedded objects", () => {
   });
 
   test("create with optional billingAddress", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      {
-        name: "With Billing",
-        address: { street: "A-Str.", zip: "12345", city: "Hamburg" },
-        billingAddress: {
-          street: "B-Str.",
-          zip: "54321",
-          city: "Frankfurt",
-          vatId: "DE123456789",
-        },
+    const data = await createContact({
+      name: "With Billing",
+      address: { street: "A-Str.", zip: "12345", city: "Hamburg" },
+      billingAddress: {
+        street: "B-Str.",
+        zip: "54321",
+        city: "Frankfurt",
+        vatId: "DE123456789",
       },
-      admin,
-    );
+    });
     expect(data.isNew).toBe(true);
     const billing = data.data["billingAddress"] as Record<string, unknown>;
     expect(billing["vatId"]).toBe("DE123456789");
   });
 
   test("create without optional billingAddress succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      {
-        name: "No Billing",
-        address: { street: "C-Str.", zip: "11111", city: "Köln" },
-      },
-      admin,
-    );
+    const data = await createContact({
+      name: "No Billing",
+      address: { street: "C-Str.", zip: "11111", city: "Köln" },
+    });
     expect(data.isNew).toBe(true);
   });
 });
@@ -165,32 +169,18 @@ describe("create and read embedded objects", () => {
 
 describe("embedded validation", () => {
   test("missing required address fails", async () => {
-    const error = await stack.http.writeErr(
-      "contacts:write:contact:create",
-      { name: "No Address" },
-      admin,
-    );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: { fields: expect.arrayContaining([expect.objectContaining({ path: "address" })]) },
-    });
+    await expectInvalidField("contact", { name: "No Address" }, "address");
   });
 
   test("address with missing required sub-field fails", async () => {
-    const error = await stack.http.writeErr(
-      "contacts:write:contact:create",
+    await expectInvalidField(
+      "contact",
       {
         name: "Bad Address",
         address: { street: "Only Street" }, // missing zip + city
       },
-      admin,
+      "address.zip",
     );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: {
-        fields: expect.arrayContaining([expect.objectContaining({ path: "address.zip" })]),
-      },
-    });
   });
 });
 
@@ -200,35 +190,23 @@ describe("field access on embedded sub-fields", () => {
   let contactWithBillingId: EntityId;
 
   test("create contact with billingAddress for access tests", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      {
-        name: "Access Test Contact",
-        address: { street: "A", zip: "1", city: "X" },
-        billingAddress: { street: "B", zip: "2", city: "Y", vatId: "DE999" },
-      },
-      admin,
-    );
+    const created = await createContact({
+      name: "Access Test Contact",
+      address: { street: "A", zip: "1", city: "X" },
+      billingAddress: { street: "B", zip: "2", city: "Y", vatId: "DE999" },
+    });
     contactWithBillingId = created.id;
   });
 
   test("Admin sees billingAddress.vatId via detail query", async () => {
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:contact:detail",
-      { id: contactWithBillingId },
-      admin,
-    );
+    const detail = await detailOf("contact", contactWithBillingId);
     const billing = detail["billingAddress"] as Record<string, unknown>;
     expect(billing["vatId"]).toBe("DE999");
     expect(billing["street"]).toBe("B");
   });
 
   test("Viewer does NOT see billingAddress.vatId via detail query", async () => {
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:contact:detail",
-      { id: contactWithBillingId },
-      viewer,
-    );
+    const detail = await detailOf("contact", contactWithBillingId, viewer);
     const billing = detail["billingAddress"] as Record<string, unknown>;
     expect(billing["vatId"]).toBeUndefined();
     expect(billing["street"]).toBe("B"); // other fields still visible
@@ -248,64 +226,35 @@ describe("embedded list of like-shaped rows", () => {
   };
 
   test("rows round-trip as an array, in order", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      withPhones,
-      admin,
-    );
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:contact:detail",
-      { id: created.id },
-      admin,
-    );
+    const created = await createContact(withPhones);
+    const detail = await detailOf("contact", created.id);
     expect(detail["phoneNumbers"]).toEqual(withPhones.phoneNumbers);
   });
 
   test("an omitted list reads back as an empty array (column default)", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      { name: "No Phones", address: { street: "E-Str.", zip: "33333", city: "Essen" } },
-      admin,
-    );
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:contact:detail",
-      { id: created.id },
-      admin,
-    );
+    const created = await createContact({
+      name: "No Phones",
+      address: { street: "E-Str.", zip: "33333", city: "Essen" },
+    });
+    const detail = await detailOf("contact", created.id);
     expect(detail["phoneNumbers"]).toEqual([]);
   });
 
   test("a row missing a required sub-field is rejected", async () => {
-    const error = await stack.http.writeErr(
-      "contacts:write:contact:create",
+    await expectInvalidField(
+      "contact",
       {
         name: "Bad Row",
         address: { street: "F-Str.", zip: "44444", city: "Kiel" },
         phoneNumbers: [{ label: "Buero", number: "+49 30 1" }, { label: "Mobil" }],
       },
-      admin,
+      "phoneNumbers.1.number",
     );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: {
-        fields: expect.arrayContaining([
-          expect.objectContaining({ path: "phoneNumbers.1.number" }),
-        ]),
-      },
-    });
   });
 
   test("field access is applied per row, the value stays an array", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      withPhones,
-      admin,
-    );
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:contact:detail",
-      { id: created.id },
-      viewer,
-    );
+    const created = await createContact(withPhones);
+    const detail = await detailOf("contact", created.id, viewer);
     expect(detail["phoneNumbers"]).toEqual([
       { label: "Buero", number: "+49 30 1" },
       { label: "Mobil", number: "+49 170 2" },
@@ -332,20 +281,12 @@ describe("searchable embedded sub-fields", () => {
 
 describe("tenant isolation", () => {
   test("other tenant cannot read contact", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "contacts:write:contact:create",
-      {
-        name: "Secret Contact",
-        address: { street: "Hidden", zip: "00000", city: "Nowhere" },
-      },
-      admin,
-    );
+    const created = await createContact({
+      name: "Secret Contact",
+      address: { street: "Hidden", zip: "00000", city: "Nowhere" },
+    });
 
-    const detail = await stack.http.queryOk<null>(
-      "contacts:query:contact:detail",
-      { id: created.id },
-      otherTenant,
-    );
+    const detail = await detailOf<null>("contact", created.id, otherTenant);
     expect(detail).toBeNull();
   });
 });
@@ -369,65 +310,37 @@ describe("invoice line items with select/reference/derived/totals metadata", () 
     );
     expect(created.data["lines"]).toEqual([validLine]);
 
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "contacts:query:invoice:detail",
-      { id: created.id },
-      admin,
-    );
+    const detail = await detailOf("invoice", created.id);
     expect(detail["lines"]).toEqual([validLine]);
   });
 
   test("a line with a unit outside the select options is rejected", async () => {
-    const error = await stack.http.writeErr(
-      "contacts:write:invoice:create",
+    await expectInvalidField(
+      "invoice",
       { customer: "Bad Unit", lines: [{ ...validLine, unit: "liters" }] },
-      admin,
+      "lines.0.unit",
     );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: {
-        fields: expect.arrayContaining([expect.objectContaining({ path: "lines.0.unit" })]),
-      },
-    });
   });
 
   test("a line with a non-UUID product reference is rejected", async () => {
-    const error = await stack.http.writeErr(
-      "contacts:write:invoice:create",
+    await expectInvalidField(
+      "invoice",
       { customer: "Bad Product", lines: [{ ...validLine, product: "not-a-uuid" }] },
-      admin,
+      "lines.0.product",
     );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: {
-        fields: expect.arrayContaining([expect.objectContaining({ path: "lines.0.product" })]),
-      },
-    });
   });
 
   test("an empty lines array violates minItems and is rejected", async () => {
-    const error = await stack.http.writeErr(
-      "contacts:write:invoice:create",
-      { customer: "No Lines", lines: [] },
-      admin,
-    );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: { fields: expect.arrayContaining([expect.objectContaining({ path: "lines" })]) },
-    });
+    await expectInvalidField("invoice", { customer: "No Lines", lines: [] }, "lines");
   });
 
   test("more than maxItems lines is rejected", async () => {
     const tooManyLines = Array.from({ length: 6 }, () => ({ ...validLine }));
-    const error = await stack.http.writeErr(
-      "contacts:write:invoice:create",
+    await expectInvalidField(
+      "invoice",
       { customer: "Too Many Lines", lines: tooManyLines },
-      admin,
+      "lines",
     );
-    expect(error).toMatchObject({
-      code: "validation_error",
-      details: { fields: expect.arrayContaining([expect.objectContaining({ path: "lines" })]) },
-    });
   });
 });
 

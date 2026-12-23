@@ -16,11 +16,7 @@ import {
   resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   PRESENCE_CHANGED_EVENT,
   PRESENCE_QUERIES,
@@ -29,7 +25,6 @@ import {
   type PresenceListResult,
 } from "@cosmicdrift/kumiko-types/presence-types";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createPresenceFeature } from "../feature.ts";
 
@@ -108,9 +103,6 @@ beforeAll(async () => {
     ],
     extraContext: { clock },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, docEntity);
-  await unsafeCreateEntityTable(stack.db, guardedEntity);
 
   const seeded = await Promise.all(
     ["Ada Lovelace", "Bob Builder", "Carol Danvers", "Olga Outsider"].map((displayName, index) =>

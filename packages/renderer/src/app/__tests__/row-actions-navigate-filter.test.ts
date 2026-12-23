@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RowActionNavigate } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ListRowViewModel } from "../../headless/index.ts";
-import type { NavApi } from "../nav.tsx";
+import { createStubNav } from "../../testing.ts";
 import { navigateActionSearchParams, runProjectionRowNavigate } from "../row-actions.ts";
 
 const base: RowActionNavigate = {
@@ -61,14 +61,7 @@ describe("navigate action filter, label and other-feature target", () => {
 
   test("a screen of another feature is opened by its qualified id", () => {
     const targets: unknown[] = [];
-    const nav: NavApi = {
-      route: undefined,
-      navigate: (target) => targets.push(target),
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ navigate: (target) => targets.push(target) });
     runProjectionRowNavigate(
       nav,
       toLog,

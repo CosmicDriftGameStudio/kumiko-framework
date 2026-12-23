@@ -1,7 +1,7 @@
 // Requests stored before the host gate have no host in their created event; legacyHostOf supplies
 // it while the events are replayed, the stored events stay unchanged.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -16,17 +16,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import { signatureRequestTable, signatureSignerTable } from "../entity.ts";
 import { createSignatureFeature } from "../feature.ts";
 import type { SignatureHost, SignatureLegacyHostResolver } from "../options.ts";
@@ -41,18 +36,13 @@ const LEGACY_SUBJECT_TYPE = "leaseContract";
 
 type Subject = Parameters<SignatureLegacyHostResolver>[0];
 
-let stack: TestStack;
 let leaseId: string;
 let resolverCalls: Subject[] = [];
 let resolveHost: (subject: Subject) => SignatureHost | undefined = () => undefined;
 
 const features = [
   createUserFeature(),
-  createAuthFoundationFeature(),
-  createSessionsFeature(),
-  createDataRetentionFeature(),
-  createComplianceProfilesFeature(),
-  createUserDataRightsFeature(),
+  ...userDataRightsFeatures(),
   createFilesFeature(),
   createTemplateResolverFeature(),
   createRendererFoundationFeature(),
@@ -71,16 +61,13 @@ const features = [
   }),
 ];
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features,
-    files: { storageProvider: createInMemoryFileProvider() },
-  });
-  await createProjectionStateTable(stack.db);
-});
+const stack = setupTestStackForSuite(() => ({
+  features,
+  files: { storageProvider: createInMemoryFileProvider() },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await createProjectionStateTable(stack.db);
 });
 
 beforeEach(async () => {

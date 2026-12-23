@@ -21,15 +21,11 @@ import {
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import Stripe from "stripe";
 import * as z from "zod";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   checkoutIdFor,
   ledgerWriteAs,
@@ -39,18 +35,9 @@ import {
   TERMINATION_PROVIDER_LOCK_KEY,
   TERMINATION_PROVIDER_LOCK_NAMESPACE,
 } from "../../billing-foundation/consumer-protection/termination-provider-lock.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createSubscriptionStripeFeature } from "../feature.ts";
 
 const TEST_SECRET = "whsec_test_quantities_secret";
@@ -227,11 +214,8 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createBillingFoundationFeature({ baseUrl: BASE_URL }),
       stripeFeature,
       appFeature,
@@ -248,8 +232,6 @@ beforeAll(async () => {
     }),
     extraRoutes: [createSubscriptionWebhookRoute()],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenant_secrets: tenantSecretsTable });
   await stack.http.writeOk(
     "config:write:set",
     { key: "subscription-stripe:config:billing-live", value: true, scope: "system" },

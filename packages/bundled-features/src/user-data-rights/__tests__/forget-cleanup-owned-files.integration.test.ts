@@ -1,9 +1,8 @@
 // runForgetCleanup also removes files of a userOwned file field that another user uploaded:
 // the fileRef hook only sees files the forgotten user uploaded (insertedById).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import { type DbConnection, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createFileField,
@@ -22,24 +21,14 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, type ForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -71,48 +60,36 @@ function uuid(suffix: number): string {
   return `bbbbbbbb-bbbb-4bbb-8bbb-${suffix.toString(16).padStart(12, "0")}`;
 }
 
-let stack: TestStack;
-let db: DbConnection;
 let provider: InMemoryFileProvider;
 let seed: ForgetSeeders;
 let failDeletes = false;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createUserFeature(),
       createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
+      ...userDataRightsFeatures(),
       createUserDataRightsDefaultsFeature(),
       ownedDocFeature,
     ],
     files: { storageProvider: provider },
-  });
-  db = stack.db;
-  seed = createForgetSeeders(db, provider);
-  await unsafeCreateEntityTable(db, userEntity);
-  await unsafeCreateEntityTable(db, userSessionEntity);
-  await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(db, ownedDocEntity, "owned-doc");
-  await unsafePushTables(db, { fileRefsTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  seed = createForgetSeeders(stack.db, provider);
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {
   provider.clear();
   failDeletes = false;
-  await resetTestTables(db, [
+  await resetTestTables(stack.db, [
     userTable,
     "read_tenant_memberships",
     fileRefsTable,
@@ -156,7 +133,7 @@ async function seedOwnedDoc(
     FOREIGN_UPLOADER,
   );
   const [ref] = await selectMany<{ storageKey: string; entityId: string | null }>(
-    db,
+    stack.db,
     fileRefsTable,
     { id: fileRefId },
   );
@@ -165,7 +142,7 @@ async function seedOwnedDoc(
 }
 
 async function fileRefExists(id: string): Promise<boolean> {
-  return (await selectMany(db, fileRefsTable, { id })).length > 0;
+  return (await selectMany(stack.db, fileRefsTable, { id })).length > 0;
 }
 
 describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
@@ -177,7 +154,7 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
     const { fileRefId: otherRef, key: otherKey } = await seedOwnedDoc(FOREIGN_OWNER_ID);
 
     const result = await runForgetCleanup({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: nowInstant(),
       buildStorageProvider,
@@ -198,7 +175,7 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
     failDeletes = true;
 
     const failed = await runForgetCleanup({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: nowInstant(),
       buildStorageProvider,
@@ -209,7 +186,7 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
 
     failDeletes = false;
     const retried = await runForgetCleanup({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: nowInstant(),
       buildStorageProvider,
@@ -225,7 +202,11 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
     await seed.seedMembership(userId, TENANT);
     const { fileRefId, key } = await seedOwnedDoc(userId);
 
-    const result = await runForgetCleanup({ db, registry: stack.registry, now: nowInstant() });
+    const result = await runForgetCleanup({
+      db: stack.db,
+      registry: stack.registry,
+      now: nowInstant(),
+    });
 
     expect(result.processedUserIds).toContain(userId);
     expect(await provider.exists(key)).toBe(true);

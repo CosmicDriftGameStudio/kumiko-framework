@@ -1,23 +1,12 @@
 // Without `desiredQuantities` billing-foundation never touches quantities: no reconcile handler, no
 // activation job, and the daily sync-subscriptions job only syncs status.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { SubscriptionProviderPlugin } from "../types.ts";
 import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "../web/constants.ts";
@@ -55,27 +44,14 @@ const mockProviderFeature = defineFeature("test-mock-absent-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: "mock-absent-provider", ...plugin });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({ baseUrl: "https://example.com" }),
-      mockProviderFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createBillingFoundationFeature({ baseUrl: "https://example.com" }),
+    mockProviderFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 describe("billing-foundation without desiredQuantities", () => {
   test("registers no reconcile handler or activation job and the daily sync never sets quantities", async () => {

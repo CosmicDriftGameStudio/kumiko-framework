@@ -1,12 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
-import {
-  asRawClient,
-  type DbConnection,
-  seedConfigValues,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, seedConfigValues, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   createSeed,
@@ -15,17 +10,15 @@ import {
   createTenantConfig,
   createUserConfig,
   defineFeature,
-  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   createConfigAccessor,
@@ -37,9 +30,6 @@ import { configValueEntity, configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 // --- Setup ---
-
-let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -329,11 +319,11 @@ const transportFeature = defineFeature("transport", (r) => {
 
 const testEncryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       configFeature,
       appFeature,
@@ -355,64 +345,71 @@ beforeAll(async () => {
       configEncryption: encryption,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-  db = stack.db;
-
-  await unsafePushTables(db, { configValuesTable });
-  // setupTestStack already calls createEventsTable + createArchivedStreamsTable
-  // for us; nothing extra needed for the config-changed event-store writes.
+  };
 });
+type User = ReturnType<typeof createTestUser>;
+type ConfigScope = "system" | "tenant";
+type Values = Record<string, { value: unknown; scope: string }>;
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+const TENANT_1 = "00000000-0000-4000-8000-000000000001";
+const TENANT_2 = "00000000-0000-4000-8000-000000000002";
+
+function set(key: string, value: unknown, user: User, scope?: ConfigScope) {
+  return stack.http.writeOk(ConfigHandlers.set, { key, value, ...(scope && { scope }) }, user);
+}
+
+function setErr(key: string, value: unknown, user: User, scope?: ConfigScope) {
+  return stack.http.writeErr(ConfigHandlers.set, { key, value, ...(scope && { scope }) }, user);
+}
+
+function reset(key: string, user: User, scope?: ConfigScope) {
+  return stack.http.writeOk(ConfigHandlers.reset, { key, ...(scope && { scope }) }, user);
+}
+
+function accessorFor(tenantId: string, userId: string, from: ConfigResolver = resolver) {
+  return createConfigAccessor(stack.registry, from, tenantId, userId, stack.db);
+}
+
+function keyDefOf(key: string) {
+  const keyDef = stack.registry.getConfigKey(key);
+  if (!keyDef) throw new Error("key missing");
+  return keyDef;
+}
+
+function getFor(key: string, tenantId: string, userId: string, from: ConfigResolver = resolver) {
+  return from.get(key, keyDefOf(key), tenantId, userId, stack.db);
+}
+
+function sourceFor(key: string, tenantId: string, userId: string, from = resolver) {
+  return from.getWithSource(key, keyDefOf(key), tenantId, userId, stack.db);
+}
+
+function resolverWithOverrides(overrides: Parameters<typeof validateAppOverrides>[1]) {
+  return createConfigResolver({ appOverrides: validateAppOverrides(stack.registry, overrides) });
+}
+
+function queryValues(user: User, payload: { keys?: string[] } = {}) {
+  return stack.http.queryOk<Values>(ConfigQueries.values, payload, user);
+}
 
 // --- Scenario 1: System URL — einmal pro System ---
 
 describe("scenario 1: system-scoped service URL", () => {
+  const KEY = "app:config:service-url";
+  const readUrl = () => accessorFor(tenantAdmin.tenantId, tenantAdmin.id)(KEY);
+
   test("returns default when no value is set", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    const value = await configFn("app:config:service-url");
-    expect(value).toBe("https://default.example.com");
+    expect(await readUrl()).toBe("https://default.example.com");
   });
 
   test("SystemAdmin can set system-scoped value", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "app:config:service-url",
-        value: "https://custom.example.com",
-      },
-      systemAdmin,
-    );
+    await set(KEY, "https://custom.example.com", systemAdmin);
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    const value = await configFn("app:config:service-url");
-    expect(value).toBe("https://custom.example.com");
+    expect(await readUrl()).toBe("https://custom.example.com");
   });
 
   test("tenant Admin cannot set system-scoped value", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      {
-        key: "app:config:service-url",
-        value: "https://hacked.com",
-      },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "access_denied");
+    expectErrorIncludes(await setErr(KEY, "https://hacked.com", tenantAdmin), "access_denied");
   });
 });
 
@@ -421,398 +418,175 @@ describe("scenario 1: system-scoped service URL", () => {
 // secret), then reads them back. Regression for the checkWriteAccess bug
 // that rejected the operator on a `privileged` key with config.errors.systemOnly.
 describe("Settings-Hub system-scope write by a human SystemAdmin", () => {
-  const sysAccessor = () =>
-    createConfigAccessor(stack.registry, resolver, systemAdmin.tenantId, systemAdmin.id, db);
+  const LIVE = "integration:config:billing-live";
+  const SECRET = "integration:config:system-secret";
+  const readSys = (key: string) => accessorFor(systemAdmin.tenantId, systemAdmin.id)(key);
+  const save = (key: string, value: unknown) => set(key, value, systemAdmin, "system");
 
   test("saves a privileged boolean (billing-live) and reads it back", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:billing-live", value: true, scope: "system" },
-      systemAdmin,
-    );
-    expect(await sysAccessor()("integration:config:billing-live")).toBe(true);
+    await save(LIVE, true);
+    expect(await readSys(LIVE)).toBe(true);
   });
 
   test("saves an encrypted system secret (api-key) and reads it back decrypted", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:system-secret", value: "sk_live_roundtrip", scope: "system" },
-      systemAdmin,
-    );
-    expect(await sysAccessor()("integration:config:system-secret")).toBe("sk_live_roundtrip");
+    await save(SECRET, "sk_live_roundtrip");
+    expect(await readSys(SECRET)).toBe("sk_live_roundtrip");
   });
 
-  // Prod scenario: the value already EXISTS (Stripe screen with stored keys),
-  // SystemAdmin clicks Speichern → set.write takes the executor.update path,
-  // not create. That path was never covered → version-conflict surfaced only
-  // in prod. Three consecutive re-saves catch a stale-version regression.
+  // Re-saving an existing value takes the executor.update path, not create; a stale version
+  // only surfaced in prod, so several consecutive re-saves are needed.
   test("re-saving an existing plain config key (update path) does not version-conflict", async () => {
     for (const value of [false, true, false]) {
-      await stack.http.writeOk(
-        ConfigHandlers.set,
-        { key: "integration:config:billing-live", value, scope: "system" },
-        systemAdmin,
-      );
-      expect(await sysAccessor()("integration:config:billing-live")).toBe(value);
+      await save(LIVE, value);
+      expect(await readSys(LIVE)).toBe(value);
     }
   });
 
   test("re-saving an existing secrets-backed key (update path) does not version-conflict", async () => {
     for (const value of ["sk_live_v2", "sk_live_v3"]) {
-      await stack.http.writeOk(
-        ConfigHandlers.set,
-        { key: "integration:config:system-secret", value, scope: "system" },
-        systemAdmin,
-      );
-      expect(await sysAccessor()("integration:config:system-secret")).toBe(value);
+      await save(SECRET, value);
+      expect(await readSys(SECRET)).toBe(value);
     }
   });
 
   test("save survives a projection/stream version desync (the prod cut-over symptom)", async () => {
-    // Reproduces admin.publicstatus.eu: a config value whose read-row version
-    // drifted from its event-stream version (migration wrote the row outside
-    // the event flow). With optimistic locking this version-conflicts on every
-    // save. The handler now skips the lock and appends at the real stream
-    // version, so the save succeeds AND the projection resyncs.
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:billing-live", value: true, scope: "system" },
-      systemAdmin,
-    );
+    // A read-row version that drifted from its stream version (row written outside the event
+    // flow) used to version-conflict on every save.
+    await save(LIVE, true);
     // Corrupt the projection version so it no longer matches the stream.
-    await asRawClient(db).unsafe(
+    await asRawClient(stack.db).unsafe(
       "UPDATE read_config_values SET version = version + 5 WHERE key = 'integration:config:billing-live'",
     );
 
-    // Two consecutive saves: the first proves the lock is bypassed, the second
-    // proves the projection actually resynced (a stale version wouldn't drift
-    // back into conflict).
+    // The first save proves the lock is bypassed, the second that the projection resynced.
     for (const value of [false, true]) {
-      await stack.http.writeOk(
-        ConfigHandlers.set,
-        { key: "integration:config:billing-live", value, scope: "system" },
-        systemAdmin,
-      );
-      expect(await sysAccessor()("integration:config:billing-live")).toBe(value);
+      await save(LIVE, value);
+      expect(await readSys(LIVE)).toBe(value);
     }
   });
 
   test("a plain tenant Admin is denied the privileged key (not via system-only)", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      { key: "integration:config:billing-live", value: false, scope: "system" },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "access_denied");
+    expectErrorIncludes(await setErr(LIVE, false, tenantAdmin, "system"), "access_denied");
   });
 
-  // Regression for assertTenantMatch wiring in reset.write.ts: a scope=
-  // "system" reset writes/deletes a row whose tenantId is SYSTEM_TENANT_ID,
-  // not the caller's own tenantId. If the handler ever passed that row
-  // tenantId (instead of event.user.tenantId) into assertTenantMatch, this
-  // would throw "tenant self-check failed" for every SystemAdmin reset.
+  // A system reset touches a SYSTEM_TENANT_ID row: passing that row tenant into
+  // assertTenantMatch would fail every SystemAdmin reset with "tenant self-check failed".
   test("resets a system-scope key back to its declared default", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:billing-live", value: true, scope: "system" },
-      systemAdmin,
-    );
-    expect(await sysAccessor()("integration:config:billing-live")).toBe(true);
+    await save(LIVE, true);
+    expect(await readSys(LIVE)).toBe(true);
 
-    await stack.http.writeOk(
-      ConfigHandlers.reset,
-      { key: "integration:config:billing-live", scope: "system" },
-      systemAdmin,
-    );
-    expect(await sysAccessor()("integration:config:billing-live")).toBe(false);
+    await reset(LIVE, systemAdmin, "system");
+    expect(await readSys(LIVE)).toBe(false);
   });
 });
 
 // --- Scenario 2: Mail Server — system default + tenant override ---
 
 describe("scenario 2: tenant-scoped mail server with system fallback", () => {
+  const KEY = "app:config:mail-server";
+  const readT1 = () => accessorFor(TENANT_1, tenantAdmin.id)(KEY);
+  const readT2 = () => accessorFor(TENANT_2, otherTenantAdmin.id)(KEY);
+
   test("returns declared default when nothing is set", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    const value = await configFn("app:config:mail-server");
-    expect(value).toBe("smtp.default.com");
+    expect(await accessorFor(tenantAdmin.tenantId, tenantAdmin.id)(KEY)).toBe("smtp.default.com");
   });
 
   test("SystemAdmin sets system-level value (acts as global default)", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "app:config:mail-server",
-        value: "smtp.company.com",
-        scope: "system",
-      },
-      systemAdmin,
-    );
+    await set(KEY, "smtp.company.com", systemAdmin, "system");
 
-    // Both tenants see the system value
-    const configT1 = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configT1("app:config:mail-server")).toBe("smtp.company.com");
-
-    const configT2 = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000002",
-      otherTenantAdmin.id,
-      db,
-    );
-    expect(await configT2("app:config:mail-server")).toBe("smtp.company.com");
+    expect(await readT1()).toBe("smtp.company.com");
+    expect(await readT2()).toBe("smtp.company.com");
   });
 
   test("tenant Admin overrides with tenant-level value", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "app:config:mail-server",
-        value: "smtp.tenant1.com",
-        scope: "tenant",
-      },
-      tenantAdmin,
-    );
+    await set(KEY, "smtp.tenant1.com", tenantAdmin, "tenant");
 
-    // Tenant 1 sees override, tenant 2 still sees system value
-    const configT1 = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configT1("app:config:mail-server")).toBe("smtp.tenant1.com");
-
-    const configT2 = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000002",
-      otherTenantAdmin.id,
-      db,
-    );
-    expect(await configT2("app:config:mail-server")).toBe("smtp.company.com");
+    expect(await readT1()).toBe("smtp.tenant1.com");
+    expect(await readT2()).toBe("smtp.company.com");
   });
 
   test("reset tenant value falls back to system value", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.reset,
-      {
-        key: "app:config:mail-server",
-        scope: "tenant",
-      },
-      tenantAdmin,
-    );
+    await reset(KEY, tenantAdmin, "tenant");
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configFn("app:config:mail-server")).toBe("smtp.company.com");
+    expect(await readT1()).toBe("smtp.company.com");
   });
 });
 
 // --- Scenario 3: Tenant mail signature — Admin can change ---
 
 describe("scenario 3: tenant mail signature", () => {
-  test("Admin can set tenant-level signature", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "invoicing:config:mail-signature",
-        value: "Mit freundlichen Grüßen, Firma ABC",
-      },
-      tenantAdmin,
-    );
+  const KEY = "invoicing:config:mail-signature";
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    expect(await configFn("invoicing:config:mail-signature")).toBe(
+  test("Admin can set tenant-level signature", async () => {
+    await set(KEY, "Mit freundlichen Grüßen, Firma ABC", tenantAdmin);
+
+    expect(await accessorFor(TENANT_1, normalUser.id)(KEY)).toBe(
       "Mit freundlichen Grüßen, Firma ABC",
     );
   });
 
   test("normal User cannot change signature", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      {
-        key: "invoicing:config:mail-signature",
-        value: "Hacked signature",
-      },
-      normalUser,
-    );
-    expectErrorIncludes(error, "access_denied");
+    expectErrorIncludes(await setErr(KEY, "Hacked signature", normalUser), "access_denied");
   });
 });
 
 // --- Scenario 4: Invoice pattern — Billing can change ---
 
 describe("scenario 4: tenant invoice pattern (Billing role)", () => {
-  test("Billing user can set invoice pattern", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "invoicing:config:invoice-pattern",
-        value: "RE-{year}/{number}",
-      },
-      billingUser,
-    );
+  const KEY = "invoicing:config:invoice-pattern";
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      billingUser.id,
-      db,
-    );
-    expect(await configFn("invoicing:config:invoice-pattern")).toBe("RE-{year}/{number}");
+  test("Billing user can set invoice pattern", async () => {
+    await set(KEY, "RE-{year}/{number}", billingUser);
+
+    expect(await accessorFor(TENANT_1, billingUser.id)(KEY)).toBe("RE-{year}/{number}");
   });
 
   test("Admin cannot change invoice pattern (only Billing)", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      {
-        key: "invoicing:config:invoice-pattern",
-        value: "ADM-{number}",
-      },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "access_denied");
+    expectErrorIncludes(await setErr(KEY, "ADM-{number}", tenantAdmin), "access_denied");
   });
 });
 
 // --- Scenario 5: User push notification setting ---
 
 describe("scenario 5: user-scoped push notifications", () => {
+  const KEY = "notifications:config:push-enabled";
+  const readAs = (user: User) => accessorFor(TENANT_1, user.id)(KEY);
+
   test("default is true", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    expect(await configFn("notifications:config:push-enabled")).toBe(true);
+    expect(await readAs(normalUser)).toBe(true);
   });
 
   test("user can disable for themselves", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "notifications:config:push-enabled",
-        value: false,
-      },
-      normalUser,
-    );
+    await set(KEY, false, normalUser);
 
-    // This user sees false
-    const configUser = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    expect(await configUser("notifications:config:push-enabled")).toBe(false);
-
-    // Other user still sees default (true)
-    const configOther = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configOther("notifications:config:push-enabled")).toBe(true);
+    expect(await readAs(normalUser)).toBe(false);
+    expect(await readAs(tenantAdmin)).toBe(true);
   });
 
   test("tenant-level default overrides declared default", async () => {
-    // Admin sets tenant-level default to false
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "notifications:config:push-enabled",
-        value: false,
-        scope: "tenant",
-      },
-      tenantAdmin,
-    );
+    await set(KEY, false, tenantAdmin, "tenant");
 
-    // User who hasn't set their own value now sees false (tenant default)
-    const configAdmin = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configAdmin("notifications:config:push-enabled")).toBe(false);
-
-    // User who already set their value still sees their value (false)
-    const configUser = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    expect(await configUser("notifications:config:push-enabled")).toBe(false);
+    // A user without own value now sees the tenant default, one with own value keeps it.
+    expect(await readAs(tenantAdmin)).toBe(false);
+    expect(await readAs(normalUser)).toBe(false);
   });
 });
 
 // --- Scenario 6: Feature setting per tenant ---
 
 describe("scenario 6: feature number setting per tenant", () => {
+  const KEY = "orders:config:max-order-count";
+
   test("returns typed number default", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    const value = await configFn("orders:config:max-order-count");
+    const value = await accessorFor(TENANT_1, normalUser.id)(KEY);
     expect(value).toBe(100);
     expect(typeof value).toBe("number");
   });
 
   test("Admin sets number value, code can do > comparison", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "orders:config:max-order-count",
-        value: 50,
-      },
-      tenantAdmin,
-    );
+    await set(KEY, 50, tenantAdmin);
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    const maxOrders = await configFn("orders:config:max-order-count");
+    const maxOrders = await accessorFor(TENANT_1, normalUser.id)(KEY);
 
     expect(typeof maxOrders).toBe("number");
     expect((maxOrders as number) > 25).toBe(true);
@@ -820,32 +594,10 @@ describe("scenario 6: feature number setting per tenant", () => {
   });
 
   test("different tenants have different values", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "orders:config:max-order-count",
-        value: 200,
-      },
-      otherTenantAdmin,
-    );
+    await set(KEY, 200, otherTenantAdmin);
 
-    const configT1 = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      normalUser.id,
-      db,
-    );
-    const configT2 = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000002",
-      otherTenantAdmin.id,
-      db,
-    );
-
-    expect(await configT1("orders:config:max-order-count")).toBe(50);
-    expect(await configT2("orders:config:max-order-count")).toBe(200);
+    expect(await accessorFor(TENANT_1, normalUser.id)(KEY)).toBe(50);
+    expect(await accessorFor(TENANT_2, otherTenantAdmin.id)(KEY)).toBe(200);
   });
 });
 
@@ -853,15 +605,7 @@ describe("scenario 6: feature number setting per tenant", () => {
 
 describe("ctx.config() in handler context", () => {
   test("handler can read config via ctx.config()", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      tenantAdmin.id,
-      db,
-    );
-
-    const maxOrders = await configFn("orders:config:max-order-count");
+    const maxOrders = await accessorFor(TENANT_1, tenantAdmin.id)("orders:config:max-order-count");
     const currentOrders = 60;
 
     expect(typeof maxOrders).toBe("number");
@@ -880,35 +624,20 @@ describe("ctx.config() in handler context", () => {
     probe.push = undefined;
     probe.betaEnabled = undefined;
     await stack.http.writeOk("probe:write:read-config", {}, tenantAdmin);
-    // The probe handler ran ctx.config(handle) for both keys — typeof
-    // catches the regression where the handle path silently returns the
-    // broad union instead of the narrowed primitive.
+    // typeof catches a handle path silently returning the broad union; the betaEnabled value
+    // itself is checked in the next test.
     expect(typeof probe.orders).toBe("number");
     expect(typeof probe.push).toBe("boolean");
-    // r.config()'s handle goes through the exact same ctx.config() path.
-    // (value-level check — true vs. false — is covered by the next test,
-    // which reads via configFn without the narrowing hazard of a plain
-    // `undefined`-initialized probe field.)
     expect(typeof probe.betaEnabled).toBe("boolean");
   });
 
   test("r.config() single-key form value is settable/readable via ctx.config", async () => {
     expect(configKeyDemoFeature.exports.betaEnabled.name).toBe("configkeydemo:config:beta-enabled");
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
+    const configFn = accessorFor(tenantAdmin.tenantId, tenantAdmin.id);
     expect(await configFn(configKeyDemoFeature.exports.betaEnabled)).toBe(false);
 
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "configkeydemo:config:beta-enabled", value: true },
-      tenantAdmin,
-    );
+    await set("configkeydemo:config:beta-enabled", true, tenantAdmin);
     expect(await configFn(configKeyDemoFeature.exports.betaEnabled)).toBe(true);
   });
 });
@@ -917,11 +646,7 @@ describe("ctx.config() in handler context", () => {
 
 describe("config.values query handler", () => {
   test("returns all visible config values for user", async () => {
-    const values = await stack.http.queryOk<Record<string, { value: unknown; scope: string }>>(
-      ConfigQueries.values,
-      {},
-      tenantAdmin,
-    );
+    const values = await queryValues(tenantAdmin);
 
     expect(values["app:config:service-url"]).toBeDefined();
     expect(values["app:config:mail-server"]).toBeDefined();
@@ -931,28 +656,20 @@ describe("config.values query handler", () => {
   });
 
   test("filters by read access", async () => {
-    const values = await stack.http.queryOk<Record<string, { value: unknown; scope: string }>>(
-      ConfigQueries.values,
-      {},
-      normalUser,
-    );
+    const values = await queryValues(normalUser);
 
-    // normalUser (role: User) should see "all" read access keys
     expect(values["invoicing:config:mail-signature"]).toBeDefined();
     expect(values["notifications:config:push-enabled"]).toBeDefined();
     expect(values["orders:config:max-order-count"]).toBeDefined();
-
-    // But NOT keys restricted to Admin/SystemAdmin
+    // Keys restricted to Admin/SystemAdmin stay hidden.
     expect(values["app:config:service-url"]).toBeUndefined();
     expect(values["app:config:mail-server"]).toBeUndefined();
   });
 
   test("keys narrows the result to the requested keys, still behind read access", async () => {
-    const values = await stack.http.queryOk<Record<string, { value: unknown; scope: string }>>(
-      ConfigQueries.values,
-      { keys: ["orders:config:max-order-count", "app:config:service-url"] },
-      normalUser,
-    );
+    const values = await queryValues(normalUser, {
+      keys: ["orders:config:max-order-count", "app:config:service-url"],
+    });
 
     expect(Object.keys(values)).toEqual(["orders:config:max-order-count"]);
   });
@@ -976,7 +693,11 @@ describe("config.schema query handler", () => {
 // --- config.readiness query ---
 
 describe("config.readiness query handler", () => {
-  type Missing = { missing: Array<{ key: string; scope: string; type: string }> };
+  type Readiness = {
+    missing: Array<{ key: string; scope: string; type: string }>;
+    missingCount: number;
+    missingTone: "default" | "warn";
+  };
 
   // Each test uses a fresh tenant because the tests mutate required keys and
   // must not depend on one another's execution order.
@@ -987,14 +708,13 @@ describe("config.readiness query handler", () => {
     });
   }
 
-  test("lists required keys without a usable value — and only those", async () => {
-    const { missing } = await stack.http.queryOk<Missing>(
-      ConfigQueries.readiness,
-      {},
-      readinessAdminFor(1),
-    );
+  const readiness = (user: User) =>
+    stack.http.queryOk<Readiness>(ConfigQueries.readiness, {}, user);
+  const missingKeys = async (user: User) => (await readiness(user)).missing.map((m) => m.key);
 
-    const keys = missing.map((m) => m.key);
+  test("lists required keys without a usable value — and only those", async () => {
+    const keys = await missingKeys(readinessAdminFor(1));
+
     expect(keys).toContain("transport:config:smtp-host");
     expect(keys).toContain("transport:config:api-url");
     expect(keys).toContain("transport:config:timeout");
@@ -1003,14 +723,8 @@ describe("config.readiness query handler", () => {
     expect(keys).not.toContain("orders:config:max-order-count");
   });
 
-  type MissingWithSummary = Missing & { missingCount: number; missingTone: "default" | "warn" };
-
   test("missingCount matches missing.length and missingTone is warn while something is missing", async () => {
-    const result = await stack.http.queryOk<MissingWithSummary>(
-      ConfigQueries.readiness,
-      {},
-      readinessAdminFor(6),
-    );
+    const result = await readiness(readinessAdminFor(6));
 
     expect(result.missingCount).toBe(result.missing.length);
     expect(result.missingCount).toBeGreaterThan(0);
@@ -1019,48 +733,31 @@ describe("config.readiness query handler", () => {
 
   test("missingCount is 0 and missingTone is default once every required key is set", async () => {
     const admin = readinessAdminFor(7);
-    for (const [key, value] of [
-      ["transport:config:smtp-host", "smtp.example.com"],
-      ["transport:config:api-url", "https://api.example.com"],
-      ["transport:config:webhook-url", "https://webhook.example.com"],
-      ["transport:config:timeout", 30],
-    ] as const) {
-      await stack.http.writeOk(ConfigHandlers.set, { key, value }, admin);
-    }
+    await set("transport:config:smtp-host", "smtp.example.com", admin);
+    await set("transport:config:api-url", "https://api.example.com", admin);
+    await set("transport:config:webhook-url", "https://webhook.example.com", admin);
+    await set("transport:config:timeout", 30, admin);
 
-    const result = await stack.http.queryOk<MissingWithSummary>(ConfigQueries.readiness, {}, admin);
-    expect(result.missing).toEqual([]);
-    expect(result.missingCount).toBe(0);
-    expect(result.missingTone).toBe("default");
+    expect(await readiness(admin)).toMatchObject({
+      missing: [],
+      missingCount: 0,
+      missingTone: "default",
+    });
   });
 
   test("whitespace-only text value still counts as missing (requireNonEmpty parity)", async () => {
     const admin = readinessAdminFor(2);
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "transport:config:api-url", value: "   " },
-      admin,
-    );
+    await set("transport:config:api-url", "   ", admin);
 
-    const { missing } = await stack.http.queryOk<Missing>(ConfigQueries.readiness, {}, admin);
-    expect(missing.map((m) => m.key)).toContain("transport:config:api-url");
+    expect(await missingKeys(admin)).toContain("transport:config:api-url");
   });
 
   test("a real value clears the key from the missing list", async () => {
     const admin = readinessAdminFor(3);
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "transport:config:api-url", value: "https://api.example.com" },
-      admin,
-    );
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "transport:config:timeout", value: 30 },
-      admin,
-    );
+    await set("transport:config:api-url", "https://api.example.com", admin);
+    await set("transport:config:timeout", 30, admin);
 
-    const { missing } = await stack.http.queryOk<Missing>(ConfigQueries.readiness, {}, admin);
-    const keys = missing.map((m) => m.key);
+    const keys = await missingKeys(admin);
     expect(keys).not.toContain("transport:config:api-url");
     expect(keys).not.toContain("transport:config:timeout");
     // Untouched required keys stay missing.
@@ -1068,9 +765,8 @@ describe("config.readiness query handler", () => {
   });
 
   test("filters by read access", async () => {
-    const { missing } = await stack.http.queryOk<Missing>(ConfigQueries.readiness, {}, normalUser);
+    const keys = await missingKeys(normalUser);
 
-    const keys = missing.map((m) => m.key);
     // read: all (tenant-scope default) → visible to a plain User
     expect(keys).toContain("transport:config:webhook-url");
     // read: admin-only → hidden from a plain User even though unset
@@ -1078,13 +774,8 @@ describe("config.readiness query handler", () => {
   });
 
   test("readiness is per-tenant: another tenant still sees the keys as missing", async () => {
-    const { missing } = await stack.http.queryOk<Missing>(
-      ConfigQueries.readiness,
-      {},
-      otherTenantAdmin,
-    );
+    const keys = await missingKeys(otherTenantAdmin);
 
-    const keys = missing.map((m) => m.key);
     expect(keys).toContain("transport:config:api-url");
     expect(keys).toContain("transport:config:timeout");
   });
@@ -1103,129 +794,62 @@ describe("config.readiness query handler", () => {
 // --- Type validation ---
 
 describe("type validation", () => {
-  test("rejects string for number key", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      {
-        key: "orders:config:max-order-count",
-        value: "not a number",
-      },
+  // An unknown config key maps to NotFoundError; the reason carries the snake entity name.
+  test.each<[string, string, unknown, User, string]>([
+    [
+      "string for number key",
+      "orders:config:max-order-count",
+      "not a number",
       tenantAdmin,
-    );
-    expectErrorIncludes(error, "invalid_type");
-  });
-
-  test("rejects number for boolean key", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      {
-        key: "notifications:config:push-enabled",
-        value: 42,
-      },
-      normalUser,
-    );
-    expectErrorIncludes(error, "invalid_type");
-  });
-
-  test("rejects unknown config key", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      {
-        key: "nonexistent:config:key",
-        value: "test",
-      },
-      systemAdmin,
-    );
-    // unknown config key maps to NotFoundError — reason includes the snake entity name
-    expectErrorIncludes(error, "config_key_not_found");
+      "invalid_type",
+    ],
+    ["number for boolean key", "notifications:config:push-enabled", 42, normalUser, "invalid_type"],
+    ["unknown config key", "nonexistent:config:key", "test", systemAdmin, "config_key_not_found"],
+  ])("rejects %s", async (_name, key, value, user, reason) => {
+    expectErrorIncludes(await setErr(key, value, user), reason);
   });
 });
 
 // --- Encrypted config ---
 
 describe("encrypted config", () => {
+  const KEY = "integration:config:api-secret";
+  const readDecrypted = () => accessorFor(TENANT_1, systemAdmin.id)(KEY);
+
   test("encrypted value is stored encrypted in DB, read back decrypted", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "integration:config:api-secret",
-        value: "sk-super-secret-key-12345",
-      },
-      systemAdmin,
-    );
+    await set(KEY, "sk-super-secret-key-12345", systemAdmin);
 
-    // Read via config accessor — should be decrypted
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      systemAdmin.id,
-      db,
-    );
-    const value = await configFn("integration:config:api-secret");
-    expect(value).toBe("sk-super-secret-key-12345");
+    expect(await readDecrypted()).toBe("sk-super-secret-key-12345");
 
-    // Verify raw DB value is NOT plaintext
-    const [raw] = await selectMany(db, configValuesTable, { key: "integration:config:api-secret" });
+    const [raw] = await selectMany(stack.db, configValuesTable, { key: KEY });
     const rawValue = raw?.value as string;
     expect(rawValue).not.toBe("sk-super-secret-key-12345");
     expect(rawValue).not.toContain("sk-super-secret");
   });
 
   test("non-SystemAdmin cannot read encrypted key", async () => {
-    const values = await stack.http.queryOk<Record<string, unknown>>(
-      ConfigQueries.values,
-      {},
-      tenantAdmin,
-    );
-    expect(values["integration:config:api-secret"]).toBeUndefined();
+    expect((await queryValues(tenantAdmin))[KEY]).toBeUndefined();
   });
 
   test("config.values returns masked value for encrypted key even with read access", async () => {
-    const values = await stack.http.queryOk<Record<string, { value: unknown; scope: string }>>(
-      ConfigQueries.values,
-      {},
-      systemAdmin,
-    );
-    expect(values["integration:config:api-secret"]).toBeDefined();
-    expect(values["integration:config:api-secret"]?.value).toBe("••••••");
+    const values = await queryValues(systemAdmin);
+    expect(values[KEY]).toBeDefined();
+    expect(values[KEY]?.value).toBe("••••••");
   });
 
   test("ctx.config() returns decrypted value", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      "00000000-0000-4000-8000-000000000001",
-      systemAdmin.id,
-      db,
-    );
-    const value = await configFn("integration:config:api-secret");
-    expect(value).toBe("sk-super-secret-key-12345");
+    expect(await readDecrypted()).toBe("sk-super-secret-key-12345");
   });
 
   test("reading an encrypted value with no cipher wired throws instead of leaking ciphertext", async () => {
-    const noCipherResolver = createConfigResolver({});
-    const configFn = createConfigAccessor(
-      stack.registry,
-      noCipherResolver,
-      "00000000-0000-4000-8000-000000000001",
-      systemAdmin.id,
-      db,
-    );
-    await expect(configFn("integration:config:api-secret")).rejects.toThrow(
-      /encrypted but no cipher/,
-    );
+    const noCipher = accessorFor(TENANT_1, systemAdmin.id, createConfigResolver({}));
+    await expect(noCipher(KEY)).rejects.toThrow(/encrypted but no cipher/);
   });
 });
 
 // --- Config lifecycle events ---
-//
-// Post-ES refactor: each (key, scope) pair is its own aggregate stream with
-// auto-lifecycle events `configValue.created / .updated / .deleted`. The
-// pre-ES flat "config:event:config-changed" stream on a per-tenant
-// aggregate is gone — subscribers listen to the auto-events via
-// r.multiStreamProjection instead, and per-key replay/asOf falls out of the
-// per-value stream granularity.
+// Each (key, scope) pair is its own aggregate stream with auto-lifecycle events
+// `config-value.created / .updated / .deleted`.
 
 type ConfigEventRow = {
   readonly type: string;
@@ -1235,11 +859,21 @@ type ConfigEventRow = {
 };
 
 describe("configValue lifecycle events", () => {
+  const PROBE_KEY = "integration:config:lifecycle-probe";
+
+  const allConfigEvents = () =>
+    selectMany<ConfigEventRow>(stack.db, eventsTable, { aggregateType: "config-value" });
+
+  const createdFor = async (key: string) =>
+    (await allConfigEvents()).filter(
+      (e) => e.type === "config-value.created" && (e.payload as { key?: string })?.key === key,
+    );
+
   // An update event carries only the changed keys, so the stream is found through its created event;
   // the latest one of the writing tenant, since other tenants set the same key.
-  async function eventsOfConfigKey(key: string) {
+  async function lastUpdatePayload(key: string) {
     const events = await selectMany<ConfigEventRow>(
-      db,
+      stack.db,
       eventsTable,
       { aggregateType: "config-value", tenantId: tenantAdmin.tenantId },
       { orderBy: [{ col: "id" }] },
@@ -1248,43 +882,25 @@ describe("configValue lifecycle events", () => {
       (e) => e.type === "config-value.created" && (e.payload as { key?: string })?.key === key,
     );
     if (!created) throw new Error(`no created event for ${key}`);
-    return events.filter((e) => e.aggregateId === created.aggregateId);
+    const updates = events.filter(
+      (e) => e.aggregateId === created.aggregateId && e.type === "config-value.updated",
+    );
+    expect(updates.length).toBeGreaterThanOrEqual(1);
+    return updates[updates.length - 1]?.payload;
   }
 
   test("set emits configValue.updated carrying the serialized new value", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "orders:config:max-order-count", value: 250 },
-      tenantAdmin,
-    );
-    // The first set in the suite created the row; subsequent sets update it.
-    // Look at the most recent update to verify the serialized JSON lands in the event
-    // payload (key stays on the row, only value moves on updates).
-    const events = await eventsOfConfigKey("orders:config:max-order-count");
-    const updates = events.filter((e) => e.type === "config-value.updated");
-    expect(updates.length).toBeGreaterThanOrEqual(1);
-    const last = updates[updates.length - 1];
-    expect((last?.payload as { changes?: { value?: string } })?.changes?.value).toBe(
-      JSON.stringify(250),
-    );
+    await set("orders:config:max-order-count", 250, tenantAdmin);
+
+    const payload = await lastUpdatePayload("orders:config:max-order-count");
+    expect((payload as { changes?: { value?: string } })?.changes?.value).toBe(JSON.stringify(250));
   });
 
   test("reset emits configValue.deleted for the value row", async () => {
-    // Set first so reset has something to roll back.
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "invoicing:config:mail-signature", value: "Cheers" },
-      tenantAdmin,
-    );
-    await stack.http.writeOk(
-      ConfigHandlers.reset,
-      { key: "invoicing:config:mail-signature" },
-      tenantAdmin,
-    );
-    const events = await selectMany<ConfigEventRow>(db, eventsTable, {
-      aggregateType: "config-value",
-    });
-    const deletes = events.filter(
+    await set("invoicing:config:mail-signature", "Cheers", tenantAdmin);
+    await reset("invoicing:config:mail-signature", tenantAdmin);
+
+    const deletes = (await allConfigEvents()).filter(
       (e) =>
         e.type === "config-value.deleted" &&
         (e.payload as { previous?: { key?: string } })?.previous?.key ===
@@ -1295,67 +911,28 @@ describe("configValue lifecycle events", () => {
 
   test("reset of a number key that was never set succeeds as a no-op", async () => {
     const key = "orders:config:unset-quota";
-    const eventsBefore = await selectMany<ConfigEventRow>(db, eventsTable, {
-      aggregateType: "config-value",
-    });
+    const eventsBefore = await allConfigEvents();
 
-    await stack.http.writeOk(ConfigHandlers.reset, { key }, tenantAdmin);
+    await reset(key, tenantAdmin);
 
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configFn(key)).toBeUndefined();
-    const eventsAfter = await selectMany<ConfigEventRow>(db, eventsTable, {
-      aggregateType: "config-value",
-    });
-    expect(eventsAfter.length).toBe(eventsBefore.length);
+    expect(await accessorFor(tenantAdmin.tenantId, tenantAdmin.id)(key)).toBeUndefined();
+    expect((await allConfigEvents()).length).toBe(eventsBefore.length);
   });
 
+  // lifecycle-probe is touched by no earlier scenario, so its first event must be .created.
   test("first set on a fresh key emits configValue.created with key + serialized value", async () => {
-    // Uses a dedicated key (integration:config:lifecycle-probe) that no
-    // earlier scenario touches — guarantees the FIRST event is a .created,
-    // not a .updated, so the assertion reaches the create-path of the
-    // executor without depending on test execution order.
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:lifecycle-probe", value: "alpha" },
-      tenantAdmin,
-    );
-    const events = await selectMany<ConfigEventRow>(db, eventsTable, {
-      aggregateType: "config-value",
-    });
-    const created = events.filter(
-      (e) =>
-        e.type === "config-value.created" &&
-        (e.payload as { key?: string })?.key === "integration:config:lifecycle-probe",
-    );
+    await set(PROBE_KEY, "alpha", tenantAdmin);
+
+    const created = await createdFor(PROBE_KEY);
     expect(created.length).toBe(1);
-    expect(created[0]?.payload).toMatchObject({
-      key: "integration:config:lifecycle-probe",
-      value: JSON.stringify("alpha"),
-    });
+    expect(created[0]?.payload).toMatchObject({ key: PROBE_KEY, value: JSON.stringify("alpha") });
   });
 
+  // MSPs reading across aggregates need `previous` to undo on a parent-FK move, or replays break.
   test("subsequent set emits configValue.updated carrying both changes and previous", async () => {
-    // Change the value we seeded above to exercise the .updated-event
-    // shape: the executor stamps BOTH halves of the diff onto the payload
-    // (changes = what the user sent, previous = the old values of the changed keys). MSPs
-    // reading across aggregates need `previous` to decrement / undo when
-    // a parent-FK moves — dropping it would break replays.
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:lifecycle-probe", value: "beta" },
-      tenantAdmin,
-    );
-    const events = await eventsOfConfigKey("integration:config:lifecycle-probe");
-    const updates = events.filter((e) => e.type === "config-value.updated");
-    expect(updates.length).toBeGreaterThanOrEqual(1);
-    const last = updates[updates.length - 1];
-    const payload = last?.payload as {
+    await set(PROBE_KEY, "beta", tenantAdmin);
+
+    const payload = (await lastUpdatePayload(PROBE_KEY)) as {
       changes?: { value?: string };
       previous?: { value?: string; key?: string };
     };
@@ -1365,98 +942,37 @@ describe("configValue lifecycle events", () => {
   });
 
   test("encrypted-key plaintext never appears in the event payload", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "integration:config:api-secret", value: "rotated-secret-987" },
-      systemAdmin,
-    );
-    const events = await selectMany<ConfigEventRow>(db, eventsTable, {
-      aggregateType: "config-value",
-    });
-    const created = events.filter(
-      (e) =>
-        e.type === "config-value.created" &&
-        (e.payload as { key?: string })?.key === "integration:config:api-secret",
-    );
+    await set("integration:config:api-secret", "rotated-secret-987", systemAdmin);
+
+    const created = await createdFor("integration:config:api-secret");
     expect(created.length).toBeGreaterThanOrEqual(1);
-    const last = created[created.length - 1];
-    // The serialized ciphertext (not plaintext) is what landed in the
-    // payload — the resolver wraps set() in the encryption provider before
-    // the executor hands flatData to the event writer.
-    const serializedPayload = JSON.stringify(last?.payload);
+    const serializedPayload = JSON.stringify(created[created.length - 1]?.payload);
     expect(serializedPayload).not.toContain("rotated-secret-987");
   });
 });
 
-// --- Scenario 7: Bounds enforcement on numeric keys ---
-//
-// orders:config:max-upload-size-mb declares bounds: { min: 1, max: 1000 }.
-// A tenant-admin SET with a value outside that range must hard-reject with
-// a validation error — silent clamping is explicitly ruled out (see
-// types/config.ts comment on ConfigBounds).
+// --- Scenario 7: Bounds enforcement on numeric keys (min 1, max 1000) ---
+// A value outside the range hard-rejects; silent clamping is ruled out (see ConfigBounds).
 
 describe("scenario 7: bounds enforcement", () => {
   const boundedKey = "orders:config:max-upload-size-mb";
 
-  test("accepts value inside bounds", async () => {
-    const result = await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: boundedKey, value: 500 },
-      tenantAdmin,
-    );
-    expect(result).toMatchObject({ value: 500 });
+  test.each([500, 1, 1000])("accepts %d (inside bounds, boundaries included)", async (value) => {
+    expect(await set(boundedKey, value, tenantAdmin)).toMatchObject({ value });
   });
 
-  test("accepts boundary values (min + max exact)", async () => {
-    const atMin = await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: boundedKey, value: 1 },
-      tenantAdmin,
-    );
-    expect(atMin).toMatchObject({ value: 1 });
-    const atMax = await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: boundedKey, value: 1000 },
-      tenantAdmin,
-    );
-    expect(atMax).toMatchObject({ value: 1000 });
-  });
-
-  test("rejects value below min with out_of_bounds", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      { key: boundedKey, value: 0 },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "out_of_bounds");
-  });
-
-  test("rejects value above max with out_of_bounds", async () => {
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      { key: boundedKey, value: 10_000 },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "out_of_bounds");
-  });
-
-  test("rejects even when caller has write-role — bounds override role-grants", async () => {
-    // tenantAdmin has Admin role → passes access check, then fails bounds.
-    const error = await stack.http.writeErr(
-      ConfigHandlers.set,
-      { key: boundedKey, value: -1 },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "out_of_bounds");
-  });
+  // tenantAdmin passes the access check, so bounds override role-grants.
+  test.each([0, 10_000, -1])(
+    "rejects %d with out_of_bounds despite the write role",
+    async (value) => {
+      expectErrorIncludes(await setErr(boundedKey, value, tenantAdmin), "out_of_bounds");
+    },
+  );
 });
 
 // --- Scenario 8: App-Boot-Overrides ---
-//
-// buildServer-level overrides sit between the scope-specific rows and the
-// feature-declared default. Key rule: a deliberate Set from a tenant-admin
-// still wins. The override is the *better default for this deploy*, not a
-// hard policy.
+// Overrides sit between the scope-specific rows and the declared default: a better default
+// for this deploy, not a hard policy, so a deliberate admin Set still wins.
 
 describe("scenario 8: app-boot overrides", () => {
   const OVERRIDE_KEY = "orders:config:max-order-count";
@@ -1468,331 +984,161 @@ describe("scenario 8: app-boot overrides", () => {
       }),
     ).toThrow(/above bounds\.max/i);
 
-    expect(() =>
-      validateAppOverrides(stack.registry, {
-        "does-not-exist:config:foo": 1,
-      }),
-    ).toThrow(/unknown config key/i);
+    expect(() => validateAppOverrides(stack.registry, { "does-not-exist:config:foo": 1 })).toThrow(
+      /unknown config key/i,
+    );
   });
 
   test("override is returned when no row exists for the key", async () => {
-    // Fresh tenant-id that earlier tests haven't touched — so the cascade
-    // finds no tenant-row, no system-row, and falls through to the override.
     const freshTenant = "00000000-0000-4000-8000-0000000000aa";
-    const resolverWithOverride = createConfigResolver({
-      appOverrides: validateAppOverrides(stack.registry, {
-        [OVERRIDE_KEY]: 250,
-      }),
-    });
+    const overridden = resolverWithOverrides({ [OVERRIDE_KEY]: 250 });
 
-    const keyDef = stack.registry.getConfigKey(OVERRIDE_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const value = await resolverWithOverride.get(
-      OVERRIDE_KEY,
-      keyDef,
-      // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
-      freshTenant as any,
-      "00000000-0000-4000-8000-0000000000aa",
-      db,
-    );
-    expect(value).toBe(250);
+    expect(await getFor(OVERRIDE_KEY, freshTenant, freshTenant, overridden)).toBe(250);
   });
 
   test("tenant-row wins over app-boot-override (admin intent > deploy default)", async () => {
-    // Set a tenant-row first.
-    await stack.http.writeOk(ConfigHandlers.set, { key: OVERRIDE_KEY, value: 77 }, tenantAdmin);
+    await set(OVERRIDE_KEY, 77, tenantAdmin);
+    const overridden = resolverWithOverrides({ [OVERRIDE_KEY]: 250 });
 
-    // Now build a resolver with a different override value.
-    const resolverWithOverride = createConfigResolver({
-      appOverrides: validateAppOverrides(stack.registry, {
-        [OVERRIDE_KEY]: 250,
-      }),
-    });
-
-    const keyDef = stack.registry.getConfigKey(OVERRIDE_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const value = await resolverWithOverride.get(
-      OVERRIDE_KEY,
-      keyDef,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    // Row wins: 77, not 250.
-    expect(value).toBe(77);
+    expect(await getFor(OVERRIDE_KEY, tenantAdmin.tenantId, tenantAdmin.id, overridden)).toBe(77);
   });
 
   test("falls back to feature-declared default when no row AND no override", async () => {
-    const resolverNoOverride = createConfigResolver();
-    // Use a fresh tenant id so no tenant-row interferes.
     const freshTenant = "00000000-0000-4000-8000-000000000999";
-    const keyDef = stack.registry.getConfigKey(OVERRIDE_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const value = await resolverNoOverride.get(
-      OVERRIDE_KEY,
-      keyDef,
-      // biome-ignore lint/suspicious/noExplicitAny: TenantId brand for a throwaway test value
-      freshTenant as any,
-      "00000000-0000-4000-8000-000000000999",
-      db,
-    );
-    expect(value).toBe(100); // keyDef.default
+
+    expect(await getFor(OVERRIDE_KEY, freshTenant, freshTenant, createConfigResolver())).toBe(100);
   });
 });
 
 // --- Scenario 9: Computed resolver (plan-based values) ---
-//
-// `computed` sits between app-override and default in the cascade. Row
-// still wins — a tenant-admin SET beats the plan. This matches the
-// documented "admin intent > deploy default > plan default > hard default"
-// hierarchy from configuration-layers.md.
+// Cascade order: admin intent > deploy default > plan default (computed) > hard default.
 
 describe("scenario 9: computed resolver", () => {
   const COMPUTED_KEY = "orders:config:plan-based-quota-gb";
 
-  test("computed returns Pro-plan value for Tenant 2 (endsWith 0002)", async () => {
-    const keyDef = stack.registry.getConfigKey(COMPUTED_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const value = await resolver.get(
-      COMPUTED_KEY,
-      keyDef,
-      otherTenantAdmin.tenantId, // ends in 0002 → Pro
-      otherTenantAdmin.id,
-      db,
-    );
-    expect(value).toBe(500);
-  });
-
-  test("computed returns basic-plan value for Tenant 1 (no Pro suffix)", async () => {
-    const keyDef = stack.registry.getConfigKey(COMPUTED_KEY);
-    if (!keyDef) throw new Error("key missing");
-    // Tenant admin's tenantId doesn't end in 0002 — gets basic.
-    const value = await resolver.get(
-      COMPUTED_KEY,
-      keyDef,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    expect(value).toBe(50);
+  test.each<[string, User, number]>([
+    ["Pro-plan value for Tenant 2 (endsWith 0002)", otherTenantAdmin, 500],
+    ["basic-plan value for Tenant 1 (no Pro suffix)", tenantAdmin, 50],
+  ])("computed returns %s", async (_plan, user, quota) => {
+    expect(await getFor(COMPUTED_KEY, user.tenantId, user.id)).toBe(quota);
   });
 
   test("row wins over computed — admin SET beats plan-default", async () => {
-    // Tenant admin manually sets a value.
-    await stack.http.writeOk(ConfigHandlers.set, { key: COMPUTED_KEY, value: 999 }, tenantAdmin);
+    await set(COMPUTED_KEY, 999, tenantAdmin);
 
-    const keyDef = stack.registry.getConfigKey(COMPUTED_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const value = await resolver.get(
-      COMPUTED_KEY,
-      keyDef,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    // computed would return 50, row says 999 → row wins.
-    expect(value).toBe(999);
+    expect(await getFor(COMPUTED_KEY, tenantAdmin.tenantId, tenantAdmin.id)).toBe(999);
   });
 
-  test("app-override on a computed key is rejected at validation time", async () => {
-    // Post Task-17: combining computed with an app-override silently bypasses
-    // the plan-logic. validateAppOverrides refuses at boot. This test pins
-    // that guarantee — a future relaxation would need to update it explicitly.
-    expect(() =>
-      validateAppOverrides(stack.registry, {
-        [COMPUTED_KEY]: 77,
-      }),
-    ).toThrow(/computed resolver.*app-overrides would silently bypass/i);
+  // An app-override on a computed key would silently bypass the plan logic.
+  test("app-override on a computed key is rejected at validation time", () => {
+    expect(() => validateAppOverrides(stack.registry, { [COMPUTED_KEY]: 77 })).toThrow(
+      /computed resolver.*app-overrides would silently bypass/i,
+    );
   });
 });
 
-// --- Scenario 10: getWithSource — Debug/Ops-Introspection ---
-//
-// Same cascade as get() but also reports WHICH layer produced the value.
-// Ops tooling needs this to answer "why is my value X?"—debugging a
-// cascade with six possible sources by hand is no fun.
+// --- Scenario 10: getWithSource — which cascade layer produced the value ---
 
 describe("scenario 10: getWithSource reports source-of-truth", () => {
   const TENANT_KEY = "orders:config:max-order-count"; // default: 100, scope: tenant
 
   test("source=tenant-row when a tenant-row exists", async () => {
-    await stack.http.writeOk(ConfigHandlers.set, { key: TENANT_KEY, value: 77 }, tenantAdmin);
-    const keyDef = stack.registry.getConfigKey(TENANT_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const traced = await resolver.getWithSource(
-      TENANT_KEY,
-      keyDef,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    expect(traced.value).toBe(77);
-    expect(traced.source).toBe("tenant-row");
+    await set(TENANT_KEY, 77, tenantAdmin);
+
+    const traced = await sourceFor(TENANT_KEY, tenantAdmin.tenantId, tenantAdmin.id);
+    expect(traced).toMatchObject({ value: 77, source: "tenant-row" });
   });
 
   test("source=default when no row, no override, no computed", async () => {
-    // Fresh tenant with no row for this key → falls through to keyDef.default.
     const freshTenant = "00000000-0000-4000-8000-0000000000dd";
-    const keyDef = stack.registry.getConfigKey(TENANT_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const traced = await resolver.getWithSource(
-      TENANT_KEY,
-      keyDef,
-      // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
-      freshTenant as any,
-      "00000000-0000-4000-8000-0000000000dd",
-      db,
-    );
-    expect(traced.value).toBe(100); // keyDef.default
-    expect(traced.source).toBe("default");
+
+    const traced = await sourceFor(TENANT_KEY, freshTenant, freshTenant);
+    expect(traced).toMatchObject({ value: 100, source: "default" });
   });
 
   test("source=app-override when appOverrides has the key and no row exists", async () => {
-    const resolverWithOverride = createConfigResolver({
-      appOverrides: validateAppOverrides(stack.registry, { [TENANT_KEY]: 333 }),
-    });
+    const overridden = resolverWithOverrides({ [TENANT_KEY]: 333 });
     const freshTenant = "00000000-0000-4000-8000-0000000000ee";
-    const keyDef = stack.registry.getConfigKey(TENANT_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const traced = await resolverWithOverride.getWithSource(
-      TENANT_KEY,
-      keyDef,
-      // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
-      freshTenant as any,
-      "00000000-0000-4000-8000-0000000000ee",
-      db,
-    );
-    expect(traced.value).toBe(333);
-    expect(traced.source).toBe("app-override");
+
+    const traced = await sourceFor(TENANT_KEY, freshTenant, freshTenant, overridden);
+    expect(traced).toMatchObject({ value: 333, source: "app-override" });
   });
 
   test("source=computed when no row AND no override AND keyDef.computed exists", async () => {
     const freshTenant = "00000000-0000-4000-8000-0000000000ff";
-    const keyDef = stack.registry.getConfigKey("orders:config:plan-based-quota-gb");
-    if (!keyDef) throw new Error("key missing");
-    const traced = await resolver.getWithSource(
-      "orders:config:plan-based-quota-gb",
-      keyDef,
-      // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
-      freshTenant as any,
-      "00000000-0000-4000-8000-0000000000ff",
-      db,
-    );
-    expect(traced.source).toBe("computed");
-    expect(traced.value).toBe(50); // basic plan
+
+    const traced = await sourceFor("orders:config:plan-based-quota-gb", freshTenant, freshTenant);
+    expect(traced).toMatchObject({ source: "computed", value: 50 });
   });
 
   test("source=missing when no row, no override, no computed, no default", async () => {
-    // Key with no default + no row + no override.
     const noDefaultKey = createTenantConfig("number");
     const freshTenant = "00000000-0000-4000-8000-000000000011";
     const traced = await resolver.getWithSource(
       "throwaway:config:no-default",
       noDefaultKey,
-      // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
-      freshTenant as any,
-      "00000000-0000-4000-8000-000000000011",
-      db,
+      freshTenant,
+      freshTenant,
+      stack.db,
     );
     expect(traced.value).toBeUndefined();
     expect(traced.source).toBe("missing");
   });
 
   test("get() and getWithSource() return equivalent values for the same cascade", async () => {
-    const keyDef = stack.registry.getConfigKey(TENANT_KEY);
-    if (!keyDef) throw new Error("key missing");
-    const flat = await resolver.get(TENANT_KEY, keyDef, tenantAdmin.tenantId, tenantAdmin.id, db);
-    const traced = await resolver.getWithSource(
-      TENANT_KEY,
-      keyDef,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
+    const flat = await getFor(TENANT_KEY, tenantAdmin.tenantId, tenantAdmin.id);
+    const traced = await sourceFor(TENANT_KEY, tenantAdmin.tenantId, tenantAdmin.id);
     expect(traced.value).toBe(flat);
   });
 });
 
 // --- Scenario 11: Config Seeding ---
-//
-// Seeds are deploy-time defaults written as system-rows via the event-store
-// executor. They sit at cascade level 4 (system-row) — above app-override
-// and default but below any explicit user/tenant row.
+// Seeds are deploy-time defaults written as system-rows: above app-override and default,
+// below any explicit user/tenant row.
 
 describe("scenario 11: config seeding", () => {
   const SEED_THEME = "seeddemo:config:theme-color";
   const SEED_MAINT = "seeddemo:config:maintenance-mode";
-  const T1 = "00000000-0000-4000-8000-0000000000aa" as TenantId;
-  const T2 = "00000000-0000-4000-8000-0000000000bb" as TenantId;
-  const T3 = "00000000-0000-4000-8000-0000000000cc" as TenantId;
+  const T1 = "00000000-0000-4000-8000-0000000000aa";
+  const T2 = "00000000-0000-4000-8000-0000000000bb";
+  const T3 = "00000000-0000-4000-8000-0000000000cc";
 
   beforeAll(async () => {
     const seedDefs = stack.registry
       .getAllConfigSeeds()
       .filter((s) => s.key.startsWith("seeddemo:"));
-    await seedConfigValues(seedDefs, configValuesTable, configValueEntity, stack.registry, db);
+    await seedConfigValues(
+      seedDefs,
+      configValuesTable,
+      configValueEntity,
+      stack.registry,
+      stack.db,
+    );
   });
 
   test("returns seed value when no row exists", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      T1,
-      "00000000-0000-4000-8000-0000000000aa",
-      db,
-    );
-    expect(await configFn(SEED_THEME)).toBe("dark");
+    expect(await accessorFor(T1, T1)(SEED_THEME)).toBe("dark");
   });
 
   test("system-scope seed produces system-row in cascade", async () => {
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      T1,
-      "00000000-0000-4000-8000-0000000000aa",
-      db,
-    );
-    expect(await configFn(SEED_MAINT)).toBe(true);
+    expect(await accessorFor(T1, T1)(SEED_MAINT)).toBe(true);
   });
 
   test("getWithSource reports source=system-row for seeded values", async () => {
-    const keyDef = stack.registry.getConfigKey(SEED_THEME);
-    if (!keyDef) throw new Error("key missing");
-    const traced = await resolver.getWithSource(
-      SEED_THEME,
-      keyDef,
-      T2,
-      "00000000-0000-4000-8000-0000000000bb",
-      db,
-    );
-    expect(traced.value).toBe("dark");
-    expect(traced.source).toBe("system-row");
+    const traced = await sourceFor(SEED_THEME, T2, T2);
+    expect(traced).toMatchObject({ value: "dark", source: "system-row" });
   });
 
   test("seed + app-override: seed wins (system-row > app-override)", async () => {
-    const resolverWithOverride = createConfigResolver({
-      appOverrides: validateAppOverrides(stack.registry, { [SEED_THEME]: "pink" }),
-    });
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolverWithOverride,
-      T3,
-      "00000000-0000-4000-8000-0000000000cc",
-      db,
-    );
-    expect(await configFn(SEED_THEME)).toBe("dark");
+    const overridden = resolverWithOverrides({ [SEED_THEME]: "pink" });
+
+    expect(await accessorFor(T3, T3, overridden)(SEED_THEME)).toBe("dark");
   });
 
   test("admin override beats seed (tenant-row > system-row)", async () => {
-    await stack.http.writeOk(ConfigHandlers.set, { key: SEED_THEME, value: "red" }, tenantAdmin);
-    const configFn = createConfigAccessor(
-      stack.registry,
-      resolver,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      db,
-    );
-    expect(await configFn(SEED_THEME)).toBe("red");
+    await set(SEED_THEME, "red", tenantAdmin);
+
+    expect(await accessorFor(tenantAdmin.tenantId, tenantAdmin.id)(SEED_THEME)).toBe("red");
   });
 });
 
@@ -1802,40 +1148,19 @@ describe("pattern validation", () => {
   const HEX_KEY = "patterned:config:hex-color";
   const admin = createTestUser({ id: 99, roles: ["Admin"] });
 
-  test("valid value passes the regex", async () => {
-    const res = await stack.http.writeOk<{ value: string }>(
-      "config:write:set",
-      { key: HEX_KEY, value: "#abc123" },
-      admin,
-    );
-    expect(res).toMatchObject({ value: "#abc123" });
+  test.each([
+    ["#abc123", "a valid value"],
+    ["", "the empty value (allow-empty branch)"],
+  ])("accepts %p: %s", async (value) => {
+    expect(await set(HEX_KEY, value, admin)).toMatchObject({ value });
   });
 
-  test("empty value passes (allow-empty branch)", async () => {
-    const res = await stack.http.writeOk<{ value: string }>(
-      "config:write:set",
-      { key: HEX_KEY, value: "" },
-      admin,
-    );
-    expect(res).toMatchObject({ value: "" });
-  });
-
-  test("non-matching value is hard-rejected with invalid_format", async () => {
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: HEX_KEY, value: "tomato" },
-      admin,
-    );
-    expectErrorIncludes(error, "invalid_format");
-  });
-
-  test("style-breakout attempt is rejected (no CSS injection survives)", async () => {
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: HEX_KEY, value: "#fff;}</style><script>" },
-      admin,
-    );
-    expectErrorIncludes(error, "invalid_format");
+  test.each([
+    "tomato",
+    // style-breakout attempt: no CSS injection survives
+    "#fff;}</style><script>",
+  ])("hard-rejects %p with invalid_format", async (value) => {
+    expectErrorIncludes(await setErr(HEX_KEY, value, admin), "invalid_format");
   });
 });
 
@@ -1846,57 +1171,31 @@ describe("key validate (async write gate)", () => {
   const FRESH = "validated:config:fresh";
   const admin = createTestUser({ id: 98, roles: ["Admin"] });
 
-  const storedValue = async (key: string): Promise<unknown> => {
-    const values = await stack.http.queryOk<Record<string, { value: unknown }>>(
-      ConfigQueries.values,
-      {},
-      admin,
-    );
-    return values[key]?.value;
-  };
+  const storedValue = async (key: string): Promise<unknown> =>
+    (await queryValues(admin))[key]?.value;
 
   test("valid value passes the validator and is stored", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: ENDPOINT, value: "https://example.com/api" },
-      admin,
-    );
+    await set(ENDPOINT, "https://example.com/api", admin);
     expect(await storedValue(ENDPOINT)).toBe("https://example.com/api");
   });
 
   test("rejected value returns the validator's error and keeps the previous value", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: ENDPOINT, value: "https://kept.example.com" },
-      admin,
-    );
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: ENDPOINT, value: "http://localhost:8080" },
-      admin,
-    );
+    await set(ENDPOINT, "https://kept.example.com", admin);
+    const error = await setErr(ENDPOINT, "http://localhost:8080", admin);
     expect(error.httpStatus).toBe(422);
     expectErrorIncludes(error, "test_endpoint_not_public");
     expect(await storedValue(ENDPOINT)).toBe("https://kept.example.com");
   });
 
   test("rejected value on a key without prior value persists nothing", async () => {
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: FRESH, value: "http://localhost" },
-      admin,
-    );
+    const error = await setErr(FRESH, "http://localhost", admin);
     expectErrorIncludes(error, "test_endpoint_not_public");
     expect(await storedValue(FRESH)).toBe("");
   });
 
   test("validator receives qualified key, resolved scope and the caller's tenant", async () => {
     validatorCalls.length = 0;
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: ENDPOINT, value: "https://ctx.example.com" },
-      admin,
-    );
+    await set(ENDPOINT, "https://ctx.example.com", admin);
     expect(validatorCalls).toEqual([
       {
         value: "https://ctx.example.com",
@@ -1911,22 +1210,10 @@ describe("key validate (async write gate)", () => {
       roles: ["Admin"],
       tenantId: "00000000-0000-4000-8000-0000000000aa",
     });
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: ENDPOINT, value: "https://other-tenant.example.com" },
-      otherAdmin,
-    );
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: ENDPOINT, value: "https://own-tenant.example.com" },
-      admin,
-    );
+    await set(ENDPOINT, "https://other-tenant.example.com", otherAdmin);
+    await set(ENDPOINT, "https://own-tenant.example.com", admin);
     tenantsSeenByValidator.length = 0;
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "validated:config:probe", value: "x" },
-      admin,
-    );
+    await set("validated:config:probe", "x", admin);
     // Tenant-mode reads include the shared system rows by design; the point is no other tenant.
     expect(tenantsSeenByValidator).toHaveLength(1);
     expect(tenantsSeenByValidator[0]).toContain(admin.tenantId);
@@ -1934,16 +1221,8 @@ describe("key validate (async write gate)", () => {
   });
 
   test("a non-Kumiko error from the validator fails the write without persisting", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: ENDPOINT, value: "https://before-crash.example.com" },
-      admin,
-    );
-    const error = await stack.http.writeErr(
-      "config:write:set",
-      { key: ENDPOINT, value: "boom" },
-      admin,
-    );
+    await set(ENDPOINT, "https://before-crash.example.com", admin);
+    const error = await setErr(ENDPOINT, "boom", admin);
     expect(error.httpStatus).toBeGreaterThanOrEqual(500);
     expect(error.code).toBe("internal_error");
     expect(await storedValue(ENDPOINT)).toBe("https://before-crash.example.com");

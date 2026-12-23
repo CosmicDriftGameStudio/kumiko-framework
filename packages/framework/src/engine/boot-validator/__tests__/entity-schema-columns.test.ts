@@ -1,12 +1,9 @@
 import { expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createDerivedField, createEntity, createTextField } from "../../factories.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+const plaintext = { allowPlaintext: "test fixture value, not personal data" };
 
 test("rejects longText field in entity.indexes (longText is not indexable)", () => {
   // Prevents a BTREE index from being built on a 1-MB text column, which could
@@ -19,8 +16,8 @@ test("rejects longText field in entity.indexes (longText is not indexable)", () 
           name: "doc",
           table: "Docs",
           fields: {
-            body: { type: "longText", allowPlaintext: "test fixture value, not personal data" },
-            title: { type: "text", allowPlaintext: "test fixture value, not personal data" },
+            body: { type: "longText", ...plaintext },
+            title: { type: "text", ...plaintext },
           },
           indexes: [{ columns: ["title", "body"] }],
         }),
@@ -30,88 +27,44 @@ test("rejects longText field in entity.indexes (longText is not indexable)", () 
   expect(() => validateBoot(features)).toThrow(/body.*longText.*cannot be indexed/i);
 });
 
-test("throws when extendSchema column conflicts with existing field", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.extendsRegistrar("custom", {
-        extendSchema: () => ({
-          name: {
-            type: "text" as const,
-            allowPlaintext: "test fixture value, not personal data",
-          },
-        }),
-      });
-    }),
-  ];
-  expect(() => validateBoot(features)).toThrow(
+const extendedItem = (column: string) =>
+  defineFeature("a", (r) => {
+    r.entity(textEntity("item", ["name"], "Items"));
+    r.extendsRegistrar("custom", {
+      extendSchema: () => ({ [column]: { type: "text" as const, ...plaintext } }),
+    });
+  });
+
+const derivedItem = (key: string) =>
+  defineFeature("a", (r) => {
+    r.entity(
+      createEntity({
+        name: "item",
+        table: "Items",
+        fields: { status: createTextField({ personal: false, reason: "test_fixture" }) },
+        derivedFields: { [key]: createDerivedField({ valueType: "text", derive: () => "x" }) },
+      }),
+    );
+  });
+
+test.each<[string, ReturnType<typeof defineFeature>, RegExp]>([
+  [
+    "an extendSchema column conflicts with an existing field",
+    extendedItem("name"),
     /extendSchema column "name" conflicts.*entity "item"/i,
-  );
-});
-
-test("throws when a derivedFields key conflicts with a stored field", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { status: createTextField({ personal: false, reason: "test_fixture" }) },
-          derivedFields: {
-            status: createDerivedField({ valueType: "text", derive: () => "computed" }),
-          },
-        }),
-      );
-    }),
-  ];
-  expect(() => validateBoot(features)).toThrow(
+  ],
+  [
+    "a derivedFields key conflicts with a stored field",
+    derivedItem("status"),
     /entity "item".*derivedFields key "status".*conflicts/i,
-  );
+  ],
+])("throws when %s", (_name, feature, message) => {
+  expect(() => validateBoot([feature])).toThrow(message);
 });
 
-test("passes when derivedFields keys don't conflict with stored fields", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { status: createTextField({ personal: false, reason: "test_fixture" }) },
-          derivedFields: {
-            statusLabel: createDerivedField({ valueType: "text", derive: () => "computed" }),
-          },
-        }),
-      );
-    }),
-  ];
-  expect(() => validateBoot(features)).not.toThrow();
-});
-
-test("passes when extendSchema adds non-conflicting column", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.extendsRegistrar("custom", {
-        extendSchema: () => ({
-          extra: {
-            type: "text" as const,
-            allowPlaintext: "test fixture value, not personal data",
-          },
-        }),
-      });
-    }),
-  ];
-  expect(() => validateBoot(features)).not.toThrow();
+test.each<[string, ReturnType<typeof defineFeature>]>([
+  ["derivedFields keys don't conflict with stored fields", derivedItem("statusLabel")],
+  ["extendSchema adds a non-conflicting column", extendedItem("extra")],
+])("passes when %s", (_name, feature) => {
+  expect(() => validateBoot([feature])).not.toThrow();
 });

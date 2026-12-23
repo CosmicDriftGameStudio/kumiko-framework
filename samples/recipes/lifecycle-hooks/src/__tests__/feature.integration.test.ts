@@ -26,13 +26,34 @@ beforeEach(() => {
   reservedSlots.clear();
 });
 
+function createArticle(payload: Record<string, unknown>) {
+  return stack.http.writeOk<SaveContext>("blog:write:article:create", payload, editor);
+}
+
+function createRejected(payload: Record<string, unknown>) {
+  return stack.http.writeErr("blog:write:article:create", payload, editor);
+}
+
+// Both helpers target version 1: every test updates a freshly created article.
+function updateArticle(id: SaveContext["id"], changes: Record<string, unknown>) {
+  return stack.http.writeOk<SaveContext>(
+    "blog:write:article:update",
+    { id, changes, version: 1 },
+    editor,
+  );
+}
+
+function updateRejected(id: SaveContext["id"], changes: Record<string, unknown>) {
+  return stack.http.writeErr("blog:write:article:update", { id, changes, version: 1 }, editor);
+}
+
+function deleteArticle(id: SaveContext["id"]) {
+  return stack.http.writeOk<SaveContext>("blog:write:article:delete", { id }, editor);
+}
+
 describe("preSave hook", () => {
   test("a thrown KumikoError rejects the create with its fields and writes nothing", async () => {
-    const error = await stack.http.writeErr(
-      "blog:write:article:create",
-      { title: "Empty", isPublished: true },
-      editor,
-    );
+    const error = await createRejected({ title: "Empty", isPublished: true });
 
     expect(error.httpStatus).toBe(422);
     expectErrorIncludes(error, "published_article_needs_content");
@@ -41,52 +62,32 @@ describe("preSave hook", () => {
   });
 
   test("an update that publishes a draft without content is rejected", async () => {
-    const draft = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      { title: "Draft" },
-      editor,
-    );
+    const draft = await createArticle({ title: "Draft" });
 
-    const error = await stack.http.writeErr(
-      "blog:write:article:update",
-      { id: draft.id, version: 1, changes: { isPublished: true } },
-      editor,
-    );
+    const error = await updateRejected(draft.id, { isPublished: true });
 
     expect(error.httpStatus).toBe(422);
     expectErrorIncludes(error, "published_article_needs_content");
   });
 
   test("a published article with content passes", async () => {
-    await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      { title: "Ready", content: "Body", isPublished: true },
-      editor,
-    );
+    await createArticle({ title: "Ready", content: "Body", isPublished: true });
   });
 });
 
 describe("validation hook: single handler", () => {
   test("rejects title with banned word", async () => {
-    const error = await stack.http.writeErr(
-      "blog:write:article:create",
-      {
-        title: "Buy cheap SPAM now",
-      },
-      editor,
-    );
+    const error = await createRejected({
+      title: "Buy cheap SPAM now",
+    });
 
     expectErrorIncludes(error, "title_contains_banned_word");
   });
 
   test("accepts clean title", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      {
-        title: "Clean Article",
-      },
-      editor,
-    );
+    const data = await createArticle({
+      title: "Clean Article",
+    });
 
     expect(data.isNew).toBe(true);
   });
@@ -94,35 +95,19 @@ describe("validation hook: single handler", () => {
 
 describe("validation hook: multi-handler", () => {
   test("rejects overly long title on create", async () => {
-    const error = await stack.http.writeErr(
-      "blog:write:article:create",
-      {
-        title: "X".repeat(201),
-      },
-      editor,
-    );
+    const error = await createRejected({
+      title: "X".repeat(201),
+    });
 
     expectErrorIncludes(error, "title_too_long");
   });
 
   test("rejects overly long title on update", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      {
-        title: "Short",
-      },
-      editor,
-    );
+    const created = await createArticle({
+      title: "Short",
+    });
 
-    const error = await stack.http.writeErr(
-      "blog:write:article:update",
-      {
-        id: created.id,
-        changes: { title: "Y".repeat(201) },
-        version: 1,
-      },
-      editor,
-    );
+    const error = await updateRejected(created.id, { title: "Y".repeat(201) });
 
     expectErrorIncludes(error, "title_too_long");
   });
@@ -130,38 +115,22 @@ describe("validation hook: multi-handler", () => {
 
 describe("postSave entity hook", () => {
   test("logs create event", async () => {
-    await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      {
-        title: "Hook Test",
-      },
-      editor,
-    );
+    await createArticle({
+      title: "Hook Test",
+    });
 
     expect(hookLog).toHaveLength(1);
     expect(hookLog[0]?.type).toBe("created");
   });
 
   test("logs update event with changes", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      {
-        title: "Before Update",
-      },
-      editor,
-    );
+    const created = await createArticle({
+      title: "Before Update",
+    });
 
     hookLog.length = 0;
 
-    await stack.http.writeOk<SaveContext>(
-      "blog:write:article:update",
-      {
-        id: created.id,
-        changes: { title: "After Update" },
-        version: 1,
-      },
-      editor,
-    );
+    await updateArticle(created.id, { title: "After Update" });
 
     expect(hookLog).toHaveLength(1);
     expect(hookLog[0]?.type).toBe("updated");
@@ -171,15 +140,11 @@ describe("postSave entity hook", () => {
 
 describe("preDelete + postDelete entity hooks", () => {
   test("postDelete fires after a successful delete", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      { title: "Doomed" },
-      editor,
-    );
+    const created = await createArticle({ title: "Doomed" });
 
     hookLog.length = 0;
 
-    await stack.http.writeOk<SaveContext>("blog:write:article:delete", { id: created.id }, editor);
+    await deleteArticle(created.id);
 
     expect(hookLog).toHaveLength(1);
     expect(hookLog[0]?.type).toBe("deleted");
@@ -187,20 +152,8 @@ describe("preDelete + postDelete entity hooks", () => {
   });
 
   test("preDelete blocks delete when the article is still published", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      { title: "Live Article", content: "Body" },
-      editor,
-    );
-    await stack.http.writeOk<SaveContext>(
-      "blog:write:article:update",
-      {
-        id: created.id,
-        changes: { isPublished: true },
-        version: 1,
-      },
-      editor,
-    );
+    const created = await createArticle({ title: "Live Article", content: "Body" });
+    await updateArticle(created.id, { isPublished: true });
 
     hookLog.length = 0;
 
@@ -217,15 +170,11 @@ describe("preDelete + postDelete entity hooks", () => {
   });
 
   test("preDelete allows delete when article is not published", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "blog:write:article:create",
-      { title: "Draft Article" },
-      editor,
-    );
+    const created = await createArticle({ title: "Draft Article" });
 
     hookLog.length = 0;
 
-    await stack.http.writeOk<SaveContext>("blog:write:article:delete", { id: created.id }, editor);
+    await deleteArticle(created.id);
 
     expect(hookLog.map((e) => e.type)).toEqual(["deleted"]);
   });

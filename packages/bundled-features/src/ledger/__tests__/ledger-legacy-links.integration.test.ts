@@ -2,7 +2,7 @@
 // (eventVersion 1: Storno = reference holds the reversed id, schedule period =
 // reference "schedule:<id>:<period>") must read as linked after a rebuild.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
@@ -11,31 +11,17 @@ import {
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createLedgerFeature } from "../feature.ts";
 import { LedgerHandlers, LedgerQueries } from "../web/constants.ts";
 
 const ledgerFeature = createLedgerFeature();
 const TRANSACTION_PROJECTION = "ledger:projection:transaction-entity";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [ledgerFeature] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [ledgerFeature] });
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -99,21 +85,51 @@ async function createAccount(name: string, type: "asset" | "income"): Promise<st
   return acc.id;
 }
 
+// Rent is booked bank against income; `reversed` is what a Storno of it books.
+async function setupRentAccounts() {
+  const bank = await createAccount("Bank", "asset");
+  const rent = await createAccount("Mieterträge", "income");
+  const lines = [
+    { accountId: bank, amount: 1000 },
+    { accountId: rent, amount: -1000 },
+  ];
+  const reversed = lines.map((l) => ({ ...l, amount: -l.amount }));
+  return { bank, rent, lines, reversed };
+}
+
+async function createRentSchedule(debitAccountId: string, creditAccountId: string) {
+  return stack.http.writeOk<{ id: string }>(
+    LedgerHandlers.createSchedule,
+    {
+      description: "Miete",
+      startDate: "2026-01-01",
+      interval: "monthly",
+      amount: 1000,
+      debitAccountId,
+      creditAccountId,
+    },
+    admin,
+  );
+}
+
+async function confirmPeriod(scheduleId: string) {
+  return stack.http.writeOk<{ id: string; alreadyBooked: boolean }>(
+    LedgerHandlers.confirmSchedulePeriod,
+    { scheduleId, period: "2026-01" },
+    admin,
+  );
+}
+
 describe("ledger legacy events (eventVersion 1) after a rebuild", () => {
   test("an old Storno links to its original and the original cannot be reversed again", async () => {
-    const bank = await createAccount("Bank", "asset");
-    const rent = await createAccount("Mieterträge", "income");
-    const lines = [
-      { accountId: bank, amount: 1000 },
-      { accountId: rent, amount: -1000 },
-    ];
+    const { lines, reversed } = await setupRentAccounts();
     const originalId = generateId();
     const stornoId = generateId();
     await appendLegacyTransaction({ id: originalId, reference: null, lines, description: "Miete" });
     await appendLegacyTransaction({
       id: stornoId,
       reference: originalId,
-      lines: lines.map((l) => ({ ...l, amount: -l.amount })),
+      lines: reversed,
       description: "Storno: Miete",
     });
 
@@ -123,44 +139,20 @@ describe("ledger legacy events (eventVersion 1) after a rebuild", () => {
     expect(rows.find((r) => r["id"] === stornoId)?.["reversesTransactionId"]).toBe(originalId);
     expect(rows.find((r) => r["id"] === originalId)?.["reversesTransactionId"] ?? null).toBeNull();
 
-    const again = await stack.http.writeErr(
-      LedgerHandlers.reverseTransaction,
-      { id: originalId },
-      admin,
-    );
-    expect(again.httpStatus).toBe(409);
-
-    const reverseStorno = await stack.http.writeErr(
-      LedgerHandlers.reverseTransaction,
-      { id: stornoId },
-      admin,
-    );
-    expect(reverseStorno.httpStatus).toBe(422);
+    const reverse = (id: string) =>
+      stack.http.writeErr(LedgerHandlers.reverseTransaction, { id }, admin);
+    expect((await reverse(originalId)).httpStatus).toBe(409);
+    expect((await reverse(stornoId)).httpStatus).toBe(422);
   });
 
   test("an old booked schedule period is not booked again", async () => {
-    const bank = await createAccount("Bank", "asset");
-    const rent = await createAccount("Mieterträge", "income");
-    const schedule = await stack.http.writeOk<{ id: string }>(
-      LedgerHandlers.createSchedule,
-      {
-        description: "Miete",
-        startDate: "2026-01-01",
-        interval: "monthly",
-        amount: 1000,
-        debitAccountId: bank,
-        creditAccountId: rent,
-      },
-      admin,
-    );
+    const { bank, rent, lines } = await setupRentAccounts();
+    const schedule = await createRentSchedule(bank, rent);
     const bookedId = generateId();
     await appendLegacyTransaction({
       id: bookedId,
       reference: `schedule:${schedule.id}:2026-01`,
-      lines: [
-        { accountId: bank, amount: 1000 },
-        { accountId: rent, amount: -1000 },
-      ],
+      lines,
       description: "Miete",
     });
 
@@ -169,35 +161,13 @@ describe("ledger legacy events (eventVersion 1) after a rebuild", () => {
     const row = (await listTransactions()).find((r) => r["id"] === bookedId);
     expect(row?.["scheduleId"]).toBe(schedule.id);
     expect(row?.["period"]).toBe("2026-01");
-
-    const confirmed = await stack.http.writeOk<{ id: string; alreadyBooked: boolean }>(
-      LedgerHandlers.confirmSchedulePeriod,
-      { scheduleId: schedule.id, period: "2026-01" },
-      admin,
-    );
-    expect(confirmed).toEqual({ id: bookedId, alreadyBooked: true });
+    expect(await confirmPeriod(schedule.id)).toEqual({ id: bookedId, alreadyBooked: true });
     expect(await listTransactions()).toHaveLength(1);
   });
 
   test("an old Storno of a schedule period copies scheduleId and period, so the period is re-confirmable", async () => {
-    const bank = await createAccount("Bank", "asset");
-    const rent = await createAccount("Mieterträge", "income");
-    const schedule = await stack.http.writeOk<{ id: string }>(
-      LedgerHandlers.createSchedule,
-      {
-        description: "Miete",
-        startDate: "2026-01-01",
-        interval: "monthly",
-        amount: 1000,
-        debitAccountId: bank,
-        creditAccountId: rent,
-      },
-      admin,
-    );
-    const lines = [
-      { accountId: bank, amount: 1000 },
-      { accountId: rent, amount: -1000 },
-    ];
+    const { bank, rent, lines, reversed } = await setupRentAccounts();
+    const schedule = await createRentSchedule(bank, rent);
     const bookedId = generateId();
     const stornoId = generateId();
     await appendLegacyTransaction({
@@ -209,7 +179,7 @@ describe("ledger legacy events (eventVersion 1) after a rebuild", () => {
     await appendLegacyTransaction({
       id: stornoId,
       reference: bookedId,
-      lines: lines.map((l) => ({ ...l, amount: -l.amount })),
+      lines: reversed,
       description: "Storno: Miete",
     });
 
@@ -219,39 +189,23 @@ describe("ledger legacy events (eventVersion 1) after a rebuild", () => {
     expect(storno?.["reversesTransactionId"]).toBe(bookedId);
     expect(storno?.["scheduleId"]).toBe(schedule.id);
     expect(storno?.["period"]).toBe("2026-01");
-
-    const reconfirmed = await stack.http.writeOk<{ id: string; alreadyBooked: boolean }>(
-      LedgerHandlers.confirmSchedulePeriod,
-      { scheduleId: schedule.id, period: "2026-01" },
-      admin,
-    );
-    expect(reconfirmed.alreadyBooked).toBe(false);
+    expect((await confirmPeriod(schedule.id)).alreadyBooked).toBe(false);
   });
 
   test("two old Stornos of one original: the rebuild completes and only the first carries the link", async () => {
-    const bank = await createAccount("Bank", "asset");
-    const rent = await createAccount("Mieterträge", "income");
-    const lines = [
-      { accountId: bank, amount: 1000 },
-      { accountId: rent, amount: -1000 },
-    ];
-    const reversedLines = lines.map((l) => ({ ...l, amount: -l.amount }));
+    const { lines, reversed } = await setupRentAccounts();
     const originalId = generateId();
     const firstStornoId = generateId();
     const doubleClickStornoId = generateId();
     await appendLegacyTransaction({ id: originalId, reference: null, lines, description: "Miete" });
-    await appendLegacyTransaction({
-      id: firstStornoId,
-      reference: originalId,
-      lines: reversedLines,
-      description: "Storno: Miete",
-    });
-    await appendLegacyTransaction({
-      id: doubleClickStornoId,
-      reference: originalId,
-      lines: reversedLines,
-      description: "Storno: Miete",
-    });
+    for (const id of [firstStornoId, doubleClickStornoId]) {
+      await appendLegacyTransaction({
+        id,
+        reference: originalId,
+        lines: reversed,
+        description: "Storno: Miete",
+      });
+    }
 
     await rebuildTransactions();
 
@@ -265,16 +219,12 @@ describe("ledger legacy events (eventVersion 1) after a rebuild", () => {
   });
 
   test("a v1 reference that names no transaction stays display text", async () => {
-    const bank = await createAccount("Bank", "asset");
-    const rent = await createAccount("Mieterträge", "income");
+    const { lines } = await setupRentAccounts();
     const id = generateId();
     await appendLegacyTransaction({
       id,
       reference: "RE-2026-001",
-      lines: [
-        { accountId: bank, amount: 500 },
-        { accountId: rent, amount: -500 },
-      ],
+      lines,
       description: "Rechnung",
     });
 

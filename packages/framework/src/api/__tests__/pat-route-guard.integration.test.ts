@@ -6,8 +6,8 @@
 // createTestDispatcher — this proves the guard is actually mounted, not just
 // that the guard function works in isolation.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, type SessionUser } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
@@ -54,22 +54,16 @@ const userExtraRoute: UserExtraRoute = {
   handler: async (c) => c.json({ ok: true }),
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [probeFeature],
-    extraRoutes: [userExtraRoute],
-    authConfig: {
-      // Never actually dispatched in these tests (login/tenant-switch aren't
-      // exercised here) — only tokenVerifier matters for the PAT path.
-      membershipQuery: "pat-route-guard-probe:query:nonexistent",
-      tokenVerifier: fakeTokenVerifier,
-    },
-  });
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({
+  features: [probeFeature],
+  extraRoutes: [userExtraRoute],
+  authConfig: {
+    // Never actually dispatched in these tests (login/tenant-switch aren't
+    // exercised here) — only tokenVerifier matters for the PAT path.
+    membershipQuery: "pat-route-guard-probe:query:nonexistent",
+    tokenVerifier: fakeTokenVerifier,
+  },
+}));
 
 function patHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${PAT_TEST_TOKEN}` };

@@ -7,31 +7,28 @@
 // Exercises the complete flow through real /api/write calls without auth
 // (anonymousAccess).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { UNKNOWN_CLIENT_IP } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryTestContext } from "../../delivery/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { signDeletionToken } from "../deletion-token.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import {
@@ -52,34 +49,26 @@ const ALICE_EMAIL = "alice.anon@example.com";
 
 const transport = createInMemoryTransport();
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      deletionTokenSecret: DELETION_SECRET,
+      deletionVerifyUrl: VERIFY_URL,
+      mailDefaults: { appName: "Acme" },
+    }),
+    ...deletionMailFeatures(transport),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  anonymousAccess: { defaultTenantId: tenantA },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        deletionTokenSecret: DELETION_SECRET,
-        deletionVerifyUrl: VERIFY_URL,
-        mailDefaults: { appName: "Acme" },
-      }),
-      ...deletionMailFeatures(transport),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    anonymousAccess: { defaultTenantId: tenantA },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await prepareDeletionMailStack(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -90,11 +79,8 @@ beforeEach(async () => {
     eventsTable,
     deliveryAttemptsTable,
   ]);
-  // request-deletion-by-email/confirm-deletion-by-token are `per: "ip"`
-  // rate-limited (10/60s). All calls here go through stack.http.raw with no
-  // socket address, so every test in this file lands in the same shared
-  // "unknown" IP bucket — flush it per test so one test's calls can't push
-  // a later, unrelated test over the cap.
+  // Both handlers are rate-limited per IP (10/60s) and stack.http.raw has no socket address, so
+  // every test shares the "unknown" bucket.
   await stack.redis.flushNamespace();
 });
 
@@ -102,8 +88,9 @@ async function seedAlice(
   status: string = USER_STATUS.Active,
   email: string = ALICE_EMAIL,
   id: string = aliceUser.id,
+  db = stack.db,
 ) {
-  await seedRowViaEventStore(stack.db, userTable, {
+  await seedRowViaEventStore(db, userTable, {
     id,
     email,
     passwordHash: "hashed",
@@ -116,9 +103,7 @@ async function seedAlice(
   });
 }
 
-// stack.http.raw has no socket address, so every call lands in the "unknown"
-// IP bucket of its handler (see rate-limit/bucket.ts). The client carries the
-// per-stack key prefix.
+// The client carries the per-stack key prefix (see rate-limit/bucket.ts for the key layout).
 async function resetUnknownIpRateLimitBuckets(): Promise<void> {
   await stack.redis.redis.del(
     `kumiko:rl:ip+handler:${UNKNOWN_CLIENT_IP}:${REQUEST_BY_EMAIL}`,
@@ -126,10 +111,20 @@ async function resetUnknownIpRateLimitBuckets(): Promise<void> {
   );
 }
 
+const anonymousWrite = (type: string, payload: object, target = stack) =>
+  target.http.raw("POST", "/api/write", { type, payload });
+const requestByEmail = (email: string = ALICE_EMAIL) => anonymousWrite(REQUEST_BY_EMAIL, { email });
+const confirm = (token: string) => anonymousWrite(CONFIRM_BY_TOKEN, { token });
+
 function tokenFromLastVerifyCall(email: string = ALICE_EMAIL): string {
   const mail = transport.sent.find((m) => m.to === email);
   if (!mail) throw new Error(`no verify mail sent to ${email}`);
   return verifyTokenFromMail(mail, VERIFY_URL);
+}
+
+async function requestToken(email: string = ALICE_EMAIL): Promise<string> {
+  await requestByEmail(email);
+  return tokenFromLastVerifyCall(email);
 }
 
 async function statusOf(id: string = aliceUser.id): Promise<string | undefined> {
@@ -137,16 +132,26 @@ async function statusOf(id: string = aliceUser.id): Promise<string | undefined> 
   return rows[0]?.status;
 }
 
+async function expectSuccess(res: Response): Promise<void> {
+  expect(res.status).toBe(200);
+  expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
+}
+
+// The anonymous endpoint answers every error path with the same generic reason and never leaks the
+// user's status.
+async function expectGenericTokenRefusal(res: Response): Promise<void> {
+  const body = (await res.json()) as { error: { details?: { reason?: string } } };
+  expect(body.error.details?.reason).toBe("invalid_or_expired_token");
+  const serialized = JSON.stringify(body.error);
+  expect(serialized).not.toContain("currentStatus");
+  expect(serialized).not.toContain(USER_STATUS.DeletionRequested);
+}
+
 describe("anonymous deletion flow", () => {
   test("request-by-email (anonymous) for active user → success + Verify-Mail with token", async () => {
     await seedAlice();
 
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
+    await expectSuccess(await requestByEmail());
 
     expect(transport.sent).toHaveLength(1);
     expect(transport.sent[0]?.to).toBe(ALICE_EMAIL);
@@ -158,10 +163,7 @@ describe("anonymous deletion flow", () => {
   test("request-by-email in other casing finds the account", async () => {
     await seedAlice();
 
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: "Alice.Anon@Example.COM" },
-    });
+    const res = await requestByEmail("Alice.Anon@Example.COM");
 
     expect(res.status).toBe(200);
     expect(transport.sent.map((mail) => mail.to)).toEqual([ALICE_EMAIL]);
@@ -169,16 +171,9 @@ describe("anonymous deletion flow", () => {
 
   test("confirm-by-token (anonymous) with valid token → grace period started", async () => {
     await seedAlice();
-    await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    const token = tokenFromLastVerifyCall();
 
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token },
-    });
+    const res = await confirm(await requestToken());
+
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       isSuccess: boolean;
@@ -193,277 +188,148 @@ describe("anonymous deletion flow", () => {
     expect(rows[0]?.gracePeriodEnd).not.toBeNull();
   });
 
+  // Pre-cancel replay: the user is still pending, so the Active-state guard rejects it. The
+  // replay-after-cancel test covers the requestId.
   test("confirm-replay (anonymous): second confirm with same token → 422, status unchanged", async () => {
     await seedAlice();
-    await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    const token = tokenFromLastVerifyCall();
+    const token = await requestToken();
 
-    const first = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token },
-    });
+    const first = await confirm(token);
     expect(first.status).toBe(200);
     expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
 
-    // Pre-cancel replay: the second confirmation reaches the still-pending user
-    // (DeletionRequested), so the Active-state guard rejects it with 422. The
-    // requestId test below covers post-cancel replay.
-    const second = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token },
-    });
+    const second = await confirm(token);
     expect(second.status).toBe(422);
     expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
-
-    // The anonymous endpoint returns the same generic reason
-    // for EVERY error path as an invalid token — since the grace-period
-    // transition now lives inside commitDeletion (the anchor spend), there is
-    // no separate res.ok branch left that could leak the concrete user status
-    // (currentStatus).
-    const body = (await second.json()) as {
-      error: { details?: { reason?: string } };
-    };
-    expect(body.error.details?.reason).toBe("invalid_or_expired_token");
-    const serialized = JSON.stringify(body.error);
-    expect(serialized).not.toContain("currentStatus");
-    expect(serialized).not.toContain(USER_STATUS.DeletionRequested);
+    await expectGenericTokenRefusal(second);
   });
 
+  // Probabilistic: real HTTP calls without sleep, the interleaving width varies per run, hence 20
+  // repetitions.
   test("concurrent confirm-by-token: two simultaneous redemptions of the same token leave exactly one winner", async () => {
-    // Real concurrency case, real HTTP calls via setupTestStack, no sleep —
-    // the interleaving width varies between runs, hence 20 repetitions
-    // instead of a single run (probabilistic test).
     for (let i = 0; i < 20; i++) {
-      // A fresh user per iteration instead of truncating the tables: the
-      // per-iteration TRUNCATE dominated the runtime and pushed the loop past
-      // the test timeout under parallel load.
+      // A fresh user per iteration: a per-iteration TRUNCATE blew the test timeout under load.
       const iterationId = testUserId(1000 + i);
       const iterationEmail = `alice.concurrent.${i}@example.com`;
-      // Both handlers below are `per: "ip"` rate-limited (10/60s); this loop's
-      // own 3 calls/iteration would otherwise trip that limiter well before
-      // the 20th repetition, which has nothing to do with the concurrency
-      // behaviour under test. Deleting the two buckets directly instead of
-      // flushNamespace: that SCANs the whole shared Redis keyspace, which cost
-      // hundreds of ms per iteration and blew the test timeout under parallel load.
+      // The loop would trip the IP limiter. Delete the two buckets only: flushNamespace SCANs the
+      // whole shared Redis keyspace, hundreds of ms per iteration.
       await resetUnknownIpRateLimitBuckets();
       await seedAlice(USER_STATUS.Active, iterationEmail, iterationId);
-      await stack.http.raw("POST", "/api/write", {
-        type: REQUEST_BY_EMAIL,
-        payload: { email: iterationEmail },
-      });
-      const token = tokenFromLastVerifyCall(iterationEmail);
+      const token = await requestToken(iterationEmail);
 
-      const [first, second] = await Promise.all([
-        stack.http.raw("POST", "/api/write", { type: CONFIRM_BY_TOKEN, payload: { token } }),
-        stack.http.raw("POST", "/api/write", { type: CONFIRM_BY_TOKEN, payload: { token } }),
-      ]);
+      const [first, second] = await Promise.all([confirm(token), confirm(token)]);
 
       expect([first.status, second.status].sort()).toEqual([200, 422]);
-      // Exactly ONE lifecycle transition: the row lands at DeletionRequested,
-      // not in a last-write-wins in-between state from two applied writes.
+      // Exactly ONE lifecycle transition, not a last-write-wins state from two applied writes.
       expect(await statusOf(iterationId)).toBe(USER_STATUS.DeletionRequested);
-
-      const loser = first.status === 422 ? first : second;
-      const body = (await loser.json()) as { error: { details?: { reason?: string } } };
-      expect(body.error.details?.reason).toBe("invalid_or_expired_token");
-      const serialized = JSON.stringify(body.error);
-      expect(serialized).not.toContain("currentStatus");
-      expect(serialized).not.toContain(USER_STATUS.DeletionRequested);
+      await expectGenericTokenRefusal(first.status === 422 ? first : second);
     }
   });
 
   test("replay-after-cancel: token after cancel-deletion does NOT re-arm → 422, remains Active", async () => {
     await seedAlice();
-    await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    const token = tokenFromLastVerifyCall();
-
-    // 1. Confirm armt die Grace-Period.
-    expect(
-      (await stack.http.raw("POST", "/api/write", { type: CONFIRM_BY_TOKEN, payload: { token } }))
-        .status,
-    ).toBe(200);
+    const token = await requestToken();
+    expect((await confirm(token)).status).toBe(200);
     expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
 
-    // 2. The user logs in during the grace period and cancels → Active;
-    //    pendingDeletionRequestId is cleared.
+    // Cancel during the grace period clears pendingDeletionRequestId.
     await stack.http.writeOk(CANCEL_DELETION, {}, aliceUser);
     expect(await statusOf()).toBe(USER_STATUS.Active);
 
-    // 3. Replaying the same token while it is still valid under its TTL cannot
-    //    satisfy the HMAC purpose after requestId was cleared → 422, no re-arm.
-    const replay = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token },
-    });
+    // Still within its TTL, but the HMAC purpose no longer matches.
+    const replay = await confirm(token);
     expect(replay.status).toBe(422);
     expect(await statusOf()).toBe(USER_STATUS.Active);
   });
 
+  // A presence-only marker check would accept token1 again; the requestId match rejects it.
   test("supersede: old token does NOT re-arm after a second request sets a new requestId", async () => {
-    // This distinguishes the requestId check from a presence-only check: after
-    //    cancel, a fresh request sets the marker again with a new requestId.
-    // A presence-only guard would incorrectly accept the old token; the
-    // requestId match rejects it (token1 carries R1, while the row holds R2).
     await seedAlice();
-
-    await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    const token1 = tokenFromLastVerifyCall();
-
-    await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token: token1 },
-    });
+    const token1 = await requestToken();
+    await confirm(token1);
     await stack.http.writeOk(CANCEL_DELETION, {}, aliceUser);
     expect(await statusOf()).toBe(USER_STATUS.Active);
 
-    // A second request assigns requestId R2 to the row and produces token2.
     transport.sent.length = 0;
-    await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    const token2 = tokenFromLastVerifyCall();
+    const token2 = await requestToken();
     expect(token2).not.toBe(token1);
 
-    // The old token1 (R1) is checked against a row containing R2 →
-    // bad_signature → 422, with no re-arm.
-    const replayOld = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token: token1 },
-    });
+    const replayOld = await confirm(token1);
     expect(replayOld.status).toBe(422);
     expect(await statusOf()).toBe(USER_STATUS.Active);
 
-    // Control case: the current token2 (R2) arms the grace period normally.
-    const confirmNew = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token: token2 },
-    });
+    // Control case: the current token arms the grace period normally.
+    const confirmNew = await confirm(token2);
     expect(confirmNew.status).toBe(200);
     expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
   });
 
-  test("request-by-email for non-existent email → success, NO email (enumeration-safe)", async () => {
-    await seedAlice();
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: "ghost@example.com" },
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
-    expect(transport.sent).toHaveLength(0);
-    expect(await selectMany(stack.db, deliveryAttemptsTable, {})).toHaveLength(0);
-  });
+  test.each<[string, string, string]>([
+    ["non-existent email (enumeration-safe)", USER_STATUS.Active, "ghost@example.com"],
+    ["non-active user", USER_STATUS.DeletionRequested, ALICE_EMAIL],
+  ])("request-by-email for %s → success, NO email", async (_case, status, email) => {
+    await seedAlice(status);
 
-  test("request-by-email for non-active user → success, NO email", async () => {
-    await seedAlice(USER_STATUS.DeletionRequested);
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
+    await expectSuccess(await requestByEmail(email));
+
     expect(transport.sent).toHaveLength(0);
     expect(await selectMany(stack.db, deliveryAttemptsTable, {})).toHaveLength(0);
   });
 
   test("confirm with garbage token → 422, status unchanged", async () => {
     await seedAlice();
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token: "not.a.realtoken" },
-    });
+    const res = await confirm("not.a.realtoken");
     expect(res.status).toBe(422);
     expect(await statusOf()).toBe(USER_STATUS.Active);
   });
 
   test("confirm with incorrectly signed token → 422", async () => {
     await seedAlice();
-    // First create a genuine request so the row has a requestId; otherwise the
-    // no-outstanding-request guard would reject the call before reaching the
-    // bad-signature path.
-    await stack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
+    // A genuine request first, else the no-outstanding-request guard rejects before the signature.
+    await requestByEmail();
     const { token } = signDeletionToken(
       aliceUser.id,
       "forged-request-id",
       60,
       "the-wrong-secret-totally-different",
     );
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token },
-    });
+    const res = await confirm(token);
     expect(res.status).toBe(422);
     expect(await statusOf()).toBe(USER_STATUS.Active);
   });
 });
 
 describe("anonymous deletion flow — not configured (no secret)", () => {
-  let bareStack: TestStack;
   const bareTransport = createInMemoryTransport();
 
-  beforeAll(async () => {
-    bareStack = await setupTestStack({
-      features: [
-        createUserFeature(),
-        createDataRetentionFeature(),
-        createComplianceProfilesFeature(),
-        createAuthFoundationFeature(),
-        createSessionsFeature(),
-        createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-        ...deletionMailFeatures(bareTransport),
-      ],
-      extraContext: (deps) => createDeliveryTestContext(deps),
-      anonymousAccess: { defaultTenantId: tenantA },
-    });
-    await unsafeCreateEntityTable(bareStack.db, userEntity);
-    await unsafeCreateEntityTable(bareStack.db, tenantComplianceProfileEntity);
-    await prepareDeletionMailStack(bareStack);
-    await seedRowViaEventStore(bareStack.db, userTable, {
-      id: aliceUser.id,
-      email: ALICE_EMAIL,
-      passwordHash: "hashed",
-      displayName: "Alice",
-      locale: "de",
-      emailVerified: true,
-      roles: '["Member"]',
-      status: USER_STATUS.Active,
-      gracePeriodEnd: null,
-    });
-  });
+  const bareStack = setupTestStackForSuite(() => ({
+    features: [
+      createUserFeature(),
+      createDataRetentionFeature(),
+      createComplianceProfilesFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
+      ...deletionMailFeatures(bareTransport),
+    ],
+    extraContext: (deps) => createDeliveryTestContext(deps),
+    anonymousAccess: { defaultTenantId: tenantA },
+  }));
 
-  afterAll(async () => {
-    await bareStack.cleanup();
+  beforeAll(async () => {
+    await prepareDeletionMailStack(bareStack);
+    await seedAlice(USER_STATUS.Active, ALICE_EMAIL, aliceUser.id, bareStack.db);
   });
 
   test("request-by-email without secret → success no-op, NO email", async () => {
-    const res = await bareStack.http.raw("POST", "/api/write", {
-      type: REQUEST_BY_EMAIL,
-      payload: { email: ALICE_EMAIL },
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
+    const res = await anonymousWrite(REQUEST_BY_EMAIL, { email: ALICE_EMAIL }, bareStack);
+    await expectSuccess(res);
     expect(bareTransport.sent).toHaveLength(0);
   });
 
   test("confirm without secret → 422", async () => {
     const { token } = signDeletionToken(aliceUser.id, "req-id", 60, DELETION_SECRET);
-    const res = await bareStack.http.raw("POST", "/api/write", {
-      type: CONFIRM_BY_TOKEN,
-      payload: { token },
-    });
+    const res = await anonymousWrite(CONFIRM_BY_TOKEN, { token }, bareStack);
     expect(res.status).toBe(422);
   });
 });

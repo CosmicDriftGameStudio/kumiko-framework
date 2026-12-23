@@ -7,13 +7,8 @@
 // nested-write.integration.test.ts's project/task fixture. Real HTTP via
 // setupTestStack + stack.http.write — never createTestDispatcher.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { executeRawQuery } from "../../db/queries/raw-sql.ts";
@@ -29,13 +24,16 @@ import {
 import { eventsTable } from "../../event-store/index.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
 
+const requiredText = () =>
+  createTextField({ personal: false, reason: "test_fixture", required: true });
+
 // project2/task2: same-tenant ownership scenario (b/c). ownerId is an
 // ownership-bound field — checkWriteFieldOwnership evaluates it.
 const project2Entity = createEntity({
   name: "project2",
   table: "nested_own_projects2",
   fields: {
-    name: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    name: requiredText(),
     ownerId: createTextField({
       personal: false,
       reason: "test_fixture",
@@ -46,60 +44,42 @@ const project2Entity = createEntity({
 });
 const project2Table = buildEntityTable(project2Entity);
 
-const task2Entity = createEntity({
-  name: "task2",
-  table: "nested_own_tasks2",
-  fields: {
-    projectId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
-const task2Table = buildEntityTable(task2Entity);
-
 // project3/task3: cross-tenant scenario (a). Role-only entity, no ownership
 // field — checkWriteFieldOwnership is a no-op here; only the tenant check
 // can catch it.
 const project3Entity = createEntity({
   name: "project3",
   table: "nested_own_projects3",
-  fields: {
-    name: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
+  fields: { name: requiredText() },
 });
 const project3Table = buildEntityTable(project3Entity);
 
-const task3Entity = createEntity({
-  name: "task3",
-  table: "nested_own_tasks3",
-  fields: {
-    projectId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
+const taskEntity = (name: string, table: string) =>
+  createEntity({ name, table, fields: { projectId: requiredText(), title: requiredText() } });
+const task2Entity = taskEntity("task2", "nested_own_tasks2");
+const task2Table = buildEntityTable(task2Entity);
+const task3Entity = taskEntity("task3", "nested_own_tasks3");
 const task3Table = buildEntityTable(task3Entity);
+
+const access = { roles: ["Admin", "User"] };
+
+const tasksRelation = (entity: string, target: string) => ({
+  entity,
+  name: "tasks",
+  type: "hasMany" as const,
+  target,
+  foreignKey: "projectId",
+  nestedWrite: true,
+});
 
 const nestedOwnershipFeature = defineFeature("nested-own", (r) => {
   r.entity(project2Entity);
   r.entity(task2Entity);
-  r.relation({
-    entity: "project2",
-    name: "tasks",
-    type: "hasMany",
-    target: "task2",
-    foreignKey: "projectId",
-    nestedWrite: true,
-  });
+  r.relation(tasksRelation("project2", "task2"));
 
   r.entity(project3Entity);
   r.entity(task3Entity);
-  r.relation({
-    entity: "project3",
-    name: "tasks",
-    type: "hasMany",
-    target: "task3",
-    foreignKey: "projectId",
-    nestedWrite: true,
-  });
+  r.relation(tasksRelation("project3", "task3"));
 
   // Custom (non-executor-entry) find-or-create: same-tenant only (tenant-
   // scoped fetchOne), simulating a handler that doesn't strictly insert a
@@ -132,17 +112,7 @@ const nestedOwnershipFeature = defineFeature("nested-own", (r) => {
         ctx.db,
       );
     },
-    access: { roles: ["Admin", "User"] },
-  });
-
-  r.writeHandler({
-    name: "task2:create",
-    schema: z.object({ projectId: z.string().uuid(), title: z.string().min(1) }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(task2Table, task2Entity, { entityName: "task2" });
-      return crud.create(event.payload, event.user, ctx.db);
-    },
-    access: { roles: ["Admin", "User"] },
+    access,
   });
 
   // Custom find-or-create for the cross-tenant scenario: an unfiltered raw
@@ -178,44 +148,43 @@ const nestedOwnershipFeature = defineFeature("nested-own", (r) => {
       });
       return crud.create({ name: event.payload.name }, event.user, ctx.db);
     },
-    access: { roles: ["Admin", "User"] },
+    access,
     escapeHatch: {
       reason: "fw#2861 test fixture — simulate cross-tenant find-or-create bug",
       grants: ["unsafeRaw"],
     },
   });
 
-  r.writeHandler({
-    name: "task3:create",
-    schema: z.object({ projectId: z.string().uuid(), title: z.string().min(1) }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(task3Table, task3Entity, { entityName: "task3" });
-      return crud.create(event.payload, event.user, ctx.db);
-    },
-    access: { roles: ["Admin", "User"] },
-  });
+  for (const [entity, table] of [
+    [task2Entity, task2Table],
+    [task3Entity, task3Table],
+  ] as const) {
+    r.writeHandler({
+      name: `${entity.name}:create`,
+      schema: z.object({ projectId: z.string().uuid(), title: z.string().min(1) }),
+      handler: async (event, ctx) => {
+        const crud = createEventStoreExecutor(table, entity, { entityName: entity.name });
+        return crud.create(event.payload, event.user, ctx.db);
+      },
+      access,
+    });
+  }
 });
 
-let stack: TestStack;
 const TENANT_A = testTenantId(9101);
 const TENANT_B = testTenantId(9102);
-const ownerUser = createTestUser({ id: 9111, tenantId: TENANT_A, roles: ["User"] });
-const attackerUser = createTestUser({ id: 9112, tenantId: TENANT_A, roles: ["User"] });
-const tenantAOtherUser = createTestUser({ id: 9114, tenantId: TENANT_A, roles: ["User"] });
-const tenantBUser = createTestUser({ id: 9113, tenantId: TENANT_B, roles: ["User"] });
+const userIn = (id: number, tenantId: typeof TENANT_A) =>
+  createTestUser({ id, tenantId, roles: ["User"] });
+const ownerUser = userIn(9111, TENANT_A);
+const attackerUser = userIn(9112, TENANT_A);
+const tenantAOtherUser = userIn(9114, TENANT_A);
+const tenantBUser = userIn(9113, TENANT_B);
+const systemUser = userIn(9115, SYSTEM_TENANT_ID);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // Off on purpose: the fixture simulates a handler bug that returns a foreign tenant's parent row; with
   // policies the database hides that row first, so the application-level ownership check would never run.
-  stack = await setupTestStack({ features: [nestedOwnershipFeature], rowLevelSecurity: "off" });
-  await unsafeCreateEntityTable(stack.db, project2Entity, "project2");
-  await unsafeCreateEntityTable(stack.db, task2Entity, "task2");
-  await unsafeCreateEntityTable(stack.db, project3Entity, "project3");
-  await unsafeCreateEntityTable(stack.db, task3Entity, "task3");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  return { features: [nestedOwnershipFeature], rowLevelSecurity: "off" };
 });
 
 beforeEach(async () => {
@@ -228,141 +197,72 @@ beforeEach(async () => {
   ]);
 });
 
+type Project = "project2" | "project3";
+type Caller = typeof ownerUser;
+
+const createProject = (project: Project, payload: object, user: Caller) =>
+  stack.http.write(`nested-own:write:${project}:create`, payload, user);
+
+const createWithTask = (project: Project, payload: object, user: Caller) =>
+  createProject(project, { ...payload, tasks: [{ title: "t1" }] }, user);
+
+async function seedProject(project: Project, name: string, user: Caller) {
+  expect((await createProject(project, { name }, user)).status).toBe(200);
+}
+
+async function expectDenied(res: Response, taskTable: typeof task2Table) {
+  expect(res.status).toBe(403);
+  const body = await res.json();
+  expect(body).toMatchObject({ isSuccess: false, error: { code: "access_denied" } });
+  expect(await selectMany(stack.db, taskTable)).toHaveLength(0);
+}
+
 describe("nested-write parent-row ownership check", () => {
-  test("(a) cross-tenant: existing role-only parent row in tenant B, tenant-A caller -> access_denied, zero task rows", async () => {
-    // Seed the foreign row in tenant B.
-    const seedRes = await stack.http.write(
-      "nested-own:write:project3:create",
-      { name: "cross-tenant" },
-      tenantBUser,
-    );
-    expect(seedRes.status).toBe(200);
+  test("(a) cross-tenant: role-only parent row of tenant B -> access_denied, no task", async () => {
+    await seedProject("project3", "cross-tenant", tenantBUser);
 
-    const res = await stack.http.write(
-      "nested-own:write:project3:create",
-      { name: "cross-tenant", tasks: [{ title: "t1" }] },
-      tenantAOtherUser,
-    );
+    const res = await createWithTask("project3", { name: "cross-tenant" }, tenantAOtherUser);
 
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(false);
-    expect(body.error.code).toBe("access_denied");
-
-    const dbTasks = await selectMany(stack.db, task3Table);
-    expect(dbTasks).toHaveLength(0);
+    await expectDenied(res, task3Table);
   });
 
-  test("(a2) cross-tenant parent row returned WITHOUT tenantId key -> access_denied, zero task rows", async () => {
-    const seedRes = await stack.http.write(
-      "nested-own:write:project3:create",
-      { name: "cross-tenant-bare" },
-      tenantBUser,
-    );
-    expect(seedRes.status).toBe(200);
+  test.each([
+    ["(a2) cross-tenant", "cross-tenant-bare", tenantBUser],
+    ["(a3) SYSTEM-tenant", "system-bare", systemUser],
+  ])("%s parent row WITHOUT tenantId key -> access_denied", async (_case, name, seeder) => {
+    await seedProject("project3", name, seeder);
 
-    const res = await stack.http.write(
-      "nested-own:write:project3:create",
-      { name: "cross-tenant-bare", omitTenantId: true, tasks: [{ title: "t1" }] },
-      tenantAOtherUser,
-    );
+    const payload = { name, omitTenantId: true };
+    const res = await createWithTask("project3", payload, tenantAOtherUser);
 
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error.code).toBe("access_denied");
-    expect(await selectMany(stack.db, task3Table)).toHaveLength(0);
+    await expectDenied(res, task3Table);
   });
 
-  test("(a3) SYSTEM-tenant parent row returned WITHOUT tenantId key -> access_denied, zero task rows", async () => {
-    const systemUser = createTestUser({ id: 9115, tenantId: SYSTEM_TENANT_ID, roles: ["User"] });
-    const seedRes = await stack.http.write(
-      "nested-own:write:project3:create",
-      { name: "system-bare" },
-      systemUser,
-    );
-    expect(seedRes.status).toBe(200);
+  test("(b) same tenant, row owned by another user -> access_denied, no task", async () => {
+    await seedProject("project2", "owned-by-other", ownerUser);
 
-    const res = await stack.http.write(
-      "nested-own:write:project3:create",
-      { name: "system-bare", omitTenantId: true, tasks: [{ title: "t1" }] },
-      tenantAOtherUser,
-    );
+    const res = await createWithTask("project2", { name: "owned-by-other" }, attackerUser);
 
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error.code).toBe("access_denied");
-    expect(await selectMany(stack.db, task3Table)).toHaveLength(0);
-  });
-
-  test("(b) same tenant, ownership-bound field, row owned by a different user -> access_denied, zero task rows", async () => {
-    const seedRes = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "owned-by-other" },
-      ownerUser,
-    );
-    expect(seedRes.status).toBe(200);
-
-    const res = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "owned-by-other", tasks: [{ title: "t1" }] },
-      attackerUser,
-    );
-
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(false);
-    expect(body.error.code).toBe("access_denied");
-
-    const dbTasks = await selectMany(stack.db, task2Table);
-    expect(dbTasks).toHaveLength(0);
+    await expectDenied(res, task2Table);
   });
 
   test("(c) caller owns the existing same-tenant row -> children attach (regression)", async () => {
-    const seedRes = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "owned-by-self" },
-      ownerUser,
-    );
-    expect(seedRes.status).toBe(200);
+    await seedProject("project2", "owned-by-self", ownerUser);
 
-    const res = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "owned-by-self", tasks: [{ title: "t1" }] },
-      ownerUser,
-    );
+    const res = await createWithTask("project2", { name: "owned-by-self" }, ownerUser);
 
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(true);
-
-    const dbTasks = await selectMany(stack.db, task2Table);
-    expect(dbTasks).toHaveLength(1);
+    expect((await res.json()).isSuccess).toBe(true);
+    expect(await selectMany(stack.db, task2Table)).toHaveLength(1);
   });
 
-  test("(d) partial parent row without the ownership field is checked against the stored row", async () => {
-    const seedRes = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "partial-row" },
-      ownerUser,
-    );
-    expect(seedRes.status).toBe(200);
+  test("(d) partial parent row without ownership field is checked against stored row", async () => {
+    await seedProject("project2", "partial-row", ownerUser);
+    const payload = { name: "partial-row", returnPartialRow: true };
 
-    const denied = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "partial-row", returnPartialRow: true, tasks: [{ title: "t1" }] },
-      attackerUser,
-    );
-    expect(denied.status).toBe(403);
-    expect((await denied.json()).error.code).toBe("access_denied");
-    expect(await selectMany(stack.db, task2Table)).toHaveLength(0);
+    await expectDenied(await createWithTask("project2", payload, attackerUser), task2Table);
 
-    const allowed = await stack.http.write(
-      "nested-own:write:project2:create",
-      { name: "partial-row", returnPartialRow: true, tasks: [{ title: "t1" }] },
-      ownerUser,
-    );
+    const allowed = await createWithTask("project2", payload, ownerUser);
     expect(allowed.status).toBe(200);
     expect(await selectMany(stack.db, task2Table)).toHaveLength(1);
   });

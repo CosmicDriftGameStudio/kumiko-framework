@@ -2,16 +2,12 @@
 // file routes: the field is stripped from the record, so its file stays closed too. Real stack,
 // real HTTP calls.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
 import {
   createEmbeddedField,
@@ -128,7 +124,6 @@ const otherTenantAdmin = TestUsers.otherTenant;
 
 const PDF_BYTES = "%PDF-1.4 field read";
 
-let stack: TestStack;
 let dossierId: string;
 const files = {
   scan: "",
@@ -170,9 +165,10 @@ async function downloadStatus(as: SessionUser, fileRefId: string): Promise<numbe
   return (await get(as, fileRefId)).status;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), fieldReadFeature],
     files: {
       storageProvider: {
@@ -180,53 +176,79 @@ beforeAll(async () => {
         getSignedUrl: async (storageKey) => `https://files.example.test/${storageKey}`,
       },
     },
-  });
-  await unsafeCreateEntityTable(stack.db, dossierEntity, "dossier");
-  await unsafeCreateEntityTable(stack.db, sealedEntity, "sealed");
-  await unsafeCreateEntityTable(stack.db, inspectionEntity, "inspection");
-  await unsafeCreateEntityTable(stack.db, surveyEntity, "survey");
-  await unsafeCreateEntityTable(stack.db, folderEntity, "folder");
+  };
+});
 
+type Entity = "dossier" | "sealed" | "inspection" | "survey" | "folder";
+
+async function create(entity: Entity, values: Record<string, unknown>): Promise<string> {
+  const created = await stack.http.writeOk<{ id: string }>(
+    `field-read:write:${entity}:create`,
+    values,
+    uploader,
+  );
+  return created.id;
+}
+
+// Every updated record is at version 1: each case creates its own.
+const updatePayload = (id: string, changes: Record<string, unknown>) => ({
+  id,
+  version: 1,
+  changes,
+});
+
+async function update(
+  entity: Entity,
+  id: string,
+  changes: Record<string, unknown>,
+  as: SessionUser,
+): Promise<void> {
+  await stack.http.writeOk(`field-read:write:${entity}:update`, updatePayload(id, changes), as);
+}
+
+const updateErr = (entity: Entity, id: string, changes: Record<string, unknown>, as: SessionUser) =>
+  stack.http.writeErr(`field-read:write:${entity}:update`, updatePayload(id, changes), as);
+
+function expectRejected(err: Awaited<ReturnType<typeof updateErr>>, reason: string): void {
+  expect(err.code).toBe("validation_error");
+  expect(JSON.stringify(err.details)).toContain(reason);
+}
+
+const detail = (entity: Entity, id: string, as: SessionUser) =>
+  stack.http.queryOk<Record<string, unknown>>(`field-read:query:${entity}:detail`, { id }, as);
+
+async function fileRefRow(id: string): Promise<Record<string, unknown> | undefined> {
+  const [row] = await selectMany<Record<string, unknown>>(stack.db, fileRefsTable, { id });
+  return row;
+}
+
+async function downloadStatuses(fileRefId: string, ...users: SessionUser[]): Promise<number[]> {
+  const statuses: number[] = [];
+  for (const user of users) statuses.push(await downloadStatus(user, fileRefId));
+  return statuses;
+}
+
+beforeAll(async () => {
   files.scan = await upload({ entityType: "dossier", fieldName: "scan" });
   files.docsA = await upload({ entityType: "dossier", fieldName: "docs" });
   files.docsB = await upload({ entityType: "dossier", fieldName: "docs" });
   files.cover = await upload({ entityType: "dossier", fieldName: "cover" });
   files.photo = await upload({ entityType: "dossier", fieldName: "checks", subField: "photos" });
-  const dossier = await stack.http.writeOk<{ id: string }>(
-    "field-read:write:dossier:create",
-    {
-      title: "Roof",
-      scan: files.scan,
-      docs: [files.docsA, files.docsB],
-      cover: files.cover,
-      checks: [{ photos: [files.photo] }],
-    },
-    uploader,
-  );
-  dossierId = dossier.id;
+  dossierId = await create("dossier", {
+    title: "Roof",
+    scan: files.scan,
+    docs: [files.docsA, files.docsB],
+    cover: files.cover,
+    checks: [{ photos: [files.photo] }],
+  });
 
   files.sealedScan = await upload({ entityType: "sealed", fieldName: "scan" });
-  await stack.http.writeOk(
-    "field-read:write:sealed:create",
-    {
-      title: "Sealed",
-      scan: files.sealedScan,
-    },
-    uploader,
-  );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  await create("sealed", { title: "Sealed", scan: files.sealedScan });
 });
 
 describe("file download honours the read access of the file's field", () => {
   test("the record reader sees the record, but not the restricted fields", async () => {
-    const record = await stack.http.queryOk<Record<string, unknown>>(
-      "field-read:query:dossier:detail",
-      { id: dossierId },
-      recordReader,
-    );
+    const record = await detail("dossier", dossierId, recordReader);
     expect(record["title"]).toBe("Roof");
     expect(record["cover"]).toBe(files.cover);
     expect(record["scan"]).toBeUndefined();
@@ -240,42 +262,28 @@ describe("file download honours the read access of the file's field", () => {
     expect(await res.text()).toBe(PDF_BYTES);
   });
 
-  test("a record reader without read access on the field is denied", async () => {
-    expect(await downloadStatus(recordReader, files.scan)).toBe(404);
+  test.each([
+    ["a record reader without read access on the field is denied", recordReader, "scan", 404],
+    ["an unrestricted file field stays open to every record reader", recordReader, "cover", 200],
+    ["the uploader keeps the file", uploader, "scan", 200],
+    ["a privileged role keeps the file", tenantAdmin, "scan", 200],
+    ["another tenant is denied", otherTenantAdmin, "scan", 404],
+  ] as const)("%s", async (_name, user, file, status) => {
+    expect(await downloadStatus(user, files[file])).toBe(status);
   });
 
   test("a files field: both files open for the field reader, closed for the record reader", async () => {
-    expect(await downloadStatus(auditor, files.docsA)).toBe(200);
-    expect(await downloadStatus(auditor, files.docsB)).toBe(200);
-    expect(await downloadStatus(recordReader, files.docsA)).toBe(404);
-    expect(await downloadStatus(recordReader, files.docsB)).toBe(404);
+    expect(await downloadStatuses(files.docsA, auditor, recordReader)).toEqual([200, 404]);
+    expect(await downloadStatuses(files.docsB, auditor, recordReader)).toEqual([200, 404]);
   });
 
   test("an embedded file sub-field with its own read access", async () => {
-    expect(await downloadStatus(auditor, files.photo)).toBe(200);
-    expect(await downloadStatus(recordReader, files.photo)).toBe(404);
-  });
-
-  test("an unrestricted file field stays open to every record reader", async () => {
-    expect(await downloadStatus(recordReader, files.cover)).toBe(200);
-  });
-
-  test("the uploader keeps the file", async () => {
-    expect(await downloadStatus(uploader, files.scan)).toBe(200);
-  });
-
-  test("a privileged role keeps the file", async () => {
-    expect(await downloadStatus(tenantAdmin, files.scan)).toBe(200);
-  });
-
-  test("another tenant is denied", async () => {
-    expect(await downloadStatus(otherTenantAdmin, files.scan)).toBe(404);
+    expect(await downloadStatuses(files.photo, auditor, recordReader)).toEqual([200, 404]);
   });
 
   test("record-only entity: the field rule applies to the privileged role as well", async () => {
-    expect(await downloadStatus(auditor, files.sealedScan)).toBe(200);
-    expect(await downloadStatus(tenantAdmin, files.sealedScan)).toBe(404);
-    expect(await downloadStatus(recordReader, files.sealedScan)).toBe(404);
+    const users = [auditor, tenantAdmin, recordReader];
+    expect(await downloadStatuses(files.sealedScan, ...users)).toEqual([200, 404, 404]);
   });
 });
 
@@ -283,22 +291,15 @@ describe("file download honours the read access of the file's field", () => {
 describe("an upload without a target field stays unbound after the save", () => {
   test("no record reader gets it, whatever the field rule says", async () => {
     const unbound = await upload(undefined);
-    await stack.http.writeOk(
-      "field-read:write:dossier:create",
-      { title: "Probe", scan: unbound },
-      uploader,
-    );
-    const [row] = await selectMany<Record<string, unknown>>(stack.db, fileRefsTable, {
-      id: unbound,
-    });
+    await create("dossier", { title: "Probe", scan: unbound });
+    const row = await fileRefRow(unbound);
     expect([row?.["entityType"], row?.["entityId"], row?.["fieldName"]]).toEqual([
       null,
       null,
       null,
     ]);
-    expect(await downloadStatus(auditor, unbound)).toBe(404);
-    expect(await downloadStatus(recordReader, unbound)).toBe(404);
-    expect(await downloadStatus(uploader, unbound)).toBe(200);
+    const users = [auditor, recordReader, uploader];
+    expect(await downloadStatuses(unbound, ...users)).toEqual([404, 404, 200]);
   });
 });
 
@@ -310,46 +311,25 @@ describe("a file moved to another field of the record", () => {
     to: "scan" | "cover",
   ): Promise<{ fileRefId: string; recordId: string }> {
     const fileRefId = await upload({ entityType: "dossier", fieldName: from });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:dossier:create",
-      { title: "Moved", [from]: fileRefId },
-      uploader,
-    );
-    await stack.http.writeOk(
-      "field-read:write:dossier:update",
-      { id: created.id, version: 1, changes: { [from]: null, [to]: fileRefId } },
-      uploader,
-    );
-    const [row] = await selectMany<Record<string, unknown>>(stack.db, fileRefsTable, {
-      id: fileRefId,
-    });
-    expect(row?.["fieldName"]).toBe(from);
-    return { fileRefId, recordId: created.id };
+    const recordId = await create("dossier", { title: "Moved", [from]: fileRefId });
+    await update("dossier", recordId, { [from]: null, [to]: fileRefId }, uploader);
+    expect((await fileRefRow(fileRefId))?.["fieldName"]).toBe(from);
+    return { fileRefId, recordId };
   }
 
   test("from an unrestricted into a restricted field: closed for the record reader", async () => {
     const { fileRefId, recordId } = await createAndMove("cover", "scan");
-    const record = await stack.http.queryOk<Record<string, unknown>>(
-      "field-read:query:dossier:detail",
-      { id: recordId },
-      recordReader,
-    );
+    const record = await detail("dossier", recordId, recordReader);
     expect(record["cover"]).toBeNull();
     expect(record["scan"]).toBeUndefined();
-    expect(await downloadStatus(recordReader, fileRefId)).toBe(404);
-    expect(await downloadStatus(auditor, fileRefId)).toBe(200);
+    expect(await downloadStatuses(fileRefId, recordReader, auditor)).toEqual([404, 200]);
   });
 
   test("from a restricted into an unrestricted field: open to every record reader", async () => {
     const { fileRefId, recordId } = await createAndMove("scan", "cover");
-    const record = await stack.http.queryOk<Record<string, unknown>>(
-      "field-read:query:dossier:detail",
-      { id: recordId },
-      recordReader,
-    );
+    const record = await detail("dossier", recordId, recordReader);
     expect(record["cover"]).toBe(fileRefId);
-    expect(await downloadStatus(recordReader, fileRefId)).toBe(200);
-    expect(await downloadStatus(auditor, fileRefId)).toBe(200);
+    expect(await downloadStatuses(fileRefId, recordReader, auditor)).toEqual([200, 200]);
   });
 });
 
@@ -365,12 +345,13 @@ describe("a writer who may not read the source field cannot move its file into a
     const scan = await upload({ entityType: "dossier", fieldName: "scan" });
     const docs = await upload({ entityType: "dossier", fieldName: "docs" });
     const photo = await upload({ entityType: "dossier", fieldName: "checks", subField: "photos" });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:dossier:create",
-      { title: "Locked", scan, docs: [docs], checks: [{ photos: [photo] }] },
-      uploader,
-    );
-    return { recordId: created.id, scan, docs, photo };
+    const recordId = await create("dossier", {
+      title: "Locked",
+      scan,
+      docs: [docs],
+      checks: [{ photos: [photo] }],
+    });
+    return { recordId, scan, docs, photo };
   }
 
   test.each([
@@ -383,39 +364,21 @@ describe("a writer who may not read the source field cannot move its file into a
       const dossier = await restrictedDossier();
       const fileRefId = dossier[source];
 
-      const err = await stack.http.writeErr(
-        "field-read:write:dossier:update",
-        { id: dossier.recordId, version: 1, changes: { cover: fileRefId } },
-        clerk,
-      );
+      const err = await updateErr("dossier", dossier.recordId, { cover: fileRefId }, clerk);
 
-      expect(err.code).toBe("validation_error");
-      expect(JSON.stringify(err.details)).toContain("invalid_element");
-      const record = await stack.http.queryOk<Record<string, unknown>>(
-        "field-read:query:dossier:detail",
-        { id: dossier.recordId },
-        recordReader,
-      );
-      expect(record["cover"]).toBeNull();
+      expectRejected(err, "invalid_element");
+      expect((await detail("dossier", dossier.recordId, recordReader))["cover"]).toBeNull();
       expect(await downloadStatus(recordReader, fileRefId)).toBe(404);
     },
   );
 
   test("from a restricted embedded sub-field into an open sibling: rejected", async () => {
     const dossier = await restrictedDossier();
+    const checks = [{ photos: [dossier.photo], sketches: [dossier.photo] }];
 
-    const err = await stack.http.writeErr(
-      "field-read:write:dossier:update",
-      {
-        id: dossier.recordId,
-        version: 1,
-        changes: { checks: [{ photos: [dossier.photo], sketches: [dossier.photo] }] },
-      },
-      clerk,
-    );
+    const err = await updateErr("dossier", dossier.recordId, { checks }, clerk);
 
-    expect(err.code).toBe("validation_error");
-    expect(JSON.stringify(err.details)).toContain("invalid_element");
+    expectRejected(err, "invalid_element");
     expect(await downloadStatus(recordReader, dossier.photo)).toBe(404);
   });
 
@@ -425,14 +388,9 @@ describe("a writer who may not read the source field cannot move its file into a
     const { recordId } = await restrictedDossier();
     const unsaved = await upload({ entityType: "dossier", fieldName: "scan", entityId: recordId });
 
-    const err = await stack.http.writeErr(
-      "field-read:write:dossier:update",
-      { id: recordId, version: 1, changes: { cover: unsaved } },
-      clerk,
-    );
+    const err = await updateErr("dossier", recordId, { cover: unsaved }, clerk);
 
-    expect(err.code).toBe("validation_error");
-    expect(JSON.stringify(err.details)).toContain("invalid_element");
+    expectRejected(err, "invalid_element");
     expect(await downloadStatus(recordReader, unsaved)).toBe(404);
   });
 
@@ -454,51 +412,25 @@ describe("a writer who may not read the source field cannot move its file into a
   ] as const)(
     "from an upload bound to a restricted file sub-field into %s: rejected",
     async (_, entityType, fieldName, changesNaming) => {
-      const created = await stack.http.writeOk<{ id: string }>(
-        `field-read:write:${entityType}:create`,
-        { title: "Bound" },
-        uploader,
-      );
-      const unsaved = await upload({
-        entityType,
-        fieldName,
-        subField: "photos",
-        entityId: created.id,
-      });
+      const recordId = await create(entityType, { title: "Bound" });
+      const target = { entityType, fieldName, subField: "photos", entityId: recordId };
+      const unsaved = await upload(target);
       expect(await downloadStatus(recordReader, unsaved)).toBe(404);
 
-      const err = await stack.http.writeErr(
-        `field-read:write:${entityType}:update`,
-        { id: created.id, version: 1, changes: changesNaming(unsaved) },
-        clerk,
-      );
+      const err = await updateErr(entityType, recordId, changesNaming(unsaved), clerk);
 
-      expect(err.code).toBe("validation_error");
-      expect(JSON.stringify(err.details)).toContain("invalid_element");
+      expectRejected(err, "invalid_element");
       expect(await downloadStatus(recordReader, unsaved)).toBe(404);
     },
   );
 
   test("the uploader still saves his upload bound to a restricted file sub-field", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:dossier:create",
-      { title: "Bound" },
-      uploader,
-    );
-    const unsaved = await upload({
-      entityType: "dossier",
-      fieldName: "checks",
-      subField: "photos",
-      entityId: created.id,
-    });
+    const recordId = await create("dossier", { title: "Bound" });
+    const target = { entityType: "dossier", fieldName: "checks", subField: "photos" };
+    const unsaved = await upload({ ...target, entityId: recordId });
 
-    await stack.http.writeOk(
-      "field-read:write:dossier:update",
-      { id: created.id, version: 1, changes: { checks: [{ photos: [unsaved] }] } },
-      uploader,
-    );
-    expect(await downloadStatus(auditor, unsaved)).toBe(200);
-    expect(await downloadStatus(recordReader, unsaved)).toBe(404);
+    await update("dossier", recordId, { checks: [{ photos: [unsaved] }] }, uploader);
+    expect(await downloadStatuses(unsaved, auditor, recordReader)).toEqual([200, 404]);
   });
 
   // The privileged role still downloads the file, but the move would open it to every record reader.
@@ -506,11 +438,7 @@ describe("a writer who may not read the source field cannot move its file into a
     const dossier = await restrictedDossier();
     expect(await downloadStatus(tenantAdmin, dossier.scan)).toBe(200);
 
-    const err = await stack.http.writeErr(
-      "field-read:write:dossier:update",
-      { id: dossier.recordId, version: 1, changes: { cover: dossier.scan } },
-      tenantAdmin,
-    );
+    const err = await updateErr("dossier", dossier.recordId, { cover: dossier.scan }, tenantAdmin);
 
     expect(err.code).toBe("validation_error");
     expect(await downloadStatus(recordReader, dossier.scan)).toBe(404);
@@ -518,237 +446,124 @@ describe("a writer who may not read the source field cannot move its file into a
 
   test("the same writer keeps saving the open field's own file", async () => {
     const cover = await upload({ entityType: "dossier", fieldName: "cover" });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:dossier:create",
-      { title: "Open", cover },
-      uploader,
-    );
+    const recordId = await create("dossier", { title: "Open", cover });
 
-    await stack.http.writeOk(
-      "field-read:write:dossier:update",
-      { id: created.id, version: 1, changes: { title: "Open again", cover } },
-      clerk,
-    );
+    await update("dossier", recordId, { title: "Open again", cover }, clerk);
   });
 });
 
 // A sub-field rule that reads its own row decides per row, so all rows share the sub-field but a
 // row the writer may not read is a source of its own.
 describe("a writer cannot move a file from a list row he may not read into one he may", () => {
-  async function inspectionWithForeignPhoto(): Promise<{ recordId: string; photo: string }> {
-    const photo = await upload({
-      entityType: "inspection",
-      fieldName: "checks",
-      subField: "photos",
-    });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:inspection:create",
-      {
-        title: "Rows",
-        checks: [
-          { inspector: clerk.id, photos: [] },
-          { inspector: "someone-else", photos: [photo] },
-        ],
-      },
-      uploader,
-    );
-    return { recordId: created.id, photo };
+  const row = (inspector: string, ...photos: string[]) => ({ inspector, photos });
+
+  async function inspectionWithPhoto(
+    checksFor: (photo: string) => ReturnType<typeof row>[],
+  ): Promise<{ recordId: string; photo: string }> {
+    const target = { entityType: "inspection", fieldName: "checks", subField: "photos" };
+    const photo = await upload(target);
+    const recordId = await create("inspection", { title: "Rows", checks: checksFor(photo) });
+    return { recordId, photo };
   }
+
+  const inspectionWithForeignPhoto = () =>
+    inspectionWithPhoto((photo) => [row(clerk.id), row("someone-else", photo)]);
 
   test("copying the photo into the writer's own row is rejected", async () => {
     const { recordId, photo } = await inspectionWithForeignPhoto();
     expect(await downloadStatus(clerk, photo)).toBe(404);
+    const checks = [row(clerk.id, photo), row("someone-else", photo)];
 
-    const err = await stack.http.writeErr(
-      "field-read:write:inspection:update",
-      {
-        id: recordId,
-        version: 1,
-        changes: {
-          checks: [
-            { inspector: clerk.id, photos: [photo] },
-            { inspector: "someone-else", photos: [photo] },
-          ],
-        },
-      },
-      clerk,
-    );
+    const err = await updateErr("inspection", recordId, { checks }, clerk);
 
-    expect(err.code).toBe("validation_error");
-    expect(JSON.stringify(err.details)).toContain("invalid_element");
+    expectRejected(err, "invalid_element");
     expect(await downloadStatus(clerk, photo)).toBe(404);
   });
 
   test("leaving the photo in its row still saves", async () => {
     const { recordId, photo } = await inspectionWithForeignPhoto();
+    const checks = [row(clerk.id), row("someone-else", photo)];
 
-    await stack.http.writeOk(
-      "field-read:write:inspection:update",
-      {
-        id: recordId,
-        version: 1,
-        changes: {
-          checks: [
-            { inspector: clerk.id, photos: [] },
-            { inspector: "someone-else", photos: [photo] },
-          ],
-        },
-      },
-      clerk,
-    );
+    await update("inspection", recordId, { checks }, clerk);
     expect(await downloadStatus(clerk, photo)).toBe(404);
   });
 
-  async function inspectionWithPhotoInForeignRow(): Promise<{ recordId: string; photo: string }> {
-    const photo = await upload({
-      entityType: "inspection",
-      fieldName: "checks",
-      subField: "photos",
-    });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:inspection:create",
-      {
-        title: "Rows",
-        checks: [
-          { inspector: "someone-else", photos: [photo] },
-          { inspector: otherInspector.id, photos: [] },
-        ],
-      },
-      uploader,
-    );
-    return { recordId: created.id, photo };
-  }
-
-  const photoMovedToSecondRow = (photo: string) => ({
-    checks: [
-      { inspector: "someone-else", photos: [] },
-      { inspector: otherInspector.id, photos: [photo] },
-    ],
-  });
+  const photoInFirstRow = (photo: string) => [row("someone-else", photo), row(otherInspector.id)];
+  const photoInSecondRow = (photo: string) => [row("someone-else"), row(otherInspector.id, photo)];
 
   // Rows have no stable id, so a file the writer may not read keeps its row index.
   test("moving the photo between two rows the writer may not read is rejected", async () => {
-    const { recordId, photo } = await inspectionWithPhotoInForeignRow();
+    const { recordId, photo } = await inspectionWithPhoto(photoInFirstRow);
     expect(await downloadStatus(otherInspector, photo)).toBe(404);
+    const changes = { checks: photoInSecondRow(photo) };
 
-    const err = await stack.http.writeErr(
-      "field-read:write:inspection:update",
-      { id: recordId, version: 1, changes: photoMovedToSecondRow(photo) },
-      clerk,
-    );
+    const err = await updateErr("inspection", recordId, changes, clerk);
 
-    expect(err.code).toBe("validation_error");
-    expect(JSON.stringify(err.details)).toContain("hidden_row_changed");
-
-    const record = await stack.http.queryOk<Record<string, unknown>>(
-      "field-read:query:inspection:detail",
-      { id: recordId },
-      uploader,
-    );
-    expect(record["checks"]).toEqual([
-      { inspector: "someone-else", photos: [photo] },
-      { inspector: otherInspector.id, photos: [] },
-    ]);
+    expectRejected(err, "hidden_row_changed");
+    const record = await detail("inspection", recordId, uploader);
+    expect(record["checks"]).toEqual(photoInFirstRow(photo));
     expect(await downloadStatus(otherInspector, photo)).toBe(404);
   });
 
   test("a writer who may read the photo still moves it between rows", async () => {
-    const { recordId, photo } = await inspectionWithPhotoInForeignRow();
+    const { recordId, photo } = await inspectionWithPhoto(photoInFirstRow);
 
-    await stack.http.writeOk(
-      "field-read:write:inspection:update",
-      { id: recordId, version: 1, changes: photoMovedToSecondRow(photo) },
-      uploader,
-    );
+    await update("inspection", recordId, { checks: photoInSecondRow(photo) }, uploader);
     expect(await downloadStatus(otherInspector, photo)).toBe(200);
   });
 });
 
 describe("a file sub-field read by role only", () => {
+  const sheetsFor = (scan: string) => [
+    { note: "first", scans: [] },
+    { note: "second", scans: [scan] },
+  ];
+
+  async function shiftWithScan(): Promise<{ recordId: string; scan: string }> {
+    const scan = await upload({ entityType: "folder", fieldName: "sheets", subField: "scans" });
+    const recordId = await create("folder", { title: "Shift", sheets: sheetsFor(scan) });
+    return { recordId, scan };
+  }
+
+  const withoutFirstRow = (scan: string) => ({ sheets: [{ note: "second", scans: [scan] }] });
+
   // The hidden scan would have to change its row index, which the writer cannot do for a value he
   // may not read; without the refusal the scan would be lost.
   test("a writer who may not read it removes the row before the file: refused, the file stays readable", async () => {
-    const scan = await upload({ entityType: "folder", fieldName: "sheets", subField: "scans" });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:folder:create",
-      {
-        title: "Shift",
-        sheets: [
-          { note: "first", scans: [] },
-          { note: "second", scans: [scan] },
-        ],
-      },
-      uploader,
-    );
+    const { recordId, scan } = await shiftWithScan();
 
-    const err = await stack.http.writeErr(
-      "field-read:write:folder:update",
-      { id: created.id, version: 1, changes: { sheets: [{ note: "second", scans: [scan] }] } },
-      clerk,
-    );
+    const err = await updateErr("folder", recordId, withoutFirstRow(scan), clerk);
 
-    expect(err.code).toBe("validation_error");
-    expect(JSON.stringify(err.details)).toContain("hidden_row_removed");
-    const record = await stack.http.queryOk<Record<string, unknown>>(
-      "field-read:query:folder:detail",
-      { id: created.id },
-      auditor,
-    );
-    expect(record["sheets"]).toEqual([
-      { note: "first", scans: [] },
-      { note: "second", scans: [scan] },
-    ]);
+    expectRejected(err, "hidden_row_removed");
+    expect((await detail("folder", recordId, auditor))["sheets"]).toEqual(sheetsFor(scan));
     expect(await downloadStatus(auditor, scan)).toBe(200);
   });
 
   test("a writer who may read it removes the row before the file: saved", async () => {
-    const scan = await upload({ entityType: "folder", fieldName: "sheets", subField: "scans" });
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:folder:create",
-      {
-        title: "Shift",
-        sheets: [
-          { note: "first", scans: [] },
-          { note: "second", scans: [scan] },
-        ],
-      },
-      uploader,
-    );
+    const { recordId, scan } = await shiftWithScan();
 
-    await stack.http.writeOk(
-      "field-read:write:folder:update",
-      { id: created.id, version: 1, changes: { sheets: [{ note: "second", scans: [scan] }] } },
-      uploader,
-    );
+    await update("folder", recordId, withoutFirstRow(scan), uploader);
     expect(await downloadStatus(auditor, scan)).toBe(200);
   });
 
   test("an empty read list is public: another writer saves an upload bound to that sub-field", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "field-read:write:folder:create",
-      { title: "Open" },
-      uploader,
-    );
-    const unsaved = await upload({
-      entityType: "folder",
-      fieldName: "openSheets",
-      subField: "scans",
-      entityId: created.id,
-    });
+    const recordId = await create("folder", { title: "Open" });
+    const target = { entityType: "folder", fieldName: "openSheets", subField: "scans" };
+    const unsaved = await upload({ ...target, entityId: recordId });
 
-    await stack.http.writeOk(
-      "field-read:write:folder:update",
-      { id: created.id, version: 1, changes: { openSheets: [{ scans: [unsaved] }] } },
-      clerk,
-    );
+    await update("folder", recordId, { openSheets: [{ scans: [unsaved] }] }, clerk);
     expect(await downloadStatus(recordReader, unsaved)).toBe(200);
   });
 });
 
 describe("the other routes that serve a file by its id apply the same rule", () => {
+  const statusesOf = async (path: string) => [
+    (await get(auditor, path)).status,
+    (await get(recordReader, path)).status,
+  ];
+
   test("GET /files/:id/meta", async () => {
-    expect((await get(auditor, `${files.scan}/meta`)).status).toBe(200);
-    expect((await get(recordReader, `${files.scan}/meta`)).status).toBe(404);
+    expect(await statusesOf(`${files.scan}/meta`)).toEqual([200, 404]);
   });
 
   test("GET /files/meta?ids= leaves the unreadable file out", async () => {
@@ -759,7 +574,6 @@ describe("the other routes that serve a file by its id apply the same rule", () 
   });
 
   test("GET /files/:id/download-url", async () => {
-    expect((await get(auditor, `${files.scan}/download-url`)).status).toBe(200);
-    expect((await get(recordReader, `${files.scan}/download-url`)).status).toBe(404);
+    expect(await statusesOf(`${files.scan}/download-url`)).toEqual([200, 404]);
   });
 });

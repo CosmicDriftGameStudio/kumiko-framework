@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": false,
+    "rootDir": "./src",
+    "outDir": "./dist/tests-check"
+  },
+  "include": ["./src/**/__tests__/**/*.ts"],
+  "exclude": ["./src/**/__tests__/fixtures/**"],
+  "references": [
+    {
+      "path": "."
+    },
+    {
+      "path": "../framework"
+    },
+    {
+      "path": "../types"
+    }
+  ]
+}

@@ -1,17 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -53,9 +46,6 @@ const TENANT_EDITABLE = tenantEditableTemplates(
   ],
 );
 
-let stack: TestStack;
-let db: DbConnection;
-
 const systemAdmin = TestUsers.systemAdmin;
 // Explicit, distinct tenantIds — createTestUser defaults to
 // TestUsers.admin.tenantId (all users would otherwise share one tenant).
@@ -74,15 +64,7 @@ const normalUser = createTestUser({ id: 4, tenantId: testTenantId(10) });
 
 const feature = createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 const basePayload = {
   slug: "test-slug",
@@ -94,110 +76,79 @@ const basePayload = {
   linkedResources: {},
 };
 
-// The event-store executor has no dedicated audit-trail test because
-// `stack.events.postSave` is not populated in the current test-stack setup
-// (pipeline-hook wiring differs from the production path). The resolver and
-// handler tests provide indirect evidence: if the executor did not write to
-// the database, findById/list/resolveTemplate would find nothing. A dedicated
-// audit-log test should query the `read_events` table directly.
+type Saved = { id: string; slug: string; isNew: boolean };
+
+const template = (slug: string, overrides: object = {}) => ({ ...basePayload, slug, ...overrides });
+const upsertSystem = (slug: string, overrides: object = {}) =>
+  stack.http.writeOk<Saved>(
+    TemplateResolverHandlers.upsertSystem,
+    template(slug, overrides),
+    systemAdmin,
+  );
+const upsertTenant = (slug: string, overrides: object = {}, user = tenantA_Admin) =>
+  stack.http.writeOk<Saved>(TemplateResolverHandlers.upsertTenant, template(slug, overrides), user);
+const list = (filter: object, user = tenantA_Admin) =>
+  stack.http.queryOk<{ slug: string; status: string }[]>(
+    TemplateResolverQueries.list,
+    { kind: "ai-prompt", ...filter },
+    user,
+  );
+const listSlugs = async (filter: object, user = tenantA_Admin) =>
+  (await list(filter, user)).map((r) => r.slug);
+const findById = (id: string, user = tenantA_Admin) =>
+  stack.http.queryOk<Record<string, unknown> | null>(
+    TemplateResolverQueries.findById,
+    { id },
+    user,
+  );
+
+// No audit-trail test here: stack.events.postSave is not populated in this test stack; the
+// resolver and handler tests only prove indirectly that the executor wrote to the database.
 describe("template-resolver :: upsertSystem", () => {
   test("SystemAdmin can create a system template", async () => {
-    const result = await stack.http.writeOk<Record<string, unknown>>(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "system-new" },
-      systemAdmin,
-    );
-    expect(result).toMatchObject({ slug: "system-new", isNew: true });
+    expect(await upsertSystem("system-new")).toMatchObject({ slug: "system-new", isNew: true });
   });
 
   test("idempotent — zweiter Call updated existing System-Template", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "system-idem", content: "v1" },
-      systemAdmin,
-    );
-    const result = await stack.http.writeOk<Record<string, unknown>>(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "system-idem", content: "v2" },
-      systemAdmin,
-    );
+    await upsertSystem("system-idem", { content: "v1" });
+    const result = await upsertSystem("system-idem", { content: "v2" });
     expect(result).toMatchObject({ slug: "system-idem", isNew: false });
   });
 
-  test("TenantAdmin denied (access_denied)", async () => {
+  test.each<[string, string, typeof normalUser, string]>([
+    ["TenantAdmin denied (access_denied)", "tenant-blocked", tenantA_Admin, "access_denied"],
+    ["normal User denied", "user-blocked", normalUser, "access_denied"],
+    ["invalid slug rejected", "Invalid Slug!", systemAdmin, "validation_error"],
+  ])("%s", async (_name, slug, user, code) => {
     const err = await stack.http.writeErr(
       TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "tenant-blocked" },
-      tenantA_Admin,
+      template(slug),
+      user,
     );
-    expectErrorIncludes(err, "access_denied");
-  });
-
-  test("normal User denied", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "user-blocked" },
-      normalUser,
-    );
-    expectErrorIncludes(err, "access_denied");
-  });
-
-  test("invalid slug rejected", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "Invalid Slug!" },
-      systemAdmin,
-    );
-    expectErrorIncludes(err, "validation_error");
+    expectErrorIncludes(err, code);
   });
 });
 
 describe("template-resolver :: upsertTenant", () => {
   test("TenantAdmin can create an override for their own tenant", async () => {
-    const result = await stack.http.writeOk<Record<string, unknown>>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "tenant-own" },
-      tenantA_Admin,
-    );
-    expect(result).toMatchObject({ slug: "tenant-own", isNew: true });
+    expect(await upsertTenant("tenant-own")).toMatchObject({ slug: "tenant-own", isNew: true });
   });
 
   test("default-status is draft, explicit active also works", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "tenant-default-draft" },
-      tenantA_Admin,
-    );
-    const fetched = await stack.http.queryOk<Record<string, unknown>>(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "de", includeSystem: false },
-      tenantA_Admin,
-    );
-    const found = (fetched as unknown as Array<{ slug: string; status: string }>).find(
-      (r) => r.slug === "tenant-default-draft",
-    );
-    expect(found?.status).toBe("draft");
+    const statusOf = async (slug: string) =>
+      (await list({ locale: "de", includeSystem: false })).find((r) => r.slug === slug)?.status;
 
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "tenant-explicit-active", status: "active" },
-      tenantA_Admin,
-    );
-    const fetched2 = await stack.http.queryOk<Record<string, unknown>>(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "de", includeSystem: false },
-      tenantA_Admin,
-    );
-    const found2 = (fetched2 as unknown as Array<{ slug: string; status: string }>).find(
-      (r) => r.slug === "tenant-explicit-active",
-    );
-    expect(found2?.status).toBe("active");
+    await upsertTenant("tenant-default-draft");
+    expect(await statusOf("tenant-default-draft")).toBe("draft");
+
+    await upsertTenant("tenant-explicit-active", { status: "active" });
+    expect(await statusOf("tenant-explicit-active")).toBe("active");
   });
 
   test("SystemAdmin can write across tenants via tenantIdOverride", async () => {
-    const result = await stack.http.writeOk<Record<string, unknown>>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "system-override", tenantIdOverride: tenantA_Admin.tenantId },
+    const result = await upsertTenant(
+      "system-override",
+      { tenantIdOverride: tenantA_Admin.tenantId },
       systemAdmin,
     );
     expect(result).toMatchObject({ slug: "system-override", isNew: true });
@@ -205,67 +156,75 @@ describe("template-resolver :: upsertTenant", () => {
     const events = await selectMany<{ tenantId: string; createdBy: string }>(
       stack.db,
       eventsTable,
-      { aggregateId: String(result["id"]) },
+      { aggregateId: String(result.id) },
     );
     expect(events).toHaveLength(1);
     expect(events[0]?.tenantId).toBe(tenantA_Admin.tenantId);
     expect(events[0]?.createdBy).toBe(systemAdmin.id);
   });
 
-  test("SystemAdmin override for SYSTEM_TENANT_ID → access_denied (use upsertSystem)", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "denied-system-override", tenantIdOverride: SYSTEM_TENANT_ID },
+  test.each<[string, string, object, typeof normalUser]>([
+    [
+      "SystemAdmin override for SYSTEM_TENANT_ID → access_denied (use upsertSystem)",
+      "denied-system-override",
+      { tenantIdOverride: SYSTEM_TENANT_ID },
       systemAdmin,
-    );
-    expectErrorIncludes(err, "access_denied");
-  });
-
-  test("TenantAdmin-Override-Versuch → access_denied", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "denied-override", tenantIdOverride: tenantB_Admin.tenantId },
+    ],
+    [
+      "TenantAdmin-Override-Versuch → access_denied",
+      "denied-override",
+      { tenantIdOverride: tenantB_Admin.tenantId },
       tenantA_Admin,
-    );
-    expectErrorIncludes(err, "access_denied");
-  });
-
-  test("normal User denied", async () => {
+    ],
+    ["normal User denied", "user-denied", {}, normalUser],
+  ])("%s", async (_name, slug, overrides, user) => {
     const err = await stack.http.writeErr(
       TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "user-denied" },
-      normalUser,
+      template(slug, overrides),
+      user,
     );
     expectErrorIncludes(err, "access_denied");
   });
 });
 
+// Cross-tenant publish/archive/findById for SystemAdmin is not implemented: ctx.db is
+// tenant-scoped and it would need `tenantIdOverride` in the schema, as in upsertTenant.
 describe("template-resolver :: publish + archive", () => {
-  test("publish sets status to active", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "publish-test", status: "draft" },
-      tenantA_Admin,
-    );
-    const published = await stack.http.writeOk<Record<string, unknown>>(
+  test.each<[string, string, string, object, string]>([
+    [
+      "publish sets status to active",
       TemplateResolverHandlers.publish,
-      { id: created.id },
-      tenantA_Admin,
-    );
-    expect(published).toMatchObject({ status: "active" });
+      "publish-test",
+      { status: "draft" },
+      "active",
+    ],
+    [
+      "archive sets status to archived",
+      TemplateResolverHandlers.archive,
+      "archive-test",
+      { status: "active" },
+      "archived",
+    ],
+  ])("%s", async (_name, handler, slug, initial, status) => {
+    const created = await upsertTenant(slug, initial);
+    const result = await stack.http.writeOk(handler, { id: created.id }, tenantA_Admin);
+    expect(result).toMatchObject({ status });
   });
 
-  test("publish: TenantA cannot publish TenantB's Template (refused)", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "isolation-publish" },
-      tenantA_Admin,
-    );
-    const err = await stack.http.writeErr(
+  test.each<[string, string, string]>([
+    [
+      "publish: TenantA cannot publish TenantB's Template (refused)",
       TemplateResolverHandlers.publish,
-      { id: created.id },
-      tenantB_Admin,
-    );
+      "isolation-publish",
+    ],
+    [
+      "archive: tenant isolation (refused for foreign tenant)",
+      TemplateResolverHandlers.archive,
+      "isolation-archive",
+    ],
+  ])("%s", async (_name, handler, slug) => {
+    const created = await upsertTenant(slug);
+    const err = await stack.http.writeErr(handler, { id: created.id }, tenantB_Admin);
     expectErrorIncludes(err, "access_denied");
   });
 
@@ -277,228 +236,80 @@ describe("template-resolver :: publish + archive", () => {
     );
     expectErrorIncludes(err, "access_denied");
   });
-
-  test("archive sets status to archived", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "archive-test", status: "active" },
-      tenantA_Admin,
-    );
-    const archived = await stack.http.writeOk<Record<string, unknown>>(
-      TemplateResolverHandlers.archive,
-      { id: created.id },
-      tenantA_Admin,
-    );
-    expect(archived).toMatchObject({ status: "archived" });
-  });
-
-  test("archive: tenant isolation (refused for foreign tenant)", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "isolation-archive" },
-      tenantA_Admin,
-    );
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.archive,
-      { id: created.id },
-      tenantB_Admin,
-    );
-    expectErrorIncludes(err, "access_denied");
-  });
-
-  // Cross-tenant publish/archive for SystemAdmin is not implemented: ctx.db is
-  // tenant-scoped (createTenantDb in dispatcher). It requires
-  // `tenantIdOverride` in the schema, as in upsertTenant.
 });
 
 describe("template-resolver :: findById query", () => {
   test("findet eigenes Template", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "find-own" },
-      tenantA_Admin,
-    );
-    const result = await stack.http.queryOk<Record<string, unknown>>(
-      TemplateResolverQueries.findById,
-      { id: created.id },
-      tenantA_Admin,
-    );
-    expect(result).toMatchObject({ slug: "find-own", scope: "tenant" });
+    const created = await upsertTenant("find-own");
+    expect(await findById(created.id)).toMatchObject({ slug: "find-own", scope: "tenant" });
   });
 
   test("returns null for a foreign tenant", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "find-isolation" },
-      tenantA_Admin,
-    );
-    const result = await stack.http.queryOk(
-      TemplateResolverQueries.findById,
-      { id: created.id },
-      tenantB_Admin,
-    );
-    expect(result).toBeNull();
+    const created = await upsertTenant("find-isolation");
+    expect(await findById(created.id, tenantB_Admin)).toBeNull();
   });
 
   test("System Templates are visible to all authenticated users", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "find-system" },
-      systemAdmin,
-    );
-    const result = await stack.http.queryOk<Record<string, unknown>>(
-      TemplateResolverQueries.findById,
-      { id: created.id },
-      tenantA_Admin,
-    );
-    expect(result).toMatchObject({ slug: "find-system", scope: "system" });
-    expect((result as { tenantId: string }).tenantId).toBe(SYSTEM_TENANT_ID);
+    const created = await upsertSystem("find-system");
+    expect(await findById(created.id)).toMatchObject({
+      slug: "find-system",
+      scope: "system",
+      tenantId: SYSTEM_TENANT_ID,
+    });
   });
-
-  // Cross-tenant findById for SystemAdmin is not implemented for the same
-  // reason as publish/archive. ctx.db is tenant-scoped and the findById
-  // schema requires tenantIdOverride.
 });
 
 describe("template-resolver :: list query", () => {
   test("includeSystem=true shows own + system templates", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "list-system-1", locale: "de", kind: "ai-prompt" },
-      systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "list-tenant-1", locale: "de", kind: "ai-prompt" },
-      tenantA_Admin,
-    );
-    const result = (await stack.http.queryOk(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "de", includeSystem: true },
-      tenantA_Admin,
-    )) as Array<{ slug: string; scope: string }>;
-    const slugs = result.map((r) => r.slug);
+    await upsertSystem("list-system-1", { locale: "de" });
+    await upsertTenant("list-tenant-1", { locale: "de" });
+    const slugs = await listSlugs({ locale: "de", includeSystem: true });
     expect(slugs).toContain("list-system-1");
     expect(slugs).toContain("list-tenant-1");
   });
 
   test("includeSystem=false shows only their own tenant", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "list-system-2", locale: "tr", kind: "ai-prompt" },
-      systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "list-tenant-2", locale: "tr", kind: "ai-prompt" },
-      tenantA_Admin,
-    );
-    const result = (await stack.http.queryOk(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "tr", includeSystem: false },
-      tenantA_Admin,
-    )) as Array<{ slug: string; scope: string }>;
-    const slugs = result.map((r) => r.slug);
+    await upsertSystem("list-system-2", { locale: "tr" });
+    await upsertTenant("list-tenant-2", { locale: "tr" });
+    const slugs = await listSlugs({ locale: "tr", includeSystem: false });
     expect(slugs).toContain("list-tenant-2");
     expect(slugs).not.toContain("list-system-2");
   });
 
-  // The list query intentionally limits SystemAdmin to the [own, SYSTEM]
-  // scope through TenantDb; it provides no cross-tenant view of other tenant
-  // templates. TestUsers.systemAdmin belongs to testTenantId(1), not the
-  // system tenant.
+  // TenantDb limits SystemAdmin's list to [own, SYSTEM]; TestUsers.systemAdmin belongs to
+  // testTenantId(1), not the system tenant.
   test("SystemAdmin + includeSystem=false → only their own tenant, neither System nor foreign-tenant Templates", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "sysown-system", locale: "pl", kind: "ai-prompt" },
-      systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "sysown-own", locale: "pl", kind: "ai-prompt" },
-      systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "sysown-tenant-a", locale: "pl", kind: "ai-prompt" },
-      tenantA_Admin,
-    );
-    const result = (await stack.http.queryOk(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "pl", includeSystem: false },
-      systemAdmin,
-    )) as Array<{ slug: string }>;
-    const slugs = result.map((r) => r.slug);
+    await upsertSystem("sysown-system", { locale: "pl" });
+    await upsertTenant("sysown-own", { locale: "pl" }, systemAdmin);
+    await upsertTenant("sysown-tenant-a", { locale: "pl" });
+    const slugs = await listSlugs({ locale: "pl", includeSystem: false }, systemAdmin);
     expect(slugs).toContain("sysown-own");
     expect(slugs).not.toContain("sysown-system");
     expect(slugs).not.toContain("sysown-tenant-a");
   });
 
   test("SystemAdmin + includeSystem=true → own and System Templates, foreign tenant remains invisible", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      { ...basePayload, slug: "syscross-system", locale: "nl", kind: "ai-prompt" },
-      systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "syscross-own", locale: "nl", kind: "ai-prompt" },
-      systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "syscross-tenant-b", locale: "nl", kind: "ai-prompt" },
-      tenantB_Admin,
-    );
-    const result = (await stack.http.queryOk(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "nl", includeSystem: true },
-      systemAdmin,
-    )) as Array<{ slug: string }>;
-    const slugs = result.map((r) => r.slug);
+    await upsertSystem("syscross-system", { locale: "nl" });
+    await upsertTenant("syscross-own", { locale: "nl" }, systemAdmin);
+    await upsertTenant("syscross-tenant-b", { locale: "nl" }, tenantB_Admin);
+    const slugs = await listSlugs({ locale: "nl", includeSystem: true }, systemAdmin);
     expect(slugs).toContain("syscross-system");
     expect(slugs).toContain("syscross-own");
     expect(slugs).not.toContain("syscross-tenant-b");
   });
 
   test("tenant isolation: TenantA's templates are not visible to TenantB", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "list-iso", locale: "fr", kind: "ai-prompt" },
-      tenantA_Admin,
-    );
-    const result = (await stack.http.queryOk(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "fr", includeSystem: false },
-      tenantB_Admin,
-    )) as Array<{ slug: string }>;
-    expect(result.map((r) => r.slug)).not.toContain("list-iso");
+    await upsertTenant("list-iso", { locale: "fr" });
+    const slugs = await listSlugs({ locale: "fr", includeSystem: false }, tenantB_Admin);
+    expect(slugs).not.toContain("list-iso");
   });
 
   test("status-Filter funktioniert", async () => {
-    const draft = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      { ...basePayload, slug: "filter-draft", locale: "es", kind: "ai-prompt", status: "draft" },
-      tenantA_Admin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        ...basePayload,
-        slug: "filter-active",
-        locale: "es",
-        kind: "ai-prompt",
-        status: "active",
-      },
-      tenantA_Admin,
-    );
-    const drafts = (await stack.http.queryOk(
-      TemplateResolverQueries.list,
-      { kind: "ai-prompt", locale: "es", status: "draft", includeSystem: false },
-      tenantA_Admin,
-    )) as Array<{ slug: string }>;
-    expect(drafts.map((r) => r.slug)).toContain("filter-draft");
-    expect(drafts.map((r) => r.slug)).not.toContain("filter-active");
+    const draft = await upsertTenant("filter-draft", { locale: "es", status: "draft" });
+    await upsertTenant("filter-active", { locale: "es", status: "active" });
+    const drafts = await listSlugs({ locale: "es", status: "draft", includeSystem: false });
+    expect(drafts).toContain("filter-draft");
+    expect(drafts).not.toContain("filter-active");
 
     expect(draft.id).toBeTruthy();
   });

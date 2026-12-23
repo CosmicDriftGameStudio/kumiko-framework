@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { type NavApi, NavProvider } from "@cosmicdrift/kumiko-renderer";
+import { createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
@@ -11,14 +12,7 @@ import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
 const TARGET = { workspaceId: "app", screenId: "dashboard" } as const;
 
 function makeNav(replace: NavApi["replace"]): NavApi {
-  return {
-    route: undefined,
-    navigate: () => {},
-    replace,
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  return createStubNav({ replace });
 }
 
 function Probe(): ReactNode {

@@ -6,184 +6,131 @@ import {
   findTranslationLocaleGaps,
 } from "../../../i18n/required-surface-keys.ts";
 import { SETTINGS_HUB_I18N } from "../../../i18n/settings-hub-keys.ts";
+import { listScreen, stubQuery, stubWrite, textEntity } from "../../__tests__/boot-fixtures.ts";
 import { buildConfigFeatureSchema } from "../../build-config-feature-schema.ts";
 import { access, createTenantConfig } from "../../config-helpers.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { i18nKey } from "../../i18n-key.ts";
 import { createRegistry } from "../../registry.ts";
 import { isFieldsEditSection } from "../../screen-helpers.ts";
-
 import { BootValidationError } from "../boot-rule.ts";
 import { validateBoot } from "../index.ts";
 
-// Mirrors packages/bundled-features/src/config/i18n.ts — the audience-parent
-// labels every masked config key's generated hub requires regardless of
-// which feature owns the key or which scope its keys are visible at
-// (requiredKeysFromGeneratedConfigHub adds all four unconditionally once
-// any masked key exists, see i18n-keys.ts:35-38).
+const en = (texts: Record<string, string>) =>
+  Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { en: text }]));
+
+// TenantAdmin is no elevated role, so such a key yields one tenant screen and no system cascade.
+const adminText = (title: string, extra: { default?: string; group?: string } = {}) =>
+  createTenantConfig("text", { write: access.roles("TenantAdmin"), mask: { title }, ...extra });
+
+function bootError(features: Parameters<typeof validateBoot>[0]): BootValidationError | undefined {
+  try {
+    validateBoot(features);
+  } catch (e) {
+    if (!(e instanceof BootValidationError)) throw e;
+    return e;
+  }
+  return undefined;
+}
+
+// Every masked config key makes the generated hub require these audience labels,
+// whichever feature owns the key.
 const configHub = defineFeature("config", (r) => {
   r.translations({
-    keys: {
-      "config.settings.title": { en: "Settings" },
-      "config.settings.system": { en: "Platform" },
-      "config.settings.tenant": { en: "Tenant" },
-      "config.settings.user": { en: "Personal" },
-      "config.settings.audience.system": { en: "Applies to every tenant." },
-      "config.settings.audience.tenant": { en: "Applies to this tenant." },
-      "config.settings.audience.user": { en: "Only applies to you." },
-    },
+    keys: en({
+      "config.settings.title": "Settings",
+      "config.settings.system": "Platform",
+      "config.settings.tenant": "Tenant",
+      "config.settings.user": "Personal",
+      "config.settings.audience.system": "Applies to every tenant.",
+      "config.settings.audience.tenant": "Applies to this tenant.",
+      "config.settings.audience.user": "Only applies to you.",
+    }),
   });
 });
 
-// The Settings-Hub generator (buildConfigFeatureSchema) labels a
-// masked config key's generated nav entry / configEdit section with the
-// dot-form key `${feature}.settings` — never colon-form. isI18nKey's
-// colon-only check dropped that label from the required-keys set, so a
-// feature could ship a generated Settings screen whose label was never
-// translated and boot validation stayed silent.
+// The generator labels nav and section with the dot-form `${feature}.settings`, which a
+// colon-only isI18nKey check would drop from the required keys.
 describe("validateI18nSurfaceKeys — generated dot-form label for the Settings Hub", () => {
-  function billingFeature(translationKeys: Record<string, { readonly en: string }>) {
-    return defineFeature("billing", (r) => {
-      r.config({
-        keys: {
-          // write restricted to a non-elevated role (see ELEVATED_ROLES in
-          // build-config-feature-schema.ts) so this stays a single
-          // tenant-scope screen — no SystemAdmin cascade to a second one.
-          apiKey: createTenantConfig("text", {
-            write: access.roles("TenantAdmin"),
-            mask: { title: "billing.api-key" },
-          }),
-        },
-      });
-      if (Object.keys(translationKeys).length > 0) {
-        r.translations({ keys: translationKeys });
-      }
+  const billingFeature = (texts: Record<string, string>) =>
+    defineFeature("billing", (r) => {
+      r.config({ keys: { apiKey: adminText("billing.api-key") } });
+      r.translations({ keys: en(texts) });
     });
-  }
+  const BASE = {
+    "billing.api-key": "API Key",
+    "screen:billing-tenant.title": "Billing Settings",
+  };
 
   test("generated nav label 'billing.settings' left untranslated fails boot", () => {
-    const billing = billingFeature({
-      "billing.api-key": { en: "API Key" },
-      "screen:billing-tenant.title": { en: "Billing Settings" },
-    });
-    expect(() => validateBoot([configHub, billing])).toThrow(
+    expect(() => validateBoot([configHub, billingFeature(BASE)])).toThrow(
       /Settings-Hub: required translation key missing: "billing\.settings"/,
     );
   });
 
   test("a missing feature key does not hide a missing settings-hub key", () => {
     const billing = defineFeature("billing", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("invoice", ["title"], "Invoices"));
+      r.screen(
+        listScreen("invoice-list", "invoice", ["title"], {
+          defaultSort: { field: "title", dir: "asc" },
         }),
       );
-      r.screen({
-        id: "invoice-list",
-        type: "entityList",
-        entity: "invoice",
-        columns: ["title"],
-        defaultSort: { field: "title", dir: "asc" },
-      });
-      r.config({
-        keys: {
-          apiKey: createTenantConfig("text", {
-            write: access.roles("TenantAdmin"),
-            mask: { title: "billing.api-key" },
-          }),
-        },
-      });
-      r.translations({ keys: { "billing.api-key": { en: "API Key" } } });
+      r.config({ keys: { apiKey: adminText("billing.api-key") } });
+      r.translations({ keys: en({ "billing.api-key": "API Key" }) });
     });
-    let ruleIds: readonly string[] = [];
-    try {
-      validateBoot([configHub, billing]);
-    } catch (e) {
-      if (!(e instanceof BootValidationError)) throw e;
-      ruleIds = e.violations.map((v) => v.ruleId);
-    }
+
+    const ruleIds = bootError([configHub, billing])?.violations.map((v) => v.ruleId);
     expect(ruleIds).toContain("i18n/missing-feature-key");
     expect(ruleIds).toContain("i18n/missing-settings-hub-key");
   });
 
   test("translating the generated dot-form label lets boot pass", () => {
-    const billing = billingFeature({
-      "billing.api-key": { en: "API Key" },
-      "screen:billing-tenant.title": { en: "Billing Settings" },
-      "billing.settings": { en: "Billing Settings" },
-    });
+    const billing = billingFeature({ ...BASE, "billing.settings": "Billing Settings" });
     expect(() => validateBoot([configHub, billing])).not.toThrow();
   });
 
   test("group namespace ≠ feature name: blank translation key satisfies hub label", () => {
     const billing = defineFeature("billing", (r) => {
       r.config({
-        keys: {
-          apiKey: createTenantConfig("text", {
-            write: access.roles("TenantAdmin"),
-            group: "tenant-settings",
-            mask: { title: "billing.api-key" },
-          }),
-        },
+        keys: { apiKey: adminText("billing.api-key", { group: "tenant-settings" }) },
       });
       r.translations({
-        keys: {
-          "billing.api-key": { en: "API Key" },
-          "screen:tenant-settings-tenant.title": { en: "Tenant Settings" },
-          "tenant-settings.settings": { en: "Tenant Settings" },
-        },
+        keys: en({
+          "billing.api-key": "API Key",
+          "screen:tenant-settings-tenant.title": "Tenant Settings",
+          "tenant-settings.settings": "Tenant Settings",
+        }),
       });
     });
     expect(() => validateBoot([configHub, billing])).not.toThrow();
   });
 });
 
-// buildConfigFeatureSchema varies the generated dot-form label along two
-// more paths that the tests above never exercise — a tenant key with an
-// elevated (SystemAdmin) write role surfaces the same feature under a second,
-// broader scope (build-config-feature-schema.ts:142-158), and a feature can
-// opt into a configEdit section description
-// (build-config-feature-schema.ts:246-249). The `group`-namespace path is
-// deliberately left untested here because treatDotFormAsKey requires an
-// unsatisfiable `${group}.settings` key for a namespace that has no matching
-// feature, and a test would either fail on the open bug or paper over it; it
-// belongs with the namespace fix, not this batch.
+// The `group`-namespace path is left out here: it requires an unsatisfiable `${group}.settings`
+// key for a namespace without a matching feature (open bug).
 describe("validateI18nSurfaceKeys — scoped label fallback for elevated write roles", () => {
-  function opsFeature(translationKeys: Record<string, { readonly en: string }>) {
-    return defineFeature("ops", (r) => {
+  test("an elevated write role gives two scopes: system nav uses the override, tenant not", () => {
+    const ops = defineFeature("ops", (r) => {
       r.config({
         keys: {
-          // Home scope tenant + an elevated SystemAdmin write role surfaces
-          // "ops" under BOTH the tenant audience (home, full write set) and
-          // the system audience (cascade, write set ∩ ELEVATED_ROLES.system)
-          // — two navs/screens for one feature.
+          // the elevated SystemAdmin write role cascades "ops" into the system audience too
           maintenanceMode: createTenantConfig("boolean", {
             write: access.roles("TenantAdmin", "SystemAdmin"),
             mask: { title: "ops.maintenance-mode" },
           }),
         },
       });
-      if (Object.keys(translationKeys).length > 0) {
-        r.translations({ keys: translationKeys });
-      }
+      r.translations({
+        keys: en({
+          "ops.maintenance-mode": "Maintenance Mode",
+          "screen:ops-tenant.title": "Ops Settings",
+          "screen:ops-system.title": "Ops Settings (Platform)",
+          "ops.settings": "Ops",
+          "ops.settings.system": "Ops (Platform Cascade)",
+        }),
+      });
     });
-  }
-
-  test("elevated write role surfaces the feature at two scopes; the scoped override labels the system nav while the tenant nav falls back to the plain key", () => {
-    const translations = {
-      "ops.maintenance-mode": { en: "Maintenance Mode" },
-      "screen:ops-tenant.title": { en: "Ops Settings" },
-      "screen:ops-system.title": { en: "Ops Settings (Platform)" },
-      // Required unconditionally: both screens' section title is always
-      // `${feature}.settings` (build-config-feature-schema.ts:248).
-      "ops.settings": { en: "Ops" },
-      // Opt-in scoped override — only the system (cascade) nav uses it.
-      "ops.settings.system": { en: "Ops (Platform Cascade)" },
-    };
-    const ops = opsFeature(translations);
 
     const schema = buildConfigFeatureSchema(createRegistry([configHub, ops]));
     expect(schema.navs.find((n) => n.id === "ops-system")?.label).toBe("ops.settings.system");
@@ -193,15 +140,10 @@ describe("validateI18nSurfaceKeys — scoped label fallback for elevated write r
   });
 });
 
-// isI18nKeys.ts's requiredKeysFromScreen never reads EditFieldsSection.description
-// (only title + field labels, see required-surface-keys.ts:210-224), so this
-// gate is invisible to validateBoot either way — a validateBoot(...).not.toThrow()
-// assertion alone would pass identically with build-config-feature-schema.ts:249
-// deleted outright. Assert on the generated schema itself instead, the only
-// artifact the gate actually changes.
+// validateBoot never reads a section description, so only the generated schema shows the gate.
 describe("validateI18nSurfaceKeys — gated configEdit section description", () => {
-  function reportingFeature(translationKeys: Record<string, { readonly en: string }>) {
-    return defineFeature("reporting", (r) => {
+  function reportingSection(extra: Record<string, string>) {
+    const reporting = defineFeature("reporting", (r) => {
       r.config({
         keys: {
           retentionDays: createTenantConfig("number", {
@@ -210,12 +152,15 @@ describe("validateI18nSurfaceKeys — gated configEdit section description", () 
           }),
         },
       });
-      r.translations({ keys: translationKeys });
+      r.translations({
+        keys: en({
+          "reporting.retention-days": "Retention (days)",
+          "screen:reporting-tenant.title": "Reporting Settings",
+          "reporting.settings": "Reporting",
+          ...extra,
+        }),
+      });
     });
-  }
-
-  function reportingSection(translationKeys: Record<string, { readonly en: string }>) {
-    const reporting = reportingFeature(translationKeys);
     const schema = buildConfigFeatureSchema(createRegistry([configHub, reporting]));
     const screen = schema.screens.find(
       (s): s is ConfigEditScreenDefinition => s.type === "configEdit",
@@ -228,88 +173,58 @@ describe("validateI18nSurfaceKeys — gated configEdit section description", () 
     return section;
   }
 
-  test("declaring 'reporting.settings.description' adds it to the generated section; omitting it falls back to the audience sentence", () => {
-    const withDescription = reportingSection({
-      "reporting.retention-days": { en: "Retention (days)" },
-      "screen:reporting-tenant.title": { en: "Reporting Settings" },
-      "reporting.settings": { en: "Reporting" },
-      "reporting.settings.description": { en: "Configure how long reports are kept." },
+  test("'reporting.settings.description' is used when declared, else the audience sentence", () => {
+    const declared = reportingSection({
+      "reporting.settings.description": "Configure how long reports are kept.",
     });
-    expect(withDescription.description).toBe("reporting.settings.description");
-
-    const withoutDescription = reportingSection({
-      "reporting.retention-days": { en: "Retention (days)" },
-      "screen:reporting-tenant.title": { en: "Reporting Settings" },
-      "reporting.settings": { en: "Reporting" },
-    });
-    expect(withoutDescription.description).toBe("config.settings.audience.tenant");
+    expect(declared.description).toBe("reporting.settings.description");
+    expect(reportingSection({}).description).toBe("config.settings.audience.tenant");
   });
 });
 
-// A hand-written dot-form label is indistinguishable from literal display
-// text, so isI18nKey only requires a translation for one explicitly marked via
-// i18nKey() — unmarked dot-form labels must keep failing silently (that's the
-// existing, intentional behavior for literal text like "actions.open"), never
-// crashing boot on their own.
+// An unmarked dot-form label may be literal text ("actions.open"), so only i18nKey() requires it.
 describe("validateI18nSurfaceKeys — explicit i18nKey() dot-form opt-in", () => {
-  test("i18nKey()-marked dot-form label without a translation fails boot naming the key", () => {
-    const feature = defineFeature("fw2313boot", (r) => {
-      r.nav({ id: "home", label: i18nKey("fw2313.boot.optin.nav") });
+  const navFeature = (label: string, texts: Record<string, string> = {}) =>
+    defineFeature("fw2313boot", (r) => {
+      r.nav({ id: "home", label });
+      r.translations({ keys: en(texts) });
     });
-    expect(() => validateBoot([feature])).toThrow(
+
+  test("i18nKey()-marked dot-form label without a translation fails boot naming the key", () => {
+    expect(() => validateBoot([navFeature(i18nKey("fw2313.boot.optin.nav"))])).toThrow(
       /required translation key missing: "fw2313\.boot\.optin\.nav"/,
     );
   });
 
   test("i18nKey()-marked dot-form label with a translation passes boot", () => {
-    const feature = defineFeature("fw2313boot", (r) => {
-      r.nav({ id: "home", label: i18nKey("fw2313.boot.optin.nav.translated") });
-      r.translations({ keys: { "fw2313.boot.optin.nav.translated": { en: "Home" } } });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    const key = "fw2313.boot.optin.nav.translated";
+    expect(() => validateBoot([navFeature(i18nKey(key), { [key]: "Home" })])).not.toThrow();
   });
 
   test("unmarked literal dot-form label never fails boot", () => {
-    const feature = defineFeature("fw2313boot", (r) => {
-      r.nav({ id: "home", label: "fw2313.boot.never-marked.literal" });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(() => validateBoot([navFeature("fw2313.boot.never-marked.literal")])).not.toThrow();
   });
 });
 
-// The mask.title bypass is unconditional (required-surface-keys.ts,
-// requiredKeysFromFeature) — mask.title is always an i18n key by
-// ConfigKeyDefinition contract, never literal display text, so it needs no
-// i18nKey() marker.
+// mask.title is an i18n key by contract, never literal text: no i18nKey() marker needed.
 describe("validateI18nSurfaceKeys — mask.title is unconditionally required", () => {
-  function maskedFeature(translationKeys: Record<string, { readonly en: string }>) {
-    return defineFeature("fw2313mask", (r) => {
-      r.config({
-        keys: {
-          apiKey: createTenantConfig("text", {
-            write: access.roles("TenantAdmin"),
-            mask: { title: "fw2313.boot.mask.title" },
-          }),
-        },
-      });
-      if (Object.keys(translationKeys).length > 0) {
-        r.translations({ keys: translationKeys });
-      }
+  const maskedFeature = (texts: Record<string, string>) =>
+    defineFeature("fw2313mask", (r) => {
+      r.config({ keys: { apiKey: adminText("fw2313.boot.mask.title") } });
+      r.translations({ keys: en(texts) });
     });
-  }
 
   test("masked config key without a mask.title translation fails boot", () => {
-    const feature = maskedFeature({});
-    expect(() => validateBoot([configHub, feature])).toThrow(
+    expect(() => validateBoot([configHub, maskedFeature({})])).toThrow(
       /required translation key missing: "fw2313\.boot\.mask\.title"/,
     );
   });
 
   test("masked config key with a mask.title translation passes boot", () => {
     const feature = maskedFeature({
-      "fw2313.boot.mask.title": { en: "API Key" },
-      "screen:fw2313mask-tenant.title": { en: "Settings" },
-      "fw2313mask.settings": { en: "Settings" },
+      "fw2313.boot.mask.title": "API Key",
+      "screen:fw2313mask-tenant.title": "Settings",
+      "fw2313mask.settings": "Settings",
     });
     expect(() => validateBoot([configHub, feature])).not.toThrow();
   });
@@ -317,12 +232,13 @@ describe("validateI18nSurfaceKeys — mask.title is unconditionally required", (
 
 describe("validateI18nSurfaceKeys — extension-selector settings dashboard", () => {
   const secretsMount = defineFeature("secrets", (r) => {
-    r.writeHandler({
-      name: "set",
-      schema: z.object({ key: z.string(), value: z.string() }),
-      handler: async () => ({ isSuccess: true, data: null }),
-      access: { roles: ["TenantAdmin"] },
-    });
+    r.writeHandler(
+      stubWrite("set", {
+        schema: z.object({ key: z.string(), value: z.string() }),
+        access: { roles: ["TenantAdmin"] },
+        data: null,
+      }),
+    );
   });
   const hubWithHint = defineFeature("config", (r) => {
     r.translations({ keys: SETTINGS_HUB_I18N });
@@ -335,43 +251,27 @@ describe("validateI18nSurfaceKeys — extension-selector settings dashboard", ()
   // Consumer-shaped: only the keys an app declared before the selector screen existed.
   const owner = defineFeature("mail-foundation", (r) => {
     r.translations({
-      keys: {
-        "mail-foundation.settings": { en: "Mail" },
-        "screen:mail-foundation-tenant.title": { en: "Mail" },
-        "mail.provider": { en: "Provider" },
-      },
+      keys: en({
+        "mail-foundation.settings": "Mail",
+        "screen:mail-foundation-tenant.title": "Mail",
+        "mail.provider": "Provider",
+      }),
     });
     r.extendsRegistrar("mailTransport", { onRegister: () => undefined });
-    const keys = r.config({
-      keys: {
-        provider: createTenantConfig("text", {
-          default: "",
-          write: access.roles("TenantAdmin"),
-          mask: { title: "mail.provider" },
-        }),
-      },
-    });
+    const keys = r.config({ keys: { provider: adminText("mail.provider", { default: "" }) } });
     r.extensionSelector("mailTransport", keys.provider);
   });
   const smtp = defineFeature("mail-smtp", (r) => {
     r.requires({ features: ["mail-foundation"] });
     r.translations({
-      keys: {
-        "mail-smtp.settings": { en: "SMTP" },
-        "screen:mail-smtp-tenant.title": { en: "SMTP" },
-        "smtp.host": { en: "Host" },
-      },
+      keys: en({
+        "mail-smtp.settings": "SMTP",
+        "screen:mail-smtp-tenant.title": "SMTP",
+        "smtp.host": "Host",
+      }),
     });
     r.applyExtension({ name: "mailTransport", entity: "smtp" });
-    r.config({
-      keys: {
-        host: createTenantConfig("text", {
-          default: "",
-          write: access.roles("TenantAdmin"),
-          mask: { title: "smtp.host" },
-        }),
-      },
-    });
+    r.config({ keys: { host: adminText("smtp.host", { default: "" }) } });
     r.secret({ name: "password", label: { en: "SMTP password" }, scope: "tenant" });
   });
 
@@ -386,20 +286,22 @@ describe("validateI18nSurfaceKeys — extension-selector settings dashboard", ()
   });
 });
 
+function featureWith(name: string, keys: Record<string, Record<string, unknown>>) {
+  return defineFeature(name, (r) => {
+    // Deliberately loose: the empty-string case is not expressible as a stricter type.
+    r.translations({ keys: keys as Parameters<typeof r.translations>[0]["keys"] });
+  });
+}
+
+const gap = (featureName: string, key: string, ...missingLocales: string[]) => ({
+  featureName,
+  key,
+  missingLocales,
+});
+
 describe("translation locale consistency per feature", () => {
-  function featureWith(name: string, keys: Record<string, Record<string, unknown>>) {
-    return defineFeature(name, (r) => {
-      // Deliberately loose: the empty-string case is not expressible as a stricter type.
-      r.translations({ keys: keys as Parameters<typeof r.translations>[0]["keys"] });
-    });
-  }
-
-  test("a key missing a locale that a sibling key carries fails boot and names feature, key and locale", () => {
-    const mixed = featureWith("mixed", {
-      a: { en: "A", de: "A" },
-      b: { en: "B" },
-    });
-
+  test("a locale a sibling key carries but one key lacks fails boot naming all three", () => {
+    const mixed = featureWith("mixed", { a: { en: "A", de: "A" }, b: { en: "B" } });
     expect(() => validateBoot([mixed])).toThrow(
       /\[i18n\] Feature "mixed": translation key "b" is missing locale\(s\) de\./,
     );
@@ -411,10 +313,9 @@ describe("translation locale consistency per feature", () => {
       b: { en: "B" },
       c: { de: "C", fr: "C" },
     });
-
     expect(findTranslationLocaleGaps([mixed])).toEqual([
-      { featureName: "mixed", key: "b", missingLocales: ["de", "fr"] },
-      { featureName: "mixed", key: "c", missingLocales: ["en"] },
+      gap("mixed", "b", "de", "fr"),
+      gap("mixed", "c", "en"),
     ]);
     expect(() => validateBoot([mixed])).toThrow(/key "b"[\s\S]*key "c"/);
   });
@@ -425,7 +326,6 @@ describe("translation locale consistency per feature", () => {
       b: { en: { one: "one", other: "many" }, de: { one: "eins", other: "viele" } },
     });
     const englishOnly = featureWith("english-only", { a: { en: "A" }, b: { en: "B" } });
-
     expect(findTranslationLocaleGaps([complete, englishOnly])).toEqual([]);
     expect(() => validateBoot([complete, englishOnly])).not.toThrow();
   });
@@ -434,28 +334,25 @@ describe("translation locale consistency per feature", () => {
     const blank = featureWith("blank", {
       a: { en: { one: "one", other: "many" }, de: { one: " ", other: "viele" } },
     });
-    expect(findTranslationLocaleGaps([blank])).toEqual([
-      { featureName: "blank", key: "a", missingLocales: ["de"] },
-    ]);
+    expect(findTranslationLocaleGaps([blank])).toEqual([gap("blank", "a", "de")]);
   });
 
-  test("a locale package's flat plural keys cover the feature's plural key", () => {
-    const shop = featureWith("shop", { items: { en: { one: "1 item", other: "{count} items" } } });
-    const localeEs = featureWith("locale-es", {
-      "shop:items.one": { es: "1 artículo" },
+  const items = { items: { en: { one: "1 item", other: "{count} items" } } };
+  const localeEs = (one: string) =>
+    featureWith("locale-es", {
+      "shop:items.one": { es: one },
       "shop:items.other": { es: "{count} artículos" },
     });
-    expect(findRequiredLocaleGaps([shop, localeEs], ["en", "es"])).toEqual([]);
+
+  test("a locale package's flat plural keys cover the feature's plural key", () => {
+    const shop = featureWith("shop", items);
+    expect(findRequiredLocaleGaps([shop, localeEs("1 artículo")], ["en", "es"])).toEqual([]);
   });
 
   test("a blank flat plural form of a locale package leaves that locale missing", () => {
-    const shop = featureWith("shop", { items: { en: { one: "1 item", other: "{count} items" } } });
-    const localeEs = featureWith("locale-es", {
-      "shop:items.one": { es: " " },
-      "shop:items.other": { es: "{count} artículos" },
-    });
-    expect(findRequiredLocaleGaps([shop, localeEs], ["en", "es"])).toEqual([
-      { featureName: "shop", key: "items", missingLocales: ["es"] },
+    const shop = featureWith("shop", items);
+    expect(findRequiredLocaleGaps([shop, localeEs(" ")], ["en", "es"])).toEqual([
+      gap("shop", "items", "es"),
     ]);
   });
 
@@ -463,39 +360,24 @@ describe("translation locale consistency per feature", () => {
     const shop = featureWith("shop", { title: { en: "T" } });
     const blog = featureWith("blog", { title: { en: "T", de: "T" } });
     expect(findRequiredLocaleGaps([shop, blog], ["en", "de"])).toEqual([
-      { featureName: "shop", key: "title", missingLocales: ["de"] },
+      gap("shop", "title", "de"),
     ]);
   });
 
-  test("an empty string counts as missing", () => {
-    const blank = featureWith("blank", { a: { en: "A", de: "A" }, b: { en: "B", de: "" } });
-
-    expect(findTranslationLocaleGaps([blank])).toEqual([
-      { featureName: "blank", key: "b", missingLocales: ["de"] },
-    ]);
-  });
-
-  test("a whitespace-only string counts as missing", () => {
-    const blank = featureWith("blank", { a: { en: "A", de: "A" }, b: { en: "B", de: " " } });
-
-    expect(findTranslationLocaleGaps([blank])).toEqual([
-      { featureName: "blank", key: "b", missingLocales: ["de"] },
-    ]);
+  test.each([
+    ["an empty string", ""],
+    ["a whitespace-only string", " "],
+  ])("%s counts as missing", (_label, de) => {
+    const blank = featureWith("blank", { a: { en: "A", de: "A" }, b: { en: "B", de } });
+    expect(findTranslationLocaleGaps([blank])).toEqual([gap("blank", "b", "de")]);
   });
 });
 
 describe("requiredLocales", () => {
-  function featureWith(name: string, keys: Record<string, Record<string, unknown>>) {
-    return defineFeature(name, (r) => {
-      // Deliberately loose: the empty-string case is not expressible as a stricter type.
-      r.translations({ keys: keys as Parameters<typeof r.translations>[0]["keys"] });
-    });
-  }
-
   test("a key without a required locale is a gap attributed to the defining feature", () => {
     const shop = featureWith("shop", { title: { en: "T", de: "T" } });
     expect(findRequiredLocaleGaps([shop], ["en", "de", "es"])).toEqual([
-      { featureName: "shop", key: "title", missingLocales: ["es"] },
+      gap("shop", "title", "es"),
     ]);
   });
 
@@ -503,23 +385,17 @@ describe("requiredLocales", () => {
     const shop = featureWith("shop", { title: { en: "T" }, "other:x": { en: "X" } });
     const localeDe = featureWith("locale-de", { "shop:title": { de: "T" } });
     expect(findRequiredLocaleGaps([shop, localeDe], ["en", "de"])).toEqual([
-      { featureName: "shop", key: "other:x", missingLocales: ["de"] },
+      gap("shop", "other:x", "de"),
     ]);
     expect(findRequiredLocaleGaps([shop, localeDe], ["en"])).toEqual([]);
   });
 
-  test("an empty string counts as missing", () => {
-    const blank = featureWith("blank", { a: { en: "A", de: "" } });
-    expect(findRequiredLocaleGaps([blank], ["en", "de"])).toEqual([
-      { featureName: "blank", key: "a", missingLocales: ["de"] },
-    ]);
-  });
-
-  test("a whitespace-only string counts as missing", () => {
-    const blank = featureWith("blank", { a: { en: "A", de: "\n " } });
-    expect(findRequiredLocaleGaps([blank], ["en", "de"])).toEqual([
-      { featureName: "blank", key: "a", missingLocales: ["de"] },
-    ]);
+  test.each([
+    ["an empty string", ""],
+    ["a whitespace-only string", "\n "],
+  ])("%s counts as missing", (_label, de) => {
+    const blank = featureWith("blank", { a: { en: "A", de } });
+    expect(findRequiredLocaleGaps([blank], ["en", "de"])).toEqual([gap("blank", "a", "de")]);
   });
 
   test("validateBoot throws with requiredLocales and passes without", () => {
@@ -533,14 +409,13 @@ describe("requiredLocales", () => {
 });
 
 describe("validateI18nSurfaceKeys — board-gap label fields", () => {
-  function sortOptionsFeature(translated: boolean) {
-    return defineFeature("shopsort", (r) => {
-      r.queryHandler({
-        name: "order:list",
-        schema: z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+  const sortOptionsFeature = (translated: boolean) =>
+    defineFeature("shopsort", (r) => {
+      r.queryHandler(
+        stubQuery("order:list", {
+          schema: z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
+        }),
+      );
       r.screen({
         id: "orders",
         type: "projectionList",
@@ -557,7 +432,6 @@ describe("validateI18nSurfaceKeys — board-gap label fields", () => {
         },
       });
     });
-  }
 
   test("a sortOptions label without a translation fails boot naming the key", () => {
     expect(() => validateBoot([sortOptionsFeature(false)])).toThrow(
@@ -577,7 +451,7 @@ describe("validateI18nSurfaceKeys — board-gap label fields", () => {
 });
 
 describe("validateI18nSurfaceKeys: notification category texts", () => {
-  const withCategory = (keys: Record<string, { readonly en: string }>) =>
+  const withCategory = (texts: Record<string, string>) =>
     defineFeature("shop", (r) => {
       r.notification({
         name: "quota",
@@ -588,30 +462,21 @@ describe("validateI18nSurfaceKeys: notification category texts", () => {
           timeToLiveMinutes: 60,
         },
       });
-      r.translations({ keys });
+      r.translations({ keys: en(texts) });
     });
 
   test("a catalog category without label and hint fails boot", () => {
-    let message = "";
-    try {
-      validateBoot([withCategory({})]);
-    } catch (e) {
-      if (!(e instanceof BootValidationError)) throw e;
-      expect(e.violations.map((v) => v.ruleId)).toContain("i18n/missing-category-key");
-      message = e.message;
-    }
-    expect(message).toContain("delivery.category.quota.label");
-    expect(message).toContain("delivery.category.quota.hint");
+    const error = bootError([withCategory({})]);
+    expect(error?.violations.map((v) => v.ruleId)).toContain("i18n/missing-category-key");
+    expect(error?.message).toContain("delivery.category.quota.label");
+    expect(error?.message).toContain("delivery.category.quota.hint");
   });
 
   test("both texts let boot pass", () => {
-    expect(() =>
-      validateBoot([
-        withCategory({
-          "delivery.category.quota.label": { en: "Quota" },
-          "delivery.category.quota.hint": { en: "Warnings before a limit is reached." },
-        }),
-      ]),
-    ).not.toThrow();
+    const feature = withCategory({
+      "delivery.category.quota.label": "Quota",
+      "delivery.category.quota.hint": "Warnings before a limit is reached.",
+    });
+    expect(() => validateBoot([feature])).not.toThrow();
   });
 });

@@ -16,39 +16,76 @@ const { GapCollectorProvider } = await import("../placeholders.tsx");
 
 afterEach(cleanup);
 
+type Detail = Parameters<ReturnType<typeof createRowDetailStore>["put"]>[0];
+type FileServer = ComponentProps<typeof NativeFileServerContext>["value"];
+type Controls = ComponentProps<typeof SystemControlsContext>["value"];
+
+function renderScreen(
+  detail: Detail,
+  {
+    controls,
+    server,
+    setOptions = () => {},
+  }: {
+    controls?: Controls;
+    server?: FileServer;
+    setOptions?: (options: Record<string, unknown>) => void;
+  } = {},
+): void {
+  const rowDetails = createRowDetailStore();
+  const detailKey = rowDetails.put(detail);
+  const navigation = { setOptions, isFocused: () => true, goBack: () => {} };
+  const props = {
+    route: { key: "r", name: "rowDetail", params: { detailKey } },
+    navigation,
+    rowDetails,
+  } as unknown as ComponentProps<typeof RowDetailScreen>;
+  let tree = <RowDetailScreen {...props} />;
+  if (server) tree = <NativeFileServerContext value={server}>{tree}</NativeFileServerContext>;
+  if (controls) tree = <SystemControlsContext value={controls}>{tree}</SystemControlsContext>;
+  render(tree);
+}
+
+function fileServer(fileName: string, mimeType: string, headers: Record<string, string> = {}) {
+  return {
+    upload: async () => "unused",
+    fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
+    headers: () => headers,
+    serverUrl: () => undefined,
+    fileMeta: async () => ({ fileName, mimeType }),
+  };
+}
+
+function fileDetail(title: string, fileId: string, label = "Datei"): Detail {
+  return {
+    title,
+    row: { id: "d1", values: {} },
+    entries: [{ field: "file", label, value: "-", tone: undefined, fileIds: [fileId] }],
+    actions: [],
+  };
+}
+
+function actionDetail(title: string, actions: Detail["actions"]): Detail {
+  return { title, row: { id: "m1", values: {} }, entries: [], actions };
+}
+
+function colorOf(element: HTMLElement): string {
+  return (getComputedStyle(element).color.match(/\d+/g) ?? []).slice(0, 3).join(",");
+}
+
+function hexToRgb(hex: string): string {
+  return [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(",");
+}
+
 describe("the file entry of a row's detail page", () => {
   test("shows the file name instead of the id and opens the file on tap", async () => {
     const openFile = mock(async (_file: unknown) => {});
-    const server = {
-      upload: async () => "unused",
-      fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
-      headers: () => ({ Authorization: "Bearer secret" }),
-      serverUrl: () => undefined,
-      fileMeta: async () => ({ fileName: "Grundriss.pdf", mimeType: "application/pdf" }),
-    };
-    const rowDetails = createRowDetailStore();
-    const detailKey = rowDetails.put({
-      title: "Grundriss",
-      row: { id: "d1", values: {} },
-      entries: [
-        { field: "file", label: "Datei", value: "-", tone: undefined, fileIds: ["file-uuid-1"] },
-      ],
-      actions: [],
+    const headers = { Authorization: "Bearer secret" };
+    renderScreen(fileDetail("Grundriss", "file-uuid-1"), {
+      controls: { openFile },
+      server: fileServer("Grundriss.pdf", "application/pdf", headers),
     });
-    const navigation = { setOptions: () => {}, isFocused: () => true, goBack: () => {} };
-    render(
-      <SystemControlsContext value={{ openFile }}>
-        <NativeFileServerContext value={server}>
-          <RowDetailScreen
-            {...({
-              route: { key: "r", name: "rowDetail", params: { detailKey } },
-              navigation,
-              rowDetails,
-            } as unknown as ComponentProps<typeof RowDetailScreen>)}
-          />
-        </NativeFileServerContext>
-      </SystemControlsContext>,
-    );
+
     expect((await screen.findByText("Grundriss.pdf")).textContent).toBe("Grundriss.pdf");
     expect(screen.queryByText("file-uuid-1")).toBeNull();
     await userEvent.click(screen.getByText("Grundriss.pdf"));
@@ -91,25 +128,14 @@ describe("a row's detail page with a type-to-confirm action", () => {
 
 describe("the stack route of a row's detail page", () => {
   test("the edit action reaches the navigation bar as a right item and is no row", () => {
-    const onEdit = mock(() => {});
-    const rowDetails = createRowDetailStore();
-    const detailKey = rowDetails.put({
-      title: "Public API",
-      row: { id: "m1", values: {} },
-      entries: [],
-      actions: [{ id: "edit", label: "Bearbeiten", icon: "pencil", onTrigger: onEdit }],
-    });
     const setOptions = mock((_options: Record<string, unknown>) => {});
-    const navigation = { setOptions, isFocused: () => true, goBack: () => {} };
-    render(
-      <RowDetailScreen
-        {...({
-          route: { key: "r", name: "rowDetail", params: { detailKey } },
-          navigation,
-          rowDetails,
-        } as unknown as ComponentProps<typeof RowDetailScreen>)}
-      />,
+    renderScreen(
+      actionDetail("Public API", [
+        { id: "edit", label: "Bearbeiten", icon: "pencil", onTrigger: () => {} },
+      ]),
+      { setOptions },
     );
+
     expect(screen.queryByTestId("row-detail-action-edit")).toBeNull();
     const items = setOptions.mock.calls
       .map(([options]) => options["unstable_headerRightItems"])
@@ -128,81 +154,34 @@ describe("opening a file from the detail page", () => {
           finishOpening = resolve;
         }),
     );
-    const server = {
-      upload: async () => "unused",
-      fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
-      headers: () => ({}),
-      serverUrl: () => undefined,
-      fileMeta: async () => ({ fileName: "Plan.pdf", mimeType: "application/pdf" }),
-    };
-    const rowDetails = createRowDetailStore();
-    const detailKey = rowDetails.put({
-      title: "Plan",
-      row: { id: "d2", values: {} },
-      entries: [
-        { field: "file", label: "Datei", value: "-", tone: undefined, fileIds: ["file-uuid-2"] },
-      ],
-      actions: [],
+    renderScreen(fileDetail("Plan", "file-uuid-2"), {
+      controls: { openFile },
+      server: fileServer("Plan.pdf", "application/pdf"),
     });
-    const navigation = { setOptions: () => {}, isFocused: () => true, goBack: () => {} };
-    render(
-      <SystemControlsContext value={{ openFile }}>
-        <NativeFileServerContext value={server}>
-          <RowDetailScreen
-            {...({
-              route: { key: "r", name: "rowDetail", params: { detailKey } },
-              navigation,
-              rowDetails,
-            } as unknown as ComponentProps<typeof RowDetailScreen>)}
-          />
-        </NativeFileServerContext>
-      </SystemControlsContext>,
-    );
     const button = await screen.findByRole("button", { name: /Plan\.pdf/ });
-    expect(button.querySelector('[role="progressbar"]')).toBeNull();
+    const spinner = () => button.querySelector('[role="progressbar"]');
+    expect(spinner()).toBeNull();
 
     await userEvent.click(button);
     await userEvent.click(button);
     expect(openFile).toHaveBeenCalledTimes(1);
-    expect(button.querySelector('[role="progressbar"]')).not.toBeNull();
+    expect(spinner()).not.toBeNull();
 
     finishOpening();
-    await waitFor(() => expect(button.querySelector('[role="progressbar"]')).toBeNull());
+    await waitFor(() => expect(spinner()).toBeNull());
     await userEvent.click(button);
     expect(openFile).toHaveBeenCalledTimes(2);
   });
 });
 
-function detailScreenProps(rowDetails: ReturnType<typeof createRowDetailStore>, detailKey: string) {
-  const navigation = { setOptions: () => {}, isFocused: () => true, goBack: () => {} };
-  return {
-    route: { key: "r", name: "rowDetail", params: { detailKey } },
-    navigation,
-    rowDetails,
-  } as unknown as ComponentProps<typeof RowDetailScreen>;
-}
-
-function colorOf(element: HTMLElement): string {
-  return (getComputedStyle(element).color.match(/\d+/g) ?? []).slice(0, 3).join(",");
-}
-
-function hexToRgb(hex: string): string {
-  return [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(",");
-}
-
 describe("the action rows of a row's detail page", () => {
   test("a plain action is set in the theme accent, a destructive one stays red", () => {
-    const rowDetails = createRowDetailStore();
-    const detailKey = rowDetails.put({
-      title: "Wartung",
-      row: { id: "m1", values: {} },
-      entries: [],
-      actions: [
+    renderScreen(
+      actionDetail("Wartung", [
         { id: "start", label: "Starten", onTrigger: () => {} },
         { id: "cancel", label: "Absagen", style: "danger", onTrigger: () => {} },
-      ],
-    });
-    render(<RowDetailScreen {...detailScreenProps(rowDetails, detailKey)} />);
+      ]),
+    );
     expect(colorOf(screen.getByText("Starten"))).toBe(hexToRgb(COLORS.primary));
     expect(colorOf(screen.getByText("Absagen"))).toBe(hexToRgb(COLORS.destructive));
   });
@@ -210,16 +189,6 @@ describe("the action rows of a row's detail page", () => {
 
 describe("an audio file on the detail page", () => {
   test("has no chevron, shows a dash until the length is known and keeps its name on one line", async () => {
-    const server = {
-      upload: async () => "unused",
-      fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
-      headers: () => ({}),
-      serverUrl: () => undefined,
-      fileMeta: async () => ({
-        fileName: "Sprachnotiz-mit-langem-Namen.m4a",
-        mimeType: "audio/mp4",
-      }),
-    };
     const player = {
       play: () => {},
       pause: () => {},
@@ -232,22 +201,11 @@ describe("an audio file on the detail page", () => {
         return () => {};
       },
     };
-    const rowDetails = createRowDetailStore();
-    const detailKey = rowDetails.put({
-      title: "Notiz",
-      row: { id: "a1", values: {} },
-      entries: [
-        { field: "file", label: "Audio", value: "-", tone: undefined, fileIds: ["audio-1"] },
-      ],
-      actions: [],
+    renderScreen(fileDetail("Notiz", "audio-1", "Audio"), {
+      controls: { createAudioPlayer: () => player, openFile: async () => {} },
+      server: fileServer("Sprachnotiz-mit-langem-Namen.m4a", "audio/mp4"),
     });
-    render(
-      <SystemControlsContext value={{ createAudioPlayer: () => player, openFile: async () => {} }}>
-        <NativeFileServerContext value={server}>
-          <RowDetailScreen {...detailScreenProps(rowDetails, detailKey)} />
-        </NativeFileServerContext>
-      </SystemControlsContext>,
-    );
+
     const name = await screen.findByText("Sprachnotiz-mit-langem-Namen.m4a");
     expect(screen.queryByText("›")).toBeNull();
     expect(screen.getByTestId("row-detail-file-file-audio-1-duration").textContent).toBe("–");

@@ -6,7 +6,7 @@
 // asserting each handler now returns an internal_error instead of silently
 // degrading and continuing to the TOTP check.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configureEntityFieldEncryption,
@@ -19,27 +19,20 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { base32Encode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { signMfaChallengeToken } from "../mfa-challenge-token.ts";
 import { signMfaSetupToken } from "../mfa-setup-token.ts";
 import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { generateTotpSecret } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
-
-let stack: TestStack;
 
 const CHALLENGE_TOKEN_SECRET = "no-redis-test-challenge-token-secret-not-real-0001";
 const SETUP_TOKEN_SECRET = "no-redis-test-setup-token-secret-not-real-0002";
@@ -51,16 +44,14 @@ const TENANT_ID: TenantId = testTenantId(421);
 // Dispatched on the token's tenant: anonymous writes on the system tenant are refused with tenant_required before the handler runs.
 const ANONYMOUS_USER: SessionUser = createAnonymousUser(TENANT_ID);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthMfaFeature({
         setupTokenSecret: SETUP_TOKEN_SECRET,
         issuer: "Kumiko Test",
@@ -75,14 +66,7 @@ beforeAll(async () => {
       configEncryption: encryption,
       redis: undefined,
     }),
-  });
-
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 // disable/regenerate-recovery are session-authed and only reachable once

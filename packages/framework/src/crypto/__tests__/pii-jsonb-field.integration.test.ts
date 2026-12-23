@@ -3,9 +3,12 @@
 // plaintext stays readable, tenant key erase yields the sentinel.
 // Real HTTP + setupTestStack; the DB is only read for the raw-storage asserts.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient } from "../../db/query.ts";
 import {
   createEntity,
@@ -48,16 +51,9 @@ const LIST = "jsonbpii:query:golden:list";
 const PROJECTION = "jsonbpii:projection:golden-entity";
 const PAYLOAD = { question: "what is 2+2?", nested: { answers: [4, "four"], ok: true } };
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeEach(() => {
   kms = new InMemoryKmsAdapter();

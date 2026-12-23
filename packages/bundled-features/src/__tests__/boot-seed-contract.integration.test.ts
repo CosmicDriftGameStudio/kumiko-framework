@@ -2,42 +2,21 @@
 // event-sourced seed helpers. Feature-specific behaviour stays in each
 // helper's own test file; here we assert cross-cutting invariants only.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../compliance-profiles/feature.ts";
-import {
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../compliance-profiles/schema/profile-selection.ts";
+import { tenantComplianceProfileTable } from "../compliance-profiles/schema/profile-selection.ts";
 import { seedComplianceProfile } from "../compliance-profiles/seeding.ts";
 import { createTemplateResolverFeature } from "../template-resolver/feature.ts";
 import { seedTextBlock } from "../template-resolver/seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../template-resolver/table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../template-resolver/table.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createTemplateResolverFeature(), createComplianceProfilesFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature(), createComplianceProfilesFeature()],
+}));
 
 describe("boot-seed contract", () => {
   test("seedTextBlock: re-boot skip preserves user edit + event count", async () => {

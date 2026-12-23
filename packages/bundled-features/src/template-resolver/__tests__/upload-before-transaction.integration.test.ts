@@ -3,7 +3,7 @@
 // transaction only creates fileRef rows and links them, and the phase's release removes the
 // binaries when the transaction does not commit. Real stack, real HTTP calls.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   createEventStoreExecutor,
@@ -31,15 +31,11 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -146,6 +142,25 @@ const sourcePayload = z.object({
 const bundlePayload = z.object({ bundle: z.unknown() });
 const access = { roles: ["TenantAdmin"] };
 
+const forwardUpload = (name: string, transaction?: "perCommand") =>
+  defineWriteHandler({
+    name,
+    schema: sourcePayload,
+    access,
+    ...(transaction && { transaction }),
+    handler: (event, ctx) =>
+      ctx.dispatch.write(TemplateResolverHandlers.resourceUpload, event.payload),
+  });
+const forwardBundle = (name: string, transaction?: "perCommand") =>
+  defineWriteHandler({
+    name,
+    schema: bundlePayload,
+    access,
+    ...(transaction && { transaction }),
+    handler: (event, ctx) =>
+      ctx.dispatch.write(TemplateResolverHandlers.importBundle, { bundle: event.payload.bundle }),
+  });
+
 const fixtureFeature = defineFeature(FIXTURE, (r) => {
   r.requires({ features: ["template-resolver"] });
 
@@ -163,44 +178,10 @@ const fixtureFeature = defineFeature(FIXTURE, (r) => {
     },
   });
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "orchestrate-upload",
-      schema: sourcePayload,
-      access,
-      transaction: "perCommand",
-      handler: (event, ctx) =>
-        ctx.dispatch.write(TemplateResolverHandlers.resourceUpload, event.payload),
-    }),
-  );
-  r.writeHandler(
-    defineWriteHandler({
-      name: "orchestrate-bundle",
-      schema: bundlePayload,
-      access,
-      transaction: "perCommand",
-      handler: (event, ctx) =>
-        ctx.dispatch.write(TemplateResolverHandlers.importBundle, { bundle: event.payload.bundle }),
-    }),
-  );
-  r.writeHandler(
-    defineWriteHandler({
-      name: "nested-upload",
-      schema: sourcePayload,
-      access,
-      handler: (event, ctx) =>
-        ctx.dispatch.write(TemplateResolverHandlers.resourceUpload, event.payload),
-    }),
-  );
-  r.writeHandler(
-    defineWriteHandler({
-      name: "nested-bundle",
-      schema: bundlePayload,
-      access,
-      handler: (event, ctx) =>
-        ctx.dispatch.write(TemplateResolverHandlers.importBundle, { bundle: event.payload.bundle }),
-    }),
-  );
+  r.writeHandler(forwardUpload("orchestrate-upload", "perCommand"));
+  r.writeHandler(forwardBundle("orchestrate-bundle", "perCommand"));
+  r.writeHandler(forwardUpload("nested-upload"));
+  r.writeHandler(forwardBundle("nested-bundle"));
   // Control for the probe: storage I/O inside the transaction is observed as an open transaction.
   r.writeHandler(
     defineWriteHandler({
@@ -247,11 +228,10 @@ const switchFeature = defineFeature(SWITCH_FIXTURE, (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
@@ -259,12 +239,7 @@ beforeAll(async () => {
       switchFeature,
     ],
     files: { storageProvider: provider },
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {
@@ -275,8 +250,10 @@ beforeEach(() => {
   idleInTransactionAtStorageCall.length = 0;
 });
 
+type Actor = typeof tenantAAdmin;
+
 async function uploadSource(
-  as: typeof tenantAAdmin,
+  as: Actor,
   bytes: Uint8Array,
   file: { name: string; type: string },
 ): Promise<string> {
@@ -293,27 +270,30 @@ async function uploadSource(
   return ((await res.json()) as { id: string }).id;
 }
 
-const uploadPng = (as: typeof tenantAAdmin) =>
+const uploadPng = (as: Actor) =>
   uploadSource(as, PNG_BYTES, { name: "logo.png", type: "image/png" });
+const uploadPdf = (as: Actor) =>
+  uploadSource(as, PDF_BYTES, { name: "offer.pdf", type: "application/pdf" });
 
-async function createMailTemplate(as: typeof tenantAAdmin, slug: string): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    TemplateResolverHandlers.upsertTenant,
-    {
-      slug,
-      kind: "mail",
-      meta: { subject: "Hello" },
-      locale: "de",
-      content: "<p>Hello</p>",
-      contentFormat: "html",
-      variableSchema: {},
-    },
-    as,
-  );
-  return created.id;
+const mailTemplate = (slug: string) => ({
+  slug,
+  kind: "mail",
+  meta: { subject: "Hello" },
+  locale: "de",
+  content: "<p>Hello</p>",
+  contentFormat: "html",
+  variableSchema: {},
+});
+
+async function createTemplate(handler: string, template: object, as: Actor): Promise<string> {
+  return (await stack.http.writeOk<{ id: string }>(handler, template, as)).id;
 }
+const createMailTemplate = (as: Actor, slug: string) =>
+  createTemplate(TemplateResolverHandlers.upsertTenant, mailTemplate(slug), as);
+const createSystemTemplate = (template: object) =>
+  createTemplate(TemplateResolverHandlers.upsertSystem, template, systemAdmin);
 
-async function linkedResourcesOf(templateId: string, as: typeof tenantAAdmin): Promise<unknown> {
+async function linkedResourcesOf(templateId: string, as: Actor): Promise<unknown> {
   const found = await stack.http.queryOk<{ linkedResources: string } | null>(
     TemplateResolverQueries.findById,
     { id: templateId },
@@ -322,9 +302,18 @@ async function linkedResourcesOf(templateId: string, as: typeof tenantAAdmin): P
   return JSON.parse(found?.linkedResources ?? "{}");
 }
 
-async function fileRefCount(): Promise<number> {
-  return (await selectMany(stack.db, fileRefsTable)).length;
-}
+const upload = (payload: object, as: Actor = tenantAAdmin, handler?: string) =>
+  stack.http.writeOk<{ fileRefId: string }>(
+    handler ?? TemplateResolverHandlers.resourceUpload,
+    payload,
+    as,
+  );
+const uploadErr = (payload: object) =>
+  stack.http.writeErr(TemplateResolverHandlers.resourceUpload, payload, tenantAAdmin);
+const importBundle = (bundle: object, handler: string = TemplateResolverHandlers.importBundle) =>
+  stack.http.writeOk(handler, { bundle }, tenantAAdmin);
+const importErr = (bundle: object, handler: string = TemplateResolverHandlers.importBundle) =>
+  stack.http.writeErr(handler, { bundle }, tenantAAdmin);
 
 type SystemTemplateFiles = {
   readonly slug: string;
@@ -335,41 +324,19 @@ type SystemTemplateFiles = {
 // A system-default mail template with a linked image and a file attachment; copy-locale has to
 // give the copying tenant its own files for both.
 async function createSystemTemplateWithFiles(slug: string): Promise<SystemTemplateFiles> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    TemplateResolverHandlers.upsertSystem,
-    {
-      slug,
-      kind: "mail",
-      meta: { subject: "Hello" },
-      locale: "de",
-      content: "<p>Hello</p>",
-      contentFormat: "html",
-      variableSchema: {},
-    },
+  const templateId = await createSystemTemplate(mailTemplate(slug));
+  const target = { templateId, tenantIdOverride: SYSTEM_TENANT_ID };
+  const image = await upload(
+    { ...target, sourceFileRefId: await uploadPng(systemAdmin), key: "logo" },
     systemAdmin,
   );
-  const image = await stack.http.writeOk<{ fileRefId: string }>(
-    TemplateResolverHandlers.resourceUpload,
+  const attachment = await upload(
     {
-      sourceFileRefId: await uploadPng(systemAdmin),
-      templateId: created.id,
-      key: "logo",
-      tenantIdOverride: SYSTEM_TENANT_ID,
-    },
-    systemAdmin,
-  );
-  const attachment = await stack.http.writeOk<{ fileRefId: string }>(
-    TemplateResolverHandlers.resourceUpload,
-    {
-      sourceFileRefId: await uploadSource(systemAdmin, PDF_BYTES, {
-        name: "offer.pdf",
-        type: "application/pdf",
-      }),
-      templateId: created.id,
+      ...target,
+      sourceFileRefId: await uploadPdf(systemAdmin),
       key: "offer",
       purpose: "attachment",
       fileName: "offer.pdf",
-      tenantIdOverride: SYSTEM_TENANT_ID,
     },
     systemAdmin,
   );
@@ -382,6 +349,14 @@ const copyLocalePayload = (slug: string) => ({
   fromLocale: "de",
   toLocale: "en",
 });
+const copyLocale = (slug: string) =>
+  stack.http.writeOk<{ id: string }>(
+    TemplateResolverHandlers.copyLocale,
+    copyLocalePayload(slug),
+    tenantAAdmin,
+  );
+const copyErr = (slug: string) =>
+  stack.http.writeErr(TemplateResolverHandlers.copyLocale, copyLocalePayload(slug), tenantAAdmin);
 
 type StoredFile = { readonly tenantId: string; readonly storageKey: string };
 
@@ -394,6 +369,10 @@ async function storedFileOf(fileRefId: string): Promise<StoredFile> {
 async function storedBytesOf(fileRefId: string): Promise<Buffer> {
   return Buffer.from(await baseProvider.read((await storedFileOf(fileRefId)).storageKey));
 }
+
+const templateRows = (slug: string) =>
+  selectMany(stack.db, templateResourcesTable, { tenantId: tenantAAdmin.tenantId, slug });
+const inTenant = (as: Actor) => (key: string) => key.startsWith(`${as.tenantId}/`);
 
 function mailBundle(slug: string) {
   return {
@@ -416,7 +395,8 @@ function mailBundle(slug: string) {
 type Snapshot = { readonly keys: readonly string[]; readonly fileRefs: number };
 
 async function snapshot(): Promise<Snapshot> {
-  return { keys: [...provider.keys()].sort(), fileRefs: await fileRefCount() };
+  const fileRefs = (await selectMany(stack.db, fileRefsTable)).length;
+  return { keys: [...provider.keys()].sort(), fileRefs };
 }
 
 async function expectUnchanged(before: Snapshot): Promise<void> {
@@ -426,6 +406,13 @@ async function expectUnchanged(before: Snapshot): Promise<void> {
 function expectNoTransactionOpenDuringStorageCalls(): void {
   expect(idleInTransactionAtStorageCall.length).toBeGreaterThan(0);
   expect(idleInTransactionAtStorageCall.every((count) => count === 0)).toBe(true);
+}
+
+async function whileTemplateSaveFails<T>(run: () => Promise<T>): Promise<T> {
+  failTemplateSaveInTransaction = true;
+  const result = await run();
+  failTemplateSaveInTransaction = false;
+  return result;
 }
 
 describe("storage I/O runs without an open transaction", () => {
@@ -440,21 +427,13 @@ describe("storage I/O runs without an open transaction", () => {
     const sourceFileRefId = await uploadPng(tenantAAdmin);
     idleInTransactionAtStorageCall.length = 0;
 
-    await stack.http.writeOk(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantAAdmin,
-    );
+    await upload({ sourceFileRefId, templateId, key: "logo" });
 
     expectNoTransactionOpenDuringStorageCalls();
   });
 
   test("import-bundle writes every binary with no transaction open", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.importBundle,
-      { bundle: mailBundle("bundle-no-tx") },
-      tenantAAdmin,
-    );
+    await importBundle(mailBundle("bundle-no-tx"));
 
     expect(idleInTransactionAtStorageCall.length).toBe(2);
     expectNoTransactionOpenDuringStorageCalls();
@@ -466,11 +445,7 @@ describe("copy-locale from the system default", () => {
     const files = await createSystemTemplateWithFiles("copy-no-tx");
     idleInTransactionAtStorageCall.length = 0;
 
-    const copied = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    const copied = await copyLocale(files.slug);
 
     expect(idleInTransactionAtStorageCall.length).toBe(4);
     expectNoTransactionOpenDuringStorageCalls();
@@ -482,24 +457,19 @@ describe("copy-locale from the system default", () => {
     expect(linked.logo).not.toBe(files.imageFileRefId);
     expect(linked.offer).toMatchObject({ kind: "file", fileName: "offer.pdf" });
     expect(linked.offer.fileRefId).not.toBe(files.attachmentFileRefId);
-    expect(
-      (await storedBytesOf(linked.logo)).equals(await storedBytesOf(files.imageFileRefId)),
-    ).toBe(true);
+    const image = await storedBytesOf(files.imageFileRefId);
+    expect((await storedBytesOf(linked.logo)).equals(image)).toBe(true);
     expect((await storedBytesOf(linked.offer.fileRefId)).equals(Buffer.from(PDF_BYTES))).toBe(true);
   });
 
   test("the copies land in the copying tenant's storage and fileRef rows", async () => {
     const files = await createSystemTemplateWithFiles("copy-tenant-scope");
     const keysBefore = new Set(provider.keys());
-    const systemFileRefsBefore = await selectMany(stack.db, fileRefsTable, {
-      tenantId: SYSTEM_TENANT_ID,
-    });
+    const systemFileRefs = () =>
+      selectMany(stack.db, fileRefsTable, { tenantId: SYSTEM_TENANT_ID });
+    const systemFileRefsBefore = await systemFileRefs();
 
-    const copied = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    const copied = await copyLocale(files.slug);
 
     const linked = (await linkedResourcesOf(copied.id, tenantAAdmin)) as {
       logo: string;
@@ -508,32 +478,22 @@ describe("copy-locale from the system default", () => {
     for (const fileRefId of [linked.logo, linked.offer.fileRefId]) {
       const stored = await storedFileOf(fileRefId);
       expect(stored.tenantId).toBe(tenantAAdmin.tenantId);
-      expect(stored.storageKey.startsWith(`${tenantAAdmin.tenantId}/`)).toBe(true);
+      expect(inTenant(tenantAAdmin)(stored.storageKey)).toBe(true);
     }
     const newKeys = provider.keys().filter((key) => !keysBefore.has(key));
     expect(newKeys).toHaveLength(2);
-    expect(newKeys.every((key) => key.startsWith(`${tenantAAdmin.tenantId}/`))).toBe(true);
-    expect(await selectMany(stack.db, fileRefsTable, { tenantId: SYSTEM_TENANT_ID })).toHaveLength(
-      systemFileRefsBefore.length,
-    );
+    expect(newKeys.every(inTenant(tenantAAdmin))).toBe(true);
+    expect(await systemFileRefs()).toHaveLength(systemFileRefsBefore.length);
   });
 });
 
 describe("a failure before the transaction stores nothing", () => {
   test("copy-locale onto an existing locale without overwrite uploads nothing", async () => {
     const files = await createSystemTemplateWithFiles("copy-target-exists");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    await copyLocale(files.slug);
     const before = await snapshot();
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    const err = await copyErr(files.slug);
 
     expect(JSON.stringify(err.details)).toContain("target_exists");
     await expectUnchanged(before);
@@ -548,11 +508,7 @@ describe("a failure before the transaction stores nothing", () => {
     );
     const before = await snapshot();
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantAAdmin,
-    );
+    const err = await uploadErr({ sourceFileRefId, templateId, key: "logo" });
 
     expect(JSON.stringify(err.details)).toContain("template_resource_unsupported_image");
     await expectUnchanged(before);
@@ -562,34 +518,27 @@ describe("a failure before the transaction stores nothing", () => {
     const sourceFileRefId = await uploadPng(tenantAAdmin);
     const before = await snapshot();
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId: crypto.randomUUID(), key: "logo" },
-      tenantAAdmin,
-    );
+    const templateId = crypto.randomUUID();
+    const err = await uploadErr({ sourceFileRefId, templateId, key: "logo" });
 
     expect(err.httpStatus).toBe(403);
     await expectUnchanged(before);
   });
 
   test("a TenantAdmin with tenantIdOverride is refused and nothing lands in the target tenant", async () => {
-    const foreignTemplateId = await createMailTemplate(tenantBAdmin, "override-nothing");
+    const templateId = await createMailTemplate(tenantBAdmin, "override-nothing");
     const sourceFileRefId = await uploadPng(tenantAAdmin);
     const before = await snapshot();
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      {
-        sourceFileRefId,
-        templateId: foreignTemplateId,
-        key: "logo",
-        tenantIdOverride: tenantBAdmin.tenantId,
-      },
-      tenantAAdmin,
-    );
+    const err = await uploadErr({
+      sourceFileRefId,
+      templateId,
+      key: "logo",
+      tenantIdOverride: tenantBAdmin.tenantId,
+    });
 
     expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(provider.keys().some((key) => key.startsWith(`${tenantBAdmin.tenantId}/`))).toBe(false);
+    expect(provider.keys().some(inTenant(tenantBAdmin))).toBe(false);
     await expectUnchanged(before);
   });
 
@@ -606,53 +555,26 @@ describe("a failure before the transaction stores nothing", () => {
     await expectUnchanged(before);
   });
 
-  test("a bundle with an invalid locale uploads nothing", async () => {
+  test.each([
+    [
+      "with an invalid locale",
+      "bundle-bad-locale",
+      { locales: { de_DE: { body: "<p>Hallo</p>", meta: { subject: "Hallo" } } } },
+    ],
+    [
+      "whose template fails validation",
+      "bundle-bad-meta",
+      { locales: { de: { body: "<p>Hallo</p>", meta: {} } } },
+    ],
+    [
+      "with attachments on a document template",
+      "bundle-attachment-on-document",
+      { kind: "document-pdf", locales: { de: { body: "<p>Hallo</p>" } } },
+    ],
+  ])("a bundle %s uploads nothing", async (_case, slug, broken) => {
     const before = await snapshot();
-    const invalid = {
-      ...mailBundle("bundle-bad-locale"),
-      locales: { de_DE: { body: "<p>Hallo</p>", meta: { subject: "Hallo" } } },
-    };
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle: invalid },
-      tenantAAdmin,
-    );
-
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    await expectUnchanged(before);
-  });
-
-  test("a bundle whose template fails validation uploads nothing", async () => {
-    const before = await snapshot();
-    const invalid = {
-      ...mailBundle("bundle-bad-meta"),
-      locales: { de: { body: "<p>Hallo</p>", meta: {} } },
-    };
-
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle: invalid },
-      tenantAAdmin,
-    );
-
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    await expectUnchanged(before);
-  });
-
-  test("a bundle with attachments on a document template uploads nothing", async () => {
-    const before = await snapshot();
-    const invalid = {
-      ...mailBundle("bundle-attachment-on-document"),
-      kind: "document-pdf" as const,
-      locales: { de: { body: "<p>Hallo</p>" } },
-    };
-
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle: invalid },
-      tenantAAdmin,
-    );
+    const err = await importErr({ ...mailBundle(slug), ...broken });
 
     expect(err.httpStatus).toBeGreaterThanOrEqual(400);
     await expectUnchanged(before);
@@ -663,24 +585,14 @@ describe("a failure in the before-transaction phase after an upload releases it"
   test("a bundle whose second resource is invalid removes the already uploaded first one", async () => {
     const before = await snapshot();
     const bundle = mailBundle("bundle-second-resource-invalid");
-    const invalid = {
-      ...bundle,
-      resources: {
-        logo: bundle.resources.logo,
-        offer: {
-          fileName: "offer.html",
-          contentType: "text/html",
-          base64: Buffer.from("<html>").toString("base64"),
-          purpose: "attachment" as const,
-        },
-      },
+    const offer = {
+      fileName: "offer.html",
+      contentType: "text/html",
+      base64: Buffer.from("<html>").toString("base64"),
+      purpose: "attachment" as const,
     };
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle: invalid },
-      tenantAAdmin,
-    );
+    const err = await importErr({ ...bundle, resources: { logo: bundle.resources.logo, offer } });
 
     expect(err.httpStatus).toBeGreaterThanOrEqual(400);
     expect(err.httpStatus).toBeLessThan(500);
@@ -691,65 +603,40 @@ describe("a failure in the before-transaction phase after an upload releases it"
 });
 
 describe("a failure inside the transaction releases the uploaded binaries", () => {
-  test("resource-upload: a failing link write leaves no binary and no fileRef row", async () => {
-    const templateId = await createMailTemplate(tenantAAdmin, "release-upload");
-    const sourceFileRefId = await uploadPng(tenantAAdmin);
-    const before = await snapshot();
+  test.each([
+    ["resource-upload", "release-upload", uploadPng, { key: "logo" }],
+    [
+      "resource-upload attachment",
+      "release-attachment",
+      uploadPdf,
+      { key: "offer", purpose: "attachment", fileName: "offer.pdf" },
+    ],
+  ])(
+    "%s: a failing link write leaves no binary and no fileRef row",
+    async (_case, slug, uploadFile, link) => {
+      const templateId = await createMailTemplate(tenantAAdmin, slug);
+      const sourceFileRefId = await uploadFile(tenantAAdmin);
+      const before = await snapshot();
 
-    failTemplateSaveInTransaction = true;
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantAAdmin,
-    );
-    failTemplateSaveInTransaction = false;
+      const err = await whileTemplateSaveFails(() =>
+        uploadErr({ sourceFileRefId, templateId, ...link }),
+      );
 
-    expect(err.httpStatus).toBe(500);
-    await expectUnchanged(before);
-    expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({});
-  });
-
-  test("resource-upload attachment: a failing link write leaves no binary and no fileRef row", async () => {
-    const templateId = await createMailTemplate(tenantAAdmin, "release-attachment");
-    const sourceFileRefId = await uploadSource(tenantAAdmin, PDF_BYTES, {
-      name: "offer.pdf",
-      type: "application/pdf",
-    });
-    const before = await snapshot();
-
-    failTemplateSaveInTransaction = true;
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "offer", purpose: "attachment", fileName: "offer.pdf" },
-      tenantAAdmin,
-    );
-    failTemplateSaveInTransaction = false;
-
-    expect(err.httpStatus).toBe(500);
-    await expectUnchanged(before);
-    expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({});
-  });
+      expect(err.httpStatus).toBe(500);
+      await expectUnchanged(before);
+      expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({});
+    },
+  );
 
   test("import-bundle with two resources: a failing row write releases both binaries", async () => {
     const before = await snapshot();
 
-    failTemplateSaveInTransaction = true;
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle: mailBundle("release-bundle") },
-      tenantAAdmin,
-    );
-    failTemplateSaveInTransaction = false;
+    const err = await whileTemplateSaveFails(() => importErr(mailBundle("release-bundle")));
 
     expect(err.httpStatus).toBe(500);
     expect(idleInTransactionAtStorageCall.length).toBe(2);
     await expectUnchanged(before);
-    expect(
-      await selectMany(stack.db, templateResourcesTable, {
-        tenantId: tenantAAdmin.tenantId,
-        slug: "release-bundle",
-      }),
-    ).toHaveLength(0);
+    expect(await templateRows("release-bundle")).toHaveLength(0);
   });
 });
 
@@ -758,89 +645,47 @@ describe("a failure inside the transaction releases the copied binaries", () => 
     const files = await createSystemTemplateWithFiles("copy-release");
     const before = await snapshot();
 
-    failTemplateSaveInTransaction = true;
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
-    failTemplateSaveInTransaction = false;
+    const err = await whileTemplateSaveFails(() => copyErr(files.slug));
 
     expect(err.httpStatus).toBe(500);
     await expectUnchanged(before);
-    expect(
-      await selectMany(stack.db, templateResourcesTable, {
-        tenantId: tenantAAdmin.tenantId,
-        slug: files.slug,
-      }),
-    ).toHaveLength(0);
+    expect(await templateRows(files.slug)).toHaveLength(0);
   });
 });
 
 describe("copy-locale link and missing-file handling", () => {
   test("a rendered-pdf link is carried over without any upload", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      {
-        slug: "copy-pdf-link:doc:invoice",
-        kind: "document-pdf",
-        locale: "de",
-        content: "<p>Rechnung</p>",
-        contentFormat: "html",
-        meta: {},
-        variableSchema: {},
-      },
-      systemAdmin,
-    );
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertSystem,
-      {
-        slug: "copy-pdf-link",
-        kind: "mail",
-        meta: { subject: "Hello" },
-        locale: "de",
-        content: "<p>Hello</p>",
-        contentFormat: "html",
-        variableSchema: {},
-      },
-      systemAdmin,
-    );
+    const link = { templateSlug: "copy-pdf-link:doc:invoice", fileName: "invoice.pdf" };
+    await createSystemTemplate({
+      ...mailTemplate(link.templateSlug),
+      kind: "document-pdf",
+      content: "<p>Rechnung</p>",
+      meta: {},
+    });
+    const templateId = await createSystemTemplate(mailTemplate("copy-pdf-link"));
     await stack.http.writeOk(
       TemplateResolverHandlers.resourceLinkPdf,
-      {
-        templateId: created.id,
-        key: "invoice",
-        templateSlug: "copy-pdf-link:doc:invoice",
-        fileName: "invoice.pdf",
-        tenantIdOverride: SYSTEM_TENANT_ID,
-      },
+      { templateId, key: "invoice", ...link, tenantIdOverride: SYSTEM_TENANT_ID },
       systemAdmin,
     );
     const before = await snapshot();
     idleInTransactionAtStorageCall.length = 0;
 
-    const copied = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload("copy-pdf-link"),
-      tenantAAdmin,
-    );
+    const copied = await copyLocale("copy-pdf-link");
 
     expect(idleInTransactionAtStorageCall).toEqual([]);
     await expectUnchanged(before);
     expect(await linkedResourcesOf(copied.id, tenantAAdmin)).toEqual({
-      invoice: {
-        kind: "rendered-pdf",
-        templateSlug: "copy-pdf-link:doc:invoice",
-        fileName: "invoice.pdf",
-      },
+      invoice: { kind: "rendered-pdf", ...link },
     });
   });
 
   test("an entry whose source file is gone is left out of the copy", async () => {
     const files = await createSystemTemplateWithFiles("copy-source-gone");
-    const forgotten = await createEventStoreExecutor(fileRefsTable, fileRefEntity, {
+    const executor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
       entityName: "fileRef",
-    }).forget(
+    });
+    const forgotten = await executor.forget(
       { id: files.attachmentFileRefId },
       createSystemUser(SYSTEM_TENANT_ID),
       createTenantDb({
@@ -852,11 +697,7 @@ describe("copy-locale link and missing-file handling", () => {
     );
     expect(forgotten.isSuccess).toBe(true);
 
-    const copied = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    const copied = await copyLocale(files.slug);
 
     const linked = (await linkedResourcesOf(copied.id, tenantAAdmin)) as Record<string, unknown>;
     expect(Object.keys(linked)).toEqual(["logo"]);
@@ -868,21 +709,12 @@ describe("copy-locale link and missing-file handling", () => {
 
     storageWritesSeen = 0;
     failStorageWriteNumber = 2;
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    const err = await copyErr(files.slug);
 
     expect(err.httpStatus).toBeGreaterThanOrEqual(400);
     expect(storageWritesSeen).toBe(2);
     await expectUnchanged(before);
-    expect(
-      await selectMany(stack.db, templateResourcesTable, {
-        tenantId: tenantAAdmin.tenantId,
-        slug: files.slug,
-      }),
-    ).toHaveLength(0);
+    expect(await templateRows(files.slug)).toHaveLength(0);
   });
 });
 
@@ -892,33 +724,19 @@ describe("copy-locale when the source changes between the phases", () => {
     const before = await snapshot();
 
     afterNextStorageWrite = async () => {
-      await stack.http.writeOk(
-        TemplateResolverHandlers.upsertTenant,
-        {
-          slug: files.slug,
-          kind: "mail",
-          locale: "de",
-          content: "<p>Eigene Fassung</p>",
-          contentFormat: "html",
-          meta: { subject: "Hallo" },
-          variableSchema: {},
-          status: "draft",
-        },
-        tenantAAdmin,
-      );
+      const own = {
+        ...mailTemplate(files.slug),
+        content: "<p>Eigene Fassung</p>",
+        meta: { subject: "Hallo" },
+        status: "draft",
+      };
+      await createTemplate(TemplateResolverHandlers.upsertTenant, own, tenantAAdmin);
     };
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.copyLocale,
-      copyLocalePayload(files.slug),
-      tenantAAdmin,
-    );
+    const err = await copyErr(files.slug);
 
     expect(err.code).toBe("version_conflict");
     await expectUnchanged(before);
-    const rows = await selectMany(stack.db, templateResourcesTable, {
-      tenantId: tenantAAdmin.tenantId,
-      slug: files.slug,
-    });
+    const rows = await templateRows(files.slug);
     expect(rows.map((row) => row.locale)).toEqual(["de"]);
   });
 });
@@ -928,27 +746,15 @@ describe("callers", () => {
     const templateId = await createMailTemplate(tenantAAdmin, "orchestrated-upload");
     const sourceFileRefId = await uploadPng(tenantAAdmin);
 
-    const result = await stack.http.writeOk<{ fileRefId: string }>(
-      ORCHESTRATE_UPLOAD,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantAAdmin,
-    );
+    const payload = { sourceFileRefId, templateId, key: "logo" };
+    const result = await upload(payload, tenantAAdmin, ORCHESTRATE_UPLOAD);
 
-    expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({
-      logo: result.fileRefId,
-    });
-    const [row] = await selectMany<{ storageKey: string }>(stack.db, fileRefsTable, {
-      id: result.fileRefId,
-    });
-    expect(provider.keys()).toContain(row?.storageKey ?? "");
+    expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({ logo: result.fileRefId });
+    expect(provider.keys()).toContain((await storedFileOf(result.fileRefId)).storageKey);
   });
 
   test("a perCommand handler orchestrates import-bundle through ctx.dispatch.write", async () => {
-    await stack.http.writeOk(
-      ORCHESTRATE_BUNDLE,
-      { bundle: mailBundle("orchestrated-bundle") },
-      tenantAAdmin,
-    );
+    await importBundle(mailBundle("orchestrated-bundle"), ORCHESTRATE_BUNDLE);
 
     const exported = await stack.http.queryOk<{ resources: Record<string, { fileName: string }> }>(
       TemplateResolverQueries.exportBundle,
@@ -963,29 +769,18 @@ describe("callers", () => {
     const templateId = await createMailTemplate(tenantBAdmin, "switched-upload");
     const sourceFileRefId = await uploadPng(tenantBAdmin);
 
-    const result = await stack.http.writeOk<{ fileRefId: string }>(
-      SWITCH_UPLOAD,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantAAdmin,
-    );
+    const payload = { sourceFileRefId, templateId, key: "logo" };
+    const result = await upload(payload, tenantAAdmin, SWITCH_UPLOAD);
 
     expect(await linkedResourcesOf(templateId, tenantBAdmin)).toEqual({ logo: result.fileRefId });
-    const [row] = await selectMany<{ storageKey: string; tenantId: string }>(
-      stack.db,
-      fileRefsTable,
-      { id: result.fileRefId },
-    );
-    expect(row?.tenantId).toBe(tenantBAdmin.tenantId);
-    expect(row?.storageKey.startsWith(`${tenantBAdmin.tenantId}/`)).toBe(true);
-    expect(provider.keys()).toContain(row?.storageKey ?? "");
+    const stored = await storedFileOf(result.fileRefId);
+    expect(stored.tenantId).toBe(tenantBAdmin.tenantId);
+    expect(inTenant(tenantBAdmin)(stored.storageKey)).toBe(true);
+    expect(provider.keys()).toContain(stored.storageKey);
   });
 
   test("writeAs import-bundle stores the resource files in the switched-to tenant", async () => {
-    await stack.http.writeOk(
-      SWITCH_BUNDLE,
-      { bundle: mailBundle("switched-bundle") },
-      tenantAAdmin,
-    );
+    await importBundle(mailBundle("switched-bundle"), SWITCH_BUNDLE);
 
     const [template] = await selectMany<{ id: string }>(stack.db, templateResourcesTable, {
       tenantId: tenantBAdmin.tenantId,
@@ -996,50 +791,36 @@ describe("callers", () => {
       { fileRefId?: string } | string
     >;
     expect(Object.keys(linked).sort()).toEqual(["logo", "offer"]);
-    const fileRefs = await selectMany<{ tenantId: string; storageKey: string }>(
-      stack.db,
-      fileRefsTable,
-      { tenantId: tenantBAdmin.tenantId },
-    );
+    const fileRefs = await selectMany<StoredFile>(stack.db, fileRefsTable, {
+      tenantId: tenantBAdmin.tenantId,
+    });
     expect(fileRefs.length).toBeGreaterThanOrEqual(2);
-    expect(fileRefs.every((ref) => ref.storageKey.startsWith(`${tenantBAdmin.tenantId}/`))).toBe(
-      true,
-    );
-    expect(
-      await selectMany(stack.db, templateResourcesTable, {
-        tenantId: tenantAAdmin.tenantId,
-        slug: "switched-bundle",
-      }),
-    ).toHaveLength(0);
+    expect(fileRefs.map((ref) => ref.storageKey).every(inTenant(tenantBAdmin))).toBe(true);
+    expect(await templateRows("switched-bundle")).toHaveLength(0);
   });
 
-  test("a normal handler cannot call resource-upload through a nested ctx.dispatch.write", async () => {
-    const templateId = await createMailTemplate(tenantAAdmin, "nested-upload");
-    const sourceFileRefId = await uploadPng(tenantAAdmin);
-    const before = await snapshot();
+  test.each([
+    [
+      "resource-upload",
+      async () => {
+        const templateId = await createMailTemplate(tenantAAdmin, "nested-upload");
+        const sourceFileRefId = await uploadPng(tenantAAdmin);
+        const payload = { sourceFileRefId, templateId, key: "logo" };
+        return () => stack.http.writeErr(NESTED_UPLOAD, payload, tenantAAdmin);
+      },
+    ],
+    ["import-bundle", async () => () => importErr(mailBundle("nested-bundle"), NESTED_BUNDLE)],
+  ])(
+    "a normal handler cannot call %s through a nested ctx.dispatch.write",
+    async (_handler, arrange) => {
+      const call = await arrange();
+      const before = await snapshot();
 
-    const err = await stack.http.writeErr(
-      NESTED_UPLOAD,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantAAdmin,
-    );
+      const err = await call();
 
-    expect(err.httpStatus).toBe(500);
-    expect(err.message).toContain("has a pre-transaction phase");
-    await expectUnchanged(before);
-  });
-
-  test("a normal handler cannot call import-bundle through a nested ctx.dispatch.write", async () => {
-    const before = await snapshot();
-
-    const err = await stack.http.writeErr(
-      NESTED_BUNDLE,
-      { bundle: mailBundle("nested-bundle") },
-      tenantAAdmin,
-    );
-
-    expect(err.httpStatus).toBe(500);
-    expect(err.message).toContain("has a pre-transaction phase");
-    await expectUnchanged(before);
-  });
+      expect(err.httpStatus).toBe(500);
+      expect(err.message).toContain("has a pre-transaction phase");
+      await expectUnchanged(before);
+    },
+  );
 });

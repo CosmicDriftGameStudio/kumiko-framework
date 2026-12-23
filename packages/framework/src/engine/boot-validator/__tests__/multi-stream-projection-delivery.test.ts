@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import { type SchemaTable, table, text } from "../../../db/dialect.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("MultiStreamProjection delivery", () => {
   const sinkTable = table("sink", { id: text("id").primaryKey() }) as unknown as SchemaTable;

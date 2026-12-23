@@ -150,27 +150,48 @@ async function setTier(admin: ReturnType<typeof adminFor>, tier: "free" | "pro")
   );
 }
 
-/** Demo bootstrap: the tenant picks the in-memory mail plugin via
- *  mail-foundation's provider config key. In production this would happen once
- *  during tenant onboarding; in the test we do it per tenant. */
-async function selectInMemoryMail(admin: ReturnType<typeof adminFor>) {
+/** Demo bootstrap: an admin with an empty inbox whose tenant picks the in-memory mail
+ *  plugin (in production this happens once during onboarding). Without `tier` the tenant
+ *  has no config key and no subscription. */
+async function mailTenant(tenantNumber: number, tier?: "free" | "pro") {
+  const admin = adminFor(tenantNumber);
+  clearInbox(admin.tenantId);
   await stack.http.writeOk(
     ConfigHandlers.set,
     { key: "mail-foundation:config:provider", value: "inmemory" },
     admin,
   );
+  if (tier) await setTier(admin, tier);
+  return admin;
 }
 
-async function sendNewsletter(admin: ReturnType<typeof adminFor>, to: string, index: number) {
-  return stack.http.writeOk(
+/** Sends newsletter #first up to and including #last. */
+async function sendNewsletters(admin: ReturnType<typeof adminFor>, first: number, last: number) {
+  for (let i = first; i <= last; i++) {
+    await stack.http.writeOk(
+      NEWSLETTER_SEND_QN,
+      { to: `recipient-${i}@x.de`, subject: `Newsletter #${i}`, html: `<p>Hello #${i}</p>` },
+      admin,
+    );
+  }
+}
+
+async function expectBlockedByCap(admin: ReturnType<typeof adminFor>) {
+  const error = await stack.http.writeErr(
     NEWSLETTER_SEND_QN,
-    { to, subject: `Newsletter #${index}`, html: `<p>Hello #${index}</p>` },
+    { to: "blocked@x.de", subject: "Blocked", html: "<p>n/a</p>" },
     admin,
   );
+  expect(error.code).toBe("cap_exceeded");
+  expect(error.httpStatus).toBe(429);
 }
 
 function inboxOf(admin: ReturnType<typeof adminFor>) {
   return getInbox(admin.tenantId);
+}
+
+function capWarningsOf(admin: ReturnType<typeof adminFor>) {
+  return inboxOf(admin).filter((m) => m.subject.startsWith("[Cap Warning]"));
 }
 
 // =============================================================================
@@ -179,127 +200,68 @@ function inboxOf(admin: ReturnType<typeof adminFor>) {
 
 describe("cap-billing-demo: free tenant (limit=10)", () => {
   test("sends 10 newsletters under the cap → all emails land in the inbox", async () => {
-    const free = adminFor(2001);
-    clearInbox(free.tenantId);
-    await selectInMemoryMail(free);
-    await setTier(free, "free");
+    const free = await mailTenant(2001, "free");
 
-    for (let i = 1; i <= 10; i++) {
-      await sendNewsletter(free, `recipient-${i}@x.de`, i);
-    }
-    const inbox = inboxOf(free);
-    expect(inbox).toHaveLength(10);
-    expect(inbox[0]?.subject).toBe("Newsletter #1");
-    // Drift-Pin: keine cap-warning-mails in der Inbox solange unter soft.
-    expect(inbox.every((m) => !m.subject.startsWith("[Cap Warning]"))).toBe(true);
+    await sendNewsletters(free, 1, 10);
+
+    expect(inboxOf(free)).toHaveLength(10);
+    expect(inboxOf(free)[0]?.subject).toBe("Newsletter #1");
+    // No cap warning reaches the inbox while below the soft limit.
+    expect(capWarningsOf(free)).toHaveLength(0);
   });
 
   test("11th newsletter (= soft-hit @110%) delivers a cap-warning email to the admin", async () => {
-    const free = adminFor(2002);
-    clearInbox(free.tenantId);
-    await selectInMemoryMail(free);
-    await setTier(free, "free");
+    const free = await mailTenant(2002, "free");
 
-    for (let i = 1; i <= 10; i++) {
-      await sendNewsletter(free, `recipient-${i}@x.de`, i);
-    }
-    // 11. send: counter steht bei 10. Pre-call sieht 10 < hard@12 → ok.
-    // ABER: 10 ≥ soft@11? Nein, 10 < 11. Also kein soft-hit beim 11. send.
-    // Erst beim 12. send (counter steht bei 11) ist 11 ≥ soft@11 → soft-hit.
-    await sendNewsletter(free, "recipient-11@x.de", 11);
+    // 11th send: pre-call counter=10 < soft@11 → no soft hit yet.
+    await sendNewsletters(free, 1, 11);
+    expect(capWarningsOf(free)).toHaveLength(0);
 
-    let inbox = inboxOf(free);
-    expect(inbox.filter((m) => m.subject.startsWith("[Cap Warning]"))).toHaveLength(0);
-
-    // 12. send: counter=11, ≥ soft@11. Notifier feuert (1×, weil
-    // crossed=true); mark-soft-warned-handler dispatched + DB-Flag
-    // gesetzt; Newsletter wird trotzdem gesendet (counter=12).
-    await sendNewsletter(free, "recipient-12@x.de", 12);
-    inbox = inboxOf(free);
-    const warnings = inbox.filter((m) => m.subject.startsWith("[Cap Warning]"));
+    // 12th send: counter=11 ≥ soft@11. The notifier fires once (crossed=true) and sets the
+    // soft-warned flag; the newsletter is still sent.
+    await sendNewsletters(free, 12, 12);
+    const warnings = capWarningsOf(free);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.subject).toMatch(/newsletters-per-month.*11.*10/);
 
-    // Drift-Pin: 11 newsletter-mails (1-11) + 1 newsletter (12) +
-    // 1 warning-mail = 13 Mails total.
-    expect(inbox).toHaveLength(13);
+    // 12 newsletters + 1 warning = 13 mails in total.
+    expect(inboxOf(free)).toHaveLength(13);
   });
 
   test("13th newsletter would reach counter=12 → CapExceededError, NOT sent", async () => {
-    const free = adminFor(2003);
-    clearInbox(free.tenantId);
-    await selectInMemoryMail(free);
-    await setTier(free, "free");
+    const free = await mailTenant(2003, "free");
+    // pre-fill 12 (= hard-threshold @120%)
+    await sendNewsletters(free, 1, 12);
+    const mailsBefore = inboxOf(free).length;
+    const warningsBefore = capWarningsOf(free).length;
 
-    // pre-fill 12 (= hard-threshold @120%) — counter: 1→12
-    for (let i = 1; i <= 12; i++) {
-      await sendNewsletter(free, `recipient-${i}@x.de`, i);
-    }
-    const inboxBeforeBlock = inboxOf(free);
-    const warningCountBefore = inboxBeforeBlock.filter((m) =>
-      m.subject.startsWith("[Cap Warning]"),
-    ).length;
+    await expectBlockedByCap(free);
 
-    // 13. send: counter steht bei 12 ≥ hard@12 → CapExceededError
-    const error = await stack.http.writeErr(
-      NEWSLETTER_SEND_QN,
-      { to: "blocked@x.de", subject: "Blocked", html: "<p>n/a</p>" },
-      free,
-    );
-    expect(error.code).toBe("cap_exceeded");
-    expect(error.httpStatus).toBe(429);
-
-    // Drift-Pin: keine NEUE Newsletter-Mail in Inbox (13. wurde geblockt).
-    const inboxAfterBlock = inboxOf(free);
-    expect(inboxAfterBlock).toHaveLength(inboxBeforeBlock.length);
-    // Also no additional warning (the notifier does not fire on the hard hit).
-    const warningCountAfter = inboxAfterBlock.filter((m) =>
-      m.subject.startsWith("[Cap Warning]"),
-    ).length;
-    expect(warningCountAfter).toBe(warningCountBefore);
+    // Neither a new newsletter nor a new warning (the notifier ignores the hard hit).
+    expect(inboxOf(free)).toHaveLength(mailsBefore);
+    expect(capWarningsOf(free)).toHaveLength(warningsBefore);
   });
 });
 
 describe("cap-billing-demo: pro tenant (limit=100)", () => {
   test("12 sends on pro → completely fine, no soft-hit (12 < soft@110)", async () => {
-    const pro = adminFor(2101);
-    clearInbox(pro.tenantId);
-    await selectInMemoryMail(pro);
-    await setTier(pro, "pro");
+    const pro = await mailTenant(2101, "pro");
 
-    for (let i = 1; i <= 12; i++) {
-      await sendNewsletter(pro, `recipient-${i}@x.de`, i);
-    }
-    const inbox = inboxOf(pro);
-    expect(inbox).toHaveLength(12);
-    // Drift pin: no warning on pro for the first 12 sends.
-    expect(inbox.every((m) => !m.subject.startsWith("[Cap Warning]"))).toBe(true);
+    await sendNewsletters(pro, 1, 12);
+
+    expect(inboxOf(pro)).toHaveLength(12);
+    expect(capWarningsOf(pro)).toHaveLength(0);
   });
 });
 
 describe("cap-billing-demo: tenant-isolation", () => {
   test("free tenant hitting the hard cap does NOT block the pro tenant", async () => {
-    const free = adminFor(2201);
-    const pro = adminFor(2202);
-    clearInbox(free.tenantId);
-    clearInbox(pro.tenantId);
-    await selectInMemoryMail(free);
-    await setTier(free, "free");
-    await selectInMemoryMail(pro);
-    await setTier(pro, "pro");
+    const free = await mailTenant(2201, "free");
+    const pro = await mailTenant(2202, "pro");
 
-    // free auf hard treiben (12 sends)
-    for (let i = 1; i <= 12; i++) {
-      await sendNewsletter(free, `f-${i}@x.de`, i);
-    }
-    // free.13 blockiert
-    await stack.http.writeErr(
-      NEWSLETTER_SEND_QN,
-      { to: "blocked@x.de", subject: "Blocked", html: "<p>n/a</p>" },
-      free,
-    );
-    // pro sends undisturbed
-    await sendNewsletter(pro, "p@x.de", 1);
+    await sendNewsletters(free, 1, 12);
+    await expectBlockedByCap(free);
+    await sendNewsletters(pro, 1, 1);
 
     expect(inboxOf(pro)).toHaveLength(1);
   });
@@ -316,70 +278,35 @@ describe("cap-billing-demo: tenant-isolation", () => {
 
 describe("cap-billing-demo: tier-Wechsel innerhalb derselben Period", () => {
   test("free→pro upgrade: counter remains, new cap takes effect immediately", async () => {
-    const tenant = adminFor(2301);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
-    await setTier(tenant, "free");
+    const tenant = await mailTenant(2301, "free");
 
-    // 11 sends on free: counter rises to 11, the 12th send fires
-    // soft-hit (= counter at soft@11 + 1 for the 12th send itself).
-    for (let i = 1; i <= 11; i++) {
-      await sendNewsletter(tenant, `recipient-${i}@x.de`, i);
-    }
-    // 12. send → soft-hit-Warning feuert (counter pre-call=11 ≥ soft@11)
-    await sendNewsletter(tenant, "recipient-12@x.de", 12);
-
-    let inbox = inboxOf(tenant);
-    let warnings = inbox.filter((m) => m.subject.startsWith("[Cap Warning]"));
-    expect(warnings).toHaveLength(1);
+    // The 12th send fires the soft-hit warning (counter pre-call=11 ≥ soft@11).
+    await sendNewsletters(tenant, 1, 12);
+    expect(capWarningsOf(tenant)).toHaveLength(1);
 
     // *** Tier-Wechsel ***
     await setTier(tenant, "pro");
 
-    // counter is at 12. On pro: limit=100, soft=110, hard=120.
-    // 12 < soft@110 → ok range. NO new warning on the next send.
-    // (Drift pin: had a refactor accidentally reset the counter on
-    // tier switch, the tenant could unexpectedly send 100+12 mails
-    // — the test pins this truth.)
-    await sendNewsletter(tenant, "recipient-13@x.de", 13);
+    // counter=12 < pro-soft@110 → NO new warning on the next send.
+    await sendNewsletters(tenant, 13, 13);
+    expect(capWarningsOf(tenant)).toHaveLength(1);
 
-    inbox = inboxOf(tenant);
-    warnings = inbox.filter((m) => m.subject.startsWith("[Cap Warning]"));
-    expect(warnings).toHaveLength(1); // unchanged — no new warn
-
-    // Drift pin: 12 newsletters (1-12) + 1 warning + 1 newsletter (13)
-    // = 14 mails total. The tier switch did NOT reset the period.
-    expect(inbox).toHaveLength(14);
+    // Drift pin: 13 newsletters + 1 warning = 14 mails. The tier switch did NOT
+    // reset the period.
+    expect(inboxOf(tenant)).toHaveLength(14);
   });
 
   test("pro→free downgrade via config: existing counter can immediately trigger a hard-hit", async () => {
-    const tenant = adminFor(2302);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
-    await setTier(tenant, "pro");
-
-    // 15 sends bei pro: counter steigt auf 15, weit unter pro-soft@110.
-    for (let i = 1; i <= 15; i++) {
-      await sendNewsletter(tenant, `recipient-${i}@x.de`, i);
-    }
+    const tenant = await mailTenant(2302, "pro");
+    await sendNewsletters(tenant, 1, 15);
     expect(inboxOf(tenant)).toHaveLength(15);
 
     // *** Downgrade zu free ***
     await setTier(tenant, "free");
 
-    // counter=15, free.hard=12 → 15 ≥ 12 = hard-blocked IMMEDIATELY on the
-    // next send. Edge case showing: the tier can be reset downwards
-    // without touching the counter — the user notices right away that they are
-    // over the new cap.
-    const error = await stack.http.writeErr(
-      NEWSLETTER_SEND_QN,
-      { to: "after-downgrade@x.de", subject: "X", html: "<p>n/a</p>" },
-      tenant,
-    );
-    expect(error.code).toBe("cap_exceeded");
-    expect(error.httpStatus).toBe(429);
-
-    // Inbox unchanged: the blocked send added nothing.
+    // counter=15 ≥ free.hard=12: the counter is untouched, so the tenant is
+    // blocked IMMEDIATELY on the next send.
+    await expectBlockedByCap(tenant);
     expect(inboxOf(tenant)).toHaveLength(15);
   });
 });
@@ -442,106 +369,74 @@ async function processSubscriptionEvent(
   );
 }
 
+function proCreated(
+  providerEventId: string,
+  providerName: string,
+  ids: { providerCustomerId?: string; providerSubscriptionId?: string } = {},
+) {
+  return {
+    providerEventId,
+    providerName,
+    type: SubscriptionEventTypes.created,
+    status: SubscriptionStatuses.active,
+    tier: "pro",
+    ...ids,
+  };
+}
+
+function stripeCanceled(providerEventId: string, providerSubscriptionId: string) {
+  return {
+    providerEventId,
+    providerName: "stripe",
+    type: SubscriptionEventTypes.canceled,
+    status: SubscriptionStatuses.canceled,
+    tier: "free",
+    providerSubscriptionId,
+  };
+}
+
 describe("cap-billing-demo: subscription-driven tier (live-Webhook-Story)", () => {
   test("Provider-Webhook (Stripe-style) → subscription created → tier=pro greift sofort", async () => {
-    const tenant = adminFor(2401);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
-    // Kein setTier — tenant hat keinen config-key, keine subscription.
-    // Resolver default: free (limit=10).
+    // Kein setTier: Resolver default ist free (limit=10).
+    const tenant = await mailTenant(2401);
+    await sendNewsletters(tenant, 1, 11);
 
-    // 11 sends bei free → counter=11, beim 12. soft-hit (analog scenario 1+2).
-    for (let i = 1; i <= 11; i++) {
-      await sendNewsletter(tenant, `r${i}@x.de`, i);
-    }
+    await processSubscriptionEvent(tenant, proCreated("evt_stripe_2401", "stripe"));
 
-    // Provider webhook (= Stripe would be this): subscription.created with tier=pro.
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_stripe_2401",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-    });
-
-    // Right after: the tenant has pro. counter=11, pro-soft@110.
-    // 11 < 110 → ok. The 12th send does NOT run into a soft-hit warning.
-    await sendNewsletter(tenant, "r12@x.de", 12);
-    const inbox = inboxOf(tenant);
-    const warnings = inbox.filter((m) => m.subject.startsWith("[Cap Warning]"));
-    // Drift pin: had the resolver kept reading config, the
-    // tenant would still be free → the soft-hit warning would have fired.
-    expect(warnings).toHaveLength(0);
-    expect(inbox).toHaveLength(12);
+    // Drift pin: had the resolver kept reading config, the tenant would still be
+    // free and the 12th send would have fired the soft-hit warning.
+    await sendNewsletters(tenant, 12, 12);
+    expect(capWarningsOf(tenant)).toHaveLength(0);
+    expect(inboxOf(tenant)).toHaveLength(12);
   });
 
   test("Provider-Webhook → subscription canceled → tier-fallback to free → cap blocks", async () => {
-    const tenant = adminFor(2402);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
-
-    // Erst: pro-Subscription via webhook.
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_stripe_2402_create",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-      providerSubscriptionId: "sub_2402",
-    });
-
-    // 15 sends bei pro: counter=15, weit unter pro-soft@110.
-    for (let i = 1; i <= 15; i++) {
-      await sendNewsletter(tenant, `r${i}@x.de`, i);
-    }
+    const tenant = await mailTenant(2402);
+    await processSubscriptionEvent(
+      tenant,
+      proCreated("evt_stripe_2402_create", "stripe", { providerSubscriptionId: "sub_2402" }),
+    );
+    await sendNewsletters(tenant, 1, 15);
     expect(inboxOf(tenant)).toHaveLength(15);
 
-    // Provider-Webhook: subscription canceled. tier auf "free".
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_stripe_2402_cancel",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.canceled,
-      status: SubscriptionStatuses.canceled,
-      tier: "free",
-      providerSubscriptionId: "sub_2402",
-    });
+    await processSubscriptionEvent(tenant, stripeCanceled("evt_stripe_2402_cancel", "sub_2402"));
 
-    // Resolver: subscription.status=canceled → fallback auf config (kein
-    // key gesetzt) → default free. counter=15, free.hard=12 → blockiert.
-    const error = await stack.http.writeErr(
-      NEWSLETTER_SEND_QN,
-      { to: "after-cancel@x.de", subject: "X", html: "<p>n/a</p>" },
-      tenant,
-    );
-    expect(error.code).toBe("cap_exceeded");
-    expect(error.httpStatus).toBe(429);
+    // canceled → fallback auf config (kein key) → default free; counter=15 ≥ hard@12.
+    await expectBlockedByCap(tenant);
     expect(inboxOf(tenant)).toHaveLength(15);
   });
 
   test("Webhook replay: second event with the same providerEventId → no duplicate audit row, no second tier update", async () => {
-    const tenant = adminFor(2403);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
-
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_stripe_2403",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-    });
+    const tenant = await mailTenant(2403);
+    const event = proCreated("evt_stripe_2403", "stripe");
+    await processSubscriptionEvent(tenant, event);
 
     // Replay (Stripe retried wegen Netzwerk-glitch).
-    const replayResult = (await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_stripe_2403",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-    })) as { duplicate?: boolean };
+    const replayResult = (await processSubscriptionEvent(tenant, event)) as {
+      duplicate?: boolean;
+    };
 
-    // Drift pin: the foundation must return `duplicate: true`.
-    // Otherwise a duplicate event row in audit + idempotency bug.
+    // Drift pin: without `duplicate: true` there is a second audit row + idempotency bug.
     expect(replayResult.duplicate).toBe(true);
   });
 
@@ -549,83 +444,41 @@ describe("cap-billing-demo: subscription-driven tier (live-Webhook-Story)", () =
     // Drift pin: if resolveTier took the config fallback as soon as the
     // subscription is not active, the tenant would get through despite a canceled sub
     // with config="pro" — that would be a billing loophole.
-    const tenant = adminFor(2405);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
-
-    // Manual config override (demo pattern or leftovers of an earlier
-    // test).
-    await setTier(tenant, "pro");
-
-    // Provider-Webhook: subscription created + canceled (= Endkunde hat
-    // gestartet und sofort canceled).
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_2405_create",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-      providerSubscriptionId: "sub_2405",
-    });
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_2405_cancel",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.canceled,
-      status: SubscriptionStatuses.canceled,
-      tier: "free",
-      providerSubscriptionId: "sub_2405",
-    });
-
-    // The 13th send would go through on pro, but is hard-blocked on free (counter=0,
-    // free.hard=12, we need 13 sends → the 13th is blocked). We send
-    // 12 → ok on free, the 13th should block because the tier is now free
-    // (subscription beats config="pro").
-    for (let i = 1; i <= 12; i++) {
-      await sendNewsletter(tenant, `r${i}@x.de`, i);
-    }
-    const error = await stack.http.writeErr(
-      NEWSLETTER_SEND_QN,
-      { to: "r13@x.de", subject: "X", html: "<p>n/a</p>" },
+    const tenant = await mailTenant(2405, "pro");
+    await processSubscriptionEvent(
       tenant,
+      proCreated("evt_2405_create", "stripe", { providerSubscriptionId: "sub_2405" }),
     );
-    expect(error.code).toBe("cap_exceeded");
-    expect(error.httpStatus).toBe(429);
+    await processSubscriptionEvent(tenant, stripeCanceled("evt_2405_cancel", "sub_2405"));
+
+    // 12 sends are ok on free, the 13th blocks because the subscription beats
+    // config="pro".
+    await sendNewsletters(tenant, 1, 12);
+    await expectBlockedByCap(tenant);
   });
 
   test("Multi-provider: second event from a DIFFERENT provider overwrites the subscription row (Disney+ switch)", async () => {
-    const tenant = adminFor(2404);
-    clearInbox(tenant.tenantId);
-    await selectInMemoryMail(tenant);
+    const tenant = await mailTenant(2404);
 
-    // Erst Stripe.
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_stripe_2404",
-      providerName: "stripe",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-      providerCustomerId: "cus_stripe_2404",
-      providerSubscriptionId: "sub_stripe_2404",
-    });
+    // Erst Stripe, dann Switch zu Mollie (anderer Provider, neue customerId).
+    await processSubscriptionEvent(
+      tenant,
+      proCreated("evt_stripe_2404", "stripe", {
+        providerCustomerId: "cus_stripe_2404",
+        providerSubscriptionId: "sub_stripe_2404",
+      }),
+    );
+    await processSubscriptionEvent(
+      tenant,
+      proCreated("evt_mollie_2404", "mollie", {
+        providerCustomerId: "cst_mollie_2404",
+        providerSubscriptionId: "sub_mollie_2404",
+      }),
+    );
 
-    // Dann switch zu Mollie (anderer Provider, neue customerId).
-    await processSubscriptionEvent(tenant, {
-      providerEventId: "evt_mollie_2404",
-      providerName: "mollie",
-      type: SubscriptionEventTypes.created,
-      status: SubscriptionStatuses.active,
-      tier: "pro",
-      providerCustomerId: "cst_mollie_2404",
-      providerSubscriptionId: "sub_mollie_2404",
-    });
-
-    // Resolver liest die aktuelle subscription-row → tier ist immer noch
-    // pro (egal welcher Provider). 15 sends ohne soft-hit.
-    for (let i = 1; i <= 15; i++) {
-      await sendNewsletter(tenant, `r${i}@x.de`, i);
-    }
-    const warnings = inboxOf(tenant).filter((m) => m.subject.startsWith("[Cap Warning]"));
-    expect(warnings).toHaveLength(0);
+    // Die aktuelle subscription-row sagt pro (egal welcher Provider): kein soft-hit.
+    await sendNewsletters(tenant, 1, 15);
+    expect(capWarningsOf(tenant)).toHaveLength(0);
     expect(inboxOf(tenant)).toHaveLength(15);
   });
 });

@@ -1,15 +1,8 @@
-// Happy-path roundtrip: a single feature file that exercises the
-// inline authoring contract end-to-end. Every r.* call here is the
-// shape AI-generated features will use + that the Designer will edit.
-//
-// Why this matters: real bundled-features (parse-real-features.test.ts)
-// fail many extractors because they use factories + identifier handlers.
-// That is fine for framework-internal code, but the AI Builder must
-// NEVER produce code with ParseErrors. This test pins the contract.
+// Every r.* call in the inline shape AI-generated features use and the Designer edits: the AI
+// Builder must never produce code with ParseErrors, this test pins that contract.
 
 import { describe, expect, test } from "bun:test";
-import { Project } from "ts-morph";
-import { parseSourceFile } from "../parse.ts";
+import { findPattern, parseSource } from "./source-fixtures.ts";
 
 const INLINE_FEATURE = `
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
@@ -91,13 +84,9 @@ defineFeature("todoList", (r) => {
 `;
 
 describe("parseSourceFile against a complete inline-form feature", () => {
-  const project = new Project({
-    skipAddingFilesFromTsConfig: true,
-    skipFileDependencyResolution: true,
-    useInMemoryFileSystem: true,
-  });
-  const sourceFile = project.createSourceFile("inline-feature.ts", INLINE_FEATURE);
-  const result = parseSourceFile(sourceFile);
+  const result = parseSource(INLINE_FEATURE);
+  const writeCreate = () =>
+    result.patterns.find((p) => p.kind === "writeHandler" && p.handlerName === "task:create");
 
   test("featureName is read correctly", () => {
     expect(result.featureName).toBe("todoList");
@@ -108,79 +97,45 @@ describe("parseSourceFile against a complete inline-form feature", () => {
   });
 
   test("zero UnknownPatterns — every r.* call dispatched to a real extractor", () => {
-    const unknowns = result.patterns.filter((p) => p.kind === "unknown");
-    expect(unknowns).toEqual([]);
+    expect(result.patterns.filter((p) => p.kind === "unknown")).toEqual([]);
   });
 
   test("all expected pattern-kinds are present", () => {
-    const kinds: ReadonlySet<string> = new Set(result.patterns.map((p) => p.kind));
-    const expected: readonly string[] = [
-      "requires",
-      "toggleable",
-      "entity",
-      "relation",
-      "config",
-      "translations",
-      "defineEvent",
-      "writeHandler",
-      "queryHandler",
-      "hook",
-      "metric",
-      "secret",
-      "secretNamespace",
-      "claimKey",
-      "referenceData",
-      "nav",
-      "workspace",
-      "screen",
+    const expected = [
+      ...["requires", "toggleable", "entity", "relation", "config", "translations"],
+      ...["defineEvent", "writeHandler", "queryHandler", "hook", "metric", "secret"],
+      ...["secretNamespace", "claimKey", "referenceData", "nav", "workspace", "screen"],
     ];
-    for (const e of expected) {
-      expect(kinds.has(e), `expected kind "${e}" to appear`).toBe(true);
-    }
+    const kinds: string[] = result.patterns.map((p) => p.kind);
+    expect(kinds).toEqual(expect.arrayContaining(expected));
   });
 
   test("both writeHandler authoring forms (inline + object) produce separate patterns", () => {
     const writeHandlers = result.patterns.filter((p) => p.kind === "writeHandler");
     expect(writeHandlers).toHaveLength(2);
-    const handlerNames = writeHandlers.map((p) => (p as { handlerName: string }).handlerName);
+    const handlerNames = writeHandlers.map((p) => p.handlerName);
     expect(handlerNames).toContain("task:create");
     expect(handlerNames).toContain("task:complete");
   });
 
   test("AccessRule is extracted into the typed shape (roles vs openToAll)", () => {
-    const writeCreate = result.patterns.find(
-      (p) =>
-        p.kind === "writeHandler" && (p as { handlerName: string }).handlerName === "task:create",
-    );
-    expect(writeCreate).toMatchObject({
-      access: { roles: ["user"] },
-    });
-
-    const queryList = result.patterns.find((p) => p.kind === "queryHandler");
-    expect(queryList).toMatchObject({
+    expect(writeCreate()).toMatchObject({ access: { roles: ["user"] } });
+    expect(findPattern(result.patterns, "queryHandler")).toMatchObject({
       access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
     });
   });
 
   test("SourceLocation roundtrips raw text for opaque bodies", () => {
-    const hook = result.patterns.find((p) => p.kind === "hook") as
-      | { fnBody: { raw: string } }
+    expect(findPattern(result.patterns, "hook").fnBody.raw).toContain("task saved");
+    const handler = writeCreate() as
+      | { handlerBody: { raw: string }; schemaSource: { raw: string } }
       | undefined;
-    expect(hook?.fnBody.raw).toContain("task saved");
-
-    const writeCreate = result.patterns.find(
-      (p) =>
-        p.kind === "writeHandler" && (p as { handlerName: string }).handlerName === "task:create",
-    ) as { handlerBody: { raw: string }; schemaSource: { raw: string } } | undefined;
-    expect(writeCreate?.handlerBody.raw).toContain("isSuccess: true");
-    expect(writeCreate?.schemaSource.raw).toContain("z.object");
+    expect(handler?.handlerBody.raw).toContain("isSuccess: true");
+    expect(handler?.schemaSource.raw).toContain("z.object");
   });
 
   test("source order matches authoring order", () => {
     const orderedKinds = result.patterns.map((p) => p.kind);
-    expect(orderedKinds[0]).toBe("requires");
-    expect(orderedKinds[1]).toBe("toggleable");
-    expect(orderedKinds[2]).toBe("entity");
-    expect(orderedKinds[3]).toBe("relation");
+    expect(orderedKinds.slice(0, 4)).toEqual(["requires", "toggleable", "entity", "relation"]);
   });
 });

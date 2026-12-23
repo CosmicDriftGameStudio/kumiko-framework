@@ -17,18 +17,16 @@
 // file's own assertions are about note-entry behavior, not about parent
 // ownership, so the fixture stays unrestricted on purpose.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { noteEntryEntity, noteMentionEntity } from "../entity.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -51,8 +49,6 @@ const contactFixtureFeature = defineFeature("notes-history-test-contact-fixture"
   r.entity(contactEntity);
 });
 
-let stack: TestStack;
-
 // Distinct ids (default createTestUser() shares TestUsers.admin.id) —
 // authorId-attribution tests need two genuinely different users.
 const admin = createTestUser({ id: 1, roles: ["TenantAdmin"] });
@@ -72,12 +68,11 @@ const CONTACT_5 = "30000000-0000-4000-8000-000000000005";
 const CONTACT_6 = "30000000-0000-4000-8000-000000000006";
 const CONTACT_SHARED = "30000000-0000-4000-8000-000000000007";
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [notesHistoryFeature, contactFixtureFeature] });
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(stack.db, contactEntity);
+const stack = setupTestStackForSuite(() => ({
+  features: [notesHistoryFeature, contactFixtureFeature],
+}));
 
+beforeAll(async () => {
   for (const id of [
     CONTACT_1,
     CONTACT_2,
@@ -94,10 +89,6 @@ beforeAll(async () => {
       name: id,
     });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { listScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("screen short-id collisions across features", () => {
   test("two features registering the same short screen-id → Throw", () => {
@@ -40,30 +34,15 @@ describe("screen.id constraints", () => {
   test('screen.id with "." → defineFeature throws (kebab-case)', () => {
     expect(() =>
       defineFeature("shop", (r) => {
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.screen({
-          id: "product.list",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-        });
+        r.entity(textEntity("product", ["name"]));
+        r.screen(listScreen("product.list", "product", ["name"]));
       }),
     ).toThrow(/kebab-case/);
   });
 
   test("screen.id in kebab-case → no throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({ id: "product-list", type: "entityList", entity: "product", columns: ["name"] });
     });
     expect(() => validateBoot([feature])).not.toThrow();

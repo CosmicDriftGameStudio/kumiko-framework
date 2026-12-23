@@ -5,7 +5,7 @@
 // ../grant.ts and ../move-entity-graph.ts headers for the identity +
 // same-transaction design this exercises.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   buildEntityTable,
   createEventStoreExecutor,
@@ -30,17 +30,20 @@ import { fileRefEntity, fileRefsTable } from "@cosmicdrift/kumiko-framework/file
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { signTenantHandoverGrant } from "../grant.ts";
 import { createTenantHandoverFeature } from "../index.ts";
 
 const CLAIM = "tenant-handover:write:claim";
 const SECRET = "tenant-handover-integration-secret";
+
+const requiredText = createTextField({
+  required: true,
+  personal: false,
+  reason: "technical_reference",
+});
+const optionalText = createTextField({ personal: false, reason: "technical_reference" });
 
 const runEntity: EntityDefinition = createEntity({
   name: "run",
@@ -64,9 +67,9 @@ const photoEntity: EntityDefinition = createEntity({
   transferable: true,
   parentRef: { entityTypeField: "hostType", entityIdField: "hostId", allowedTypes: ["run"] },
   fields: {
-    hostType: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    hostId: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    caption: createTextField({ personal: false, reason: "technical_reference" }),
+    hostType: requiredText,
+    hostId: requiredText,
+    caption: optionalText,
   },
 });
 
@@ -77,9 +80,9 @@ const noteEntity: EntityDefinition = createEntity({
   idType: "uuid",
   parentRef: { entityTypeField: "hostType", entityIdField: "hostId", allowedTypes: ["run"] },
   fields: {
-    hostType: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    hostId: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    body: createTextField({ personal: false, reason: "technical_reference" }),
+    hostType: requiredText,
+    hostId: requiredText,
+    body: optionalText,
   },
 });
 
@@ -92,7 +95,7 @@ const bundleEntity: EntityDefinition = createEntity({
   transferable: true,
   fields: {
     runId: { type: "reference", entity: "run", required: true },
-    label: createTextField({ personal: false, reason: "technical_reference" }),
+    label: optionalText,
   },
 });
 
@@ -108,7 +111,7 @@ const campaignEntity: EntityDefinition = createEntity({
   fields: {
     runId: { type: "reference", entity: "run" },
     bundleId: { type: "reference", entity: "bundle" },
-    label: createTextField({ personal: false, reason: "technical_reference" }),
+    label: optionalText,
   },
 });
 
@@ -121,7 +124,7 @@ const channelTextEntity: EntityDefinition = createEntity({
   transferable: true,
   fields: {
     campaignId: { type: "reference", entity: "campaign", required: true },
-    body: createTextField({ personal: false, reason: "technical_reference" }),
+    body: optionalText,
   },
 });
 
@@ -160,7 +163,7 @@ const memoEntity: EntityDefinition = createEntity({
   idType: "uuid",
   fields: {
     runId: { type: "reference", entity: "run", required: true },
-    body: createTextField({ personal: false, reason: "technical_reference" }),
+    body: optionalText,
   },
 });
 
@@ -171,7 +174,7 @@ const stayMemoEntity: EntityDefinition = createEntity({
   idType: "uuid",
   fields: {
     runId: { type: "reference", entity: "run", required: true, handover: "stay" },
-    body: createTextField({ personal: false, reason: "technical_reference" }),
+    body: optionalText,
   },
 });
 
@@ -202,7 +205,7 @@ const prefixedChildEntity: EntityDefinition = createEntity({
   transferable: true,
   fields: {
     runId: { type: "reference", entity: "handover-fixtures:run", required: true },
-    label: createTextField({ personal: false, reason: "technical_reference" }),
+    label: optionalText,
   },
 });
 
@@ -221,7 +224,7 @@ const prefixedGrandchildEntity: EntityDefinition = createEntity({
       entity: "handover-fixtures-prefixed-child:prefixedChild",
       required: true,
     },
-    label: createTextField({ personal: false, reason: "technical_reference" }),
+    label: optionalText,
   },
 });
 
@@ -232,48 +235,24 @@ const handoverPrefixedGrandchildFeature = defineFeature(
   },
 );
 
-const runTable = buildEntityTable(runEntity);
-const photoTable = buildEntityTable(photoEntity);
-const noteTable = buildEntityTable(noteEntity);
-const bundleTable = buildEntityTable(bundleEntity);
-const campaignTable = buildEntityTable(campaignEntity);
-const channelTextTable = buildEntityTable(channelTextEntity);
-const linkATable = buildEntityTable(linkAEntity);
-const linkBTable = buildEntityTable(linkBEntity);
-const memoTable = buildEntityTable(memoEntity);
-const stayMemoTable = buildEntityTable(stayMemoEntity);
-const prefixedChildTable = buildEntityTable(prefixedChildEntity);
-const prefixedGrandchildTable = buildEntityTable(prefixedGrandchildEntity);
+const crudFor = (entity: EntityDefinition, entityName: string) =>
+  createEventStoreExecutor(buildEntityTable(entity), entity, { entityName });
 
-const runCrud = createEventStoreExecutor(runTable, runEntity, { entityName: "run" });
-const photoCrud = createEventStoreExecutor(photoTable, photoEntity, { entityName: "photo" });
-const noteCrud = createEventStoreExecutor(noteTable, noteEntity, { entityName: "note" });
-const bundleCrud = createEventStoreExecutor(bundleTable, bundleEntity, { entityName: "bundle" });
-const campaignCrud = createEventStoreExecutor(campaignTable, campaignEntity, {
-  entityName: "campaign",
-});
-const channelTextCrud = createEventStoreExecutor(channelTextTable, channelTextEntity, {
-  entityName: "channelText",
-});
-const linkACrud = createEventStoreExecutor(linkATable, linkAEntity, { entityName: "linkA" });
-const linkBCrud = createEventStoreExecutor(linkBTable, linkBEntity, { entityName: "linkB" });
-const memoCrud = createEventStoreExecutor(memoTable, memoEntity, { entityName: "memo" });
-const stayMemoCrud = createEventStoreExecutor(stayMemoTable, stayMemoEntity, {
-  entityName: "stayMemo",
-});
-const prefixedChildCrud = createEventStoreExecutor(prefixedChildTable, prefixedChildEntity, {
-  entityName: "prefixedChild",
-});
-const prefixedGrandchildCrud = createEventStoreExecutor(
-  prefixedGrandchildTable,
-  prefixedGrandchildEntity,
-  { entityName: "prefixedGrandchild" },
-);
+const runCrud = crudFor(runEntity, "run");
+const photoCrud = crudFor(photoEntity, "photo");
+const noteCrud = crudFor(noteEntity, "note");
+const bundleCrud = crudFor(bundleEntity, "bundle");
+const campaignCrud = crudFor(campaignEntity, "campaign");
+const channelTextCrud = crudFor(channelTextEntity, "channelText");
+const linkACrud = crudFor(linkAEntity, "linkA");
+const linkBCrud = crudFor(linkBEntity, "linkB");
+const memoCrud = crudFor(memoEntity, "memo");
+const stayMemoCrud = crudFor(stayMemoEntity, "stayMemo");
+const prefixedChildCrud = crudFor(prefixedChildEntity, "prefixedChild");
+const prefixedGrandchildCrud = crudFor(prefixedGrandchildEntity, "prefixedGrandchild");
 const fileRefCrud = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
-
-let stack: TestStack;
 
 const SOURCE_TENANT = testTenantId(3);
 
@@ -286,32 +265,17 @@ function destinationUser(tenantN: number) {
   return createTestUser({ id: nextUserId++, tenantId: testTenantId(tenantN), roles: ["User"] });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTenantHandoverFeature({ grantSecret: SECRET }),
-      handoverFixturesFeature,
-      handoverPrefixedChildFeature,
-      handoverPrefixedGrandchildFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, runEntity, "run");
-  await unsafeCreateEntityTable(stack.db, photoEntity, "photo");
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, bundleEntity, "bundle");
-  await unsafeCreateEntityTable(stack.db, campaignEntity, "campaign");
-  await unsafeCreateEntityTable(stack.db, channelTextEntity, "channelText");
-  await unsafeCreateEntityTable(stack.db, linkAEntity, "linkA");
-  await unsafeCreateEntityTable(stack.db, linkBEntity, "linkB");
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-  await unsafeCreateEntityTable(stack.db, stayMemoEntity, "stayMemo");
-  await unsafeCreateEntityTable(stack.db, prefixedChildEntity, "prefixedChild");
-  await unsafeCreateEntityTable(stack.db, prefixedGrandchildEntity, "prefixedGrandchild");
-  await unsafeCreateEntityTable(stack.db, fileRefEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTenantHandoverFeature({ grantSecret: SECRET }),
+    handoverFixturesFeature,
+    handoverPrefixedChildFeature,
+    handoverPrefixedGrandchildFeature,
+  ],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, fileRefEntity);
 });
 
 beforeEach(async () => {
@@ -326,237 +290,57 @@ beforeEach(async () => {
   await stack.eventDispatcher?.ensureRegistered();
 });
 
-async function seedRun(tenantId: TenantId, name: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
+function systemDb(tenantId: TenantId) {
+  return createTenantDb({
     db: stack.db,
     tenantId,
     mode: "system",
     reason: "test seeds and inspects rows of both sides of a tenant handover",
   });
-  const result = await runCrud.create({ name }, user, db);
-  if (!result.isSuccess) throw new Error(`seedRun failed: ${result.error.message}`);
-  return String(result.data.id);
 }
 
-async function seedPhoto(tenantId: TenantId, hostId: string, caption: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await photoCrud.create({ hostType: "run", hostId, caption }, user, db);
-  if (!result.isSuccess) throw new Error(`seedPhoto failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedNote(tenantId: TenantId, hostId: string, body: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await noteCrud.create({ hostType: "run", hostId, body }, user, db);
-  if (!result.isSuccess) throw new Error(`seedNote failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedBundle(tenantId: TenantId, runId: string, label: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await bundleCrud.create({ runId, label }, user, db);
-  if (!result.isSuccess) throw new Error(`seedBundle failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedMemo(tenantId: TenantId, runId: string, body: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await memoCrud.create({ runId, body }, user, db);
-  if (!result.isSuccess) throw new Error(`seedMemo failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedStayMemo(tenantId: TenantId, runId: string, body: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await stayMemoCrud.create({ runId, body }, user, db);
-  if (!result.isSuccess) throw new Error(`seedStayMemo failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedCampaign(tenantId: TenantId, runId: string, label: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await campaignCrud.create({ runId, label }, user, db);
-  if (!result.isSuccess) throw new Error(`seedCampaign failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedCampaignInBundle(
-  tenantId: TenantId,
-  bundleId: string,
-  label: string,
+// Every fixture row starts in the source tenant.
+async function seed(
+  crud: ReturnType<typeof crudFor>,
+  data: Record<string, unknown>,
 ): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await campaignCrud.create({ bundleId, label }, user, db);
-  if (!result.isSuccess) throw new Error(`seedCampaignInBundle failed: ${result.error.message}`);
+  const result = await crud.create(data, createSystemUser(SOURCE_TENANT), systemDb(SOURCE_TENANT));
+  if (!result.isSuccess) throw new Error(`seed failed: ${result.error.message}`);
   return String(result.data.id);
 }
 
-async function seedChannelText(
-  tenantId: TenantId,
-  campaignId: string,
-  body: string,
-): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await channelTextCrud.create({ campaignId, body }, user, db);
-  if (!result.isSuccess) throw new Error(`seedChannelText failed: ${result.error.message}`);
-  return String(result.data.id);
-}
+const seedRun = (name: string) => seed(runCrud, { name });
+const seedPhoto = (hostId: string, caption: string) =>
+  seed(photoCrud, { hostType: "run", hostId, caption });
+const seedCampaign = (runId: string, label: string) => seed(campaignCrud, { runId, label });
+const seedChannelText = (campaignId: string, body: string) =>
+  seed(channelTextCrud, { campaignId, body });
+const seedLinkA = (parent: { readonly runId: string } | { readonly viaB: string }) =>
+  seed(linkACrud, parent);
+const seedLinkB = (viaA: string) => seed(linkBCrud, { viaA });
 
-async function seedLinkA(
-  tenantId: TenantId,
-  parent: { readonly runId: string } | { readonly viaB: string },
-): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await linkACrud.create(parent, user, db);
-  if (!result.isSuccess) throw new Error(`seedLinkA failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedLinkB(tenantId: TenantId, viaA: string): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await linkBCrud.create({ viaA }, user, db);
-  if (!result.isSuccess) throw new Error(`seedLinkB failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-// Closes the cycle in the DATA, not just in the schema: `linkA` can only point
-// back once its `linkB` exists. Without this the return edge matches no row at
-// all and a walk would terminate for the wrong reason.
-async function pointLinkABack(tenantId: TenantId, linkAId: string, viaB: string): Promise<void> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await linkACrud.update({ id: linkAId, version: 1, changes: { viaB } }, user, db);
+// Closes the cycle in the DATA, not just in the schema: `linkA` can only point back once its
+// `linkB` exists. Without this the return edge matches no row and the walk terminates for the
+// wrong reason.
+async function pointLinkABack(linkAId: string, viaB: string): Promise<void> {
+  const result = await linkACrud.update(
+    { id: linkAId, version: 1, changes: { viaB } },
+    createSystemUser(SOURCE_TENANT),
+    systemDb(SOURCE_TENANT),
+  );
   if (!result.isSuccess) throw new Error(`pointLinkABack failed: ${result.error.message}`);
 }
 
-async function seedPrefixedChild(
-  tenantId: TenantId,
-  runId: string,
-  label: string,
-): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
+const seedFileRef = (entityType: string, entityId: string) =>
+  seed(fileRefCrud, {
+    storageKey: `${SOURCE_TENANT}/${entityType}/${entityId}/photo/x.jpg`,
+    fileName: "photo.jpg",
+    mimeType: "image/jpeg",
+    size: 10,
+    entityType,
+    entityId,
+    fieldName: "photo",
   });
-  const result = await prefixedChildCrud.create({ runId, label }, user, db);
-  if (!result.isSuccess) throw new Error(`seedPrefixedChild failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedPrefixedGrandchild(
-  tenantId: TenantId,
-  parentId: string,
-  label: string,
-): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await prefixedGrandchildCrud.create({ parentId, label }, user, db);
-  if (!result.isSuccess) throw new Error(`seedPrefixedGrandchild failed: ${result.error.message}`);
-  return String(result.data.id);
-}
-
-async function seedFileRef(
-  tenantId: TenantId,
-  entityType: string,
-  entityId: string,
-): Promise<string> {
-  const user = createSystemUser(tenantId);
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects rows of both sides of a tenant handover",
-  });
-  const result = await fileRefCrud.create(
-    {
-      storageKey: `${tenantId}/${entityType}/${entityId}/photo/x.jpg`,
-      fileName: "photo.jpg",
-      mimeType: "image/jpeg",
-      size: 10,
-      entityType,
-      entityId,
-      fieldName: "photo",
-    },
-    user,
-    db,
-  );
-  if (!result.isSuccess) throw new Error(`seedFileRef failed: ${result.error.message}`);
-  return String(result.data.id);
-}
 
 function grantFor(rowId: string): string {
   return signTenantHandoverGrant({
@@ -577,26 +361,45 @@ async function readTenantId(table: string, id: string): Promise<string | undefin
   return rows[0]?.tenantId;
 }
 
+async function expectTenant(tenantId: string, table: string, ...ids: string[]): Promise<void> {
+  for (const id of ids) expect(await readTenantId(table, id)).toBe(tenantId);
+}
+
+const claimPayload = (runId: string) => ({ token: grantFor(runId), entityType: "run" });
+
+const claim = (runId: string, dest: ReturnType<typeof destinationUser>) =>
+  stack.http.writeOk<{
+    id: string;
+    sourceTenantId: string;
+    destinationTenantId: string;
+    movedEntities: Record<string, number>;
+  }>(CLAIM, claimPayload(runId), dest);
+
+const claimErr = (runId: string, dest: ReturnType<typeof destinationUser>) =>
+  stack.http.writeErr(CLAIM, claimPayload(runId), dest);
+
+// The history moves with the row: visible under the destination, gone under the source.
+async function expectHistoryMoved(id: string, createdType: string, tenantId: TenantId) {
+  const events = await loadAggregate(stack.db, id, tenantId);
+  expect(events.some((e) => e.type === createdType)).toBe(true);
+  expect(await loadAggregate(stack.db, id, SOURCE_TENANT)).toHaveLength(0);
+}
+
 describe("tenant-handover :: claim", () => {
   test("claims the root, its parentRef-linked child, and both attached files into the caller's tenant, leaving an unrelated run of the same type untouched", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const photoId = await seedPhoto(SOURCE_TENANT, runId, "front");
-    const runFileRefId = await seedFileRef(SOURCE_TENANT, "run", runId);
-    const photoFileRefId = await seedFileRef(SOURCE_TENANT, "photo", photoId);
+    const runId = await seedRun("my run");
+    const photoId = await seedPhoto(runId, "front");
+    const runFileRefId = await seedFileRef("run", runId);
+    const photoFileRefId = await seedFileRef("photo", photoId);
 
     // A second, unrelated run of the SAME entity type, still in the source
     // tenant — proves the claim moves only the identified run's rows, not
     // every "run" row that happens to share the type.
-    const otherRunId = await seedRun(SOURCE_TENANT, "someone else's run");
-    const otherPhotoId = await seedPhoto(SOURCE_TENANT, otherRunId, "side");
+    const otherRunId = await seedRun("someone else's run");
+    const otherPhotoId = await seedPhoto(otherRunId, "side");
 
     const dest = destinationUser(1);
-    const data = await stack.http.writeOk<{
-      id: string;
-      sourceTenantId: string;
-      destinationTenantId: string;
-      movedEntities: Record<string, number>;
-    }>(CLAIM, { token: grantFor(runId), entityType: "run" }, dest);
+    const data = await claim(runId, dest);
 
     expect(data.id).toBe(runId);
     expect(data.sourceTenantId).toBe(SOURCE_TENANT);
@@ -605,8 +408,8 @@ describe("tenant-handover :: claim", () => {
 
     // Only the identified run's rows moved — the projection tables themselves
     // now carry the destination tenant.
-    expect(await readTenantId("handover_run", runId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_photo", photoId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_run", runId);
+    await expectTenant(dest.tenantId, "handover_photo", photoId);
     const fileRows = await executeRawQuery<{ tenantId: string; entityId: string }>(
       stack.db,
       `SELECT tenant_id AS "tenantId", entity_id AS "entityId" FROM file_refs WHERE entity_id = ANY($1)`,
@@ -641,8 +444,8 @@ describe("tenant-handover :: claim", () => {
     expect(eventsUnderSource).toHaveLength(0);
 
     // The unrelated run (same entity type, different row) never moved.
-    expect(await readTenantId("handover_run", otherRunId)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_photo", otherPhotoId)).toBe(SOURCE_TENANT);
+    await expectTenant(SOURCE_TENANT, "handover_run", otherRunId);
+    await expectTenant(SOURCE_TENANT, "handover_photo", otherPhotoId);
 
     // The event store's own transfer primitive left its own audit trail too:
     // exactly one aggregate.transferred system event per moved aggregate,
@@ -677,7 +480,7 @@ describe("tenant-handover :: claim", () => {
       db: stack.db,
       registry: stack.registry,
     });
-    expect(await readTenantId("handover_run", runId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_run", runId);
     const rebuiltRow = await executeRawQuery<{ name: string }>(
       stack.db,
       `SELECT name FROM handover_run WHERE id = $1`,
@@ -687,17 +490,11 @@ describe("tenant-handover :: claim", () => {
 
     // The event store's version bookkeeping survived the move: a normal
     // write against the claimed root in its new tenant still succeeds.
-    const destDb = createTenantDb({
-      db: stack.db,
-      tenantId: dest.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects rows of both sides of a tenant handover",
-    });
     const destUser = createSystemUser(dest.tenantId);
     const followUpWrite = await runCrud.update(
       { id: runId, version: 1, changes: { name: "renamed after claim" } },
       destUser,
-      destDb,
+      systemDb(dest.tenantId),
     );
     expect(followUpWrite.isSuccess).toBe(true);
   });
@@ -706,41 +503,34 @@ describe("tenant-handover :: claim", () => {
   // off `reference` fields moved the root row alone and left its children in the
   // source tenant.
   test("claims a two-level reference graph whole: root -> campaign -> channelText", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const campaignId = await seedCampaign(SOURCE_TENANT, runId, "spring");
-    const channelTextId = await seedChannelText(SOURCE_TENANT, campaignId, "for sale");
+    const runId = await seedRun("my run");
+    const campaignId = await seedCampaign(runId, "spring");
+    const channelTextId = await seedChannelText(campaignId, "for sale");
 
     // A second run with its own campaign and text — proves the walk follows
     // the identified row's edges, not every row of a participating type.
-    const otherRunId = await seedRun(SOURCE_TENANT, "someone else's run");
-    const otherCampaignId = await seedCampaign(SOURCE_TENANT, otherRunId, "summer");
-    const otherChannelTextId = await seedChannelText(SOURCE_TENANT, otherCampaignId, "theirs");
+    const otherRunId = await seedRun("someone else's run");
+    const otherCampaignId = await seedCampaign(otherRunId, "summer");
+    const otherChannelTextId = await seedChannelText(otherCampaignId, "theirs");
 
     const dest = destinationUser(1);
-    const data = await stack.http.writeOk<{
-      movedEntities: Record<string, number>;
-    }>(CLAIM, { token: grantFor(runId), entityType: "run" }, dest);
+    const data = await claim(runId, dest);
 
     expect(data.movedEntities).toEqual({ run: 1, campaign: 1, channelText: 1 });
 
-    expect(await readTenantId("handover_run", runId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_campaign", campaignId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_run", runId);
+    await expectTenant(dest.tenantId, "handover_campaign", campaignId);
     // The second level: reachable only through the campaign, never named by
     // the grant.
-    expect(await readTenantId("handover_channel_text", channelTextId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_channel_text", channelTextId);
 
     // Event history follows at every level, not just for the root.
-    expect(
-      (await loadAggregate(stack.db, channelTextId, dest.tenantId)).some(
-        (e) => e.type === "channelText.created",
-      ),
-    ).toBe(true);
-    expect(await loadAggregate(stack.db, channelTextId, SOURCE_TENANT)).toHaveLength(0);
+    await expectHistoryMoved(channelTextId, "channelText.created", dest.tenantId);
 
     // The unrelated run's whole chain stayed put.
-    expect(await readTenantId("handover_run", otherRunId)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_campaign", otherCampaignId)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_channel_text", otherChannelTextId)).toBe(SOURCE_TENANT);
+    await expectTenant(SOURCE_TENANT, "handover_run", otherRunId);
+    await expectTenant(SOURCE_TENANT, "handover_campaign", otherCampaignId);
+    await expectTenant(SOURCE_TENANT, "handover_channel_text", otherChannelTextId);
   });
 
   // `campaign` is reachable one hop from the run AND two hops through the bundle.
@@ -749,36 +539,24 @@ describe("tenant-handover :: claim", () => {
   // path stayed in the source tenant — silently, the same failure class one level
   // deeper.
   test("follows a type reached by two paths of different length down both", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const bundleId = await seedBundle(SOURCE_TENANT, runId, "bundle");
-    const nearCampaignId = await seedCampaign(SOURCE_TENANT, runId, "straight off the run");
-    const farCampaignId = await seedCampaignInBundle(SOURCE_TENANT, bundleId, "via the bundle");
-    const nearTextId = await seedChannelText(SOURCE_TENANT, nearCampaignId, "near");
-    const farTextId = await seedChannelText(SOURCE_TENANT, farCampaignId, "far");
+    const runId = await seedRun("my run");
+    const bundleId = await seed(bundleCrud, { runId, label: "bundle" });
+    const nearCampaignId = await seedCampaign(runId, "straight off the run");
+    const farCampaignId = await seed(campaignCrud, { bundleId, label: "via the bundle" });
+    const nearTextId = await seedChannelText(nearCampaignId, "near");
+    const farTextId = await seedChannelText(farCampaignId, "far");
 
     const dest = destinationUser(1);
-    const data = await stack.http.writeOk<{ movedEntities: Record<string, number> }>(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const data = await claim(runId, dest);
 
     expect(data.movedEntities).toEqual({ run: 1, bundle: 1, campaign: 2, channelText: 2 });
 
-    expect(await readTenantId("handover_bundle", bundleId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_campaign", nearCampaignId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_campaign", farCampaignId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_channel_text", nearTextId)).toBe(dest.tenantId);
-    // The row the old walk left behind.
-    expect(await readTenantId("handover_channel_text", farTextId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_bundle", bundleId);
+    await expectTenant(dest.tenantId, "handover_campaign", nearCampaignId, farCampaignId);
+    await expectTenant(dest.tenantId, "handover_channel_text", nearTextId, farTextId);
 
     // History follows the late-found rows too, not just their projection.
-    expect(await loadAggregate(stack.db, farTextId, SOURCE_TENANT)).toHaveLength(0);
-    expect(
-      (await loadAggregate(stack.db, farTextId, dest.tenantId)).some(
-        (e) => e.type === "channelText.created",
-      ),
-    ).toBe(true);
+    await expectHistoryMoved(farTextId, "channelText.created", dest.tenantId);
   });
 
   // A cycle used to terminate because each edge ran at most once. That rule is
@@ -788,21 +566,17 @@ describe("tenant-handover :: claim", () => {
   // other BOTH ways: the return edge has to match `linkA` and be turned away by
   // the tenant filter, not miss it.
   test("terminates on a reference cycle instead of running the rounds out", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const linkAId = await seedLinkA(SOURCE_TENANT, { runId });
-    const linkBId = await seedLinkB(SOURCE_TENANT, linkAId);
-    await pointLinkABack(SOURCE_TENANT, linkAId, linkBId);
+    const runId = await seedRun("my run");
+    const linkAId = await seedLinkA({ runId });
+    const linkBId = await seedLinkB(linkAId);
+    await pointLinkABack(linkAId, linkBId);
 
     const dest = destinationUser(1);
-    const data = await stack.http.writeOk<{ movedEntities: Record<string, number> }>(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const data = await claim(runId, dest);
 
     expect(data.movedEntities).toEqual({ run: 1, linkA: 1, linkB: 1 });
-    expect(await readTenantId("handover_link_a", linkAId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_link_b", linkBId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_link_a", linkAId);
+    await expectTenant(dest.tenantId, "handover_link_b", linkBId);
   });
 
   // The boot validator skips cycles when measuring depth, so this graph boots
@@ -810,54 +584,45 @@ describe("tenant-handover :: claim", () => {
   // point: the alternative is moving the first five hops and leaving the rest,
   // which is the silent partial move this claim is meant to end.
   test("fails the claim when rows still hang below the last allowed hop", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const a1 = await seedLinkA(SOURCE_TENANT, { runId });
-    const b1 = await seedLinkB(SOURCE_TENANT, a1);
-    const a2 = await seedLinkA(SOURCE_TENANT, { viaB: b1 });
-    const b2 = await seedLinkB(SOURCE_TENANT, a2);
-    const a3 = await seedLinkA(SOURCE_TENANT, { viaB: b2 });
-    const b3 = await seedLinkB(SOURCE_TENANT, a3);
+    const runId = await seedRun("my run");
+    const a1 = await seedLinkA({ runId });
+    const b1 = await seedLinkB(a1);
+    const a2 = await seedLinkA({ viaB: b1 });
+    const b2 = await seedLinkB(a2);
+    const a3 = await seedLinkA({ viaB: b2 });
+    const b3 = await seedLinkB(a3);
 
     const dest = destinationUser(1);
-    const err = await stack.http.writeErr(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const err = await claimErr(runId, dest);
 
     expect(err.httpStatus).toBe(422);
     expectErrorIncludes(err, "transfer_graph_too_deep");
 
     // Rolled back whole: neither the root nor the rows five hops in moved.
-    expect(await readTenantId("handover_run", runId)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_link_a", a1)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_link_a", a3)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_link_b", b3)).toBe(SOURCE_TENANT);
+    await expectTenant(SOURCE_TENANT, "handover_run", runId);
+    await expectTenant(SOURCE_TENANT, "handover_link_a", a1, a3);
+    await expectTenant(SOURCE_TENANT, "handover_link_b", b3);
   });
 
   // The edges still lead further (linkA -> linkB exists in the declaration), but
   // no row hangs below the fifth hop: nothing is stranded, so the claim succeeds.
   test("succeeds when the chain ends exactly at the last allowed hop", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const a1 = await seedLinkA(SOURCE_TENANT, { runId });
-    const b1 = await seedLinkB(SOURCE_TENANT, a1);
-    const a2 = await seedLinkA(SOURCE_TENANT, { viaB: b1 });
-    const b2 = await seedLinkB(SOURCE_TENANT, a2);
-    const a3 = await seedLinkA(SOURCE_TENANT, { viaB: b2 });
+    const runId = await seedRun("my run");
+    const a1 = await seedLinkA({ runId });
+    const b1 = await seedLinkB(a1);
+    const a2 = await seedLinkA({ viaB: b1 });
+    const b2 = await seedLinkB(a2);
+    const a3 = await seedLinkA({ viaB: b2 });
 
     const dest = destinationUser(1);
-    const data = await stack.http.writeOk<{ movedEntities: Record<string, number> }>(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const data = await claim(runId, dest);
 
     expect(data.movedEntities).toEqual({ run: 1, linkA: 3, linkB: 2 });
-    expect(await readTenantId("handover_link_a", a3)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_link_a", a3);
   });
 
   test("replaying the same grant fails the same way an invalid one would, and changes nothing", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
+    const runId = await seedRun("my run");
     const dest = destinationUser(1);
     const token = grantFor(runId);
 
@@ -865,12 +630,12 @@ describe("tenant-handover :: claim", () => {
     const replay = await stack.http.writeErr(CLAIM, { token, entityType: "run" }, dest);
 
     expect(replay.httpStatus).toBe(422);
-    expect(await readTenantId("handover_run", runId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_run", runId);
   });
 
   test("two simultaneous claims of one grant into different tenants leave exactly one winner", async () => {
     for (let i = 0; i < 20; i++) {
-      const runId = await seedRun(SOURCE_TENANT, `run-${i}`);
+      const runId = await seedRun(`run-${i}`);
       const token = grantFor(runId);
       const destA = destinationUser(1);
       const destB = destinationUser(2);
@@ -929,79 +694,65 @@ describe("tenant-handover :: claim", () => {
   // moved. Root and child live in different features (both prefixed edges),
   // grandchild in a third.
   test("claims a chain of feature-prefixed reference edges whole: root -> child -> grandchild", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const childId = await seedPrefixedChild(SOURCE_TENANT, runId, "child");
-    const grandchildId = await seedPrefixedGrandchild(SOURCE_TENANT, childId, "grandchild");
+    const runId = await seedRun("my run");
+    const childId = await seed(prefixedChildCrud, { runId, label: "child" });
+    const grandchildId = await seed(prefixedGrandchildCrud, {
+      parentId: childId,
+      label: "grandchild",
+    });
 
     const dest = destinationUser(1);
-    const data = await stack.http.writeOk<{ movedEntities: Record<string, number> }>(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const data = await claim(runId, dest);
 
     expect(data.movedEntities).toEqual({ run: 1, prefixedChild: 1, prefixedGrandchild: 1 });
 
-    expect(await readTenantId("handover_run", runId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_prefixed_child", childId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_prefixed_grandchild", grandchildId)).toBe(dest.tenantId);
+    await expectTenant(dest.tenantId, "handover_run", runId);
+    await expectTenant(dest.tenantId, "handover_prefixed_child", childId);
+    await expectTenant(dest.tenantId, "handover_prefixed_grandchild", grandchildId);
 
-    expect(
-      (await loadAggregate(stack.db, grandchildId, dest.tenantId)).some(
-        (e) => e.type === "prefixedGrandchild.created",
-      ),
-    ).toBe(true);
-    expect(await loadAggregate(stack.db, grandchildId, SOURCE_TENANT)).toHaveLength(0);
+    await expectHistoryMoved(grandchildId, "prefixedGrandchild.created", dest.tenantId);
   });
 
   test("a reference-linked child that is not declared transferable blocks the whole claim, root and transferable siblings included", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const campaignId = await seedCampaign(SOURCE_TENANT, runId, "spring");
-    const memoId = await seedMemo(SOURCE_TENANT, runId, "undeclared child");
+    const runId = await seedRun("my run");
+    const campaignId = await seedCampaign(runId, "spring");
+    const memoId = await seed(memoCrud, { runId, body: "undeclared child" });
     const dest = destinationUser(1);
 
-    const err = await stack.http.writeErr(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const err = await claimErr(runId, dest);
 
     expect(err.httpStatus).toBe(422);
     expectErrorIncludes(err, "entity_not_transferable");
-    expect(await readTenantId("handover_run", runId)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_campaign", campaignId)).toBe(SOURCE_TENANT);
-    expect(await readTenantId("handover_memo", memoId)).toBe(SOURCE_TENANT);
+    await expectTenant(SOURCE_TENANT, "handover_run", runId);
+    await expectTenant(SOURCE_TENANT, "handover_campaign", campaignId);
+    await expectTenant(SOURCE_TENANT, "handover_memo", memoId);
   });
 
   test("a parentRef-linked child that is not declared transferable blocks the whole claim, root included", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    await seedNote(SOURCE_TENANT, runId, "undeclared child");
+    const runId = await seedRun("my run");
+    await seed(noteCrud, { hostType: "run", hostId: runId, body: "undeclared child" });
     const dest = destinationUser(1);
 
-    const err = await stack.http.writeErr(
-      CLAIM,
-      { token: grantFor(runId), entityType: "run" },
-      dest,
-    );
+    const err = await claimErr(runId, dest);
     expect(err.httpStatus).toBe(422);
 
     // The whole transaction rolled back — the root never moved either.
-    expect(await readTenantId("handover_run", runId)).toBe(SOURCE_TENANT);
+    await expectTenant(SOURCE_TENANT, "handover_run", runId);
   });
 
   test("a non-transferable child behind a handover: stay reference does not block the claim and its rows stay in the source tenant", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "my run");
-    const memoId = await seedStayMemo(SOURCE_TENANT, runId, "stays behind");
+    const runId = await seedRun("my run");
+    const memoId = await seed(stayMemoCrud, { runId, body: "stays behind" });
     const dest = destinationUser(1);
 
-    await stack.http.writeOk(CLAIM, { token: grantFor(runId), entityType: "run" }, dest);
+    await claim(runId, dest);
 
-    expect(await readTenantId("handover_run", runId)).toBe(dest.tenantId);
-    expect(await readTenantId("handover_stay_memo", memoId)).toBe(SOURCE_TENANT);
+    await expectTenant(dest.tenantId, "handover_run", runId);
+    await expectTenant(SOURCE_TENANT, "handover_stay_memo", memoId);
   });
 
   test("the claimed root's search document moves from the source to the destination tenant index", async () => {
-    const runId = await seedRun(SOURCE_TENANT, "searchable handover run");
+    const runId = await seedRun("searchable handover run");
     await stack.eventDispatcher?.runOnce();
     const sourceBefore = await stack.search.search(SOURCE_TENANT, "searchable handover", {
       filterType: "run",
@@ -1009,7 +760,7 @@ describe("tenant-handover :: claim", () => {
     expect(sourceBefore.map((hit) => String(hit.entityId))).toEqual([runId]);
 
     const dest = destinationUser(1);
-    await stack.http.writeOk(CLAIM, { token: grantFor(runId), entityType: "run" }, dest);
+    await claim(runId, dest);
     await stack.eventDispatcher?.runOnce();
 
     expect(

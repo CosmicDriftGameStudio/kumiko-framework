@@ -1,10 +1,10 @@
 // An old tab keeps sending the tenant it was opened in. When the cookie has moved to another
 // tenant, the write must be refused and must save nothing in either tenant.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 
 const noteEntity = createEntity({
   name: "note",
@@ -28,13 +28,7 @@ const tenantB = testTenantId(12);
 const inA = createTestUser({ roles: ["User"], tenantId: tenantA });
 const inB = createTestUser({ roles: ["User"], tenantId: tenantB });
 
-let stack: TestStack;
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [notesFeature], systemHooks: [] });
-});
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [notesFeature], systemHooks: [] }));
 
 const notesOf = async (user: typeof inA) =>
   (await stack.http.queryOk<{ rows: unknown[] }>(LIST, {}, user)).rows;

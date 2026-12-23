@@ -1,6 +1,6 @@
 // The minute cron only takes ctx.db.unsafeRaw() when a tenant is due: the idle probe runs
 // through ctx.crossTenantReads and reports a cross-tenant-read instead of an unsafe-raw.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -15,23 +15,22 @@ import {
 } from "@cosmicdrift/kumiko-framework/observability";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { updateTenantViaEventStore } from "../../tenant/testing.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../feature.ts";
 
 const JOB = "tenant-lifecycle:job:run-tenant-destruction";
 const DUE_TENANT = testTenantId(9101) as TenantId;
 
 const meter = createPrometheusMeter();
 const auditEvents: EscapeHatchUseEvent[] = [];
-let stack: TestStack;
 
 function auditedKinds(): string[] {
   return auditEvents.filter((e) => e.handler === JOB).map((e) => e.kind);
@@ -44,15 +43,11 @@ function meteredUses(kind: string): number {
     .reduce((sum, s) => sum + ("value" in s ? s.value : 0), 0);
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-    ],
+
+  return {
+    features: tenantLifecycleFeatures(),
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
@@ -62,11 +57,7 @@ beforeAll(async () => {
     },
     observability: { ...createNoopProvider(), meter },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

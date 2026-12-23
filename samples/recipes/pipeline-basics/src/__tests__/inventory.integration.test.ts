@@ -42,102 +42,79 @@ beforeEach(async () => {
   await stack.eventDispatcher?.ensureRegistered();
 });
 
+async function createProduct(sku: string, name: string, initialStock: number): Promise<string> {
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    "inventory:write:product:create",
+    { sku, name, initialStock },
+    admin,
+  );
+  return id;
+}
+
+function adjustStock(id: string, delta: number, reason: string) {
+  return stack.http.writeOk<{ id: string; newStock: number }>(
+    "inventory:write:product:adjust-stock",
+    { id, delta, reason },
+    admin,
+  );
+}
+
+// A zero-delta adjustment is what writes the alert row for a below-threshold product.
+async function createAlertedProduct(sku: string, name: string, stock: number): Promise<string> {
+  const id = await createProduct(sku, name, stock);
+  await adjustStock(id, 0, "seed");
+  return id;
+}
+
+function alertsFor(productId: string) {
+  return selectMany(stack.db, lowStockAlertsTable, { productId });
+}
+
 describe("Pipeline Basics — Inventory", () => {
   test("product:create — aggregate.create lands a row + returns id", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "inventory:write:product:create",
-      { sku: "SKU-001", name: "Widget", initialStock: 50 },
-      admin,
-    );
+    const id = await createProduct("SKU-001", "Widget", 50);
 
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
-
     const [row] = await selectMany(stack.db, productTable, { id });
     expect(row).toMatchObject({ sku: "SKU-001", name: "Widget", currentStock: 50 });
   });
 
   test("product:rename — first call updates, second call with same name is a no-op", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "inventory:write:product:create",
-      { sku: "SKU-002", name: "Gizmo", initialStock: 5 },
-      admin,
-    );
+    const id = await createProduct("SKU-002", "Gizmo", 5);
+    const rename = () =>
+      stack.http.writeOk<{ id: string; renamed: boolean }>(
+        "inventory:write:product:rename",
+        { id, name: "Gizmo Pro" },
+        admin,
+      );
 
-    const first = await stack.http.writeOk<{ id: string; renamed: boolean }>(
-      "inventory:write:product:rename",
-      { id, name: "Gizmo Pro" },
-      admin,
-    );
-    expect(first.renamed).toBe(true);
-
-    const second = await stack.http.writeOk<{ id: string; renamed: boolean }>(
-      "inventory:write:product:rename",
-      { id, name: "Gizmo Pro" },
-      admin,
-    );
-    expect(second.renamed).toBe(false);
+    expect((await rename()).renamed).toBe(true);
+    expect((await rename()).renamed).toBe(false);
   });
 
   test("product:adjust-stock — below threshold inserts low-stock-alert", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "inventory:write:product:create",
-      { sku: "SKU-003", name: "Bolt", initialStock: 15 },
-      admin,
-    );
+    const id = await createProduct("SKU-003", "Bolt", 15);
 
-    const adjusted = await stack.http.writeOk<{ id: string; newStock: number }>(
-      "inventory:write:product:adjust-stock",
-      { id, delta: -10, reason: "shipped" },
-      admin,
-    );
+    const adjusted = await adjustStock(id, -10, "shipped");
     expect(adjusted.newStock).toBe(5);
 
-    const [alert] = await selectMany(stack.db, lowStockAlertsTable, { productId: id });
+    const [alert] = await alertsFor(id);
     expect(alert).toBeDefined();
-    expect(alert).toMatchObject({
-      productId: id,
-      sku: "SKU-003",
-      currentStock: 5,
-      threshold: 10,
-    });
+    expect(alert).toMatchObject({ productId: id, sku: "SKU-003", currentStock: 5, threshold: 10 });
   });
 
   test("product:adjust-stock — back above threshold deletes the alert", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "inventory:write:product:create",
-      { sku: "SKU-004", name: "Nut", initialStock: 5 },
-      admin,
-    );
-
-    // Initial create is below threshold; trigger an adjustment to seed the alert row.
-    await stack.http.writeOk(
-      "inventory:write:product:adjust-stock",
-      { id, delta: 0, reason: "seed-alert" },
-      admin,
-    );
-    const [seeded] = await selectMany(stack.db, lowStockAlertsTable, { productId: id });
-    expect(seeded).toBeDefined();
+    const id = await createAlertedProduct("SKU-004", "Nut", 5);
+    expect((await alertsFor(id))[0]).toBeDefined();
 
     // Restock above threshold — branch.onFalse should delete the alert.
-    await stack.http.writeOk(
-      "inventory:write:product:adjust-stock",
-      { id, delta: 20, reason: "restock" },
-      admin,
-    );
-    const after = await selectMany(stack.db, lowStockAlertsTable, { productId: id });
-    expect(after).toHaveLength(0);
+    await adjustStock(id, 20, "restock");
+    expect(await alertsFor(id)).toHaveLength(0);
   });
 
   test("product:bulk-adjust — forEach updates each product sequentially", async () => {
     const ids = await Promise.all(
-      [1, 2, 3].map(async (n) => {
-        const { id } = await stack.http.writeOk<{ id: string }>(
-          "inventory:write:product:create",
-          { sku: `SKU-BULK-${n}`, name: `Bulk-${n}`, initialStock: 100 },
-          admin,
-        );
-        return id;
-      }),
+      [1, 2, 3].map((n) => createProduct(`SKU-BULK-${n}`, `Bulk-${n}`, 100)),
     );
 
     const result = await stack.http.writeOk<{ processed: number }>(
@@ -153,29 +130,13 @@ describe("Pipeline Basics — Inventory", () => {
     );
     expect(result.processed).toBe(3);
 
-    // bulk-adjust deliberately omits the low-stock-alert branching —
-    // that logic lives only in the single-product `adjust-stock`
-    // handler. So even when bulk-adjustments push stock below the
-    // threshold, no alert rows are written here.
-    const alerts = await selectMany(stack.db, lowStockAlertsTable);
-    expect(alerts).toHaveLength(0);
+    // bulk-adjust deliberately omits the low-stock-alert branching, so no alert rows here.
+    expect(await selectMany(stack.db, lowStockAlertsTable)).toHaveLength(0);
   });
 
   test("product:archive — appendEvent + projection cleanup in one TX", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "inventory:write:product:create",
-      { sku: "SKU-ARCH", name: "Doomed", initialStock: 5 },
-      admin,
-    );
-
-    // Seed the alert row by adjusting (initial-stock 5 < threshold 10).
-    await stack.http.writeOk(
-      "inventory:write:product:adjust-stock",
-      { id, delta: 0, reason: "seed" },
-      admin,
-    );
-    const [before] = await selectMany(stack.db, lowStockAlertsTable, { productId: id });
-    expect(before).toBeDefined();
+    const id = await createAlertedProduct("SKU-ARCH", "Doomed", 5);
+    expect((await alertsFor(id))[0]).toBeDefined();
 
     await stack.http.writeOk(
       "inventory:write:product:archive",
@@ -183,32 +144,15 @@ describe("Pipeline Basics — Inventory", () => {
       admin,
     );
 
-    const after = await selectMany(stack.db, lowStockAlertsTable, { productId: id });
-    expect(after).toHaveLength(0);
+    expect(await alertsFor(id)).toHaveLength(0);
   });
 
   test("report:archive-low-stock-products — read.findMany + forEach combined", async () => {
-    // Seed three low-stock products.
     const ids = await Promise.all(
-      ["A", "B", "C"].map(async (sku) => {
-        const { id } = await stack.http.writeOk<{ id: string }>(
-          "inventory:write:product:create",
-          { sku: `SKU-LO-${sku}`, name: `Low-${sku}`, initialStock: 3 },
-          admin,
-        );
-        // Trigger the low-stock-alert insertion.
-        await stack.http.writeOk(
-          "inventory:write:product:adjust-stock",
-          { id, delta: 0, reason: "seed" },
-          admin,
-        );
-        return id;
-      }),
+      ["A", "B", "C"].map((sku) => createAlertedProduct(`SKU-LO-${sku}`, `Low-${sku}`, 3)),
     );
     expect(ids).toHaveLength(3);
-
-    const before = await selectMany(stack.db, lowStockAlertsTable);
-    expect(before).toHaveLength(3);
+    expect(await selectMany(stack.db, lowStockAlertsTable)).toHaveLength(3);
 
     const result = await stack.http.writeOk<{ archivedCount: number }>(
       "inventory:write:report:archive-low-stock-products",
@@ -216,22 +160,11 @@ describe("Pipeline Basics — Inventory", () => {
       admin,
     );
     expect(result.archivedCount).toBe(3);
-
-    const after = await selectMany(stack.db, lowStockAlertsTable);
-    expect(after).toHaveLength(0);
+    expect(await selectMany(stack.db, lowStockAlertsTable)).toHaveLength(0);
   });
 
   test("low-stock-alerts:list — query handler returns alert rows", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "inventory:write:product:create",
-      { sku: "SKU-LIST", name: "Alerted", initialStock: 2 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "inventory:write:product:adjust-stock",
-      { id, delta: 0, reason: "seed" },
-      admin,
-    );
+    const id = await createAlertedProduct("SKU-LIST", "Alerted", 2);
 
     const result = await stack.http.queryOk<{ rows: Array<{ productId: string }> }>(
       "inventory:query:low-stock-alerts:list",

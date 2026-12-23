@@ -9,9 +9,16 @@ import {
   createTimestampField,
   defineEntityCreateHandler,
   defineFeature,
+  type EntityDefinition,
+  type ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import { generateE2ESpec, generateZodFixture } from "../e2e-generator.ts";
+import {
+  type E2ETestSpec,
+  type EditFillOp,
+  generateE2ESpec,
+  generateZodFixture,
+} from "../e2e-generator.ts";
 
 const taskEntity = createEntity({
   name: "task",
@@ -28,45 +35,72 @@ const taskEntity = createEntity({
   },
 });
 
-// Minimal feature with both screen types AND a create handler: the generator
-// emits different kind combinations depending on what the screen contains, see
-// buildListSpecs/buildEditSpecs.
-function createTasksFeature() {
-  return defineFeature("tasks", (r) => {
-    r.systemScope();
-    r.entity(taskEntity);
-    r.writeHandler(
-      defineEntityCreateHandler("task", taskEntity, {
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      }),
-    );
-    r.screen({
-      id: "task-list",
-      type: "entityList",
-      entity: "task",
-      columns: ["title", "status", "done"],
-    });
-    r.screen({
-      id: "task-edit",
-      type: "entityEdit",
-      entity: "task",
-      layout: {
-        sections: [{ title: "tasks:section.basics", fields: ["title", "status", "done"] }],
-      },
-    });
-  });
+const openToAll = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const customScreen: ScreenDefinition = {
+  id: "log",
+  type: "custom",
+  renderer: { react: { __component: "X" } },
+};
+
+function listScreen(id: string, columns: string[], entity = "task"): ScreenDefinition {
+  return { id, type: "entityList", entity, columns };
 }
+
+function editScreen(
+  id: string,
+  title: string,
+  fields: string[],
+  entity = "task",
+): ScreenDefinition {
+  return { id, type: "entityEdit", entity, layout: { sections: [{ title, fields }] } };
+}
+
+function registryWith(
+  featureName: string,
+  entity: EntityDefinition,
+  screens: ScreenDefinition[],
+  createFor = "task",
+) {
+  const feature = defineFeature(featureName, (r) => {
+    r.systemScope();
+    r.entity(entity);
+    r.writeHandler(defineEntityCreateHandler(createFor, entity, { access: openToAll }));
+    for (const screen of screens) r.screen(screen);
+  });
+  return createRegistry([feature]);
+}
+
+// Minimal feature with both screen types AND a create handler: the generator emits
+// different kinds depending on the screen content (buildListSpecs/buildEditSpecs).
+function tasksRegistry() {
+  return registryWith("tasks", taskEntity, [
+    listScreen("task-list", ["title", "status", "done"]),
+    editScreen("task-edit", "tasks:section.basics", ["title", "status", "done"]),
+  ]);
+}
+
+function specOfKind<K extends E2ETestSpec["kind"]>(specs: readonly E2ETestSpec[], kind: K) {
+  const found = specs.find((spec): spec is Extract<E2ETestSpec, { kind: K }> => spec.kind === kind);
+  if (!found) throw new Error(`no ${kind} spec`);
+  return found;
+}
+
+// A select field needs "select", boolean "check", text "fill", else Playwright
+// calls .fill() on a dropdown and fails.
+const taskFills: EditFillOp[] = [
+  { kind: "fill", field: "title", value: "e2e title" },
+  { kind: "select", field: "status", value: "todo" },
+  { kind: "check", field: "done", value: true },
+];
 
 describe("generateE2ESpec", () => {
   test("emits list-renders + list-has-fixture-row for entityList screens", () => {
-    const registry = createRegistry([createTasksFeature()]);
-    const specs = generateE2ESpec(registry);
+    const specs = generateE2ESpec(tasksRegistry());
 
     const listSpecs = specs.filter((s) => s.screenQn === "tasks:screen:task-list");
     expect(listSpecs.map((s) => s.kind)).toEqual(["list-renders", "list-has-fixture-row"]);
 
-    const fixtureSpec = listSpecs.find((s) => s.kind === "list-has-fixture-row");
-    if (fixtureSpec?.kind !== "list-has-fixture-row") throw new Error("unreachable");
+    const fixtureSpec = specOfKind(listSpecs, "list-has-fixture-row");
     expect(fixtureSpec.writeHandlerQn).toBe("tasks:write:task:create");
     expect(fixtureSpec.urlPath).toBe("/t/{tenant}/tasks/task-list");
     expect(fixtureSpec.fixture["title"]).toBe("e2e title");
@@ -74,46 +108,23 @@ describe("generateE2ESpec", () => {
   });
 
   test("emits edit-validates-required + edit-save-persists for entityEdit screens", () => {
-    const registry = createRegistry([createTasksFeature()]);
-    const specs = generateE2ESpec(registry);
+    const specs = generateE2ESpec(tasksRegistry());
 
     const editSpecs = specs.filter((s) => s.screenQn === "tasks:screen:task-edit");
     expect(editSpecs.map((s) => s.kind)).toEqual(["edit-validates-required", "edit-save-persists"]);
 
-    const validates = editSpecs.find((s) => s.kind === "edit-validates-required");
-    if (validates?.kind !== "edit-validates-required") throw new Error("unreachable");
-    expect(validates.requiredFields).toEqual(["title"]);
+    expect(specOfKind(editSpecs, "edit-validates-required").requiredFields).toEqual(["title"]);
 
-    const persists = editSpecs.find((s) => s.kind === "edit-save-persists");
-    if (persists?.kind !== "edit-save-persists") throw new Error("unreachable");
+    const persists = specOfKind(editSpecs, "edit-save-persists");
     expect(persists.listUrlPath).toBe("/t/{tenant}/tasks/task-list");
     expect(persists.identifyingField).toBe("title");
-    // A select field must get "select", boolean "check", text "fill"; otherwise
-    // the renderer emits .fill() for a dropdown and Playwright fails on the first
-    // sample with a select field.
-    expect(persists.fills).toEqual([
-      { kind: "fill", field: "title", value: "e2e title" },
-      { kind: "select", field: "status", value: "todo" },
-      { kind: "check", field: "done", value: true },
-    ]);
+    expect(persists.fills).toEqual(taskFills);
   });
 
   test("groups-only sections provide required fields, fill ops, and text assertion", () => {
-    const feature = defineFeature("tasks", (r) => {
-      r.systemScope();
-      r.entity(taskEntity);
-      r.writeHandler(
-        defineEntityCreateHandler("task", taskEntity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
-      r.screen({
-        id: "task-list",
-        type: "entityList",
-        entity: "task",
-        columns: ["title", "status", "done"],
-      });
-      r.screen({
+    const registry = registryWith("tasks", taskEntity, [
+      listScreen("task-list", ["title", "status", "done"]),
+      {
         id: "task-edit",
         type: "entityEdit",
         entity: "task",
@@ -128,22 +139,15 @@ describe("generateE2ESpec", () => {
             },
           ],
         },
-      });
-    });
-    const specs = generateE2ESpec(createRegistry([feature]));
+      },
+    ]);
+    const specs = generateE2ESpec(registry);
     const editSpecs = specs.filter((s) => s.screenQn === "tasks:screen:task-edit");
 
-    const validates = editSpecs.find((s) => s.kind === "edit-validates-required");
-    if (validates?.kind !== "edit-validates-required") throw new Error("unreachable");
-    expect(validates.requiredFields).toEqual(["title"]);
+    expect(specOfKind(editSpecs, "edit-validates-required").requiredFields).toEqual(["title"]);
 
-    const persists = editSpecs.find((s) => s.kind === "edit-save-persists");
-    if (persists?.kind !== "edit-save-persists") throw new Error("unreachable");
-    expect(persists.fills).toEqual([
-      { kind: "fill", field: "title", value: "e2e title" },
-      { kind: "select", field: "status", value: "todo" },
-      { kind: "check", field: "done", value: true },
-    ]);
+    const persists = specOfKind(editSpecs, "edit-save-persists");
+    expect(persists.fills).toEqual(taskFills);
     expect(persists.identifyingField).toBe("title");
   });
 
@@ -157,94 +161,50 @@ describe("generateE2ESpec", () => {
         at: createTimestampField(),
       },
     });
-    const feature = defineFeature("events", (r) => {
-      r.systemScope();
-      r.entity(entity);
-      r.writeHandler(
-        defineEntityCreateHandler("event", entity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
-      r.screen({
-        id: "event-edit",
-        type: "entityEdit",
-        entity: "event",
-        layout: { sections: [{ title: "events:section", fields: ["title", "day", "at"] }] },
-      });
-    });
-    const specs = generateE2ESpec(createRegistry([feature]));
-    const persists = specs.find((s) => s.kind === "edit-save-persists");
-    if (persists?.kind !== "edit-save-persists") throw new Error("unreachable");
+    const edit = editScreen("event-edit", "events:section", ["title", "day", "at"], "event");
+    const specs = generateE2ESpec(registryWith("events", entity, [edit], "event"));
+    const persists = specOfKind(specs, "edit-save-persists");
     const filledFields = persists.fills.map((f) => f.field);
-    // date: a text input, fillable generically. timestamp: date + time = two
-    // inputs that break a single .fill() in Playwright strict mode.
+    // timestamp = date + time inputs, which break a single .fill() in Playwright strict mode.
     expect(filledFields).toContain("day");
     expect(filledFields).not.toContain("at");
   });
 
   test("accepts tenant-slug override", () => {
-    const registry = createRegistry([createTasksFeature()]);
-    const specs = generateE2ESpec(registry, { tenantPlaceholder: "acme" });
+    const specs = generateE2ESpec(tasksRegistry(), { tenantPlaceholder: "acme" });
     expect(specs[0]?.urlPath).toMatch(/^\/t\/acme\//);
   });
 
   test("skips custom screens", () => {
     const feature = defineFeature("audit", (r) => {
       r.systemScope();
-      r.screen({
-        id: "log",
-        type: "custom",
-        renderer: { react: { __component: "X" } },
-      });
+      r.screen(customScreen);
     });
     const specs = generateE2ESpec(createRegistry([feature]));
     expect(specs).toEqual([]);
   });
 
   test("skips list-has-fixture-row when no create-handler is registered", () => {
-    // Feature has screen + entity but no create handler (e.g. because writes
-    // live in another feature variant). Without a handler the generator cannot
-    // seed: list-renders stays, the fixture test is dropped instead of being
-    // generated wrongly.
-    const readOnly = defineFeature("read-only", (r) => {
+    // Without a handler the generator cannot seed: the fixture test is dropped.
+    const list = listScreen("list", ["title"]);
+    const feature = defineFeature("read-only", (r) => {
       r.systemScope();
       r.entity(taskEntity);
-      r.screen({ id: "list", type: "entityList", entity: "task", columns: ["title"] });
+      r.screen(list);
     });
-    const specs = generateE2ESpec(createRegistry([readOnly]));
+    const specs = generateE2ESpec(createRegistry([feature]));
     expect(specs.map((s) => s.kind)).toEqual(["list-renders"]);
   });
 
   test("edit-save-persists has undefined listUrlPath when no matching list-screen exists", () => {
-    // entityEdit without entityList, e.g. a detail page that is validated via SSE
-    // refresh instead of navigation. The generator must still emit an
-    // edit-save-persists spec, just without listUrlPath (the renderer then
-    // verifies inside the edit view itself).
-    const editOnly = defineFeature("edit-only", (r) => {
-      r.systemScope();
-      r.entity(taskEntity);
-      r.writeHandler(
-        defineEntityCreateHandler("task", taskEntity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
-      r.screen({
-        id: "edit",
-        type: "entityEdit",
-        entity: "task",
-        layout: { sections: [{ title: "s", fields: ["title"] }] },
-      });
-    });
-    const specs = generateE2ESpec(createRegistry([editOnly]));
-    const persists = specs.find((s) => s.kind === "edit-save-persists");
-    if (persists?.kind !== "edit-save-persists") throw new Error("unreachable");
-    expect(persists.listUrlPath).toBeUndefined();
+    // E.g. a detail page validated via SSE refresh: the renderer verifies in the edit view.
+    const edit = editScreen("edit", "s", ["title"]);
+    const specs = generateE2ESpec(registryWith("edit-only", taskEntity, [edit]));
+    expect(specOfKind(specs, "edit-save-persists").listUrlPath).toBeUndefined();
   });
 
   test("text-field formats (email/url) produce format-specific fixtures", () => {
-    // createTextField({ format: "email" }) must yield a mail-like fixture;
-    // otherwise Zod validation on the server fails as soon as the generator
-    // output runs against a real API.
+    // A non-mail value would fail server-side Zod validation against a real API.
     const contactEntity = createEntity({
       name: "contact",
       table: "contacts",
@@ -259,53 +219,20 @@ describe("generateE2ESpec", () => {
         homepage: createTextField({ personal: false, reason: "test_fixture", format: "url" }),
       },
     });
-    const feature = defineFeature("contacts", (r) => {
-      r.systemScope();
-      r.entity(contactEntity);
-      r.writeHandler(
-        defineEntityCreateHandler("contact", contactEntity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "contact",
-        columns: ["name", "email", "homepage"],
-      });
-    });
-    const specs = generateE2ESpec(createRegistry([feature]));
-    const fixtureSpec = specs.find((s) => s.kind === "list-has-fixture-row");
-    if (fixtureSpec?.kind !== "list-has-fixture-row") throw new Error("unreachable");
+    const list = listScreen("list", ["name", "email", "homepage"], "contact");
+    const specs = generateE2ESpec(registryWith("contacts", contactEntity, [list], "contact"));
+    const fixtureSpec = specOfKind(specs, "list-has-fixture-row");
     expect(fixtureSpec.fixture["email"]).toMatch(/^e2e-email@/);
     expect(fixtureSpec.fixture["homepage"]).toBe("https://example.com");
   });
 
   test("mixed feature (list + edit + custom) — generates for list/edit, skips custom", () => {
-    // Covers the shape a real sample has: one feature with all three screen
-    // types. Custom is skipped, list + edit yield their respective spec kinds.
-    const mixed = defineFeature("mixed", (r) => {
-      r.systemScope();
-      r.entity(taskEntity);
-      r.writeHandler(
-        defineEntityCreateHandler("task", taskEntity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
-      r.screen({ id: "list", type: "entityList", entity: "task", columns: ["title"] });
-      r.screen({
-        id: "edit",
-        type: "entityEdit",
-        entity: "task",
-        layout: { sections: [{ title: "mixed:s", fields: ["title"] }] },
-      });
-      r.screen({
-        id: "dashboard",
-        type: "custom",
-        renderer: { react: { __component: "X" } },
-      });
-    });
-    const specs = generateE2ESpec(createRegistry([mixed]));
+    const registry = registryWith("mixed", taskEntity, [
+      listScreen("list", ["title"]),
+      editScreen("edit", "mixed:s", ["title"]),
+      { ...customScreen, id: "dashboard" },
+    ]);
+    const specs = generateE2ESpec(registry);
     const screens = new Set(specs.map((s) => s.screenQn));
     expect(screens).toEqual(new Set(["mixed:screen:list", "mixed:screen:edit"]));
     expect(specs.map((s) => s.kind).sort()).toEqual([
@@ -318,22 +245,18 @@ describe("generateE2ESpec", () => {
 });
 
 describe("generateZodFixture", () => {
-  test("primitives", () => {
-    expect(generateZodFixture(z.string())).toBe("e2e-fixture");
-    expect(generateZodFixture(z.number())).toBe(1);
-    expect(generateZodFixture(z.boolean())).toBe(true);
-    expect(generateZodFixture(z.enum(["a", "b"]))).toBe("a");
-  });
-
-  test("string formats", () => {
-    expect(generateZodFixture(z.email())).toBe("e2e@example.com");
-    expect(generateZodFixture(z.url())).toBe("https://example.com");
-    expect(generateZodFixture(z.uuid())).toBe("00000000-0000-4000-8000-000000000000");
-  });
-
-  test("optional + default unwrap", () => {
-    expect(generateZodFixture(z.string().optional())).toBe("e2e-fixture");
-    expect(generateZodFixture(z.number().default(42))).toBe(1);
+  test.each<[string, z.ZodType, unknown]>([
+    ["string", z.string(), "e2e-fixture"],
+    ["number", z.number(), 1],
+    ["boolean", z.boolean(), true],
+    ["enum", z.enum(["a", "b"]), "a"],
+    ["email format", z.email(), "e2e@example.com"],
+    ["url format", z.url(), "https://example.com"],
+    ["uuid format", z.uuid(), "00000000-0000-4000-8000-000000000000"],
+    ["optional unwraps", z.string().optional(), "e2e-fixture"],
+    ["default unwraps", z.number().default(42), 1],
+  ])("%s", (_name, schema, expected) => {
+    expect(generateZodFixture(schema)).toBe(expected);
   });
 
   test("unsupported types throw", () => {

@@ -3,38 +3,28 @@ import * as z from "zod";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import type { DashboardScreenDefinition } from "../types/screen.ts";
-
-const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+import { stubQuery } from "./boot-fixtures.ts";
 
 function featureEmbeddingDetail(
   dashboard: Pick<DashboardScreenDefinition, "record">,
   panel: { readonly screen: string; readonly fallback?: string },
 ) {
   return defineFeature("demo", (r) => {
-    r.queryHandler({
-      name: "site:detail",
-      schema: z.object({ id: z.string() }),
-      handler: async () => ({ name: "Main" }),
-      access: OPEN_ACCESS,
-    });
-    r.queryHandler({
-      name: "site:status",
-      schema: z.object({}),
-      handler: async () => ({ enabled: true }),
-      access: OPEN_ACCESS,
-    });
-    r.screen({
-      id: "site-detail",
-      type: "projectionDetail",
-      query: "demo:query:site:detail",
-      layout: { sections: [{ title: "demo:site:title", fields: ["name"] }] },
-    } as never);
-    r.screen({
-      id: "site-hint",
-      type: "projectionDetail",
-      query: "demo:query:site:detail",
-      layout: { sections: [{ title: "demo:site:title", fields: ["name"] }] },
-    } as never);
+    r.queryHandler(
+      stubQuery("site:detail", {
+        schema: z.object({ id: z.string() }),
+        result: { name: "Main" },
+      }),
+    );
+    r.queryHandler(stubQuery("site:status", { result: { enabled: true } }));
+    for (const id of ["site-detail", "site-hint"]) {
+      r.screen({
+        id,
+        type: "projectionDetail",
+        query: "demo:query:site:detail",
+        layout: { sections: [{ title: "demo:site:title", fields: ["name"] }] },
+      } as never);
+    }
     r.screen({
       id: "overview",
       type: "dashboard",
@@ -64,16 +54,11 @@ function featureEmbeddingDetail(
 }
 
 describe("validateBoot — projectionDetail embedded in a dashboard panel", () => {
-  test("accepts a projectionDetail panel on a dashboard with a record binding", () => {
-    const feature = featureEmbeddingDetail({ record: { param: "id" } }, { screen: "site-detail" });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("accepts a projectionDetail fallback on a dashboard with a record binding", () => {
-    const feature = featureEmbeddingDetail(
-      { record: { param: "id" } },
-      { screen: "site-detail", fallback: "site-hint" },
-    );
+  test.each<[string, { screen: string; fallback?: string }]>([
+    ["panel", { screen: "site-detail" }],
+    ["fallback", { screen: "site-detail", fallback: "site-hint" }],
+  ])("accepts a projectionDetail %s on a dashboard with a record binding", (_case, panel) => {
+    const feature = featureEmbeddingDetail({ record: { param: "id" } }, panel);
     expect(() => validateBoot([feature])).not.toThrow();
   });
 

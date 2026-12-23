@@ -1,28 +1,20 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
-import { userMfaEntity } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
@@ -42,12 +34,11 @@ async function checkerStatus(
   return typeof result === "string" ? result : result.status;
 }
 
-let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
 const SETUP_TOKEN_SECRET = "test-mfa-setup-secret-at-least-32-bytes-long!!";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -56,167 +47,93 @@ beforeAll(async () => {
     issuer: "Kumiko Test",
     challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       mfaFeature,
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
-  });
-
-  sessionCallbacks = createSessionCallbacks({ db: stack.db });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  sessionCallbacks = createSessionCallbacks({ db: stack.db });
 });
 
 beforeEach(async () => {
   await asRawClient(stack.db).unsafe(`DELETE FROM "${userSessionTable.tableName}"`);
 });
 
+async function enableMfa(user: SessionUser): Promise<Buffer> {
+  const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
+    AuthMfaHandlers.enableStart,
+    { accountLabel: `${user.id}@example.com` },
+    user,
+  );
+  const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
+  const secret = base32Decode(secretParam);
+  await stack.http.writeOk(
+    AuthMfaHandlers.enableConfirm,
+    { setupToken: start.setupToken, code: currentTotpCode(secret) },
+    user,
+  );
+  return secret;
+}
+
+// The caller's session plus one more live session of the same user.
+async function twoSessions(userId: string) {
+  const meta = { ip: "127.0.0.1", userAgent: "test" };
+  const user = createTestUser({ id: userId });
+  const currentSid = await sessionCallbacks.sessionCreator(user, meta);
+  const otherSid = await sessionCallbacks.sessionCreator(user, meta);
+  const caller = createTestUser({ id: userId, sid: currentSid });
+  return { currentSid, otherSid, caller };
+}
+
+async function enrolledWithTwoSessions(userId: string) {
+  const secret = await enableMfa(createTestUser({ id: userId }));
+  return { secret, ...(await twoSessions(userId)) };
+}
+
+async function expectStatus(sid: string, userId: string, status: "live" | "revoked") {
+  expect(await checkerStatus(sessionCallbacks, sid, userId)).toBe(status);
+}
+
 describe("session auto-revoke on MFA state changes", () => {
   test("enable-confirm revokes every OTHER session but keeps the caller's", async () => {
     const userId = testUserId(901);
-    const currentSid = await sessionCallbacks.sessionCreator(createTestUser({ id: userId }), {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(createTestUser({ id: userId }), {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
+    const { currentSid, otherSid, caller } = await twoSessions(userId);
 
-    const user = createTestUser({ id: userId, sid: currentSid });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      user,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      user,
-    );
+    await enableMfa(caller);
 
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("revoked");
+    await expectStatus(currentSid, userId, "live");
+    await expectStatus(otherSid, userId, "revoked");
   });
 
-  test("disable revokes every OTHER session but keeps the caller's", async () => {
-    const userId = testUserId(902);
-    const setupUser = createTestUser({ id: userId });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      setupUser,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      setupUser,
-    );
+  test.each<[string, number, string]>([
+    ["disable", 902, AuthMfaHandlers.disable],
+    ["regenerate-recovery", 903, AuthMfaHandlers.regenerateRecovery],
+  ])("%s revokes every OTHER session but keeps the caller's", async (_name, seed, handler) => {
+    const userId = testUserId(seed);
+    const { secret, currentSid, otherSid, caller } = await enrolledWithTwoSessions(userId);
 
-    const currentSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
+    await stack.http.writeOk(handler, { code: currentTotpCode(secret) }, caller);
 
-    const caller = createTestUser({ id: userId, sid: currentSid });
-    await stack.http.writeOk<{ disabled: boolean }>(
-      AuthMfaHandlers.disable,
-      { code: currentTotpCode(secret) },
-      caller,
-    );
-
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("revoked");
-  });
-
-  test("regenerate-recovery revokes every OTHER session but keeps the caller's", async () => {
-    const userId = testUserId(903);
-    const setupUser = createTestUser({ id: userId });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      setupUser,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      setupUser,
-    );
-
-    const currentSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-
-    const caller = createTestUser({ id: userId, sid: currentSid });
-    await stack.http.writeOk<{ recoveryCodes: string[] }>(
-      AuthMfaHandlers.regenerateRecovery,
-      { code: currentTotpCode(secret) },
-      caller,
-    );
-
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("revoked");
+    await expectStatus(currentSid, userId, "live");
+    await expectStatus(otherSid, userId, "revoked");
   });
 
   test("a failed disable attempt does NOT revoke any session", async () => {
     const userId = testUserId(904);
-    const setupUser = createTestUser({ id: userId });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      setupUser,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      setupUser,
-    );
+    const { currentSid, otherSid, caller } = await enrolledWithTwoSessions(userId);
 
-    const currentSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-
-    const caller = createTestUser({ id: userId, sid: currentSid });
     const err = await stack.http.writeErr(AuthMfaHandlers.disable, { code: "000000" }, caller);
     expectErrorIncludes(err, "invalid_totp_code");
 
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("live");
+    await expectStatus(currentSid, userId, "live");
+    await expectStatus(otherSid, userId, "live");
   });
 });

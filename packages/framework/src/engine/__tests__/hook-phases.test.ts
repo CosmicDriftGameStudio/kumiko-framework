@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createTestStoredEvent } from "@cosmicdrift/kumiko-testing/helpers";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import type { PostSaveHookFn, SaveContext } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
 import { createEntity, createRegistry, defineFeature, HookPhases } from "../index.ts";
-
+import { stubWrite } from "./boot-fixtures.ts";
 import { stubHandlerContext } from "./handler-context-stub.ts";
+
+type HookPhase = (typeof HookPhases)[keyof typeof HookPhases];
 
 const dummySaveContext: SaveContext = {
   kind: "save",
@@ -16,67 +19,47 @@ const dummySaveContext: SaveContext = {
   isNew: true,
 };
 const dummyHandlerContext = stubHandlerContext();
-
-// These tests lock in the phase defaults + filtering so the invariants survive
-// refactors. Behavior under test:
-//   - r.hook({ type: "postSave", ... }) defaults to afterCommit
-//   - r.hook({ type: "postSave", ..., phase: inTransaction }) routes to the inTx bucket
-//   - r.hook({ type: "preDelete", ... }) always lands in inTransaction (no option)
-//   - Registry getters filter by phase when asked, return all otherwise
-
 const noopSave: PostSaveHookFn = async () => undefined;
+const thingEntity = createEntity({ name: "thing", table: "things", fields: {} });
+const createThing = stubWrite("thing:create", { data: null });
 
-describe("HookPhases defaults", () => {
-  test("postSave hook without options defaults to afterCommit phase", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({ type: "postSave", target: "thing:create", handler: noopSave });
-    });
-
-    const entry = feature.hooks?.postSave?.["thing:create"];
-    expect(entry).toHaveLength(1);
-    expect(entry?.[0]?.phase).toBe(HookPhases.afterCommit);
+const thingFeature = (setup: (r: FeatureRegistrar<"test">) => void) =>
+  defineFeature("test", (r) => {
+    r.entity(thingEntity);
+    setup(r);
   });
 
-  test("postSave hook respects explicit phase option", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+function recordingHook() {
+  const calls: SaveContext[] = [];
+  const hook: PostSaveHookFn = async (result) => {
+    calls.push(result);
+  };
+  return { calls, hook };
+}
+
+describe("HookPhases defaults", () => {
+  test.each<[string, "inTransaction" | undefined, HookPhase]>([
+    ["without options defaults to afterCommit", undefined, HookPhases.afterCommit],
+    ["respects the explicit phase option", "inTransaction", HookPhases.inTransaction],
+  ])("postSave hook %s", (_case, phase, expected) => {
+    const feature = thingFeature((r) => {
+      r.writeHandler(createThing);
       r.hook({
         type: "postSave",
         target: "thing:create",
         handler: noopSave,
-        phase: HookPhases.inTransaction,
+        ...(phase && { phase }),
       });
     });
 
     const entry = feature.hooks?.postSave?.["thing:create"];
-    expect(entry?.[0]?.phase).toBe(HookPhases.inTransaction);
+    expect(entry).toHaveLength(1);
+    expect(entry?.[0]?.phase).toBe(expected);
   });
 
   test("preDelete hook is always inTransaction (no option)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:delete",
-        schema: z.object({ id: z.uuid() }),
-        handler: async () => ({
-          isSuccess: true,
-          data: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+    const feature = thingFeature((r) => {
+      r.writeHandler(stubWrite("thing:delete", { schema: z.object({ id: z.uuid() }), data: null }));
       r.hook({ type: "preDelete", target: "thing:delete", handler: async () => undefined });
     });
 
@@ -84,9 +67,9 @@ describe("HookPhases defaults", () => {
     expect(entry?.[0]?.phase).toBe(HookPhases.inTransaction);
   });
 
-  test("hook({allOf}) postSave defaults to afterCommit, preDelete is forced inTransaction", () => {
+  test("allOf: postSave defaults to afterCommit, preDelete is forced inTransaction", () => {
     const feature = defineFeature("test", (r) => {
-      const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
+      const thing = r.entity(thingEntity);
       r.hook({ type: "postSave", target: { allOf: thing }, handler: noopSave });
       r.hook({ type: "preDelete", target: { allOf: thing }, handler: async () => undefined });
     });
@@ -96,93 +79,59 @@ describe("HookPhases defaults", () => {
   });
 });
 
+// Registry hooks are wrapped for the SYSTEM identity-switch gate, so the stored fn is no longer
+// reference-equal to the original: calling it proves which one it is.
 describe("Registry phase filtering", () => {
   test("getPostSaveHooks filters by phase when given", async () => {
-    const inTxCalls: SaveContext[] = [];
-    const afterCalls: SaveContext[] = [];
-    const inTxFn: PostSaveHookFn = async (result) => {
-      inTxCalls.push(result);
-    };
-    const afterFn: PostSaveHookFn = async (result) => {
-      afterCalls.push(result);
-    };
-
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+    const inTx = recordingHook();
+    const after = recordingHook();
+    const feature = thingFeature((r) => {
+      r.writeHandler(createThing);
       r.hook({
         type: "postSave",
         target: "thing:create",
-        handler: inTxFn,
+        handler: inTx.hook,
         phase: HookPhases.inTransaction,
       });
-      r.hook({ type: "postSave", target: "thing:create", handler: afterFn }); // default afterCommit
+      r.hook({ type: "postSave", target: "thing:create", handler: after.hook });
     });
 
     const registry = createRegistry([feature]);
     const handlerQn = "test:write:thing:create";
-
     const inTxOnly = registry.getPostSaveHooks(handlerQn, HookPhases.inTransaction);
     const afterOnly = registry.getPostSaveHooks(handlerQn, HookPhases.afterCommit);
-    const all = registry.getPostSaveHooks(handlerQn);
 
-    // Hooks are wrapped for the SYSTEM identity-switch gate (system-identity-
-    // switch.ts), so the stored fn is no longer reference-equal to the
-    // original — prove behaviour (calling the original) instead.
     expect(inTxOnly).toHaveLength(1);
     await inTxOnly[0]?.(dummySaveContext, dummyHandlerContext);
-    expect(inTxCalls).toEqual([dummySaveContext]);
-    expect(afterCalls).toEqual([]);
+    expect(inTx.calls).toEqual([dummySaveContext]);
+    expect(after.calls).toEqual([]);
 
     expect(afterOnly).toHaveLength(1);
     await afterOnly[0]?.(dummySaveContext, dummyHandlerContext);
-    expect(afterCalls).toEqual([dummySaveContext]);
+    expect(after.calls).toEqual([dummySaveContext]);
 
-    expect(all).toHaveLength(2);
+    expect(registry.getPostSaveHooks(handlerQn)).toHaveLength(2);
   });
 
   test("getPostSaveHooks returns empty array when no hooks for handler", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-
-    const registry = createRegistry([feature]);
-    expect(registry.getPostSaveHooks("test:write:thing:create")).toEqual([]);
-    expect(registry.getPostSaveHooks("test:write:thing:create", HookPhases.inTransaction)).toEqual(
-      [],
-    );
+    const registry = createRegistry([thingFeature((r) => r.writeHandler(createThing))]);
+    const handlerQn = "test:write:thing:create";
+    expect(registry.getPostSaveHooks(handlerQn)).toEqual([]);
+    expect(registry.getPostSaveHooks(handlerQn, HookPhases.inTransaction)).toEqual([]);
   });
 
   test("getEntityPostSaveHooks filters by phase", async () => {
-    const inTxCalls: SaveContext[] = [];
-    const afterCalls: SaveContext[] = [];
-    const inTxFn: PostSaveHookFn = async (result) => {
-      inTxCalls.push(result);
-    };
-    const afterFn: PostSaveHookFn = async (result) => {
-      afterCalls.push(result);
-    };
-
+    const inTx = recordingHook();
+    const after = recordingHook();
     const feature = defineFeature("test", (r) => {
-      const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
+      const thing = r.entity(thingEntity);
       r.hook({
         type: "postSave",
         target: { allOf: thing },
-        handler: inTxFn,
+        handler: inTx.hook,
         phase: HookPhases.inTransaction,
       });
-      r.hook({ type: "postSave", target: { allOf: thing }, handler: afterFn });
+      r.hook({ type: "postSave", target: { allOf: thing }, handler: after.hook });
     });
 
     const registry = createRegistry([feature]);
@@ -191,12 +140,12 @@ describe("Registry phase filtering", () => {
 
     expect(inTxHooks).toHaveLength(1);
     await inTxHooks[0]?.(dummySaveContext, dummyHandlerContext);
-    expect(inTxCalls).toEqual([dummySaveContext]);
-    expect(afterCalls).toEqual([]);
+    expect(inTx.calls).toEqual([dummySaveContext]);
+    expect(after.calls).toEqual([]);
 
     expect(afterHooks).toHaveLength(1);
     await afterHooks[0]?.(dummySaveContext, dummyHandlerContext);
-    expect(afterCalls).toEqual([dummySaveContext]);
+    expect(after.calls).toEqual([dummySaveContext]);
 
     expect(registry.getEntityPostSaveHooks("thing")).toHaveLength(2);
   });

@@ -26,11 +26,7 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { DerivativeRendererPlugin } from "@cosmicdrift/kumiko-types/derivatives-types";
 import { createConfigFeature } from "../../config/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
@@ -80,7 +76,6 @@ type GadgetKind = "public" | "private";
 const gadgetIdsByUser = new Map<string, Record<GadgetKind, string>>();
 
 async function seedGadgets(stack: TestStack): Promise<void> {
-  await unsafeCreateEntityTable(stack.db, gadgetEntity, "gadget");
   for (const owner of [userA, userB]) {
     const createGadget = async (): Promise<string> =>
       (

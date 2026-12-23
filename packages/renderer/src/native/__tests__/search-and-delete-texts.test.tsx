@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,7 +7,8 @@ import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Platform } = await import("react-native");
+const { Alert } = await import("react-native");
+const { onPlatform } = await import("./native-test-utils.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeInput } = await import("../input.tsx");
 const { SearchResults } = await import("../home-search.tsx");
@@ -17,16 +18,6 @@ const { ScreenTitleContext } = await import("../screen-title-context.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
-
-const originalOs = Platform.OS;
-function useOs(os: "android" | "ios"): void {
-  beforeEach(() => {
-    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
-  });
-  afterEach(() => {
-    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-  });
-}
 
 const TEMPLATE_COLUMNS: readonly ListColumnSpec[] = [
   { field: "key" },
@@ -63,36 +54,33 @@ function templateHit(
   ];
 }
 
+type Hits = Parameters<typeof SearchResults>[0]["hits"];
+
+const renderHits = (hits: Hits, features: readonly FeatureSchema[] = []) =>
+  render(<SearchResults hits={hits} features={features} onOpen={() => {}} />);
+
 describe("search hits use the text the list row shows", () => {
   test("a translatable title shows its text, not the technical key", () => {
-    render(
-      <SearchResults
-        hits={templateHit({
-          id: "t1",
-          key: "invoice-de",
-          titleKey: "kumiko.list.no-entries",
-          titleFallback: "Fallback",
-        })}
-        features={[]}
-        onOpen={() => {}}
-      />,
+    renderHits(
+      templateHit({
+        id: "t1",
+        key: "invoice-de",
+        titleKey: "kumiko.list.no-entries",
+        titleFallback: "Fallback",
+      }),
     );
     screen.getByText("No entries. · invoice-de");
     expect(screen.queryByText(/kumiko\.list\.no-entries/)).toBeNull();
   });
 
   test("an untranslated key falls back to the row's fallback field", () => {
-    render(
-      <SearchResults
-        hits={templateHit({
-          id: "t2",
-          key: "custom",
-          titleKey: "app.unknown.key",
-          titleFallback: "Own template",
-        })}
-        features={[]}
-        onOpen={() => {}}
-      />,
+    renderHits(
+      templateHit({
+        id: "t2",
+        key: "custom",
+        titleKey: "app.unknown.key",
+        titleFallback: "Own template",
+      }),
     );
     screen.getByText("Own template · custom");
   });
@@ -154,63 +142,66 @@ function contractHit(
   ];
 }
 
+/** The list columns of the fixture screen at this index. */
+function columnsOf(index: number): readonly ListColumnSpec[] {
+  const listScreen = CONTRACT_FEATURE.screens[index];
+  return listScreen?.type === "entityList" ? listScreen.columns : [];
+}
+
+const hitText = (screenId: string, rowId: string) =>
+  screen.getByTestId(`search-hit-contracts:screen:${screenId}-${rowId}`).textContent ?? "";
+
 describe("search hits of a typed list read like its rows", () => {
   test("booleans and money use the list's labels and formats, not raw values", () => {
-    const columns =
-      CONTRACT_FEATURE.screens[0]?.type === "entityList" ? CONTRACT_FEATURE.screens[0].columns : [];
-    render(
-      <SearchResults
-        hits={contractHit("by-price", columns, {
-          id: "c1",
-          active: true,
-          price: { amount: 85000, currency: "EUR" },
-        })}
-        features={[CONTRACT_FEATURE]}
-        onOpen={() => {}}
-      />,
-    );
-    const hit = screen.getByTestId("search-hit-contracts:screen:by-price-c1").textContent ?? "";
+    const row = { id: "c1", active: true, price: { amount: 85000, currency: "EUR" } };
+    renderHits(contractHit("by-price", columnsOf(0), row), [CONTRACT_FEATURE]);
+    const hit = hitText("by-price", "c1");
     expect(hit).toContain("Active: Yes");
     expect(hit).toContain("850");
     expect(hit).not.toContain("[object Object]");
   });
 
   test("a select shows its option text, not the stored value", () => {
-    const columns =
-      CONTRACT_FEATURE.screens[1]?.type === "entityList" ? CONTRACT_FEATURE.screens[1].columns : [];
-    render(
-      <SearchResults
-        hits={contractHit("by-status", columns, { id: "c2", status: "open" })}
-        features={[CONTRACT_FEATURE]}
-        onOpen={() => {}}
-      />,
-    );
-    const hit = screen.getByTestId("search-hit-contracts:screen:by-status-c2").textContent ?? "";
+    const row = { id: "c2", status: "open" };
+    renderHits(contractHit("by-status", columnsOf(1), row), [CONTRACT_FEATURE]);
+    const hit = hitText("by-status", "c2");
     expect(hit).toContain("Open");
     expect(hit).not.toContain("open");
   });
 
   test("without a schema only strings and numbers are shown", () => {
-    render(
-      <SearchResults
-        hits={contractHit("by-price", ["active", "price"], {
-          id: "c3",
-          active: true,
-          price: { amount: 1, currency: "EUR" },
-        })}
-        features={[]}
-        onOpen={() => {}}
-      />,
-    );
-    const hit = screen.getByTestId("search-hit-contracts:screen:by-price-c3").textContent ?? "";
+    const row = { id: "c3", active: true, price: { amount: 1, currency: "EUR" } };
+    renderHits(contractHit("by-price", ["active", "price"], row));
+    const hit = hitText("by-price", "c3");
     expect(hit).toContain("c3");
     expect(hit).not.toContain("Yes");
     expect(hit).not.toContain("[object Object]");
   });
 });
 
+const HINT = "Check the spelling or try another term.";
+
+/** An empty list that is the screen, searched for "zzz". */
+function renderEmptyListSearch() {
+  const search = (
+    <NativeInput kind="text" id="s" name="s" value="zzz" onChange={() => {}} placeholder="" />
+  );
+  return render(
+    <ScreenTitleContext value="Vorfälle">
+      <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={[]}
+          toolbarTitle="Vorfälle"
+          toolbarStart={search}
+        />
+      </ScreenHeaderContext>
+    </ScreenTitleContext>,
+  );
+}
+
 describe("a search without hits on Android", () => {
-  useOs("android");
+  onPlatform("android");
 
   test("the full-page search adds a muted hint under the message", async () => {
     render(
@@ -227,63 +218,21 @@ describe("a search without hits on Android", () => {
     );
     await userEvent.setup().type(screen.getByRole("searchbox"), "zzz");
     await waitFor(() => screen.getByText("No results for “zzz”"));
-    expect(screen.getByTestId("home-search-empty-hint").textContent).toBe(
-      "Check the spelling or try another term.",
-    );
+    expect(screen.getByTestId("home-search-empty-hint").textContent).toBe(HINT);
   });
 
   test("a list search shows the hint as the empty state's description", () => {
-    render(
-      <ScreenTitleContext value="Vorfälle">
-        <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
-          <NativeDataTable
-            columns={LEASE_COLUMNS}
-            rows={[]}
-            toolbarTitle="Vorfälle"
-            toolbarStart={
-              <NativeInput
-                kind="text"
-                id="s"
-                name="s"
-                value="zzz"
-                onChange={() => {}}
-                placeholder=""
-              />
-            }
-          />
-        </ScreenHeaderContext>
-      </ScreenTitleContext>,
-    );
-    screen.getByText("Check the spelling or try another term.");
+    renderEmptyListSearch();
+    screen.getByText(HINT);
   });
 });
 
 describe("a list search without hits on iOS", () => {
-  useOs("ios");
+  onPlatform("ios");
 
   test("stays with the message alone", () => {
-    render(
-      <ScreenTitleContext value="Vorfälle">
-        <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
-          <NativeDataTable
-            columns={LEASE_COLUMNS}
-            rows={[]}
-            toolbarTitle="Vorfälle"
-            toolbarStart={
-              <NativeInput
-                kind="text"
-                id="s"
-                name="s"
-                value="zzz"
-                onChange={() => {}}
-                placeholder=""
-              />
-            }
-          />
-        </ScreenHeaderContext>
-      </ScreenTitleContext>,
-    );
-    expect(screen.queryByText("Check the spelling or try another term.")).toBeNull();
+    renderEmptyListSearch();
+    expect(screen.queryByText(HINT)).toBeNull();
   });
 });
 
@@ -306,45 +255,37 @@ function deletableList(): DataTableProps {
   };
 }
 
+/** Long-presses the first row, taps the others and returns what the delete question says. */
+async function deleteQuestion(props: DataTableProps, ...alsoSelected: string[]) {
+  const alert = spyOn(Alert, "alert").mockImplementation(() => {});
+  render(<NativeDataTable {...props} />);
+  await longPress("row-l1-open");
+  for (const testId of alsoSelected) fireEvent.click(screen.getByTestId(testId));
+  fireEvent.click(screen.getByTestId("selection-delete"));
+  const [title, message] = alert.mock.calls[0] ?? [];
+  alert.mockRestore();
+  return { title, message };
+}
+
 describe("the delete question after a multi-selection on Android", () => {
-  useOs("android");
+  onPlatform("android");
 
   test("one selected entry is asked by name", async () => {
-    const alert = spyOn(Alert, "alert").mockImplementation(() => {});
-    render(<NativeDataTable {...deletableList()} />);
-    await longPress("row-l1-open");
-    fireEvent.click(screen.getByTestId("selection-delete"));
-    const [title, message] = alert.mock.calls[0] ?? [];
+    const { title, message } = await deleteQuestion(deletableList());
     expect(title).toBe("Delete “Anna Becker”?");
     expect(message).toBe("This entry will be permanently deleted.");
-    alert.mockRestore();
   });
 
   test("one selected entry without a name falls back to the count form", async () => {
-    const alert = spyOn(Alert, "alert").mockImplementation(() => {});
     const props = deletableList();
-    render(
-      <NativeDataTable
-        {...props}
-        rows={props.rows.map((row) => ({ ...row, values: { ...row.values, tenant: "" } }))}
-      />,
-    );
-    await longPress("row-l1-open");
-    fireEvent.click(screen.getByTestId("selection-delete"));
-    const [title] = alert.mock.calls[0] ?? [];
+    const rows = props.rows.map((row) => ({ ...row, values: { ...row.values, tenant: "" } }));
+    const { title } = await deleteQuestion({ ...props, rows });
     expect(title).toBe("Delete 1 entry?");
-    alert.mockRestore();
   });
 
   test("several selected entries keep the count form", async () => {
-    const alert = spyOn(Alert, "alert").mockImplementation(() => {});
-    render(<NativeDataTable {...deletableList()} />);
-    await longPress("row-l1-open");
-    fireEvent.click(screen.getByTestId("row-l2-open"));
-    fireEvent.click(screen.getByTestId("selection-delete"));
-    const [title, message] = alert.mock.calls[0] ?? [];
+    const { title, message } = await deleteQuestion(deletableList(), "row-l2-open");
     expect(title).toBe("Delete 2 entries?");
     expect(message).toBe("The selection will be permanently deleted.");
-    alert.mockRestore();
   });
 });

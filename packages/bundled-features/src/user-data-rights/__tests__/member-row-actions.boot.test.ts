@@ -2,17 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import type { ListRowAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { createDataRetentionFeature } from "../../data-retention/feature.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { MEMBERS_SCREEN_ID } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/feature.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { DATA_RIGHTS_MEMBER_ROW_ACTIONS } from "../member-row-actions.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
 
@@ -20,13 +16,9 @@ function userDataRightsStack() {
   return [
     createConfigFeature(),
     createUserFeature(),
-    createAuthFoundationFeature(),
+    ...userDataRightsFeatures(),
     createPersonalAccessTokensFeature({ scopes: {} }),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
   ];
 }

@@ -78,22 +78,50 @@ published_port() {
   docker port "$1" "$2/tcp" | head -n1 | awk -F: '{print $NF}'
 }
 
+# host:port for the exported URLs. A published port on localhost goes through docker's userland
+# proxy, one more process on every round trip: on a CI runner `select 1` took 150 µs through the
+# published port and 85 µs to the container's bridge address. The bridge address is used where the
+# runner reaches it; where it does not (docker in a VM), the published port stays.
+# $1 container, $2 container port, $3 published port, $4 probe function
+service_address() {
+  local ip
+  ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1" 2>/dev/null) || ip=""
+  if [[ -n "$ip" ]] && "$4" "$2" "$ip"; then
+    echo "$ip:$2"
+  else
+    echo "localhost:$3"
+  fi
+}
+
+# Filter for the exported env lines and outputs: the Postgres and Redis URLs get the service address.
+# The URLs are built with the published port and changed here, so the lines that carry the throwaway
+# password stay as they are: the secret scan rates every changed line with a password in it as a new
+# vulnerability. The smoke workflow fails when this swap no longer matches the URLs.
+with_service_addresses() {
+  local line
+  while IFS= read -r line; do
+    [[ -z "$pg_address" ]] || line=${line//@localhost:$pg_port\//@$pg_address/}
+    [[ -z "$redis_address" ]] || line=${line//redis:\/\/localhost:$redis_port/redis://$redis_address}
+    echo "$line"
+  done
+}
+
 runner_broken() {
   echo "::error title=Runner infrastructure::$1 on 127.0.0.1:$2 is not reachable from runner ${RUNNER_NAME:-unknown}, although its container is healthy. Runner infrastructure (infra#866), not a test failure."
   exit 1
 }
 
-# Each probe runs in its own bash with the port as $1; timeout because `read -t` does not bound the TCP connect.
+# Each probe runs in its own bash with the port as $1 and the host as $2; timeout because `read -t` does not bound the TCP connect.
 probe_postgres() {
   # SSLRequest (length 8, code 80877103): any live server answers one byte, N or S.
-  timeout 5 bash -s "$1" 2>/dev/null <<'PROBE'
-exec 3<>"/dev/tcp/127.0.0.1/$1" && printf "\000\000\000\010\004\322\026\057" >&3 && read -r -t 3 -n 1 reply <&3 && { [ "$reply" = N ] || [ "$reply" = S ]; }
+  timeout 5 bash -s "$1" "${2:-127.0.0.1}" 2>/dev/null <<'PROBE'
+exec 3<>"/dev/tcp/$2/$1" && printf "\000\000\000\010\004\322\026\057" >&3 && read -r -t 3 -n 1 reply <&3 && { [ "$reply" = N ] || [ "$reply" = S ]; }
 PROBE
 }
 
 probe_redis() {
-  timeout 5 bash -s "$1" 2>/dev/null <<'PROBE'
-exec 3<>"/dev/tcp/127.0.0.1/$1" && printf "PING\r\n" >&3 && read -r -t 3 reply <&3 && [ "$(printf %s "$reply" | tr -d "\r")" = "+PONG" ]
+  timeout 5 bash -s "$1" "${2:-127.0.0.1}" 2>/dev/null <<'PROBE'
+exec 3<>"/dev/tcp/$2/$1" && printf "PING\r\n" >&3 && read -r -t 3 reply <&3 && [ "$(printf %s "$reply" | tr -d "\r")" = "+PONG" ]
 PROBE
 }
 
@@ -139,9 +167,10 @@ done
 for key in "${image_keys[@]}"; do
   images[$key]=$(<"$pull_dir/$key")
 done
+pull_seconds=$SECONDS
 
 run_label_args=(--label "kumiko-ci.run=$run_label")
-pg_port="" redis_port="" meili_port="" minio_port="" gm_imap_port="" gm_imaps_port="" gm_smtp_port="" gm_smtps_port=""
+pg_port="" pg_address="" redis_port="" redis_address="" meili_port="" minio_port="" gm_imap_port="" gm_imaps_port="" gm_smtp_port="" gm_smtps_port=""
 env_lines=()
 
 # Every container is started before the first readiness wait, so the services boot side by side.
@@ -226,6 +255,7 @@ if [ "${INPUT_POSTGRES}" = true ]; then
     esac
   fi
   probe_postgres "$pg_port" || runner_broken postgres "$pg_port"
+  pg_address=$(service_address "$pg_container" 5432 "$pg_port" probe_postgres)
   env_lines+=("PG_CONTAINER=$pg_container"
     "DATABASE_URL=postgresql://kumiko:kumiko@localhost:$pg_port/kumiko_dev"
     "TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:$pg_port/kumiko_test")
@@ -238,6 +268,7 @@ if [[ "${INPUT_REDIS}" = true ]]; then
   done
   docker exec "$redis_container" redis-cli ping
   probe_redis "$redis_port" || runner_broken redis "$redis_port"
+  redis_address=$(service_address "$redis_container" 6379 "$redis_port" probe_redis)
   env_lines+=("REDIS_CONTAINER=$redis_container" "REDIS_URL=redis://localhost:$redis_port")
 fi
 
@@ -296,7 +327,7 @@ if [[ "${INPUT_GREENMAIL:-false}" = true ]]; then
   env_lines+=("GREENMAIL_CONTAINER=$gm_container")
 fi
 
-[[ "${#env_lines[@]}" -eq 0 ]] || printf '%s\n' "${env_lines[@]}" >>"$GITHUB_ENV"
+[[ "${#env_lines[@]}" -eq 0 ]] || printf '%s\n' "${env_lines[@]}" | with_service_addresses >>"$GITHUB_ENV"
 
 url_or_empty() {
   if [[ -n "$2" ]]; then echo "$1$2$3"; fi
@@ -315,6 +346,6 @@ url_or_empty() {
   echo "redis-url=$(url_or_empty redis://localhost: "$redis_port" "")"
   echo "meili-url=$(url_or_empty http://localhost: "$meili_port" "")"
   echo "object-storage-endpoint=$(url_or_empty http://localhost: "$minio_port" "")"
-} >>"$GITHUB_OUTPUT"
+} | with_service_addresses >>"$GITHUB_OUTPUT"
 
-echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label"
+echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label pull=${pull_seconds}s total=${SECONDS}s postgres-address=${pg_address:--} redis-address=${redis_address:--}"

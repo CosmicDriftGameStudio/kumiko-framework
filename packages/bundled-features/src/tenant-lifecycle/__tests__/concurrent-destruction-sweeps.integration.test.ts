@@ -1,23 +1,21 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
@@ -28,45 +26,34 @@ import {
   TENANT_DESTRUCTION_STAGE_FAILED_EVENT_QN,
   TENANT_DESTRUCTION_STARTED_EVENT_QN,
 } from "../constants.ts";
-import { createTenantLifecycleFeature, TenantLifecycleHandlers } from "../index.ts";
+import { TenantLifecycleHandlers } from "../index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../lifecycle-gate.ts";
 import { runTenantDestructionSweep } from "../run-tenant-destroy.ts";
 
 const SET_PROFILE = "compliance-profiles:write:set-profile";
 const PARALLEL_SWEEPS = 4;
 const MAX_ROUNDS = 20;
-
-let stack: TestStack;
-let db: DbConnection;
 const tenantAdmin = TestUsers.admin;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createTenantLifecycleFeature(),
     ],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
-  });
-  db = stack.db;
+  };
 });
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 beforeEach(async () => {
   resetTenantLifecycleGateCacheForTests();
-  await resetTestTables(db, [
+  await resetTestTables(stack.db, [
     tenantTable,
     tenantComplianceProfileTable,
     userSessionTable,
@@ -96,12 +83,12 @@ describe("tenant-lifecycle :: overlapping destruction sweeps", () => {
           runTenantDestructionSweep({ db: stack.db, registry: stack.registry, now: farFuture }),
         ),
       );
-      const rows = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+      const rows = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
       status = String(rows[0]?.["status"]);
       if (status === "destroyed" || status === "destroyFailed") break;
     }
 
-    const eventTypes = (await loadAggregate(db, tenantAdmin.tenantId, SYSTEM_TENANT_ID)).map(
+    const eventTypes = (await loadAggregate(stack.db, tenantAdmin.tenantId, SYSTEM_TENANT_ID)).map(
       (event) => event.type,
     );
     expect(eventTypes).not.toContain(TENANT_DESTRUCTION_STAGE_FAILED_EVENT_QN);

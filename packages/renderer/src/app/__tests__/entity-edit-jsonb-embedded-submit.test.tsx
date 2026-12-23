@@ -24,7 +24,7 @@ import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type FormProps, type InputProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -116,44 +116,50 @@ function buildSchema(): FeatureSchema {
   } as FeatureSchema;
 }
 
+function renderEditForm() {
+  lastWrite = undefined;
+  capturedFormSubmit = undefined;
+  for (const key of Object.keys(capturedInputs)) delete capturedInputs[key];
+
+  const record = {
+    id: "w1",
+    version: 3,
+    name: "Old name",
+    extra: { a: 1 },
+    meta: { note: "keep me" },
+  };
+
+  render(
+    <LocaleProvider
+      resolver={createStaticLocaleResolver({ locale: "de-DE" })}
+      fallbackBundles={[kumikoDefaultTranslations]}
+    >
+      <DispatcherProvider dispatcher={stubDispatcher(record)}>
+        <NavProvider value={createStubNav({ route: { screenId: "widgets:widget-edit" } })}>
+          <PrimitivesProvider value={testPrimitives}>
+            <KumikoScreen schema={buildSchema()} qn="widgets:screen:widget-edit" entityId="w1" />
+          </PrimitivesProvider>
+        </NavProvider>
+      </DispatcherProvider>
+    </LocaleProvider>,
+  );
+}
+
+async function submitAndReadChanges(): Promise<Record<string, unknown>> {
+  await waitFor(() => {
+    expect(capturedFormSubmit).toBeDefined();
+  });
+  act(() => capturedFormSubmit?.());
+
+  await waitFor(() => {
+    expect(lastWrite).toBeDefined();
+  });
+  return (requireLastWrite().payload as { changes: Record<string, unknown> }).changes;
+}
+
 describe("EntityEditUpdateForm — untouched jsonb/embedded fields survive submit", () => {
   test("changing an unrelated field and submitting keeps jsonb/embedded fields out of the diff (not stringified, not overwritten)", async () => {
-    lastWrite = undefined;
-    capturedFormSubmit = undefined;
-    for (const key of Object.keys(capturedInputs)) delete capturedInputs[key];
-
-    const record = {
-      id: "w1",
-      version: 3,
-      name: "Old name",
-      extra: { a: 1 },
-      meta: { note: "keep me" },
-    };
-
-    render(
-      <LocaleProvider
-        resolver={createStaticLocaleResolver({ locale: "de-DE" })}
-        fallbackBundles={[kumikoDefaultTranslations]}
-      >
-        <DispatcherProvider dispatcher={stubDispatcher(record)}>
-          <NavProvider
-            value={{
-              route: { screenId: "widgets:widget-edit" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
-            <PrimitivesProvider value={testPrimitives}>
-              <KumikoScreen schema={buildSchema()} qn="widgets:screen:widget-edit" entityId="w1" />
-            </PrimitivesProvider>
-          </NavProvider>
-        </DispatcherProvider>
-      </LocaleProvider>,
-    );
-
+    renderEditForm();
     await waitFor(() => {
       expect(capturedInputs["name"]).toBeDefined();
     });
@@ -162,75 +168,18 @@ describe("EntityEditUpdateForm — untouched jsonb/embedded fields survive submi
     if (nameInput?.kind !== "text") throw new Error("expected a text input for the name field");
     act(() => nameInput.onChange("New name"));
 
-    await waitFor(() => {
-      expect(capturedFormSubmit).toBeDefined();
-    });
-    act(() => capturedFormSubmit?.());
-
-    await waitFor(() => {
-      expect(lastWrite).toBeDefined();
-    });
-
-    const payload = requireLastWrite().payload as { changes: Record<string, unknown> };
-    expect(payload.changes["name"]).toBe("New name");
+    const changes = await submitAndReadChanges();
+    expect(changes["name"]).toBe("New name");
     // The untouched jsonb/embedded fields must never resurface in the diff —
     // if they did (the pre-fix bug this guards against), it would mean the
     // update overwrites them, and the old code path could send a corrupted
     // (e.g. stringified) copy instead of the real object.
-    expect(Object.hasOwn(payload.changes, "extra")).toBe(false);
-    expect(Object.hasOwn(payload.changes, "meta")).toBe(false);
+    expect(Object.hasOwn(changes, "extra")).toBe(false);
+    expect(Object.hasOwn(changes, "meta")).toBe(false);
   });
 
-  test("touching the jsonb field itself keeps it a real object in the diff, never a string", async () => {
-    lastWrite = undefined;
-    capturedFormSubmit = undefined;
-    for (const key of Object.keys(capturedInputs)) delete capturedInputs[key];
-
-    const record = {
-      id: "w1",
-      version: 3,
-      name: "Old name",
-      extra: { a: 1 },
-      meta: { note: "keep me" },
-    };
-
-    render(
-      <LocaleProvider
-        resolver={createStaticLocaleResolver({ locale: "de-DE" })}
-        fallbackBundles={[kumikoDefaultTranslations]}
-      >
-        <DispatcherProvider dispatcher={stubDispatcher(record)}>
-          <NavProvider
-            value={{
-              route: { screenId: "widgets:widget-edit" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
-            <PrimitivesProvider value={testPrimitives}>
-              <KumikoScreen schema={buildSchema()} qn="widgets:screen:widget-edit" entityId="w1" />
-            </PrimitivesProvider>
-          </NavProvider>
-        </DispatcherProvider>
-      </LocaleProvider>,
-    );
-
-    await waitFor(() => {
-      expect(capturedFormSubmit).toBeDefined();
-    });
-    act(() => capturedFormSubmit?.());
-
-    await waitFor(() => {
-      expect(lastWrite).toBeDefined();
-    });
-
-    const payload = requireLastWrite().payload as { changes: Record<string, unknown> };
-    // Nothing was touched at all — the diff must be empty, and specifically
-    // must not contain a stringified copy of extra/meta.
-    expect(Object.hasOwn(payload.changes, "extra")).toBe(false);
-    expect(Object.hasOwn(payload.changes, "meta")).toBe(false);
+  test("submitting without any edit sends an empty diff, no copy of extra or meta", async () => {
+    renderEditForm();
+    expect(await submitAndReadChanges()).toEqual({});
   });
 });

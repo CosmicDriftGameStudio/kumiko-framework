@@ -3,33 +3,26 @@
 // + secrets-metadata-lookup are exercised — including the no-read-audit
 // guarantee of the has() probe.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import {
   createSecretsContext,
   createSecretsFeature,
   TENANT_SECRET_READ_EVENT,
-  tenantSecretsTable,
 } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { ReadinessQueries } from "../constants.ts";
 import { createReadinessFeature } from "../feature.ts";
 
@@ -143,11 +136,7 @@ type StatusResult = {
   missingSecrets: ReadonlyArray<{ key: string }>;
   ready: boolean;
 };
-
-let stack: TestStack;
-let db: DbConnection;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
   const masterKeyProvider = createEnvMasterKeyProvider({
@@ -157,7 +146,7 @@ beforeAll(async () => {
     },
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -174,14 +163,7 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       secrets: createSecretsContext({ db, masterKeyProvider, registry: registry }),
     }),
-  });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, { configValuesTable, tenant_secrets: tenantSecretsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 function adminFor(tenantNumber: number) {
@@ -395,7 +377,8 @@ describe("readiness:query:status", () => {
       { key: REQUIRED_SECRET_KEY, value: "token-606" },
       admin,
     );
-    const secretReadEvents = () => selectMany(db, eventsTable, { type: TENANT_SECRET_READ_EVENT });
+    const secretReadEvents = () =>
+      selectMany(stack.db, eventsTable, { type: TENANT_SECRET_READ_EVENT });
     const readEventsBeforeProbe = await secretReadEvents();
 
     // Probes both branches: set secret (has → true) + missing optional.

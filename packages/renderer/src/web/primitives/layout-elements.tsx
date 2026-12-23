@@ -513,8 +513,15 @@ export function DefaultText({
         </code>
       );
     case "small":
+    case "error":
       return (
-        <small data-testid={testId} {...live} className="text-xs text-muted-foreground">
+        <small
+          data-testid={testId}
+          {...live}
+          className={
+            variant === "error" ? "text-xs text-destructive" : "text-xs text-muted-foreground"
+          }
+        >
           {children}
         </small>
       );

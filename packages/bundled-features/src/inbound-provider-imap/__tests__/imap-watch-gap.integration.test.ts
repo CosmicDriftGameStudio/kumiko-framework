@@ -3,7 +3,6 @@
 // Skips visibly when greenmail is down.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-
 import { randomBytes } from "node:crypto";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
@@ -25,19 +24,10 @@ import {
   resetPiiSubjectKmsForTests,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { ImapFlow } from "imapflow";
 import { createTransport } from "nodemailer";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import {
   createInboundMailFoundationFeature,
@@ -47,18 +37,8 @@ import {
   InboundMailFoundationQueries,
   type InboundMailProviderPlugin,
   inboundCredentialSecretKey,
-  ingestFailureEntity,
-  quarantineEntity,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../../inbound-mail-foundation/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { imapInboundMailPlugin } from "../feature.ts";
 import { greenmailAvailable } from "./greenmail-availability.ts";
 
@@ -147,12 +127,9 @@ beforeAll(async () => {
   );
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createFilesFeature(),
-      createTenantFeature(),
       createSecretsFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createInboundMailFoundationFeature(),
       gapProviderFeature,
     ],
@@ -164,12 +141,6 @@ beforeAll(async () => {
   });
   db = stack.db;
   secrets = createSecretsContext({ db, masterKeyProvider: providerRef, registry: stack.registry });
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, syncCursorEntity);
-  await unsafeCreateEntityTable(db, seenMessageEntity);
-  await unsafeCreateEntityTable(db, quarantineEntity);
-  await unsafeCreateEntityTable(db, ingestFailureEntity);
-  await unsafePushTables(db, { tenant_secrets: tenantSecretsTable });
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

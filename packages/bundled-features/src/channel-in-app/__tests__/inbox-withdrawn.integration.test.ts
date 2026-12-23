@@ -1,7 +1,7 @@
 // Withdrawing an occasion marks its in-app messages as resolved: they stop counting as unread and
 // the inbox reports resolvedAt. A message the reader already opened stays read.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createSseBroker } from "@cosmicdrift/kumiko-framework/api";
 import {
   createSystemUser,
@@ -10,26 +10,18 @@ import {
   tenantChannel,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   IN_APP_NOTIFICATION_RESOLVED_EVENT,
   type InAppInboxResult,
 } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { DeliveryHandlers } from "../../delivery/constants.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { deliveryWithdrawalsTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createChannelInAppFeature } from "../feature.ts";
 import { inAppChannel } from "../in-app-channel.ts";
-import { inAppMessagesTable } from "../tables.ts";
 
 const reader = createTestUser({ id: 31, roles: ["User"] });
 const otherTenantReader = createTestUser({ id: 32, roles: ["User"], tenantId: testTenantId(931) });
@@ -85,12 +77,12 @@ const resolveApp = defineFeature("withdraw-app", (r) => {
   );
 });
 
-let stack: TestStack;
 const pushed: Array<{ channel: string; type: string; data: Record<string, unknown> }> = [];
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const memoryBroker = createSseBroker();
-  stack = await setupTestStack({
+
+  return {
     sseBroker: {
       ...memoryBroker,
       pushToChannel: async (channel, event) => {
@@ -106,17 +98,7 @@ beforeAll(async () => {
       probe,
       resolveApp,
     ],
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-    deliveryWithdrawalsTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 const deliver = (title: string, subjectKey?: string) =>

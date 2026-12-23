@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { Project, SyntaxKind } from "ts-morph";
+import { SyntaxKind } from "ts-morph";
+import { memoryProject } from "../../__tests__/source-fixtures";
 import { guard as i18nUiStringsGuard } from "../../guard-i18n-ui-strings";
 import type { RepoKind } from "../../repo-manifest/index.ts";
 import { type AstGuard, type RunResult, runGuards } from "../guard-kit";
@@ -19,13 +20,6 @@ function repoRoot(name: string, absPath: string, kind: RepoKind = "app"): RepoRo
     manifest: { kind, sourceRoots: ["src"], testGlobs: ["src/**/*.test.ts"] },
     manifestSource: "derived",
   };
-}
-
-function fixedScan(
-  root: RepoRoot,
-  files: readonly string[],
-): (guard: AstGuard, roots: readonly RepoRoot[]) => readonly RootScan[] {
-  return () => [{ root, files, sourceSurface: files.length }];
 }
 
 const demoGuard: AstGuard = {
@@ -51,18 +45,34 @@ function runWith(
   guards: readonly AstGuard[],
   sources: Readonly<Record<string, string>>,
 ): RunResult[] {
-  const project = new Project({ useInMemoryFileSystem: true });
-  for (const [path, text] of Object.entries(sources)) project.createSourceFile(path, text);
   const root = repoRoot("demo-app", "/repo");
-  return runGuards(guards, project, {
+  return runGuards(guards, memoryProject(sources), {
     roots: [root],
-    scan: fixedScan(root, Object.keys(sources)),
+    scan: (): readonly RootScan[] => {
+      const files = Object.keys(sources);
+      return [{ root, files, sourceSurface: files.length }];
+    },
   });
 }
 
-function unusedResult(results: readonly RunResult[]): RunResult | undefined {
-  return results.find((r) => r.name === UNUSED_IGNORE_TAGS_CHECK);
-}
+const unusedResult = (results: readonly RunResult[]) =>
+  results.find((r) => r.name === UNUSED_IGNORE_TAGS_CHECK);
+const unusedViolations = (results: readonly RunResult[]) =>
+  unusedResult(results)?.outcome?.violations;
+
+const REASON = "a reason with several words";
+const NO_CALL = "export const x = 1;\n";
+/** A single source file: a marker for `slugs`, followed by `next`. */
+const marked = (slugs: string, next = NO_CALL) => ({
+  "/repo/src/a.ts": `// kumiko-lint-ignore ${slugs} ${REASON}\n${next}`,
+});
+
+const silentGuard = (name: string, ignoreTag?: string): AstGuard => ({
+  name,
+  ignoreTag,
+  scan: SOURCE_SPEC,
+  run: () => ({ violations: [] }),
+});
 
 describe("unused-ignore-tags", () => {
   test("reports only the marker that suppressed nothing", () => {
@@ -76,87 +86,64 @@ describe("unused-ignore-tags", () => {
       ].join("\n"),
     });
     expect(results.find((r) => r.name === "demo")?.outcome?.violations).toHaveLength(0);
-    const unused = unusedResult(results);
-    expect(unused?.ok).toBe(false);
-    expect(unused?.outcome?.violations).toHaveLength(1);
-    expect(unused?.outcome?.violations[0]?.line).toBe(3);
+    expect(unusedResult(results)?.ok).toBe(false);
+    expect(unusedViolations(results)).toHaveLength(1);
+    expect(unusedViolations(results)?.[0]?.line).toBe(3);
   });
 
   test("a multi-slug marker counts when its slug list contains the guard's slug", () => {
-    const used = runWith([demoGuard], {
-      "/repo/src/a.ts":
-        "// kumiko-lint-ignore other-slug,demo-slug a reason with several words\nflagMe();\n",
-    });
-    expect(unusedResult(used)?.outcome?.violations).toHaveLength(0);
+    const used = runWith([demoGuard], marked("other-slug,demo-slug", "flagMe();\n"));
+    expect(unusedViolations(used)).toHaveLength(0);
 
-    const dead = runWith([demoGuard], {
-      "/repo/src/a.ts":
-        "// kumiko-lint-ignore other-slug,demo-slug a reason with several words\nexport const x = 1;\n",
-    });
-    const violations = unusedResult(dead)?.outcome?.violations ?? [];
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.message).toContain("demo-slug");
+    const dead = runWith([demoGuard], marked("other-slug,demo-slug"));
+    expect(unusedViolations(dead)).toHaveLength(1);
+    expect(unusedViolations(dead)?.[0]?.message).toContain("demo-slug");
   });
 
   test("a guard that throws reports none of its markers", () => {
     const throwing: AstGuard = {
-      name: "throwing",
-      ignoreTag: DEMO_TAG,
-      scan: SOURCE_SPEC,
+      ...silentGuard("throwing", DEMO_TAG),
       run: () => {
         throw new Error("boom");
       },
     };
-    const results = runWith([throwing], {
-      "/repo/src/a.ts":
-        "// kumiko-lint-ignore demo-slug a reason with several words\nexport const x = 1;\n",
-    });
+    const results = runWith([throwing], marked("demo-slug"));
     expect(results.find((r) => r.name === "throwing")?.ok).toBe(false);
-    expect(unusedResult(results)?.outcome?.violations).toHaveLength(0);
+    expect(unusedViolations(results)).toHaveLength(0);
   });
 
   test("a run limited to some guards leaves the markers of the guards that did not run alone", () => {
-    const otherGuard: AstGuard = {
-      name: "other",
-      ignoreTag: "kumiko-lint-ignore other-slug",
-      scan: SOURCE_SPEC,
-      run: () => ({ violations: [] }),
-    };
-    const sources = {
-      "/repo/src/a.ts":
-        "// kumiko-lint-ignore other-slug a reason with several words\nexport const x = 1;\n",
-    };
+    const otherGuard = silentGuard("other", "kumiko-lint-ignore other-slug");
+    const sources = marked("other-slug");
 
-    expect(unusedResult(runWith([demoGuard], sources))?.outcome?.violations).toHaveLength(0);
-    expect(
-      unusedResult(runWith([demoGuard, otherGuard], sources))?.outcome?.violations,
-    ).toHaveLength(1);
+    expect(unusedViolations(runWith([demoGuard], sources))).toHaveLength(0);
+    expect(unusedViolations(runWith([demoGuard, otherGuard], sources))).toHaveLength(1);
   });
 
   test("a placeholder marker in a doc comment is skipped", () => {
     const results = runWith([demoGuard], {
-      "/repo/src/a.ts":
-        "/** Use `kumiko-lint-ignore demo-slug <reason>` to allow a call. */\nexport const x = 1;\n",
+      "/repo/src/a.ts": `/** Use \`kumiko-lint-ignore demo-slug <reason>\` to allow a call. */\n${NO_CALL}`,
     });
-    expect(unusedResult(results)?.outcome?.violations).toHaveLength(0);
+    expect(unusedViolations(results)).toHaveLength(0);
   });
 
   test("no unused-ignore-tags result when no guard declares an ignoreTag", () => {
-    const plain: AstGuard = { name: "plain", scan: SOURCE_SPEC, run: () => ({ violations: [] }) };
-    const results = runWith([plain], { "/repo/src/a.ts": "export const x = 1;\n" });
+    const results = runWith([silentGuard("plain")], { "/repo/src/a.ts": NO_CALL });
     expect(unusedResult(results)).toBeUndefined();
   });
 
   test("real i18n-ui-strings guard: a marker above an exempt header title is unused", () => {
+    const marker =
+      "kumiko-lint-ignore i18n-ui-strings brand name stays untranslated in every locale";
     const results = runWith([i18nUiStringsGuard], {
       "/repo/src/web/page.tsx": [
         "export const screen = r.screen({",
-        "  // kumiko-lint-ignore i18n-ui-strings brand name stays untranslated in every locale",
+        `  // ${marker}`,
         '  header: { title: "Acme" },',
         "});",
         "export const view = () => (",
         "  <div>",
-        "    {/* kumiko-lint-ignore i18n-ui-strings brand name stays untranslated in every locale */}",
+        `    {/* ${marker} */}`,
         "    <p>Hello world</p>",
         "  </div>",
         ");",
@@ -165,8 +152,7 @@ describe("unused-ignore-tags", () => {
     expect(
       results.find((r) => r.name === i18nUiStringsGuard.name)?.outcome?.violations,
     ).toHaveLength(0);
-    const violations = unusedResult(results)?.outcome?.violations ?? [];
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.line).toBe(2);
+    expect(unusedViolations(results)).toHaveLength(1);
+    expect(unusedViolations(results)?.[0]?.line).toBe(2);
   });
 });

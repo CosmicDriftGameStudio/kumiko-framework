@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { asRawClient } from "../../db/query.ts";
 import { append } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -8,15 +8,7 @@ import { scrubEventHeaderKeys } from "../event-header-scrub.ts";
 const REASON = "provider payload with customer details was stored in event headers";
 
 describe("scrubEventHeaderKeys", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [] });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [] }));
 
   async function appendWithHeaders(type: string, headers: Record<string, string>): Promise<string> {
     const aggregateId = crypto.randomUUID();

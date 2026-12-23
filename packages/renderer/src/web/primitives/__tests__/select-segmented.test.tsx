@@ -12,86 +12,96 @@ import { SegmentedControl } from "../segmented-select.tsx";
 
 const { Field, Input } = defaultPrimitives;
 
+type SelectOption = { readonly value: string; readonly label: string };
+
 function renderSelect(
-  options: readonly string[],
-  overrides: { readonly value?: string; readonly disabled?: boolean } = {},
-): string[] {
+  options: readonly string[] | readonly SelectOption[],
+  overrides: {
+    readonly value?: string;
+    readonly disabled?: boolean;
+    readonly display?: "radio";
+  } = {},
+) {
   const changes: string[] = [];
-  render(
+  const first = options[0];
+  const { value = typeof first === "string" ? first : "", ...rest } = overrides;
+  const view = render(
     <Field id="status" label="Status" testId="field-status">
       <Input
         kind="select"
         id="status"
         name="status"
-        value={overrides.value ?? options[0] ?? ""}
+        value={value}
         onChange={(v) => changes.push(v)}
         options={options}
-        {...(overrides.disabled !== undefined && { disabled: overrides.disabled })}
+        {...rest}
       />
     </Field>,
   );
-  return changes;
+  return { ...view, changes };
 }
 
+const radio = (name: string) => screen.getByRole("radio", { name });
+const checkedOf = (name: string) => radio(name).getAttribute("aria-checked");
+
+const STAGES = ["Draft", "Review", "Published"];
+const LETTERS: readonly SelectOption[] = [
+  { value: "", label: "Select one" },
+  { value: "a", label: "Alpha" },
+  { value: "b", label: "Beta" },
+  { value: "c", label: "Gamma" },
+  { value: "d", label: "Delta" },
+  { value: "e", label: "Epsilon" },
+];
+
 describe("DefaultInput select → segmented control (edit-existing feedback)", () => {
-  test("≤4 short options render the segmented control, not the dropdown", () => {
-    renderSelect(["Draft", "Review", "Published"]);
+  test.each<[string, readonly string[] | readonly SelectOption[]]>([
+    ["≤4 short options", STAGES],
+    ["3 options with a long label (a radio list)", ["Draft", "Review", "Published and archived"]],
+    [
+      "a long label that no longer pushes into the dropdown",
+      ["Draft", "Review", "Published Status"],
+    ],
+    ["3 real options plus a placeholder", LETTERS.slice(0, 4)],
+  ])("%s → segments, not the dropdown", (_name, options) => {
+    renderSelect(options);
     expect(screen.queryByTestId("combobox-status")).toBeNull();
     screen.getByRole("radiogroup");
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
-  });
-
-  test("4 options keep the dropdown", () => {
-    renderSelect(["Draft", "Review", "Published", "Archived"]);
-    expect(screen.queryByRole("radiogroup")).toBeNull();
-    screen.getByTestId("combobox-status");
-  });
-
-  test("3 options with a long label render a radio list instead of segments", () => {
-    renderSelect(["Draft", "Review", "Published and archived"]);
-    expect(screen.queryByTestId("combobox-status")).toBeNull();
     expect(screen.getAllByRole("radio")).toHaveLength(3);
     expect(screen.getByTestId("field-status").querySelector("[role=radiogroup]")).not.toBeNull();
   });
 
-  test("5 options keep the dropdown", () => {
-    renderSelect(["Draft", "Review", "Published", "Archived", "Deleted"]);
+  test.each<[string, readonly string[] | readonly SelectOption[]]>([
+    ["4 options", [...STAGES, "Archived"]],
+    ["5 options", [...STAGES, "Archived", "Deleted"]],
+    ["5 real options plus a placeholder", LETTERS],
+  ])("%s → dropdown", (_name, options) => {
+    renderSelect(options);
     expect(screen.queryByRole("radiogroup")).toBeNull();
     screen.getByTestId("combobox-status");
   });
 
-  test("a long label no longer pushes the field into the dropdown", () => {
-    renderSelect(["Draft", "Review", "Published Status"]);
-    expect(screen.queryByTestId("combobox-status")).toBeNull();
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
-  });
-
   test("clicking a segment reports the same value the dropdown's onChange would give", () => {
-    const changes = renderSelect(["Draft", "Review", "Published"], { value: "Draft" });
-    fireEvent.click(screen.getByRole("radio", { name: "Review" }));
+    const { changes } = renderSelect(STAGES);
+    fireEvent.click(radio("Review"));
     expect(changes).toEqual(["Review"]);
   });
 
   test("group has an accessible name and the selected segment is aria-checked", () => {
-    renderSelect(["Draft", "Review", "Published"], { value: "Review" });
+    renderSelect(STAGES, { value: "Review" });
     screen.getByRole("radiogroup", { name: "Status" });
-    expect(screen.getByRole("radio", { name: "Review" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("radio", { name: "Draft" }).getAttribute("aria-checked")).toBe("false");
+    expect(checkedOf("Review")).toBe("true");
+    expect(checkedOf("Draft")).toBe("false");
   });
 
   test("every segment names its full label for when the ellipsis cuts it off", () => {
-    renderSelect(["Draft", "Review", "Published"]);
-    expect(screen.getByRole("radio", { name: "Published" }).getAttribute("title")).toBe(
-      "Published",
-    );
+    renderSelect(STAGES);
+    expect(radio("Published").getAttribute("title")).toBe("Published");
   });
 
   test("disabled prevents selection", () => {
-    const changes = renderSelect(["Draft", "Review", "Published"], {
-      value: "Draft",
-      disabled: true,
-    });
-    const review = screen.getByRole("radio", { name: "Review" });
+    const { changes } = renderSelect(STAGES, { disabled: true });
+    const review = radio("Review");
     expect((review as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(review);
     expect(changes).toEqual([]);
@@ -115,22 +125,11 @@ const LANGUAGE_OPTIONS_DE = [
 ];
 
 function renderedSelectWidget(
-  options: readonly { readonly value: string; readonly label: string }[],
+  options: readonly SelectOption[],
 ): "radiogroup" | "combobox" | "neither" {
-  const { container, unmount } = render(
-    <Field id="language" label="Language" testId="field-language">
-      <Input
-        kind="select"
-        id="language"
-        name="language"
-        value=""
-        onChange={() => {}}
-        options={options}
-      />
-    </Field>,
-  );
+  const { container, unmount } = renderSelect(options);
   const hasRadioGroup = container.querySelector('[role="radiogroup"]') !== null;
-  const hasCombobox = container.querySelector('[data-testid="combobox-language"]') !== null;
+  const hasCombobox = container.querySelector('[data-testid="combobox-status"]') !== null;
   unmount();
   if (hasRadioGroup) return "radiogroup";
   return hasCombobox ? "combobox" : "neither";
@@ -153,71 +152,12 @@ describe("DefaultInput select → widget choice is independent of the UI languag
 // group can't render an unchecked-everything state as its own segment.
 describe("DefaultInput select → placeholder option is excluded from the segmented control", () => {
   test("the placeholder does not render as its own segment and is not counted", () => {
-    render(
-      <Field id="language" label="Language" testId="field-language">
-        <Input
-          kind="select"
-          id="language"
-          name="language"
-          value=""
-          onChange={() => {}}
-          options={LANGUAGE_OPTIONS_EN}
-        />
-      </Field>,
-    );
+    renderSelect(LANGUAGE_OPTIONS_EN);
     expect(screen.getAllByRole("radio")).toHaveLength(3);
     expect(screen.queryByRole("radio", { name: "Select a language" })).toBeNull();
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio.getAttribute("aria-checked")).toBe("false");
+    for (const segment of screen.getAllByRole("radio")) {
+      expect(segment.getAttribute("aria-checked")).toBe("false");
     }
-  });
-
-  test("3 real options plus a placeholder still count as only 3 real options → segmented control", () => {
-    const options = [
-      { value: "", label: "Select one" },
-      { value: "a", label: "Alpha" },
-      { value: "b", label: "Beta" },
-      { value: "c", label: "Gamma" },
-    ];
-    render(
-      <Field id="letter" label="Letter" testId="field-letter">
-        <Input
-          kind="select"
-          id="letter"
-          name="letter"
-          value=""
-          onChange={() => {}}
-          options={options}
-        />
-      </Field>,
-    );
-    screen.getByRole("radiogroup");
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
-  });
-
-  test("5 real options plus a placeholder exceed the threshold → dropdown", () => {
-    const options = [
-      { value: "", label: "Select one" },
-      { value: "a", label: "Alpha" },
-      { value: "b", label: "Beta" },
-      { value: "c", label: "Gamma" },
-      { value: "d", label: "Delta" },
-      { value: "e", label: "Epsilon" },
-    ];
-    render(
-      <Field id="letter" label="Letter" testId="field-letter">
-        <Input
-          kind="select"
-          id="letter"
-          name="letter"
-          value=""
-          onChange={() => {}}
-          options={options}
-        />
-      </Field>,
-    );
-    expect(screen.queryByRole("radiogroup")).toBeNull();
-    screen.getByTestId("combobox-letter");
   });
 });
 
@@ -226,78 +166,49 @@ describe("DefaultInput select → placeholder option is excluded from the segmen
 // per-segment top/left border that collapses onto its neighbour regardless
 // of wrap arrangement.
 describe("DefaultInput select → segmented control borders survive wrapping", () => {
-  test("each segment carries its own collapsing top/left border instead of divide-x", () => {
-    renderSelect(["Draft", "Review", "Published"]);
-    const radiogroup = screen.getByRole("radiogroup");
-    expect(radiogroup.className).not.toContain("divide-x");
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio.className).toContain("border-l");
-      expect(radio.className).toContain("border-t");
-      expect(radio.className).toContain("-ml-px");
-      expect(radio.className).toContain("-mt-px");
+  function expectClasses(groupClass: string, segmentClasses: readonly string[]) {
+    expect(screen.getByRole("radiogroup").className).toContain(groupClass);
+    for (const segment of screen.getAllByRole("radio")) {
+      for (const name of segmentClasses) expect(segment.className).toContain(name);
     }
+  }
+
+  test("each segment carries its own collapsing top/left border instead of divide-x", () => {
+    renderSelect(STAGES);
+    expect(screen.getByRole("radiogroup").className).not.toContain("divide-x");
+    expectClasses("", ["border-l", "border-t", "-ml-px", "-mt-px"]);
   });
 
   test("few options share one wrapping row at equal basis", () => {
-    renderSelect(["Draft", "Review", "Published"]);
-    const radiogroup = screen.getByRole("radiogroup");
-    expect(radiogroup.className).toContain("flex-wrap");
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio.className).toContain("basis-0");
-    }
+    renderSelect(STAGES);
+    expectClasses("flex-wrap", ["basis-0"]);
   });
 
   test("many options keep the wrapping layout and grow to fill their row", () => {
-    render(
-      <Field id="kind" label="Kind" testId="field-kind">
-        <Input
-          kind="select"
-          id="kind"
-          name="kind"
-          value="a"
-          onChange={() => {}}
-          display="radio"
-          options={["a", "b", "c", "d", "e"]}
-        />
-      </Field>,
-    );
-    const radiogroup = screen.getByRole("radiogroup");
-    expect(radiogroup.className).toContain("w-fit");
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio.className).toContain("grow");
+    renderSelect(["a", "b", "c", "d", "e"], { display: "radio" });
+    expectClasses("w-fit", ["grow"]);
+  });
+
+  test("in narrow columns labels stay whole and the segment wraps to the next row instead", () => {
+    renderSelect(["Leistungsprinzip", "Abflussprinzip"]);
+    expectClasses("flex-wrap", ["whitespace-nowrap"]);
+    for (const segment of screen.getAllByRole("radio")) {
+      expect(segment.className).not.toContain("overflow-wrap");
     }
   });
 });
 
 describe("explicit display=radio keeps the empty option as a segment", () => {
-  function renderRadio(display: "radio" | undefined, value: string) {
-    render(
-      <Field id="kind" label="Kind" testId="field-kind">
-        <Input
-          kind="select"
-          id="kind"
-          name="kind"
-          value={value}
-          onChange={() => {}}
-          options={[
-            { value: "", label: "Any" },
-            { value: "a", label: "Alpha" },
-            { value: "b", label: "Beta" },
-          ]}
-          {...(display !== undefined && { display })}
-        />
-      </Field>,
-    );
-  }
+  const options: readonly SelectOption[] = [{ value: "", label: "Any" }, ...LETTERS.slice(1, 3)];
 
   test("display=radio renders the empty option and marks it checked for an empty value", () => {
-    renderRadio("radio", "");
+    renderSelect(options, { display: "radio" });
     expect(screen.getAllByRole("radio")).toHaveLength(3);
-    expect(screen.getByRole("radio", { name: "Any" }).getAttribute("aria-checked")).toBe("true");
+    expect(checkedOf("Any")).toBe("true");
   });
 
   test("the heuristic path still drops the empty option", () => {
-    renderRadio(undefined, "a");
+    renderSelect(options, { value: "a" });
     expect(screen.getAllByRole("radio")).toHaveLength(2);
     expect(screen.queryByRole("radio", { name: "Any" })).toBeNull();
   });
@@ -332,17 +243,6 @@ describe("SegmentedControl tones and touch size", () => {
     renderToned("ok", "touch");
     for (const radio of screen.getAllByRole("radio")) {
       expect(radio.className).toContain("min-h-11");
-    }
-  });
-});
-
-describe("segmented control in narrow columns", () => {
-  test("labels stay whole and the segment wraps to the next row instead", () => {
-    renderSelect(["Leistungsprinzip", "Abflussprinzip"]);
-    expect(screen.getByRole("radiogroup").className).toContain("flex-wrap");
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio.className).toContain("whitespace-nowrap");
-      expect(radio.className).not.toContain("overflow-wrap");
     }
   });
 });

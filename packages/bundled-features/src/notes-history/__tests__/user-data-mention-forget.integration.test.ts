@@ -9,9 +9,7 @@
 //   - the host entity's retention strategy (anonymize/blockDelete) does NOT
 //     block the shred: the note text is free PII, the strategy protects the row
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -25,7 +23,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -33,36 +31,25 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   ComplianceProfileHandlers,
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
-  noteEntryEntity,
   noteEntryExecutor,
-  noteMentionEntity,
 } from "../../notes-history/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature, runForgetCleanup } from "../../user-data-rights/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { runForgetCleanup } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { noteMentionExportHook } from "../user-data-hooks.ts";
 
@@ -71,85 +58,60 @@ function pastInstant(): Instant {
   return getTemporal().Instant.fromEpochMilliseconds(Date.now() - 60_000);
 }
 
-const CONTACT_TABLE = "notes_mention_forget_test_contacts";
-const contactEntity = createEntity({
-  name: "contact",
-  table: CONTACT_TABLE,
-  fields: {
-    name: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      maxLength: 64,
-    }),
-  },
-});
-const contactFixtureFeature = defineFeature("notes-mention-forget-test-contact-fixture", (r) => {
-  r.entity(contactEntity);
-});
+// A host entity with one required text field, mounted as its own feature.
+function hostFixture(name: string, table: string, field: string) {
+  const entity = createEntity({
+    name,
+    table,
+    fields: {
+      [field]: createTextField({
+        personal: false,
+        reason: "test_fixture",
+        required: true,
+        maxLength: 64,
+      }),
+    },
+  });
+  const feature = defineFeature(`notes-mention-forget-test-${name}-fixture`, (r) => {
+    r.entity(entity);
+  });
+  return { entity, feature };
+}
 
+const contact = hostFixture("contact", "notes_mention_forget_test_contacts", "name");
 // No own `retention` default: only a tenant compliance profile's preset
 // (RETENTION_PRESETS["dsgvo-hgb"].invoice = blockDelete) can protect it.
-const INVOICE_TABLE = "notes_mention_forget_test_invoices";
-const invoiceEntity = createEntity({
-  name: "invoice",
-  table: INVOICE_TABLE,
-  fields: {
-    amount: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      maxLength: 64,
-    }),
-  },
-});
-const invoiceFixtureFeature = defineFeature("notes-mention-forget-test-invoice-fixture", (r) => {
-  r.entity(invoiceEntity);
-});
+const invoice = hostFixture("invoice", "notes_mention_forget_test_invoices", "amount");
 
 const author = createTestUser({ id: 1, roles: ["TenantMember"] });
 const CONTACT_1 = "40000000-0000-4000-8000-000000000001";
 const INVOICE_1 = "40000000-0000-4000-8000-000000000002";
 const SUBJECT_S = "40000000-0000-4000-8000-0000000000ff";
 
-let stack: TestStack;
 let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
-      contactFixtureFeature,
-      invoiceFixtureFeature,
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    ...userDataRightsFeatures(),
+    createFilesFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
+    contact.feature,
+    invoice.feature,
+  ],
+}));
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity, "note-entry");
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity, "note-mention");
-  await unsafeCreateEntityTable(stack.db, contactEntity);
-  await unsafeCreateEntityTable(stack.db, invoiceEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, { fileRefsTable });
+beforeAll(async () => {
   // No tenant feature is mounted here, so the membership table the forget
   // cleanup iterates is created from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
+  await seedRowViaEventStore(stack.db, buildEntityTable(contact.entity), {
     id: CONTACT_1,
     tenantId: author.tenantId,
     name: "Contact 1",
   });
-  await seedRowViaEventStore(stack.db, buildEntityTable(invoiceEntity), {
+  await seedRowViaEventStore(stack.db, buildEntityTable(invoice.entity), {
     id: INVOICE_1,
     tenantId: author.tenantId,
     amount: "100.00",
@@ -160,10 +122,6 @@ beforeAll(async () => {
     tenantRetentionOverrideEntity,
     { entityName: "tenant-retention-override" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {
@@ -200,6 +158,15 @@ async function seedForgottenSubject(): Promise<void> {
   });
 }
 
+function systemTenantDb() {
+  return createTenantDb({
+    db: stack.db,
+    tenantId: author.tenantId,
+    mode: "system",
+    reason: "test seeds and inspects mention rows across tenants around forget",
+  });
+}
+
 async function seedContactRetentionOverride(
   strategy: "anonymize" | "blockDelete" | "hardDelete",
 ): Promise<void> {
@@ -212,204 +179,90 @@ async function seedContactRetentionOverride(
       tenantId: author.tenantId,
     },
     by,
-    createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    }),
+    systemTenantDb(),
   );
   if (!result.isSuccess)
     throw new Error(`seedContactRetentionOverride failed: ${JSON.stringify(result)}`);
 }
 
+const ON_CONTACT = { entityType: "contact", entityId: CONTACT_1 };
+const ON_INVOICE = { entityType: "invoice", entityId: INVOICE_1 };
+
+async function addNote(body: string, mentions?: string[], host = ON_CONTACT): Promise<string> {
+  const note = await stack.http.writeOk<{ id: string }>(
+    NotesHistoryHandlers.addNote,
+    { ...host, body, mentions },
+    author,
+  );
+  return note.id;
+}
+
+function forget() {
+  return runForgetCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    now: getTemporal().Now.instant(),
+  });
+}
+
+async function bodyOf(id: string): Promise<unknown> {
+  const note = await noteEntryExecutor.detail({ id }, author, systemTenantDb());
+  return note?.["body"];
+}
+
 describe("notes-history mention-forget cascade", () => {
   test("shreds only the note mentioning the forgotten subject, leaves the unmentioned note readable", async () => {
     await seedForgottenSubject();
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
+    const mentioning = await addNote("about S", [SUBJECT_S]);
+    const unrelated = await addNote("unrelated note");
 
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      { entityType: "contact", entityId: CONTACT_1, body: "about S", mentions: [SUBJECT_S] },
-      author,
-    );
-    const unrelated = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      { entityType: "contact", entityId: CONTACT_1, body: "unrelated note" },
-      author,
-    );
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
+    const result = await forget();
     expect(result.processedUserIds).toContain(SUBJECT_S);
     expect(result.errors).toEqual([]);
 
-    const shredded = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(shredded?.["body"]).toBe(PII_ERASED_SENTINEL);
-
-    const untouched = await noteEntryExecutor.detail({ id: unrelated.id }, author, tenantDb);
-    expect(untouched?.["body"]).toBe("unrelated note");
+    expect(await bodyOf(mentioning)).toBe(PII_ERASED_SENTINEL);
+    expect(await bodyOf(unrelated)).toBe("unrelated note");
   });
 
-  test("host entity retention override (anonymize) still shreds the body", async () => {
+  test.each<["anonymize" | "blockDelete" | "hardDelete", string]>([
+    ["anonymize", "kept under retention"],
+    ["blockDelete", "kept under legal hold"],
+    ["hardDelete", "to be shredded"],
+  ])("host entity retention override (%s) still shreds the body", async (strategy, body) => {
     await seedForgottenSubject();
-    await seedContactRetentionOverride("anonymize");
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
+    await seedContactRetentionOverride(strategy);
+    const mentioning = await addNote(body, [SUBJECT_S]);
 
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      {
-        entityType: "contact",
-        entityId: CONTACT_1,
-        body: "kept under retention",
-        mentions: [SUBJECT_S],
-      },
-      author,
-    );
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
+    const result = await forget();
     expect(result.processedUserIds).toContain(SUBJECT_S);
 
-    const shredded = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(shredded?.["body"]).toBe(PII_ERASED_SENTINEL);
-  });
-
-  test("host entity retention override (blockDelete) still shreds the body", async () => {
-    await seedForgottenSubject();
-    await seedContactRetentionOverride("blockDelete");
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
-
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      {
-        entityType: "contact",
-        entityId: CONTACT_1,
-        body: "kept under legal hold",
-        mentions: [SUBJECT_S],
-      },
-      author,
-    );
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
-    expect(result.processedUserIds).toContain(SUBJECT_S);
-
-    const shredded = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(shredded?.["body"]).toBe(PII_ERASED_SENTINEL);
-  });
-
-  test("host entity retention override (hardDelete) does not block the shred", async () => {
-    await seedForgottenSubject();
-    await seedContactRetentionOverride("hardDelete");
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
-
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      { entityType: "contact", entityId: CONTACT_1, body: "to be shredded", mentions: [SUBJECT_S] },
-      author,
-    );
-
-    await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
-
-    const shredded = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(shredded?.["body"]).toBe(PII_ERASED_SENTINEL);
+    expect(await bodyOf(mentioning)).toBe(PII_ERASED_SENTINEL);
   });
 
   test("duplicate ids in mentions produce exactly one mention row and the note is shredded once", async () => {
     await seedForgottenSubject();
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
-
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      {
-        entityType: "contact",
-        entityId: CONTACT_1,
-        body: "mentions S twice",
-        mentions: [SUBJECT_S, SUBJECT_S],
-      },
-      author,
-    );
+    const mentioning = await addNote("mentions S twice", [SUBJECT_S, SUBJECT_S]);
     const [mentionCount] = await asRawClient(stack.db).unsafe<{ count: number }>(
       "SELECT count(*)::int AS count FROM read_note_mentions WHERE note_id = $1",
-      [mentioning.id],
+      [mentioning],
     );
     expect(mentionCount?.count).toBe(1);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
+    const result = await forget();
     expect(result.errors).toEqual([]);
 
-    const shredded = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(shredded?.["body"]).toBe(PII_ERASED_SENTINEL);
+    expect(await bodyOf(mentioning)).toBe(PII_ERASED_SENTINEL);
   });
 
   test("without a mounted KMS the forget run leaves the mentioned note readable", async () => {
     resetPiiSubjectKmsForTests();
     await seedForgottenSubject();
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
+    const mentioning = await addNote("plaintext body", [SUBJECT_S]);
 
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      { entityType: "contact", entityId: CONTACT_1, body: "plaintext body", mentions: [SUBJECT_S] },
-      author,
-    );
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
+    const result = await forget();
     expect(result.errors).toEqual([]);
 
-    const readable = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(readable?.["body"]).toBe("plaintext body");
+    expect(await bodyOf(mentioning)).toBe("plaintext body");
   });
 
   test("a failing mention create rolls the note back with it", async () => {
@@ -457,64 +310,22 @@ describe("notes-history mention-forget cascade", () => {
       { profileKey: "de-hr-dsgvo-hgb" },
       createTestUser({ id: 2, tenantId: author.tenantId, roles: ["TenantAdmin"] }),
     );
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
+    const mentioning = await addNote("kept under preset retention", [SUBJECT_S], ON_INVOICE);
 
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      {
-        entityType: "invoice",
-        entityId: INVOICE_1,
-        body: "kept under preset retention",
-        mentions: [SUBJECT_S],
-      },
-      author,
-    );
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
+    const result = await forget();
     expect(result.processedUserIds).toContain(SUBJECT_S);
     expect(result.errors).toEqual([]);
 
-    const stillReadable = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(stillReadable?.["body"]).toBe(PII_ERASED_SENTINEL);
+    expect(await bodyOf(mentioning)).toBe(PII_ERASED_SENTINEL);
   });
 
   test("same invoice host without a compliance profile: the mentioned note is shredded", async () => {
     await seedForgottenSubject();
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: author.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects mention rows across tenants around forget",
-    });
+    const mentioning = await addNote("no preset, shredded", [SUBJECT_S], ON_INVOICE);
 
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      {
-        entityType: "invoice",
-        entityId: INVOICE_1,
-        body: "no preset, shredded",
-        mentions: [SUBJECT_S],
-      },
-      author,
-    );
+    await forget();
 
-    await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal().Now.instant(),
-    });
-
-    const shredded = await noteEntryExecutor.detail({ id: mentioning.id }, author, tenantDb);
-    expect(shredded?.["body"]).toBe(PII_ERASED_SENTINEL);
+    expect(await bodyOf(mentioning)).toBe(PII_ERASED_SENTINEL);
   });
 });
 
@@ -522,6 +333,15 @@ describe("notes-history mention scoping and export", () => {
   beforeEach(async () => {
     await resetTestTables(stack.db, ["read_note_entries", "read_note_mentions", eventsTable]);
   });
+
+  function exportForSubject() {
+    return noteMentionExportHook({
+      db: createTenantDb({ db: stack.db, tenantId: author.tenantId, mode: "tenant" }),
+      registry: stack.registry,
+      tenantId: author.tenantId,
+      userId: SUBJECT_S,
+    });
+  }
 
   test("add-note rejects a mention of a user who is not a member of the tenant and stores nothing", async () => {
     const error = await stack.http.writeErr(
@@ -545,28 +365,15 @@ describe("notes-history mention scoping and export", () => {
 
   test("the mentioned user's export lists the notes that mention them, and nothing else", async () => {
     await seedForgottenSubject();
-    const mentioning = await stack.http.writeOk<{ id: string }>(
-      NotesHistoryHandlers.addNote,
-      { entityType: "contact", entityId: CONTACT_1, body: "about S", mentions: [SUBJECT_S] },
-      author,
-    );
-    await stack.http.writeOk(
-      NotesHistoryHandlers.addNote,
-      { entityType: "contact", entityId: CONTACT_1, body: "unrelated note" },
-      author,
-    );
+    const mentioning = await addNote("about S", [SUBJECT_S]);
+    await addNote("unrelated note");
 
-    const snippet = await noteMentionExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: author.tenantId, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: author.tenantId,
-      userId: SUBJECT_S,
-    });
+    const snippet = await exportForSubject();
 
     expect(snippet?.entity).toBe("note-mention");
     expect(snippet?.rows).toEqual([
       expect.objectContaining({
-        noteId: mentioning.id,
+        noteId: mentioning,
         entityType: "contact",
         entityId: CONTACT_1,
       }),
@@ -579,12 +386,6 @@ describe("notes-history mention scoping and export", () => {
   });
 
   test("the export is null for a user no note mentions", async () => {
-    const snippet = await noteMentionExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: author.tenantId, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: author.tenantId,
-      userId: SUBJECT_S,
-    });
-    expect(snippet).toBeNull();
+    expect(await exportForSubject()).toBeNull();
   });
 });

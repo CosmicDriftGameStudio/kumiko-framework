@@ -5,6 +5,7 @@ import type { Dispatcher } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const TIER_ACTION_FORM = {
@@ -67,14 +68,10 @@ function renderScreen(
   return render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "tier-engine:screen:tier-admin" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
           searchParams,
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={schemaWith(screenDefinition)}

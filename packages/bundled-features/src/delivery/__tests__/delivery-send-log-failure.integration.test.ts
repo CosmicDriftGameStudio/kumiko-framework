@@ -5,19 +5,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature, type NotifyResult } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import { deliveryAttemptsTable } from "../tables.ts";
 import type { ChannelResult } from "../types.ts";
 import { type ChatHarness, setupChatHarness, tenantAdmin } from "./chat-channel-harness.ts";
 
@@ -178,23 +175,14 @@ const inlineProbeFeature = defineFeature("inline-log-probe", (r) => {
 });
 
 describe("notify with an inline channel when the attempt log write fails after the send", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createDeliveryFeature(),
-        inlineProbeFeature,
-      ],
-    });
-    await unsafePushTables(stack.db, { deliveryAttemptsTable });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createTenantFeature(),
+      createDeliveryFeature(),
+      inlineProbeFeature,
+    ],
+  }));
 
   test("the delivery counts as sent and the idempotency key keeps the retry from sending again", async () => {
     inlineSendCount = 0;

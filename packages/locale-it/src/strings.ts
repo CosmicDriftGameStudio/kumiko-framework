@@ -145,6 +145,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Se la tua e-mail esiste nel nostro sistema, ti abbiamo inviato un link per reimpostare la password. Controlla la posta in arrivo.",
   "auth.forgotPassword.successTitle": "E-mail inviata",
   "auth.forgotPassword.title": "Reimposta la password",
+  "auth.forgotPassword.firstSuccessBody":
+    "Se l'e-mail esiste nel nostro sistema, è in arrivo un messaggio con un link per impostare la password. Controlla la posta in arrivo.",
+  "auth.forgotPassword.firstIntro":
+    "Inserisci il tuo indirizzo e-mail. Se esiste un account, ti invieremo un link per impostare la password.",
+  "auth.forgotPassword.firstTitle": "Imposta la password",
   "auth.inviteAccept.acceptButton": "Accetta",
   "auth.inviteAccept.email": "E-mail",
   "auth.inviteAccept.goToLogin": "Vai all'accesso",
@@ -169,6 +174,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.confirm.failed": "Non ha funzionato. Riprova.",
   "auth.login.email": "E-mail",
   "auth.login.forgotPassword": "Hai dimenticato la password?",
+  "auth.login.firstTime": "Prima volta qui? Imposta la password",
   "auth.login.password": "Password",
   "auth.login.resendError": "Invio non riuscito. Riprova.",
   "auth.login.resendRateLimited": "Attendi un momento e riprova.",
@@ -227,9 +233,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.greeting": "Ciao,",
   "auth.mail.initialPassword.ignore":
     "Se non ti aspettavi questo account, puoi ignorare questa e-mail.",
-  "auth.mail.initialPassword.intro":
-    "il tuo account è stato creato. Fai clic sul link qui sotto per impostare la password:",
+  "auth.mail.initialPassword.intro": "Clicca sul link qui sotto per impostare la password:",
   "auth.mail.initialPassword.subject": "Il tuo accesso: imposta la password",
+  "auth.mail.initialPassword.appLine": "È stato creato un account per te su {app}.",
+  "auth.mail.initialPassword.subjectApp": "Il tuo accesso a {app}: imposta la password",
   "auth.mail.invite.button": "Accetta l'invito",
   "auth.mail.invite.expiry": "Il link è valido per {duration} (fino a {when}).",
   "auth.mail.invite.greeting": "Ciao,",
@@ -260,10 +267,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.expiry": "Il link è valido per {duration} (fino a {when}).",
   "auth.mail.reset.greeting": "Ciao,",
   "auth.mail.reset.ignore":
-    "Se non hai richiesto la reimpostazione, puoi ignorare questa e-mail: la tua password non cambierà.",
-  "auth.mail.reset.intro":
-    "hai richiesto la reimpostazione della password. Fai clic sul link qui sotto per impostare una nuova password:",
-  "auth.mail.reset.subject": "Reimposta la tua password",
+    "Se non l'hai richiesto, puoi ignorare questa e-mail — la tua password non cambierà.",
+  "auth.mail.reset.intro": "Clicca sul link qui sotto per impostare una nuova password:",
+  "auth.mail.reset.subject": "Imposta la tua password",
+  "auth.mail.reset.appLine": "Riguarda il tuo accesso a {app}.",
+  "auth.mail.reset.subjectApp": "Imposta la tua password per {app}",
   "auth.mail.loginCode.subject": "{code} è il tuo codice di accesso",
   "auth.mail.loginCode.title": "Il tuo codice di accesso",
   "auth.mail.loginCode.intro": "Usa questo codice per accedere:",

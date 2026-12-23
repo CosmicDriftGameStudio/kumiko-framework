@@ -7,32 +7,17 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_UNSUBSCRIBE_PATH } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import {
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { notificationPreferencesTable } from "../tables.ts";
 import { createUnsubscribeRoutes } from "../unsubscribe.ts";
 import { signResubscribeToken, signUnsubscribeToken } from "../unsubscribe-tokens.ts";
 import { DeliveryQueries } from "../web/public-names.ts";
@@ -127,9 +112,7 @@ beforeAll(async () => {
   stack = await setupTestStack({
     dbName: DB_NAME,
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createChannelEmailFeature({
@@ -139,16 +122,6 @@ beforeAll(async () => {
       probe,
     ],
     extraRoutes: [...createUnsubscribeRoutes({ secret: SECRET })],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    inAppMessagesTable,
   });
   for (const [id, key, name] of [
     [tenantA, "berger", "Hausverwaltung Berger"],

@@ -500,8 +500,13 @@ function deriveSelectFieldHints(
 
 type TextFieldHints = Pick<
   EditFieldViewModel,
-  "multiline" | "format" | "writeOnly" | "sensitive" | "autoComplete" | "fileInput"
+  "multiline" | "format" | "writeOnly" | "sensitive" | "autoComplete" | "fileInput" | "maxLength"
 >;
+
+function maxLengthHint(fieldDef: EntityFieldDef): Pick<EditFieldViewModel, "maxLength"> {
+  const isTyped = fieldDef.type === "text" || fieldDef.type === "longText";
+  return isTyped && fieldDef.maxLength !== undefined ? { maxLength: fieldDef.maxLength } : {};
+}
 
 function deriveTextFieldHints(fieldDef: EntityFieldDef): TextFieldHints {
   const multiline =
@@ -511,6 +516,7 @@ function deriveTextFieldHints(fieldDef: EntityFieldDef): TextFieldHints {
   const autoComplete = fieldDef.type === "text" ? fieldDef.autoComplete : undefined;
   const fileInput = fieldDef.type === "text" ? fieldDef.fileInput : undefined;
   return {
+    ...maxLengthHint(fieldDef),
     ...(fileInput !== undefined && { fileInput }),
     ...(multiline !== undefined && { multiline }),
     ...(autoComplete !== undefined && { autoComplete }),

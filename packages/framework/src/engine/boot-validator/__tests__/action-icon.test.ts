@@ -8,51 +8,39 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
 import { validateActionHasIcon } from "../screens.ts";
 
 describe("validateActionHasIcon", () => {
-  test("rejects a screen-level action with no declared icon and an id that resolves none", () => {
-    expect(() =>
-      validateActionHasIcon("orders", "order-detail", "projectionDetail", "action", {
-        id: "custom-thing",
-      }),
-    ).toThrow(/no resolvable icon/);
-  });
-
-  test("rejects a section action, naming the section in the error", () => {
-    expect(() =>
-      validateActionHasIcon(
-        "orders",
-        "order-detail",
-        "projectionDetail",
-        'section "Payments" action',
-        { id: "custom-thing" },
-      ),
-    ).toThrow(/section "Payments" action "custom-thing" has no resolvable icon/);
-  });
-
-  test("rejects a relatedList emptyState action, naming it as such in the error", () => {
-    expect(() =>
-      validateActionHasIcon(
-        "orders",
-        "order-detail",
-        "projectionDetail",
-        'section "Payments" emptyState action',
-        { id: "custom-thing" },
-      ),
-    ).toThrow(/emptyState action "custom-thing" has no resolvable icon/);
+  const check =
+    (
+      kind: string,
+      action: { id: string; icon?: "lock" },
+      screen: Parameters<typeof validateActionHasIcon>[2] = "projectionDetail",
+    ) =>
+    () =>
+      validateActionHasIcon("orders", "order-detail", screen, kind, action);
+  test.each<[string, string, RegExp]>([
+    ["a screen-level action", "action", /no resolvable icon/],
+    [
+      "a section action, naming the section",
+      'section "Payments" action',
+      /section "Payments" action "custom-thing" has no resolvable icon/,
+    ],
+    [
+      "a relatedList emptyState action, naming it",
+      'section "Payments" emptyState action',
+      /emptyState action "custom-thing" has no resolvable icon/,
+    ],
+  ])("rejects %s without a declared or resolvable icon", (_name, kind, message) => {
+    expect(check(kind, { id: "custom-thing" })).toThrow(message);
   });
 
   test("passes when the action declares an explicit icon", () => {
-    expect(() =>
-      validateActionHasIcon("orders", "order-detail", "entityEdit", "action", {
-        id: "custom-thing",
-        icon: "lock",
-      }),
-    ).not.toThrow();
+    expect(check("action", { id: "custom-thing", icon: "lock" }, "entityEdit")).not.toThrow();
   });
 
   test("passes when the id resolves a default icon via a kebab segment (no explicit icon needed)", () => {
@@ -103,12 +91,11 @@ describe("text-only buttons (footer form, field value)", () => {
         access: OPEN,
         outputSchema: z.object({ title: z.string() }),
       });
-      r.writeHandler({
-        name: "custom",
-        schema: z.object({ id: z.string(), memo: z.string().optional() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN,
-      });
+      r.writeHandler(
+        stubWrite("custom", {
+          schema: z.object({ id: z.string(), memo: z.string().optional() }),
+        }),
+      );
       r.screen({
         id: "order-detail",
         type: "projectionDetail",

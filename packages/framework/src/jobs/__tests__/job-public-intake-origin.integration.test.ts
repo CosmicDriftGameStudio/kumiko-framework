@@ -1,13 +1,12 @@
 // Every job here is retries:0 so a gated failure surfaces on the first attempt.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue } from "bullmq";
 import * as z from "zod";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
@@ -15,9 +14,14 @@ import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
-import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
+import {
+  createEntity,
+  createTextField,
+  defineFeature,
+  type JobContext,
+} from "../../engine/index.ts";
 import { SYSTEM_ROLE } from "../../engine/system-user.ts";
-import type { TenantId } from "../../engine/types/index.ts";
+import type { HandlerContext, TenantId } from "../../engine/types/index.ts";
 import { AccessDeniedError, FrameworkReasons } from "../../errors/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -85,32 +89,72 @@ const secretsFeature = defineFeature("secrets", (r) => {
   });
 });
 
+// Inserts the payload value into the PII table; the dispatching root decides if that passes.
+const writeSecret = (job: string) => async (payload: Record<string, unknown>, ctx: JobContext) => {
+  try {
+    await ctx.db.insertOne(secretDirectTable, {
+      // @cast-boundary test-fixture
+      value: payload["value"] as string, // @cast-boundary test-fixture
+    });
+  } catch (err) {
+    recordGatedFailure(job, err);
+  }
+};
+
+const valueSchema = z.object({ value: z.string() });
+const anonymous = { roles: ["anonymous"] } as const;
+const publicIntake = { roles: ["anonymous"], personalData: "public-intake" } as const;
+
+type Variant = "no-declare" | "declare";
+type Leak = (value: string, ctx: HandlerContext, variant: Variant) => Promise<unknown>;
+
+// The same anonymous root twice: `<prefix>no-declare` without and `<prefix>declare` with
+// the public-intake declaration.
+const rootPair = (prefix: string, leak: Leak) =>
+  (["no-declare", "declare"] as const).map((variant) => ({
+    name: `${prefix}${variant}`,
+    schema: valueSchema,
+    handler: async (event: { payload: { value: string } }, ctx: HandlerContext) => {
+      await leak(event.payload.value, ctx, variant);
+      return { isSuccess: true as const, data: { ok: true as const } };
+    },
+    access: variant === "declare" ? publicIntake : anonymous,
+    rateLimit: RATE_LIMIT,
+  }));
+
+const dispatchJob =
+  (job: string): Leak =>
+  async (value, ctx) =>
+    manualDispatch(ctx)?.dispatch(job, { value });
+
+const appendEvent =
+  (eventType: (variant: Variant) => string): Leak =>
+  async (value, ctx, variant) =>
+    ctx.events.unsafeAppend({
+      aggregateId: crypto.randomUUID(),
+      expectedVersion: 0,
+      aggregateType: "jobsx-leak",
+      type: eventType(variant),
+      payload: { value },
+    });
+
 // --- Feature owning the jobs under test ---
 
 const jobsFeature = defineFeature("jobsx", (r) => {
-  r.defineEvent("leaked", z.object({ value: z.string() }), { piiFields: "none" });
-  r.defineEvent("sourced-no-declare", z.object({ value: z.string() }), { piiFields: "none" });
-  r.defineEvent("sourced-declare", z.object({ value: z.string() }), { piiFields: "none" });
+  r.defineEvent("leaked", valueSchema, { piiFields: "none" });
+  r.defineEvent("sourced-no-declare", valueSchema, { piiFields: "none" });
+  r.defineEvent("sourced-declare", valueSchema, { piiFields: "none" });
 
+  const manual = { manual: true } as const;
   r.job({
     name: "write-direct",
-    trigger: { manual: true },
+    trigger: manual,
     retries: 0,
-    handler: async (payload, ctx) => {
-      try {
-        await ctx.db.insertOne(secretDirectTable, {
-          // @cast-boundary test-fixture
-          value: payload["value"] as string, // @cast-boundary test-fixture
-        });
-      } catch (err) {
-        recordGatedFailure("jobsx:job:write-direct", err);
-      }
-    },
+    handler: writeSecret("jobsx:job:write-direct"),
   });
-
   r.job({
     name: "write-foreign",
-    trigger: { manual: true },
+    trigger: manual,
     retries: 0,
     handler: async (payload, ctx) => {
       const result = await ctx.dispatch.write("secrets:write:create", {
@@ -124,213 +168,56 @@ const jobsFeature = defineFeature("jobsx", (r) => {
       }
     },
   });
-
   r.job({
     name: "chain-dispatch",
-    trigger: { manual: true },
+    trigger: manual,
     retries: 0,
     handler: async (payload, ctx) => {
       await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: payload["value"] });
     },
   });
+  for (const [name, event] of [
+    ["on-trigger-no-declare", "sourced-no-declare"],
+    ["on-trigger-declare", "sourced-declare"],
+    ["on-defined-event", "leaked"],
+  ] as const) {
+    r.job({
+      name,
+      trigger: { on: `jobsx:event:${event}` },
+      retries: 0,
+      handler: writeSecret(`jobsx:job:${name}`),
+    });
+  }
 
-  r.job({
-    name: "on-trigger-no-declare",
-    trigger: { on: "jobsx:event:sourced-no-declare" },
-    retries: 0,
-    handler: async (payload, ctx) => {
-      try {
-        await ctx.db.insertOne(secretDirectTable, {
-          // @cast-boundary test-fixture
-          value: payload["value"] as string, // @cast-boundary test-fixture
-        });
-      } catch (err) {
-        recordGatedFailure("jobsx:job:on-trigger-no-declare", err);
-      }
-    },
-  });
-  r.job({
-    name: "on-trigger-declare",
-    trigger: { on: "jobsx:event:sourced-declare" },
-    retries: 0,
-    handler: async (payload, ctx) => {
-      try {
-        await ctx.db.insertOne(secretDirectTable, {
-          // @cast-boundary test-fixture
-          value: payload["value"] as string, // @cast-boundary test-fixture
-        });
-      } catch (err) {
-        recordGatedFailure("jobsx:job:on-trigger-declare", err);
-      }
-    },
-  });
-  r.job({
-    name: "on-defined-event",
-    trigger: { on: "jobsx:event:leaked" },
-    retries: 0,
-    handler: async (payload, ctx) => {
-      try {
-        await ctx.db.insertOne(secretDirectTable, {
-          // @cast-boundary test-fixture
-          value: payload["value"] as string, // @cast-boundary test-fixture
-        });
-      } catch (err) {
-        recordGatedFailure("jobsx:job:on-defined-event", err);
-      }
-    },
-  });
-
-  r.writeHandler({
-    name: "dispatch-no-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: event.payload.value });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "dispatch-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: event.payload.value });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
-
-  r.writeHandler({
-    name: "foreign-no-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-foreign", {
-        value: event.payload.value,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "foreign-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-foreign", {
-        value: event.payload.value,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
-
-  r.writeHandler({
-    name: "chain-no-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:chain-dispatch", {
-        value: event.payload.value,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "chain-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:chain-dispatch", {
-        value: event.payload.value,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
-
-  r.writeHandler({
-    name: "trigger-source-no-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "jobsx-leak",
-        type: "jobsx:event:sourced-no-declare",
-        payload: { value: event.payload.value },
-      });
-      return { isSuccess: true as const, data: { value: event.payload.value } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "trigger-source-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "jobsx-leak",
-        type: "jobsx:event:sourced-declare",
-        payload: { value: event.payload.value },
-      });
-      return { isSuccess: true as const, data: { value: event.payload.value } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
-
-  r.writeHandler({
-    name: "definedevent-no-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "jobsx-leak",
-        type: "jobsx:event:leaked",
-        payload: { value: event.payload.value },
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "definedevent-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "jobsx-leak",
-        type: "jobsx:event:leaked",
-        payload: { value: event.payload.value },
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
+  const roots = [
+    ...rootPair("dispatch-", dispatchJob("jobsx:job:write-direct")),
+    ...rootPair("foreign-", dispatchJob("jobsx:job:write-foreign")),
+    ...rootPair("chain-", dispatchJob("jobsx:job:chain-dispatch")),
+    ...rootPair(
+      "trigger-source-",
+      appendEvent((variant) => `jobsx:event:sourced-${variant}`),
+    ),
+    ...rootPair(
+      "definedevent-",
+      appendEvent(() => "jobsx:event:leaked"),
+    ),
+  ];
+  for (const root of roots) r.writeHandler(root);
 
   r.queryHandler({
     name: "query-dispatch-no-declare",
-    schema: z.object({ value: z.string() }),
+    schema: valueSchema,
     handler: async (event, ctx) => {
       await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: event.payload.value });
       return { ok: true as const };
     },
-    access: { roles: ["anonymous"] },
+    access: anonymous,
     rateLimit: RATE_LIMIT,
   });
 
   r.writeHandler({
     name: "authenticated-dispatch",
-    schema: z.object({ value: z.string() }),
+    schema: valueSchema,
     handler: async (event, ctx) => {
       await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: event.payload.value });
       return { isSuccess: true as const, data: { ok: true as const } };
@@ -367,45 +254,16 @@ const systemJobFeature = defineFeature("systemjob", (r) => {
 });
 
 const dispatchSystemDbFeature = defineFeature("systemjobdispatch", (r) => {
-  r.writeHandler({
-    name: "no-declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("systemjob:job:write-systemdb", {
-        value: event.payload.value,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "declare",
-    schema: z.object({ value: z.string() }),
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("systemjob:job:write-systemdb", {
-        value: event.payload.value,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
+  const roots = rootPair("", dispatchJob("systemjob:job:write-systemdb"));
+  for (const root of roots) r.writeHandler(root);
 });
 
 describe("job/event write-origin inheritance", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [secretsFeature, jobsFeature, systemJobFeature, dispatchSystemDbFeature],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-      jobs: { consumerLane: "worker", queueNamePrefix: QUEUE_NAME_PREFIX },
-    });
-    await unsafeCreateEntityTable(stack.db, secretEntity, "secret");
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({
+    features: [secretsFeature, jobsFeature, systemJobFeature, dispatchSystemDbFeature],
+    anonymousAccess: { defaultTenantId: TENANT_ID },
+    jobs: { consumerLane: "worker", queueNamePrefix: QUEUE_NAME_PREFIX },
+  }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [secretTable, eventsTable]);
@@ -456,104 +314,63 @@ describe("job/event write-origin inheritance", () => {
     });
   }
 
-  test("ctx.jobRunner.dispatch from an anonymous root — blocked without declaration", async () => {
-    await expectBlocked(
+  test.each([
+    [
+      "ctx.jobRunner.dispatch from an anonymous root",
       "jobsx:write:dispatch-no-declare",
-      "leak-dispatch",
       "jobsx:job:write-direct",
-      "jobsx:write:dispatch-no-declare",
-    );
+      "leak-dispatch",
+    ],
+    [
+      "job trigger on an event the handler appends",
+      "jobsx:write:trigger-source-no-declare",
+      "jobsx:job:on-trigger-no-declare",
+      "leak-trigger",
+    ],
+    [
+      "job's ctx.dispatch.write into a foreign handler",
+      "jobsx:write:foreign-no-declare",
+      "jobsx:job:write-foreign",
+      "leak-foreign",
+    ],
+    [
+      "job's ctx.systemDb.unsafeRaw()-derived createTenantDb",
+      "systemjobdispatch:write:no-declare",
+      "systemjob:job:write-systemdb",
+      "leak-systemdb",
+    ],
+    [
+      "job chaining (A dispatches B, B writes PII)",
+      "jobsx:write:chain-no-declare",
+      "jobsx:job:write-direct",
+      "leak-chain",
+    ],
+    [
+      "r.defineEvent job trigger via ctx.events.append",
+      "jobsx:write:definedevent-no-declare",
+      "jobsx:job:on-defined-event",
+      "leak-event",
+    ],
+  ])("%s — blocked without declaration", async (_title, root, job, value) => {
+    await expectBlocked(root, value, job, root);
     expect(await rowCount()).toBe(0);
-  });
-
-  test("ctx.jobRunner.dispatch from an anonymous root — allowed once declared", async () => {
-    await expectAllowed("jobsx:write:dispatch-declare", "leak-dispatch-declared");
-    expect(gatedFailures).toHaveLength(0);
   });
 
   test("anonymous query root dispatching a PII job — blocked", async () => {
-    await expectBlocked(
-      "jobsx:query:query-dispatch-no-declare",
-      "leak-query-dispatch",
-      "jobsx:job:write-direct",
-      "jobsx:query:query-dispatch-no-declare",
-      "/api/query",
-    );
+    const root = "jobsx:query:query-dispatch-no-declare";
+    await expectBlocked(root, "leak-query-dispatch", "jobsx:job:write-direct", root, "/api/query");
     expect(await rowCount()).toBe(0);
   });
 
-  test("job trigger on an event the handler appends — blocked without declaration", async () => {
-    await expectBlocked(
-      "jobsx:write:trigger-source-no-declare",
-      "leak-trigger",
-      "jobsx:job:on-trigger-no-declare",
-      "jobsx:write:trigger-source-no-declare",
-    );
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("job trigger on an event the handler appends — allowed once declared", async () => {
-    await expectAllowed("jobsx:write:trigger-source-declare", "leak-trigger-declared");
-    expect(gatedFailures).toHaveLength(0);
-  });
-
-  test("job's ctx.dispatch.write into a foreign handler — blocked without declaration", async () => {
-    await expectBlocked(
-      "jobsx:write:foreign-no-declare",
-      "leak-foreign",
-      "jobsx:job:write-foreign",
-      "jobsx:write:foreign-no-declare",
-    );
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("job's ctx.dispatch.write into a foreign handler — allowed once declared", async () => {
-    await expectAllowed("jobsx:write:foreign-declare", "leak-foreign-declared");
-    expect(gatedFailures).toHaveLength(0);
-  });
-
-  test("job's ctx.systemDb.unsafeRaw()-derived createTenantDb — blocked without declaration", async () => {
-    await expectBlocked(
-      "systemjobdispatch:write:no-declare",
-      "leak-systemdb",
-      "systemjob:job:write-systemdb",
-      "systemjobdispatch:write:no-declare",
-    );
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("job's ctx.systemDb.unsafeRaw()-derived createTenantDb — allowed once declared", async () => {
-    await expectAllowed("systemjobdispatch:write:declare", "leak-systemdb-declared");
-    expect(gatedFailures).toHaveLength(0);
-  });
-
-  test("job chaining (A dispatches B, B writes PII) — blocked without declaration", async () => {
-    await expectBlocked(
-      "jobsx:write:chain-no-declare",
-      "leak-chain",
-      "jobsx:job:write-direct",
-      "jobsx:write:chain-no-declare",
-    );
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("job chaining (A dispatches B, B writes PII) — allowed once declared", async () => {
-    await expectAllowed("jobsx:write:chain-declare", "leak-chain-declared");
-    expect(gatedFailures).toHaveLength(0);
-  });
-
-  test("r.defineEvent job trigger via ctx.events.append — blocked without declaration", async () => {
-    await expectBlocked(
-      "jobsx:write:definedevent-no-declare",
-      "leak-event",
-      "jobsx:job:on-defined-event",
-      "jobsx:write:definedevent-no-declare",
-    );
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("r.defineEvent job trigger via ctx.events.append — allowed once declared", async () => {
-    await expectAllowed("jobsx:write:definedevent-declare", "leak-event-declared");
+  test.each([
+    ["ctx.jobRunner.dispatch from an anonymous root", "jobsx:write:dispatch-declare"],
+    ["job trigger on an event the handler appends", "jobsx:write:trigger-source-declare"],
+    ["job's ctx.dispatch.write into a foreign handler", "jobsx:write:foreign-declare"],
+    ["job's ctx.systemDb.unsafeRaw()-derived createTenantDb", "systemjobdispatch:write:declare"],
+    ["job chaining (A dispatches B, B writes PII)", "jobsx:write:chain-declare"],
+    ["r.defineEvent job trigger via ctx.events.append", "jobsx:write:definedevent-declare"],
+  ])("%s — allowed once declared", async (_title, root) => {
+    await expectAllowed(root, `value of ${root}`);
     expect(gatedFailures).toHaveLength(0);
   });
 

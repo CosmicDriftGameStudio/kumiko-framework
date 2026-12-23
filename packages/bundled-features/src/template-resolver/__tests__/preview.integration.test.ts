@@ -1,7 +1,7 @@
 // Preview and test mail run the real write gates and the real mail renderer; nothing is stored.
 // The stack mirrors a production mail setup: delivery + channel-email with an in-memory transport.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -20,27 +20,16 @@ import {
   buildMultipartBody,
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/index.ts";
+import { createConfigAccessorFactory } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedNotificationTemplates } from "../seeding.ts";
 import { templateResourceEntity, templateResourcesTable } from "../table.ts";
@@ -128,17 +117,14 @@ const invMailer = defineFeature("inv-mailer", (r) => {
 const adminOf = (id: number) =>
   createTestUser({ id, roles: ["TenantAdmin"], tenantId: testTenantId(id) });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     files: { storageProvider: fileProvider },
     features: [
       createFilesFeature(),
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
       createRendererFoundationFeature(),
       createRendererMailHtmlFeature(),
@@ -157,50 +143,34 @@ beforeAll(async () => {
         configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
       };
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    deliveryAttemptsTable,
-  });
-  await seedNotificationTemplates(stack.db, stack.registry);
-  await stack.http.writeOk(
-    TemplateResolverHandlers.upsertSystem,
-    {
-      slug: "default",
-      kind: "mail-layout",
-      locale: LOCALE,
-      content:
-        "<mjml><mj-body><mj-section><mj-column><mj-text>SYSTEM_LAYOUT_MARKER</mj-text><mj-raw>{{{content}}}</mj-raw></mj-column></mj-section></mj-body></mjml>",
-      contentFormat: "mjml",
-      meta: {},
-      variableSchema: {},
-      linkedResources: {},
-    },
-    TestUsers.systemAdmin,
-  );
-  await stack.http.writeOk(
-    TemplateResolverHandlers.upsertSystem,
-    {
-      slug: "contract-frame",
-      kind: "pdf-layout",
-      locale: LOCALE,
-      content:
-        "<div data-header><p>PDF_HEADER</p></div><div data-content></div><div data-footer><p>PDF_FOOTER</p></div>",
-      contentFormat: "html",
-      variableSchema: {},
-      linkedResources: {},
-    },
-    TestUsers.systemAdmin,
-  );
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+const upsertSystem = (input: Record<string, unknown>) =>
+  stack.http.writeOk<{ id: string }>(
+    TemplateResolverHandlers.upsertSystem,
+    { locale: LOCALE, contentFormat: "html", variableSchema: {}, ...input },
+    TestUsers.systemAdmin,
+  );
+
+beforeAll(async () => {
+  await seedNotificationTemplates(stack.db, stack.registry);
+  await upsertSystem({
+    slug: "default",
+    kind: "mail-layout",
+    content:
+      "<mjml><mj-body><mj-section><mj-column><mj-text>SYSTEM_LAYOUT_MARKER</mj-text><mj-raw>{{{content}}}</mj-raw></mj-column></mj-section></mj-body></mjml>",
+    contentFormat: "mjml",
+    meta: {},
+    linkedResources: {},
+  });
+  await upsertSystem({
+    slug: "contract-frame",
+    kind: "pdf-layout",
+    content:
+      "<div data-header><p>PDF_HEADER</p></div><div data-content></div><div data-footer><p>PDF_FOOTER</p></div>",
+    linkedResources: {},
+  });
 });
 
 beforeEach(async () => {
@@ -208,6 +178,7 @@ beforeEach(async () => {
   await stack.redis.flushNamespace();
 });
 
+type Admin = ReturnType<typeof adminOf>;
 type Check = { code: string; ok: boolean; params?: { missing?: string[] } };
 type Preview = {
   kind: string;
@@ -217,6 +188,15 @@ type Preview = {
   checks: Check[];
   layout: { slug: string; scope: string; regions: { header: string; footer: string } } | null;
 };
+type SampledPreview = Preview & { sampleValues: Record<string, unknown> };
+type AttachmentPreview = Preview & {
+  displayHtml: string;
+  attachments: Array<{ kind: string; name: string; sizeBytes: number }>;
+};
+
+const STORED_MAIL = { slug: SLUG, kind: "mail", locale: LOCALE };
+const STORED_TEST_MAIL = { slug: SLUG, locale: LOCALE };
+const NUMBER_ONLY_BODY = '<p><span data-variable="invoiceNumber"></span></p>';
 
 const checkOf = (preview: Preview, code: string): Check | undefined =>
   preview.checks.find((check) => check.code === code);
@@ -230,13 +210,41 @@ const mailDraft = (content: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+function previewOf<T = Preview>(input: Record<string, unknown>, admin: Admin): Promise<T> {
+  return stack.http.queryOk<T>(TemplateResolverQueries.preview, input, admin);
+}
+
+const previewErr = (input: Record<string, unknown>, admin: Admin) =>
+  stack.http.queryErr(TemplateResolverQueries.preview, input, admin);
+
+function sendTest<T = unknown>(input: Record<string, unknown>, admin: Admin): Promise<T> {
+  return stack.http.writeOk<T>(TemplateResolverHandlers.sendTest, input, admin);
+}
+
+const sendTestErr = (input: Record<string, unknown>, admin: Admin) =>
+  stack.http.writeErr(TemplateResolverHandlers.sendTest, input, admin);
+
+const upsertTenant = (input: Record<string, unknown>, as: Admin) =>
+  stack.http.writeOk<{ id: string }>(
+    TemplateResolverHandlers.upsertTenant,
+    { locale: LOCALE, contentFormat: "html", variableSchema: {}, ...input },
+    as,
+  );
+
+const systemDb = (tenantId: Admin["tenantId"]) =>
+  createTenantDb({
+    db: stack.db,
+    tenantId,
+    mode: "system",
+    reason: "test seeds system-tenant templates",
+  });
+
+const userOf = (id: number) => createTestUser({ id, roles: ["User"], tenantId: testTenantId(id) });
+
 describe("template-resolver :: preview query", () => {
   test("a stored system-only template renders with sample values and three list rows", async () => {
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE },
-      adminOf(21),
-    );
+    const preview = await previewOf(STORED_MAIL, adminOf(21));
+
     expect(preview.subject).toBe("Rechnung RE-2026-001");
     expect(preview.html).toContain("RE-2026-001");
     expect(preview.html).toContain("15. März 2026");
@@ -252,27 +260,20 @@ describe("template-resolver :: preview query", () => {
         locale,
         meta: { subject: "{{headline}} {{invoiceNumber}}" },
       });
-    const de = await stack.http.queryOk<Preview & { sampleValues: Record<string, unknown> }>(
-      TemplateResolverQueries.preview,
-      draft("de"),
-      adminOf(28),
-    );
+
+    const de = await previewOf<SampledPreview>(draft("de"), adminOf(28));
     expect(de.subject).toBe("Neue Rechnung RE-2026-001");
     expect(de.html).toContain("Neue Rechnung");
     expect(de.sampleValues["headline"]).toBe("Neue Rechnung");
 
-    const en = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      draft("en"),
-      adminOf(28),
-    );
+    const en = await previewOf(draft("en"), adminOf(28));
     expect(en.subject).toBe("New invoice RE-2026-001");
   });
 
   test("a draft body replaces the stored one and nothing is saved", async () => {
     const admin = adminOf(22);
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
+
+    const preview = await previewOf(
       mailDraft('<p>ENTWURF <span data-variable="invoiceNumber"></span></p>'),
       admin,
     );
@@ -280,45 +281,41 @@ describe("template-resolver :: preview query", () => {
     expect(preview.html).toContain("ENTWURF RE-2026-001");
     expect(preview.html).not.toContain("Beratung");
 
-    const stored = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE },
-      admin,
-    );
+    const stored = await previewOf(STORED_MAIL, admin);
     expect(stored.html).toContain("Beratung");
   });
 
   test("a script element in the draft is a validation error", async () => {
-    const err = await stack.http.queryErr(
-      TemplateResolverQueries.preview,
-      mailDraft('<p><span data-variable="invoiceNumber"></span></p><script>alert(1)</script>'),
-      adminOf(23),
-    );
+    const draft = mailDraft(`${NUMBER_ONLY_BODY}<script>alert(1)</script>`);
+
+    const err = await previewErr(draft, adminOf(23));
+
     expect(err.code).toBe("validation_error");
   });
 
-  test("an image without a linked resource fails the resources check", async () => {
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      mailDraft(
-        '<p><span data-variable="invoiceNumber"></span></p><img data-resource="missing-logo">',
-      ),
-      adminOf(24),
-    );
-    const check = checkOf(preview, "resources_resolved");
-    expect(check?.ok).toBe(false);
-    expect(check?.params?.missing).toEqual(["missing-logo"]);
-  });
+  test.each<[string, string, Record<string, unknown>, number, string, string[]]>([
+    [
+      "an image without a linked resource",
+      `${NUMBER_ONLY_BODY}<img data-resource="missing-logo">`,
+      {},
+      24,
+      "resources_resolved",
+      ["missing-logo"],
+    ],
+    [
+      "a draft without the required placeholder",
+      "<p>ohne Nummer</p>",
+      { meta: { subject: "Ohne" } },
+      25,
+      "required_placeholders",
+      ["invoiceNumber"],
+    ],
+  ])("%s fails its check", async (_name, content, extra, adminId, code, missing) => {
+    const preview = await previewOf(mailDraft(content, extra), adminOf(adminId));
 
-  test("a draft without the required placeholder fails the required check", async () => {
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      mailDraft("<p>ohne Nummer</p>", { meta: { subject: "Ohne" } }),
-      adminOf(25),
-    );
-    const check = checkOf(preview, "required_placeholders");
+    const check = checkOf(preview, code);
     expect(check?.ok).toBe(false);
-    expect(check?.params?.missing).toEqual(["invoiceNumber"]);
+    expect(check?.params?.missing).toEqual(missing);
   });
 
   test("a stored tenant layout that fails the sanitizer renders with the system layout", async () => {
@@ -343,27 +340,19 @@ describe("template-resolver :: preview query", () => {
         status: "active",
       },
       adminOf(26),
-      createTenantDb({
-        db: stack.db,
-        tenantId: owner,
-        mode: "system",
-        reason: "test seeds system-tenant templates",
-      }),
+      systemDb(owner),
     );
     expect(created.isSuccess).toBe(true);
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE },
-      adminOf(26),
-    );
+
+    const preview = await previewOf(STORED_MAIL, adminOf(26));
+
     expect(preview.html).toContain("SYSTEM_LAYOUT_MARKER");
     expect(preview.html).not.toContain("TENANT_FOOTER_MARKER");
     expect(preview.html).not.toContain("javascript:");
   });
 
   test("a document-pdf draft returns its body and the layout regions", async () => {
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
+    const preview = await previewOf(
       {
         slug: "contract",
         kind: "document-pdf",
@@ -373,6 +362,7 @@ describe("template-resolver :: preview query", () => {
       },
       adminOf(27),
     );
+
     expect(preview.kind).toBe("document-pdf");
     expect(preview.html).toContain("Vertragstext");
     expect(preview.subject).toBeNull();
@@ -383,70 +373,49 @@ describe("template-resolver :: preview query", () => {
 
   test("a document-pdf draft shows a tenant layout that exists only as a draft; a preview without draft content does not", async () => {
     const admin = adminOf(71);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
+    await upsertTenant(
       {
         slug: "draft-frame",
         kind: "pdf-layout",
-        locale: LOCALE,
         content:
           "<div data-header><p>DRAFT_LAYOUT_HEADER</p></div><div data-content></div><div data-footer></div>",
-        contentFormat: "html",
-        variableSchema: {},
         linkedResources: {},
         status: "draft",
       },
       admin,
     );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
+    await upsertTenant(
       {
         slug: "framed",
         kind: "document-pdf",
-        locale: LOCALE,
         content: "<p>Gespeichert</p>",
-        contentFormat: "html",
         meta: { layoutSlug: "draft-frame" },
-        variableSchema: {},
         linkedResources: {},
         status: "active",
       },
       admin,
     );
-    const withDraft = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      {
-        slug: "framed",
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: "<p>Entwurf</p>",
-        meta: { layoutSlug: "draft-frame" },
-      },
+    const framed = { slug: "framed", kind: "document-pdf", locale: LOCALE };
+
+    const withDraft = await previewOf(
+      { ...framed, content: "<p>Entwurf</p>", meta: { layoutSlug: "draft-frame" } },
       admin,
     );
     expect(withDraft.layout?.slug).toBe("draft-frame");
     expect(withDraft.layout?.regions.header).toContain("DRAFT_LAYOUT_HEADER");
 
-    const stored = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      { slug: "framed", kind: "document-pdf", locale: LOCALE },
-      admin,
-    );
+    const stored = await previewOf(framed, admin);
     expect(stored.layout).toBeNull();
   });
 
   test("a draft without its own layout shows the open draft of the tenant's default layout", async () => {
     const admin = adminOf(72);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
+    await upsertTenant(
       {
         slug: "default-frame",
         kind: "pdf-layout",
-        locale: LOCALE,
         content:
           "<div data-header><p>ACTIVE_DEFAULT_HEADER</p></div><div data-content></div><div data-footer></div>",
-        contentFormat: "html",
-        variableSchema: {},
         linkedResources: {},
         status: "active",
       },
@@ -457,38 +426,37 @@ describe("template-resolver :: preview query", () => {
       { key: DEFAULT_PDF_LAYOUT_SLUG_CONFIG_KEY, value: "default-frame", scope: "tenant" },
       admin,
     );
+    const header = { slug: "default-frame", kind: "pdf-layout", region: "header", locale: LOCALE };
     const active = await stack.http.queryOk<{ base: unknown }>(
       TemplateResolverQueries.documentBlocks,
-      { slug: "default-frame", kind: "pdf-layout", region: "header", locale: LOCALE },
+      header,
       admin,
     );
     await stack.http.writeOk(
       TemplateResolverHandlers.patchDraft,
       {
-        slug: "default-frame",
-        kind: "pdf-layout",
-        region: "header",
-        locale: LOCALE,
+        ...header,
         base: active.base,
         ops: [{ op: "replaceBody", blocks: [{ type: "paragraph", text: "DRAFT_DEFAULT_HEADER" }] }],
       },
       admin,
     );
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
+
+    const preview = await previewOf(
       { slug: "contract", kind: "document-pdf", locale: LOCALE, content: "<p>Entwurf</p>" },
       admin,
     );
+
     expect(preview.layout?.slug).toBe("default-frame");
     expect(preview.layout?.regions.header).toContain("DRAFT_DEFAULT_HEADER");
   });
 
   test("variables override the sample values and the rest keep their examples", async () => {
-    const preview = await stack.http.queryOk<Preview & { sampleValues: Record<string, unknown> }>(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE, variables: { invoiceNumber: "RE-OVERRIDE-7" } },
+    const preview = await previewOf<SampledPreview>(
+      { ...STORED_MAIL, variables: { invoiceNumber: "RE-OVERRIDE-7" } },
       adminOf(61),
     );
+
     expect(preview.subject).toBe("Rechnung RE-OVERRIDE-7");
     expect(preview.html).toContain("RE-OVERRIDE-7");
     expect(preview.html).toContain("15. März 2026");
@@ -498,54 +466,34 @@ describe("template-resolver :: preview query", () => {
   });
 
   test("a text override is escaped in the html", async () => {
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      {
-        slug: SLUG,
-        kind: "mail",
-        locale: LOCALE,
-        variables: { invoiceNumber: "<script>alert(1)</script>" },
-      },
+    const preview = await previewOf(
+      { ...STORED_MAIL, variables: { invoiceNumber: "<script>alert(1)</script>" } },
       adminOf(62),
     );
+
     expect(preview.html).not.toContain("<script>alert(1)");
     expect(preview.html).toContain("&lt;script&gt;");
   });
 
-  test("an override that breaks the variable schema is a validation error on variables.<name>", async () => {
-    const admin = adminOf(63);
-    const money = await stack.http.queryErr(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE, variables: { total: "viel" } },
-      admin,
-    );
-    expect(money.code).toBe("validation_error");
-    expectErrorIncludes(money, "variables.total");
-    const date = await stack.http.queryErr(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE, variables: { dueDate: "morgen" } },
-      admin,
-    );
-    expect(date.code).toBe("validation_error");
-    expectErrorIncludes(date, "variables.dueDate");
+  test.each<[string, string]>([
+    ["total", "viel"],
+    ["dueDate", "morgen"],
+  ])("an override that breaks the schema of %s is a validation error", async (name, value) => {
+    const err = await previewErr({ ...STORED_MAIL, variables: { [name]: value } }, adminOf(63));
+
+    expect(err.code).toBe("validation_error");
+    expectErrorIncludes(err, `variables.${name}`);
   });
 
   test("an override for an undeclared variable is rejected", async () => {
-    const err = await stack.http.queryErr(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE, variables: { nope: "x" } },
-      adminOf(64),
-    );
+    const err = await previewErr({ ...STORED_MAIL, variables: { nope: "x" } }, adminOf(64));
+
     expect(err.code).toBe("validation_error");
   });
 
   test("the role User is refused", async () => {
-    const user = createTestUser({ id: 28, roles: ["User"], tenantId: testTenantId(28) });
-    const res = await stack.http.query(
-      TemplateResolverQueries.preview,
-      { slug: SLUG, kind: "mail", locale: LOCALE },
-      user,
-    );
+    const res = await stack.http.query(TemplateResolverQueries.preview, STORED_MAIL, userOf(28));
+
     expect(res.status).toBe(403);
   });
 });
@@ -553,11 +501,12 @@ describe("template-resolver :: preview query", () => {
 describe("template-resolver :: send-test write", () => {
   test("mails the rendered draft to the caller's own address with the test prefix", async () => {
     const admin = adminOf(31);
-    const result = await stack.http.writeOk<{ subject: string; checks: Check[] }>(
-      TemplateResolverHandlers.sendTest,
+
+    const result = await sendTest<{ subject: string; checks: Check[] }>(
       mailDraft('<p>ENTWURF <span data-variable="invoiceNumber"></span></p>'),
       admin,
     );
+
     expect(result.subject).toBe("[TEST] Entwurf RE-2026-001");
     expect(emailTransport.sent).toHaveLength(1);
     const [message] = emailTransport.sent;
@@ -567,102 +516,83 @@ describe("template-resolver :: send-test write", () => {
   });
 
   test("variables override the sample values in the sent test mail", async () => {
-    const result = await stack.http.writeOk<{ subject: string }>(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE, variables: { invoiceNumber: "RE-OVERRIDE-9" } },
+    const result = await sendTest<{ subject: string }>(
+      { ...STORED_TEST_MAIL, variables: { invoiceNumber: "RE-OVERRIDE-9" } },
       adminOf(65),
     );
+
     expect(result.subject).toBe("[TEST] Rechnung RE-OVERRIDE-9");
     expect(emailTransport.sent[0]?.html).toContain("RE-OVERRIDE-9");
   });
 
   test("an invalid override sends no test mail", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE, variables: { total: "viel" } },
+    const err = await sendTestErr(
+      { ...STORED_TEST_MAIL, variables: { total: "viel" } },
       adminOf(66),
     );
+
     expect(err.code).toBe("validation_error");
     expect(emailTransport.sent).toHaveLength(0);
   });
 
   test("a test mail fills a translated text example in the language of the edited tab", async () => {
-    const result = await stack.http.writeOk<{ subject: string }>(
-      TemplateResolverHandlers.sendTest,
+    const result = await sendTest<{ subject: string }>(
       mailDraft('<p><span data-variable="headline"></span></p>', {
         meta: { subject: "{{headline}} {{invoiceNumber}}" },
       }),
       adminOf(36),
     );
+
     expect(result.subject).toBe("[TEST] Neue Rechnung RE-2026-001");
     expect(emailTransport.sent[0]?.html).toContain("Neue Rechnung");
   });
 
   test("prefixSubject false sends the subject without the test prefix", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE, prefixSubject: false },
-      adminOf(59),
-    );
+    await sendTest({ ...STORED_TEST_MAIL, prefixSubject: false }, adminOf(59));
+
     expect(emailTransport.sent[0]?.subject).toBe("Rechnung RE-2026-001");
   });
 
   test("an extra recipient field in the payload changes nothing", async () => {
     const admin = adminOf(32);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      mailDraft('<p><span data-variable="invoiceNumber"></span></p>', { to: "x@evil.test" }),
-      admin,
-    );
+
+    await sendTest(mailDraft(NUMBER_ONLY_BODY, { to: "x@evil.test" }), admin);
+
     expect(emailTransport.sent.map((message) => message.to)).toEqual([addressOf(admin.id)]);
   });
 
   test("a stored system-only template can be test-mailed without content", async () => {
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE },
-      adminOf(33),
-    );
+    await sendTest(STORED_TEST_MAIL, adminOf(33));
+
     expect(emailTransport.sent).toHaveLength(1);
     expect(emailTransport.sent[0]?.subject).toBe("[TEST] Rechnung RE-2026-001");
   });
 
   test("a draft failing the write rules sends nothing", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.sendTest,
-      mailDraft("<p>x</p><script>alert(1)</script>"),
-      adminOf(34),
-    );
+    const err = await sendTestErr(mailDraft("<p>x</p><script>alert(1)</script>"), adminOf(34));
+
     expect(err.code).toBe("validation_error");
     expect(emailTransport.sent).toHaveLength(0);
   });
 
   test("the 11th test mail within the hour is rate limited", async () => {
     const admin = adminOf(35);
+    const send = () => stack.http.write(TemplateResolverHandlers.sendTest, STORED_TEST_MAIL, admin);
     for (let i = 0; i < 10; i++) {
-      const res = await stack.http.write(
-        TemplateResolverHandlers.sendTest,
-        { slug: SLUG, locale: LOCALE },
-        admin,
-      );
-      expect(res.status).toBe(200);
+      expect((await send()).status).toBe(200);
     }
-    const blocked = await stack.http.write(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE },
-      admin,
-    );
+
+    const blocked = await send();
+
     expect(blocked.status).toBe(429);
     expect(emailTransport.sent).toHaveLength(10);
   });
 
   test("a failing transport returns template_test_mail_failed without leaking the cause", async () => {
     emailTransport.failNext = { message: "smtp refused user@secret.test" };
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE },
-      adminOf(37),
-    );
+
+    const err = await sendTestErr(STORED_TEST_MAIL, adminOf(37));
+
     expectErrorIncludes(err, "template_test_mail_failed");
     expectErrorIncludes(err, "channel_error");
     expect(JSON.stringify(err)).not.toContain("secret.test");
@@ -670,12 +600,12 @@ describe("template-resolver :: send-test write", () => {
   });
 
   test("the role User is refused", async () => {
-    const user = createTestUser({ id: 36, roles: ["User"], tenantId: testTenantId(36) });
     const res = await stack.http.write(
       TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE },
-      user,
+      STORED_TEST_MAIL,
+      userOf(36),
     );
+
     expect(res.status).toBe(403);
     expect(emailTransport.sent).toHaveLength(0);
   });
@@ -686,7 +616,7 @@ const PNG_BASE64 =
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n");
 
 async function uploadFile(
-  as: ReturnType<typeof adminOf>,
+  as: Admin,
   bytes: Uint8Array,
   file: { name: string; type: string },
 ): Promise<string> {
@@ -703,72 +633,78 @@ async function uploadFile(
   return ((await res.json()) as { id: string }).id;
 }
 
+async function addLogo(templateId: string, as: Admin, extra: Record<string, unknown> = {}) {
+  const sourceFileRefId = await uploadFile(as, Buffer.from(PNG_BASE64, "base64"), {
+    name: "logo.png",
+    type: "image/png",
+  });
+  await stack.http.writeOk(
+    TemplateResolverHandlers.resourceUpload,
+    { sourceFileRefId, templateId, key: "logo", ...extra },
+    as,
+  );
+}
+
+async function addOfferPdf(templateId: string, as: Admin, extra: Record<string, unknown> = {}) {
+  const sourceFileRefId = await uploadFile(as, PDF_BYTES, {
+    name: "offer.pdf",
+    type: "application/pdf",
+  });
+  return stack.http.writeOk<{ fileRefId: string }>(
+    TemplateResolverHandlers.resourceUpload,
+    {
+      sourceFileRefId,
+      templateId,
+      key: "offer",
+      purpose: "attachment",
+      fileName: "offer.pdf",
+      ...extra,
+    },
+    as,
+  );
+}
+
+const sentAttachments = () => emailTransport.sent[0]?.attachments ?? [];
+
+function expectOfferPdfSent() {
+  const file = sentAttachments().find((a) => a.kind === "file");
+  expect(file).toMatchObject({ kind: "file", fileName: "offer.pdf" });
+  expect(Buffer.from(file?.content ?? [])).toEqual(Buffer.from(PDF_BYTES));
+}
+
+const offerFile = { kind: "file", name: "offer.pdf", sizeBytes: PDF_BYTES.length };
+
 describe("template-resolver :: preview with a logo and a file attachment", () => {
-  async function storeTemplateWithResources(
-    admin: ReturnType<typeof adminOf>,
-    status: "active" | "draft" = "active",
-  ) {
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
+  async function storeTemplateWithResources(admin: Admin, status: "active" | "draft" = "active") {
+    const created = await upsertTenant(
       {
         slug: SLUG,
         kind: "mail",
-        locale: LOCALE,
         content:
           '<p><img data-resource="logo" alt="Logo"></p><p>Rechnung <span data-variable="invoiceNumber"></span></p>',
-        contentFormat: "html",
         meta: { subject: "Rechnung {{invoiceNumber}}" },
-        variableSchema: {},
         status,
       },
       admin,
     );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.resourceUpload,
-      {
-        sourceFileRefId: await uploadFile(admin, Buffer.from(PNG_BASE64, "base64"), {
-          name: "logo.png",
-          type: "image/png",
-        }),
-        templateId: created.id,
-        key: "logo",
-      },
-      admin,
-    );
-    const attachment = await stack.http.writeOk<{ fileRefId: string }>(
-      TemplateResolverHandlers.resourceUpload,
-      {
-        sourceFileRefId: await uploadFile(admin, PDF_BYTES, {
-          name: "offer.pdf",
-          type: "application/pdf",
-        }),
-        templateId: created.id,
-        key: "offer",
-        purpose: "attachment",
-        fileName: "offer.pdf",
-      },
-      admin,
-    );
+    await addLogo(created.id, admin);
+    const attachment = await addOfferPdf(created.id, admin);
     return { attachmentFileRefId: attachment.fileRefId };
   }
+
+  const DRAFT_BODY =
+    '<p><img data-resource="logo" alt="Logo"></p><p>ENTWURF <span data-variable="invoiceNumber"></span></p>';
 
   test("displayHtml shows the logo as a data URI while html keeps the cid", async () => {
     const admin = adminOf(41);
     await storeTemplateWithResources(admin);
-    const preview = await stack.http.queryOk<
-      Preview & {
-        displayHtml: string;
-        attachments: Array<{ kind: string; name: string; sizeBytes: number }>;
-      }
-    >(TemplateResolverQueries.preview, { slug: SLUG, kind: "mail", locale: LOCALE }, admin);
+
+    const preview = await previewOf<AttachmentPreview>(STORED_MAIL, admin);
+
     expect(preview.html).toContain("cid:logo");
     expect(preview.displayHtml).toContain("data:image/");
     expect(preview.displayHtml).not.toContain("cid:logo");
-    expect(preview.attachments).toContainEqual({
-      kind: "file",
-      name: "offer.pdf",
-      sizeBytes: PDF_BYTES.length,
-    });
+    expect(preview.attachments).toContainEqual(offerFile);
     expect(preview.attachments).toContainEqual(
       expect.objectContaining({ kind: "inline", name: "logo" }),
     );
@@ -782,19 +718,12 @@ describe("template-resolver :: preview with a logo and a file attachment", () =>
     }).forget(
       { id: attachmentFileRefId },
       createSystemUser(admin.tenantId),
-      createTenantDb({
-        db: stack.db,
-        tenantId: admin.tenantId,
-        mode: "system",
-        reason: "test seeds system-tenant templates",
-      }),
+      systemDb(admin.tenantId),
     );
     expect(forgotten.isSuccess).toBe(true);
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE },
-      admin,
-    );
+
+    const err = await sendTestErr(STORED_TEST_MAIL, admin);
+
     expectErrorIncludes(err, "template_test_mail_failed");
     expectErrorIncludes(err, "not_sent");
     expect(emailTransport.sent).toHaveLength(0);
@@ -803,85 +732,62 @@ describe("template-resolver :: preview with a logo and a file attachment", () =>
   test("a test mail carries the file attachment bytes", async () => {
     const admin = adminOf(42);
     await storeTemplateWithResources(admin);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      { slug: SLUG, locale: LOCALE },
-      admin,
-    );
-    const file = emailTransport.sent[0]?.attachments?.find((a) => a.kind === "file");
-    expect(file).toMatchObject({ kind: "file", fileName: "offer.pdf" });
-    expect(Buffer.from(file?.content ?? [])).toEqual(Buffer.from(PDF_BYTES));
-  });
 
-  const DRAFT_BODY =
-    '<p><img data-resource="logo" alt="Logo"></p><p>ENTWURF <span data-variable="invoiceNumber"></span></p>';
+    await sendTest(STORED_TEST_MAIL, admin);
+
+    expectOfferPdfSent();
+  });
 
   test("a draft row's logo and attachment show in the preview of the edited content", async () => {
     const admin = adminOf(43);
     await storeTemplateWithResources(admin, "draft");
-    const preview = await stack.http.queryOk<
-      Preview & {
-        displayHtml: string;
-        attachments: Array<{ kind: string; name: string; sizeBytes: number }>;
-      }
-    >(TemplateResolverQueries.preview, mailDraft(DRAFT_BODY), admin);
+
+    const preview = await previewOf<AttachmentPreview>(mailDraft(DRAFT_BODY), admin);
+
     expect(preview.html).toContain("cid:logo");
     expect(preview.displayHtml).toContain("data:image/");
-    expect(preview.attachments).toContainEqual({
-      kind: "file",
-      name: "offer.pdf",
-      sizeBytes: PDF_BYTES.length,
-    });
+    expect(preview.attachments).toContainEqual(offerFile);
     expect(checkOf(preview, "resources_resolved")?.ok).toBe(true);
   });
 
   test("a test mail of the edited content carries the draft row's attachment", async () => {
     const admin = adminOf(44);
     await storeTemplateWithResources(admin, "draft");
-    await stack.http.writeOk(TemplateResolverHandlers.sendTest, mailDraft(DRAFT_BODY), admin);
-    const file = emailTransport.sent[0]?.attachments?.find((a) => a.kind === "file");
-    expect(file).toMatchObject({ kind: "file", fileName: "offer.pdf" });
-    expect(Buffer.from(file?.content ?? [])).toEqual(Buffer.from(PDF_BYTES));
-    expect(emailTransport.sent[0]?.attachments?.some((a) => a.kind === "inline")).toBe(true);
+
+    await sendTest(mailDraft(DRAFT_BODY), admin);
+
+    expectOfferPdfSent();
+    expect(sentAttachments().some((a) => a.kind === "inline")).toBe(true);
   });
 
   test("includeAttachments=false drops the files but keeps the inline images", async () => {
     const admin = adminOf(61);
     await storeTemplateWithResources(admin, "draft");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      { ...mailDraft(DRAFT_BODY), includeAttachments: false },
-      admin,
-    );
-    const attachments = emailTransport.sent[0]?.attachments ?? [];
-    expect(attachments.some((a) => a.kind === "file")).toBe(false);
-    expect(attachments.some((a) => a.kind === "inline")).toBe(true);
+
+    await sendTest({ ...mailDraft(DRAFT_BODY), includeAttachments: false }, admin);
+
+    expect(sentAttachments().some((a) => a.kind === "file")).toBe(false);
+    expect(sentAttachments().some((a) => a.kind === "inline")).toBe(true);
   });
 
   test("includeAttachments=true sends the files like the default", async () => {
     const admin = adminOf(62);
     await storeTemplateWithResources(admin, "draft");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      { ...mailDraft(DRAFT_BODY), includeAttachments: true },
-      admin,
-    );
-    expect(emailTransport.sent[0]?.attachments?.some((a) => a.kind === "file")).toBe(true);
+
+    await sendTest({ ...mailDraft(DRAFT_BODY), includeAttachments: true }, admin);
+
+    expect(sentAttachments().some((a) => a.kind === "file")).toBe(true);
   });
 
   test("a test mail carries the template's sender name and reply-to", async () => {
-    const admin = adminOf(63);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.sendTest,
-      mailDraft("<p>x</p>", {
-        meta: {
-          subject: "Entwurf",
-          senderName: "Nordlicht Immobilien GmbH",
-          replyTo: "buchhaltung@nordlicht-immobilien.de",
-        },
-      }),
-      admin,
-    );
+    const meta = {
+      subject: "Entwurf",
+      senderName: "Nordlicht Immobilien GmbH",
+      replyTo: "buchhaltung@nordlicht-immobilien.de",
+    };
+
+    await sendTest(mailDraft("<p>x</p>", { meta }), adminOf(63));
+
     expect(emailTransport.sent[0]).toMatchObject({
       fromName: "Nordlicht Immobilien GmbH",
       replyTo: "buchhaltung@nordlicht-immobilien.de",
@@ -889,21 +795,18 @@ describe("template-resolver :: preview with a logo and a file attachment", () =>
   });
 
   test("a reply-to that is not an email address is rejected", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.sendTest,
-      mailDraft("<p>x</p>", { meta: { subject: "Entwurf", replyTo: "not-an-address" } }),
-      adminOf(64),
-    );
+    const meta = { subject: "Entwurf", replyTo: "not-an-address" };
+
+    const err = await sendTestErr(mailDraft("<p>x</p>", { meta }), adminOf(64));
+
     expect(err.code).toBe("validation_error");
   });
 
   test("the resources of another tenant's row are not used", async () => {
     await storeTemplateWithResources(adminOf(45), "draft");
-    const preview = await stack.http.queryOk<Preview & { attachments: unknown[] }>(
-      TemplateResolverQueries.preview,
-      mailDraft(DRAFT_BODY),
-      adminOf(46),
-    );
+
+    const preview = await previewOf<AttachmentPreview>(mailDraft(DRAFT_BODY), adminOf(46));
+
     expect(preview.attachments).toEqual([]);
     expect(checkOf(preview, "resources_resolved")?.ok).toBe(false);
   });
@@ -912,29 +815,19 @@ describe("template-resolver :: preview with a logo and a file attachment", () =>
 describe("template-resolver :: preview with a linked PDF template", () => {
   test("lists the PDF under its rendered name without rendering it", async () => {
     const admin = adminOf(47);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertSystem,
-      {
-        slug: "inv-mailer:doc:invoice",
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: "<p>Rechnung</p>",
-        contentFormat: "html",
-        meta: {},
-        variableSchema: {},
-      },
-      TestUsers.systemAdmin,
-    );
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
+    await upsertSystem({
+      slug: "inv-mailer:doc:invoice",
+      kind: "document-pdf",
+      content: "<p>Rechnung</p>",
+      meta: {},
+    });
+    const body = '<p>Rechnung <span data-variable="invoiceNumber"></span></p>';
+    const created = await upsertTenant(
       {
         slug: SLUG,
         kind: "mail",
-        locale: LOCALE,
-        content: '<p>Rechnung <span data-variable="invoiceNumber"></span></p>',
-        contentFormat: "html",
+        content: body,
         meta: { subject: "Rechnung {{invoiceNumber}}" },
-        variableSchema: {},
         status: "draft",
       },
       admin,
@@ -949,13 +842,12 @@ describe("template-resolver :: preview with a linked PDF template", () => {
       },
       admin,
     );
-    const preview = await stack.http.queryOk<
-      Preview & { attachments: Array<Record<string, unknown>> }
-    >(
-      TemplateResolverQueries.preview,
-      mailDraft('<p>Rechnung <span data-variable="invoiceNumber"></span></p>'),
+
+    const preview = await previewOf<Preview & { attachments: Array<Record<string, unknown>> }>(
+      mailDraft(body),
       admin,
     );
+
     expect(preview.attachments).toEqual([
       {
         kind: "rendered-pdf",
@@ -979,66 +871,37 @@ describe("template-resolver :: preview resources of an edited row without resour
   });
 
   beforeAll(async () => {
-    const systemRow = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertSystem,
-      {
-        slug: FALLBACK_SLUG,
-        kind: "mail",
-        locale: LOCALE,
-        content: LOGO_BODY,
-        contentFormat: "html",
-        meta: { subject: "Hallo" },
-        variableSchema: {},
-      },
-      TestUsers.systemAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.resourceUpload,
-      {
-        sourceFileRefId: await uploadFile(
-          TestUsers.systemAdmin,
-          Buffer.from(PNG_BASE64, "base64"),
-          { name: "logo.png", type: "image/png" },
-        ),
-        templateId: systemRow.id,
-        key: "logo",
-        tenantIdOverride: SYSTEM_TENANT_ID,
-      },
-      TestUsers.systemAdmin,
-    );
+    const systemRow = await upsertSystem({
+      slug: FALLBACK_SLUG,
+      kind: "mail",
+      content: LOGO_BODY,
+      meta: { subject: "Hallo" },
+    });
+    await addLogo(systemRow.id, TestUsers.systemAdmin, { tenantIdOverride: SYSTEM_TENANT_ID });
   });
 
   test("without a tenant row the system template's logo resolves", async () => {
-    const preview = await stack.http.queryOk<Preview>(
-      TemplateResolverQueries.preview,
-      draftOf(LOGO_BODY),
-      adminOf(48),
-    );
+    const preview = await previewOf(draftOf(LOGO_BODY), adminOf(48));
+
     expect(preview.html).toContain("cid:logo");
     expect(checkOf(preview, "resources_resolved")?.ok).toBe(true);
   });
 
   test("a tenant draft without resources does not borrow the system logo", async () => {
     const admin = adminOf(49);
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
+    await upsertTenant(
       {
         slug: FALLBACK_SLUG,
         kind: "mail",
-        locale: LOCALE,
         content: "<p>Hallo</p>",
-        contentFormat: "html",
         meta: { subject: "Hallo" },
-        variableSchema: {},
         status: "draft",
       },
       admin,
     );
-    const preview = await stack.http.queryOk<Preview & { attachments: unknown[] }>(
-      TemplateResolverQueries.preview,
-      draftOf(LOGO_BODY),
-      admin,
-    );
+
+    const preview = await previewOf<AttachmentPreview>(draftOf(LOGO_BODY), admin);
+
     expect(preview.html).not.toContain("cid:logo");
     expect(preview.attachments).toEqual([]);
     expect(checkOf(preview, "resources_resolved")?.ok).toBe(false);
@@ -1050,38 +913,21 @@ describe("template-resolver :: preview ignores the resources of a locked row", (
 
   test("the file attachment stored on a locked tenant row is not offered", async () => {
     const admin = adminOf(60);
-    const row = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
+    const forTenant = { tenantIdOverride: admin.tenantId };
+    const row = await upsertTenant(
       {
         slug: LOCKED_SLUG,
         kind: "mail",
-        locale: LOCALE,
         content: "<p>Eigen</p>",
-        contentFormat: "html",
         meta: { subject: "Eigen" },
-        variableSchema: {},
         status: "active",
-        tenantIdOverride: admin.tenantId,
+        ...forTenant,
       },
       TestUsers.systemAdmin,
     );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.resourceUpload,
-      {
-        sourceFileRefId: await uploadFile(TestUsers.systemAdmin, PDF_BYTES, {
-          name: "offer.pdf",
-          type: "application/pdf",
-        }),
-        templateId: row.id,
-        key: "offer",
-        purpose: "attachment",
-        fileName: "offer.pdf",
-        tenantIdOverride: admin.tenantId,
-      },
-      TestUsers.systemAdmin,
-    );
-    const preview = await stack.http.queryOk<{ attachments: Array<{ name: string }> }>(
-      TemplateResolverQueries.preview,
+    await addOfferPdf(row.id, TestUsers.systemAdmin, forTenant);
+
+    const preview = await previewOf<AttachmentPreview>(
       {
         slug: LOCKED_SLUG,
         kind: "mail",
@@ -1091,6 +937,7 @@ describe("template-resolver :: preview ignores the resources of a locked row", (
       },
       admin,
     );
+
     expect(preview.attachments.map((attachment) => attachment.name)).not.toContain("offer.pdf");
   });
 });

@@ -5,8 +5,8 @@
 // still 401 on a missing token and mask the "anonymous user reaches the
 // schema" bug the anonymous-401 test exists to catch.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEntity, defineFeature } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
@@ -96,18 +96,31 @@ const schemaRouteFeature = defineFeature("schema-route-fixture", (r) => {
   r.nav({ id: "admin-only", label: "Admin Only", screen: "admin-only" });
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [schemaRouteFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [schemaRouteFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
-});
+type User = Parameters<typeof stack.jwt.sign>[0];
+type Screen = {
+  id: string;
+  expandableRow?: unknown;
+  layout?: { sections: Array<{ id?: string; kind?: string }> };
+  metrics?: Array<{ navigate?: unknown }>;
+};
+type SchemaBody = { features: Array<{ featureName: string; screens: Screen[] }> };
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+async function getSchema(user?: User, headers: Record<string, string> = {}) {
+  const auth: Record<string, string> = user
+    ? { Authorization: `Bearer ${await stack.jwt.sign(user)}` }
+    : {};
+  return stack.app.request(SCHEMA_PATH, { headers: { ...auth, ...headers } });
+}
+
+async function fixtureScreens(res: Response): Promise<Screen[] | undefined> {
+  const body = (await res.json()) as SchemaBody;
+  return body.features.find((f) => f.featureName === "schema-route-fixture")?.screens;
+}
 
 describe("GET /api/schema", () => {
   test("anonymous → 401, no schema leaked", async () => {
@@ -118,10 +131,7 @@ describe("GET /api/schema", () => {
   });
 
   test("signed-in user via Bearer token → 200 with the registry's schema, strong ETag, private/no-cache", async () => {
-    const token = await stack.jwt.sign(TestUsers.user);
-    const res = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await getSchema(TestUsers.user);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/json");
     const cacheControl = res.headers.get("cache-control") ?? "";
@@ -148,45 +158,30 @@ describe("GET /api/schema", () => {
   });
 
   test("matching If-None-Match → 304 with no body, ETag kept", async () => {
-    const token = await stack.jwt.sign(TestUsers.user);
-    const first = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const first = await getSchema(TestUsers.user);
     const etag = first.headers.get("etag");
     expect(etag).toBeTruthy();
 
-    const second = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${token}`, "If-None-Match": etag ?? "" },
-    });
+    const second = await getSchema(TestUsers.user, { "If-None-Match": etag ?? "" });
     expect(second.status).toBe(304);
     expect(await second.text()).toBe("");
     expect(second.headers.get("etag")).toBe(etag);
   });
 
   test("anonymous with a valid If-None-Match → still 401, not 304", async () => {
-    const token = await stack.jwt.sign(TestUsers.user);
-    const authed = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const authed = await getSchema(TestUsers.user);
     const etag = authed.headers.get("etag");
     expect(etag).toBeTruthy();
 
-    const res = await stack.app.request(SCHEMA_PATH, {
-      headers: { "If-None-Match": etag ?? "" },
-    });
+    const res = await getSchema(undefined, { "If-None-Match": etag ?? "" });
     expect(res.status).toBe(401);
   });
 
   test("role projection: Admin sees the role-gated screen, User does not", async () => {
-    const adminToken = await stack.jwt.sign(TestUsers.admin);
-    const adminRes = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    const adminBody = (await adminRes.json()) as {
-      features: Array<{ featureName: string; screens: Array<{ id: string }> }>;
-    };
-    const adminFixture = adminBody.features.find((f) => f.featureName === "schema-route-fixture");
-    expect(adminFixture?.screens.map((s) => s.id).sort()).toEqual([
+    const screenIds = async (res: Response) => (await fixtureScreens(res))?.map((s) => s.id).sort();
+
+    const adminRes = await getSchema(TestUsers.admin);
+    expect(await screenIds(adminRes)).toEqual([
       "admin-only",
       "widget-detail",
       "widget-edit",
@@ -194,15 +189,8 @@ describe("GET /api/schema", () => {
       "widget-list",
     ]);
 
-    const userToken = await stack.jwt.sign(TestUsers.user);
-    const userRes = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${userToken}` },
-    });
-    const userBody = (await userRes.json()) as {
-      features: Array<{ featureName: string; screens: Array<{ id: string }> }>;
-    };
-    const userFixture = userBody.features.find((f) => f.featureName === "schema-route-fixture");
-    expect(userFixture?.screens.map((s) => s.id).sort()).toEqual([
+    const userRes = await getSchema(TestUsers.user);
+    expect(await screenIds(userRes)).toEqual([
       "widget-detail",
       "widget-edit",
       "widget-expand",
@@ -214,35 +202,18 @@ describe("GET /api/schema", () => {
   });
 
   test("role projection: one role's ETag sent by a different role never 304s", async () => {
-    const adminToken = await stack.jwt.sign(TestUsers.admin);
-    const adminRes = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
+    const adminRes = await getSchema(TestUsers.admin);
     const adminEtag = adminRes.headers.get("etag");
     expect(adminEtag).toBeTruthy();
 
-    const userToken = await stack.jwt.sign(TestUsers.user);
-    const userRes = await stack.app.request(SCHEMA_PATH, {
-      headers: { Authorization: `Bearer ${userToken}`, "If-None-Match": adminEtag ?? "" },
-    });
+    const userRes = await getSchema(TestUsers.user, { "If-None-Match": adminEtag ?? "" });
     expect(userRes.status).toBe(200);
   });
 
   test("relatedList tab whose query the role cannot run is absent from that role's schema", async () => {
-    const tabIds = async (user: Parameters<typeof stack.jwt.sign>[0]): Promise<string[]> => {
-      const token = await stack.jwt.sign(user);
-      const res = await stack.app.request(SCHEMA_PATH, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = (await res.json()) as {
-        features: Array<{
-          featureName: string;
-          screens: Array<{ id: string; layout?: { sections: Array<{ id?: string }> } }>;
-        }>;
-      };
-      const detail = body.features
-        .find((f) => f.featureName === "schema-route-fixture")
-        ?.screens.find((s) => s.id === "widget-detail");
+    const tabIds = async (user: User) => {
+      const screens = await fixtureScreens(await getSchema(user));
+      const detail = screens?.find((s) => s.id === "widget-detail");
       return (detail?.layout?.sections ?? []).map((s) => s.id ?? "");
     };
 
@@ -251,21 +222,8 @@ describe("GET /api/schema", () => {
   });
 
   test("expandableRow, entityEdit section and a metric pointing at the removed tab follow the same query gate", async () => {
-    type Screen = {
-      id: string;
-      expandableRow?: unknown;
-      layout?: { sections: Array<{ kind?: string }> };
-      metrics?: Array<{ navigate?: unknown }>;
-    };
-    const screensOf = async (user: Parameters<typeof stack.jwt.sign>[0]) => {
-      const token = await stack.jwt.sign(user);
-      const res = await stack.app.request(SCHEMA_PATH, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = (await res.json()) as {
-        features: Array<{ featureName: string; screens: Screen[] }>;
-      };
-      const screens = body.features.find((f) => f.featureName === "schema-route-fixture")?.screens;
+    const screensOf = async (user: User) => {
+      const screens = await fixtureScreens(await getSchema(user));
       return (id: string): Screen | undefined => screens?.find((s) => s.id === id);
     };
 

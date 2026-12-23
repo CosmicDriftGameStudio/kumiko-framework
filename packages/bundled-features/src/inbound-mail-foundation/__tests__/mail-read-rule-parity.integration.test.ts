@@ -17,7 +17,6 @@ import {
   resetPiiSubjectKmsForTests,
   seedRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import { isVisibleToCaller } from "../handlers/scope-visibility.ts";
 import { inboundMessagesProjectionTable } from "../projection.ts";
@@ -48,7 +47,6 @@ let env: MailTestStack;
 beforeAll(async () => {
   patchFileInstanceofForBunTest();
   env = await setupMailStack({ withFiles: true, extraFeatures: [documentFeature] });
-  await unsafeCreateEntityTable(env.stack.db, documentEntity, "document");
 });
 
 afterAll(async () => {

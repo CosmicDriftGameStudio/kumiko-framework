@@ -2,7 +2,7 @@
 // parks the tenant in destroyHeld (account stays locked) and only tombstones it once the
 // retention cleanup has removed the last held row.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configurePiiSubjectKms,
@@ -33,30 +33,21 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import {
   createDataRetentionFeature,
   holdBlockDeleteRowsForDestruction,
   tenantHasBlockDeleteRows,
-  tenantRetentionOverrideEntity,
 } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../../tenant/web/constants.ts";
@@ -65,7 +56,7 @@ import {
   TENANT_DESTRUCTION_FAILED_EVENT_QN,
   TENANT_DESTRUCTION_STAGE_FAILED_EVENT_QN,
 } from "../constants.ts";
-import { createTenantLifecycleFeature, TenantLifecycleHandlers } from "../index.ts";
+import { TenantLifecycleHandlers } from "../index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../lifecycle-gate.ts";
 
 const SWEEP_JOB = "tenant-lifecycle:job:run-tenant-destruction";
@@ -172,20 +163,17 @@ const holdFixturesFeature = defineFeature("hold-fixtures", (r) => {
 
 const clockStart = getTemporal().Now.instant();
 const clock = createManualClock(clockStart);
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       createDataRetentionFeature(),
-      createTenantLifecycleFeature(),
       holdFixturesFeature,
     ],
     extraContext: {
@@ -194,15 +182,7 @@ beforeAll(async () => {
       clock,
     },
     jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, ledgerEntity, "ledger");
-  await unsafeCreateEntityTable(stack.db, scratchEntity, "scratch");
-  await unsafeCreateEntityTable(stack.db, matterEntity, "matter");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

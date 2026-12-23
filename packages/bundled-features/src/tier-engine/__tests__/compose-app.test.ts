@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
-import { type AddOnMap, composeApp, type TierMap } from "../compose-app.ts";
+import { type AddOnMap, type ComposeAppInput, composeApp, type TierMap } from "../compose-app.ts";
 
 // --- App-specific cap shape (typed, not `Record<string, unknown>`) ---
 
@@ -46,16 +46,21 @@ const addOnMap: AddOnMap<AppCaps> = {
 
 // --- Tests ---
 
+const compose = (overrides: Partial<ComposeAppInput<AppCaps>> & { tier: string }) =>
+  composeApp<AppCaps>({
+    base: [baseFeature],
+    featureRegistry,
+    tierMap,
+    addOnMap,
+    addOns: [],
+    ...overrides,
+  });
+const namesOf = (overrides: Parameters<typeof compose>[0]) =>
+  compose(overrides).features.map((f) => f.name);
+
 describe("composeApp", () => {
   test("Free tier mounts only base features", () => {
-    const result = composeApp<AppCaps>({
-      base: [baseFeature, tenantF],
-      featureRegistry,
-      tierMap,
-      addOnMap,
-      tier: "free",
-      addOns: [],
-    });
+    const result = compose({ base: [baseFeature, tenantF], tier: "free" });
 
     expect(result.features.map((f) => f.name)).toEqual(["auth", "tenant"]);
     // Typed caps — `result.caps.apps` is `number`, not `unknown`.
@@ -64,30 +69,14 @@ describe("composeApp", () => {
   });
 
   test("Pro tier adds Designer + ai-patch", () => {
-    const result = composeApp<AppCaps>({
-      base: [baseFeature, tenantF],
-      featureRegistry,
-      tierMap,
-      addOnMap,
-      tier: "pro",
-      addOns: [],
-    });
+    const result = compose({ base: [baseFeature, tenantF], tier: "pro" });
 
     expect(result.features.map((f) => f.name)).toEqual(["auth", "tenant", "designer", "ai-patch"]);
     expect(result.caps).toEqual({ apps: 5, mailsPerMonth: 10_000 });
   });
 
   test("Add-On adds its features on top of tier", () => {
-    const result = composeApp<AppCaps>({
-      base: [baseFeature],
-      featureRegistry,
-      tierMap,
-      addOnMap,
-      tier: "pro",
-      addOns: ["byok-encryption"],
-    });
-
-    expect(result.features.map((f) => f.name)).toEqual([
+    expect(namesOf({ tier: "pro", addOns: ["byok-encryption"] })).toEqual([
       "auth",
       "designer",
       "ai-patch",
@@ -96,16 +85,7 @@ describe("composeApp", () => {
   });
 
   test("Add-On capOverrides win over tier caps", () => {
-    const result = composeApp<AppCaps>({
-      base: [baseFeature],
-      featureRegistry,
-      tierMap,
-      addOnMap,
-      tier: "pro",
-      addOns: ["dedicated-stack"],
-    });
-
-    expect(result.caps).toEqual({
+    expect(compose({ tier: "pro", addOns: ["dedicated-stack"] }).caps).toEqual({
       apps: 5, // from pro
       mailsPerMonth: 100_000, // overridden by dedicated-stack
     });
@@ -118,65 +98,39 @@ describe("composeApp", () => {
       "ai-power-pack": { features: ["ai-patch", "ai-conversation"] },
     };
 
-    const result = composeApp<AppCaps>({
+    const names = namesOf({
       base: [],
-      featureRegistry,
-      tierMap,
       addOnMap: overlapAddOnMap,
       tier: "pro",
       addOns: ["ai-power-pack"],
     });
 
     // ai-patch only mounts once, ai-conversation mounts as add-on extension.
-    const names = result.features.map((f) => f.name);
     expect(names).toEqual(["designer", "ai-patch", "ai-conversation"]);
     expect(names.filter((n) => n === "ai-patch")).toHaveLength(1);
   });
 
-  test("unknown tier throws with helpful message", () => {
-    expect(() =>
-      composeApp<AppCaps>({
-        base: [],
-        featureRegistry,
-        tierMap,
-        addOnMap,
-        tier: "platinum",
-        addOns: [],
-      }),
-    ).toThrow(/unknown tier "platinum"/);
-  });
+  const brokenTierMap: TierMap<AppCaps> = {
+    ...tierMap,
+    "broken-tier": {
+      features: ["does-not-exist"],
+      caps: { apps: 0, mailsPerMonth: 0 },
+    },
+  };
 
-  test("unknown add-on throws with helpful message", () => {
-    expect(() =>
-      composeApp<AppCaps>({
-        base: [],
-        featureRegistry,
-        tierMap,
-        addOnMap,
-        tier: "free",
-        addOns: ["unicorn-mode"],
-      }),
-    ).toThrow(/unknown add-on "unicorn-mode"/);
-  });
-
-  test("tier referencing unknown feature throws", () => {
-    const brokenTierMap: TierMap<AppCaps> = {
-      ...tierMap,
-      "broken-tier": {
-        features: ["does-not-exist"],
-        caps: { apps: 0, mailsPerMonth: 0 },
-      },
-    };
-
-    expect(() =>
-      composeApp<AppCaps>({
-        base: [],
-        featureRegistry,
-        tierMap: brokenTierMap,
-        addOnMap,
-        tier: "broken-tier",
-        addOns: [],
-      }),
-    ).toThrow(/unknown feature "does-not-exist"/);
+  test.each<[string, Parameters<typeof compose>[0], RegExp]>([
+    ["unknown tier throws with helpful message", { tier: "platinum" }, /unknown tier "platinum"/],
+    [
+      "unknown add-on throws with helpful message",
+      { tier: "free", addOns: ["unicorn-mode"] },
+      /unknown add-on "unicorn-mode"/,
+    ],
+    [
+      "tier referencing unknown feature throws",
+      { tierMap: brokenTierMap, tier: "broken-tier" },
+      /unknown feature "does-not-exist"/,
+    ],
+  ])("%s", (_name, overrides, message) => {
+    expect(() => compose({ base: [], ...overrides })).toThrow(message);
   });
 });

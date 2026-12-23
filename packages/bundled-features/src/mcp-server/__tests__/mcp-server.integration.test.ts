@@ -1,6 +1,6 @@
 // Real HTTP against the full stack: PAT resolver, guards, audit log, the /api/mcp route. The
 // official MCP SDK client is the protocol reference, raw JSON-RPC covers what a client never sends.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { fetchOne, insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
@@ -18,37 +18,27 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createTokenAudit } from "../../audit/index.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { hashPatToken, mintPatToken } from "../../personal-access-tokens/hash.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT_A: TenantId = testTenantId(41);
@@ -229,7 +219,6 @@ const SCOPES = {
   nothing: { label: "Nothing", read: ["crm:query:nothing:*"] },
 };
 
-let stack: TestStack;
 let helpersA: ReturnType<typeof makeSessionHelpers>;
 let helpersB: ReturnType<typeof makeSessionHelpers>;
 let helpersOff: ReturnType<typeof makeSessionHelpers>;
@@ -377,13 +366,12 @@ let noAuditToken: string;
 let apiToken: string;
 let actorA: SessionUser;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ scopes: SCOPES, kinds: ["api", "mcp"] }),
@@ -431,18 +419,10 @@ beforeAll(async () => {
         rejected.push(reason);
       },
     },
-  });
-  for (const entity of [
-    userEntity,
-    tenantEntity,
-    userSessionEntity,
-    apiTokenEntity,
-    ticketEntity,
-    suggestionEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
+  };
+});
+
+beforeAll(async () => {
   helpersA = makeSessionHelpers(stack, TENANT_A);
   helpersB = makeSessionHelpers(stack, TENANT_B);
   helpersOff = makeSessionHelpers(stack, TENANT_OFF);
@@ -460,10 +440,6 @@ beforeAll(async () => {
     "tickets:read",
   ]);
   apiToken = (await mint(helpersA, TENANT_A, "api@a.test", ["tickets:read"], "api")).token;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("official SDK client", () => {

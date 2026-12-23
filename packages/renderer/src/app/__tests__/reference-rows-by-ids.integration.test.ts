@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import {
   createEntity,
@@ -7,11 +7,7 @@ import {
   from,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import {
   referenceLookupSource,
@@ -49,12 +45,11 @@ const MANAGED_PROPERTY_COUNT = REFERENCE_COMBOBOX_LIMIT + 10;
 
 const { queryQn: propertyListQn } = referenceLookupSource("ref-lookup", "property", "name");
 
-let stack: TestStack;
 let foreignPropertyId: string;
 
+const stack = setupTestStackForSuite(() => ({ features: [propertyFeature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [propertyFeature] });
-  await unsafeCreateEntityTable(stack.db, propertyEntity, "property");
   for (let index = 1; index <= MANAGED_PROPERTY_COUNT; index++) {
     await stack.http.writeOk(
       "ref-lookup:write:property:create",
@@ -68,10 +63,6 @@ beforeAll(async () => {
     TestUsers.admin,
   );
   foreignPropertyId = foreign.id;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function memberDispatcher() {

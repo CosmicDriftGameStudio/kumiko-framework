@@ -1,20 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const MANAGED_SLUG = "imprint";
 const FREE_SLUG = "welcome";
-
-let stack: TestStack;
 
 function setBlock(slug: string, content: string, extra: Record<string, unknown> = {}) {
   return {
@@ -27,16 +19,9 @@ function setBlock(slug: string, content: string, extra: Record<string, unknown> 
   };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createTemplateResolverFeature({ codeManagedTextBlocks: [MANAGED_SLUG] })],
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature({ codeManagedTextBlocks: [MANAGED_SLUG] })],
+}));
 
 describe("codeManagedTextBlocks", () => {
   test("set refuses a listed slug on the system tenant, even for a SystemAdmin, and writes nothing", async () => {

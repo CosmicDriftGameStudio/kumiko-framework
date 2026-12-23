@@ -5,9 +5,7 @@ import {
   EXT_ASSIGNABLE_ROLE,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { createTenantFeature } from "../feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 
 describe("tenant boot rules", () => {
   test("an assignable role missing from the screens violates assignable-role-missing-from-screens", () => {
@@ -17,7 +15,7 @@ describe("tenant boot rules", () => {
     });
     const error = (() => {
       try {
-        validateBoot([createConfigFeature(), createUserFeature(), createTenantFeature(), app]);
+        validateBoot([...identityFeatures(), app]);
       } catch (thrown) {
         if (thrown instanceof BootValidationError) return thrown;
         throw thrown;

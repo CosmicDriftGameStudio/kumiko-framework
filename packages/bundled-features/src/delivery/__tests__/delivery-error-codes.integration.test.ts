@@ -14,11 +14,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -119,7 +115,6 @@ async function buildStack(withJobs: boolean): Promise<TestStack> {
         addressCipher: createTestEnvelopeCipher(),
       }),
   });
-  await unsafePushTables(stack.db, { deliveryAttemptsTable });
   return stack;
 }
 

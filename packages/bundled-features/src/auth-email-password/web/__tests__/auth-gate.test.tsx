@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createLoginRoute, isDeepLinkPath, makeAuthGate } from "../auth-gate.tsx";
 import { defaultTranslations } from "../i18n.ts";
-import { SessionProvider } from "../session.tsx";
+import { type SessionApi, SessionProvider, type SessionState } from "../session.tsx";
 import {
   clearCsrfCookie,
   makeSessionApi,
@@ -39,16 +39,16 @@ describe("isDeepLinkPath", () => {
   });
 });
 
+const protectedChild = <div data-testid="protected">secret</div>;
+
 describe("makeAuthGate", () => {
-  test("loading → renders placeholder, not children, not login", () => {
+  function renderGate(session: SessionApi) {
     const Gate = makeAuthGate({ loginScreen: CustomLogin });
-    const session = makeSessionApi({ status: "loading", user: null });
-    const { container } = renderWithProviders(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-      { session },
-    );
+    return renderWithProviders(<Gate>{protectedChild}</Gate>, { session });
+  }
+
+  test("loading → renders placeholder, not children, not login", () => {
+    const { container } = renderGate(makeSessionApi({ status: "loading", user: null }));
     expect(screen.queryByTestId("protected")).toBeNull();
     expect(screen.queryByTestId("custom-login")).toBeNull();
     // The placeholder is rendered as a non-empty tree.
@@ -56,25 +56,13 @@ describe("makeAuthGate", () => {
   });
 
   test("unauthenticated → renders LoginComponent, not children", () => {
-    const Gate = makeAuthGate({ loginScreen: CustomLogin });
-    const session = makeSessionApi({ status: "unauthenticated", user: null });
-    renderWithProviders(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-      { session },
-    );
+    renderGate(makeSessionApi({ status: "unauthenticated", user: null }));
     screen.getByTestId("custom-login");
     expect(screen.queryByTestId("protected")).toBeNull();
   });
 
   test("authenticated → renders children, not login", () => {
-    const Gate = makeAuthGate({ loginScreen: CustomLogin });
-    renderWithProviders(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-    );
+    renderGate(makeSessionApi());
     screen.getByTestId("protected");
     expect(screen.queryByTestId("custom-login")).toBeNull();
   });
@@ -133,89 +121,73 @@ function CustomMfaSetup({
   );
 }
 
+type LoginRouteOptions = Parameters<typeof createLoginRoute>[0];
+
+function renderLoginRoute(options: LoginRouteOptions, status: SessionState["status"]) {
+  const LoginRoute = createLoginRoute(options);
+  const session = makeSessionApi({ status });
+  return { ...renderWithProviders(<LoginRoute />, { session }), session };
+}
+
+// makeAuthGate delegates the MFA screen wiring to createLoginRoute, so both mounts must behave alike.
+const mounts: ReadonlyArray<readonly [string, (options: LoginRouteOptions) => void]> = [
+  ["createLoginRoute", (options) => void renderLoginRoute(options, "unauthenticated")],
+  [
+    "makeAuthGate",
+    (options) => {
+      const Gate = makeAuthGate(options);
+      const session = makeSessionApi({ status: "unauthenticated" });
+      renderWithProviders(<Gate>{protectedChild}</Gate>, { session });
+    },
+  ],
+];
+
+const mfaVerify = { loginScreen: LoginWithMfaTrigger, mfaVerifyScreen: CustomMfaVerify };
+const mfaSetup = { loginScreen: LoginWithMfaSetupTrigger, mfaSetupScreen: CustomMfaSetup };
+
 describe("createLoginRoute", () => {
   test("authenticated + onAuthenticated → renders nothing, fires onAuthenticated exactly once", () => {
     const onAuthenticated = mock(() => {});
-    const LoginRoute = createLoginRoute({ loginScreen: CustomLogin, onAuthenticated });
-    const session = makeSessionApi({ status: "authenticated" });
-    const { container } = renderWithProviders(<LoginRoute />, { session });
+    const options = { loginScreen: CustomLogin, onAuthenticated };
+    const { container } = renderLoginRoute(options, "authenticated");
     expect(container.firstChild).toBeNull();
     expect(onAuthenticated).toHaveBeenCalledTimes(1);
   });
 
-  test("authenticated without onAuthenticated → falls through to LoginComponent (standalone mount)", () => {
-    const LoginRoute = createLoginRoute({ loginScreen: CustomLogin });
-    const session = makeSessionApi({ status: "authenticated" });
-    renderWithProviders(<LoginRoute />, { session });
+  test("authenticated without onAuthenticated → LoginComponent (standalone mount)", () => {
+    renderLoginRoute({ loginScreen: CustomLogin }, "authenticated");
     screen.getByTestId("custom-login");
   });
 
-  test("onMfaChallenge → renders MfaVerifyComponent with the challenge token", () => {
-    const LoginRoute = createLoginRoute({
-      loginScreen: LoginWithMfaTrigger,
-      mfaVerifyScreen: CustomMfaVerify,
-    });
-    const session = makeSessionApi({ status: "unauthenticated" });
-    renderWithProviders(<LoginRoute />, { session });
+  test.each(mounts)("%s: onMfaChallenge → MfaVerifyComponent with the token", (_name, mount) => {
+    mount(mfaVerify);
     fireEvent.click(screen.getByTestId("trigger-mfa"));
     expect(screen.getByTestId("mfa-verify").textContent).toBe("token-123");
   });
 
-  test("without mfaVerifyScreen → onMfaChallenge passes through to loginScreenProps.onMfaChallenge", () => {
-    // The silent-no-MFA-fallback path: an app that wires its own
-    // onMfaChallenge via loginScreenProps but forgets mfaVerifyScreen still
-    // gets that callback invoked (createLoginRoute can't detect the
-    // omission) instead of the internal setChallengeToken/MfaVerifyComponent
-    // machinery kicking in. Covered here so a future refactor of that
-    // ternary can't silently swap the fallback direction.
+  // An app that wires its own onMfaChallenge but forgets mfaVerifyScreen still gets the callback;
+  // a refactor of that ternary must not swap the fallback direction.
+  test("without mfaVerifyScreen → loginScreenProps.onMfaChallenge gets the token", () => {
     const onMfaChallenge = mock<(challengeToken: string) => void>();
-    const LoginRoute = createLoginRoute({
-      loginScreen: LoginWithMfaTrigger,
-      loginScreenProps: { onMfaChallenge },
-    });
-    const session = makeSessionApi({ status: "unauthenticated" });
-    renderWithProviders(<LoginRoute />, { session });
+    renderLoginRoute(
+      { loginScreen: LoginWithMfaTrigger, loginScreenProps: { onMfaChallenge } },
+      "unauthenticated",
+    );
     fireEvent.click(screen.getByTestId("trigger-mfa"));
     expect(onMfaChallenge).toHaveBeenCalledWith("token-123");
     expect(screen.queryByTestId("mfa-verify")).toBeNull();
   });
 
-  test("makeAuthGate delegates mfaVerifyScreen wiring to createLoginRoute", () => {
-    const Gate = makeAuthGate({
-      loginScreen: LoginWithMfaTrigger,
-      mfaVerifyScreen: CustomMfaVerify,
-    });
-    const session = makeSessionApi({ status: "unauthenticated" });
-    renderWithProviders(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-      { session },
-    );
-    fireEvent.click(screen.getByTestId("trigger-mfa"));
-    expect(screen.getByTestId("mfa-verify").textContent).toBe("token-123");
-  });
-
-  test("onMfaSetupRequired → renders MfaSetupComponent with token and accountLabel", () => {
-    const LoginRoute = createLoginRoute({
-      loginScreen: LoginWithMfaSetupTrigger,
-      mfaSetupScreen: CustomMfaSetup,
-    });
-    const session = makeSessionApi({ status: "unauthenticated" });
-    renderWithProviders(<LoginRoute />, { session });
+  test.each(mounts)("%s: onMfaSetupRequired → setup screen with token + label", (_name, mount) => {
+    mount(mfaSetup);
     fireEvent.click(screen.getByTestId("trigger-mfa-setup"));
     expect(screen.getByTestId("mfa-setup-info").textContent).toBe(
       "setup-token-123:user@example.com",
     );
   });
 
-  test("MfaSetupComponent onSuccess → gate clears the request and refreshes the session", async () => {
-    const LoginRoute = createLoginRoute({
-      loginScreen: LoginWithMfaSetupTrigger,
-      mfaSetupScreen: CustomMfaSetup,
-    });
-    const session = makeSessionApi({ status: "unauthenticated" });
-    renderWithProviders(<LoginRoute />, { session });
+  test("MfaSetupComponent onSuccess → clears the request and refreshes the session", async () => {
+    const { session } = renderLoginRoute(mfaSetup, "unauthenticated");
     fireEvent.click(screen.getByTestId("trigger-mfa-setup"));
     screen.getByTestId("mfa-setup");
     fireEvent.click(screen.getByTestId("complete-mfa-setup"));
@@ -223,24 +195,6 @@ describe("createLoginRoute", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("mfa-setup")).toBeNull();
     });
-  });
-
-  test("makeAuthGate delegates mfaSetupScreen wiring to createLoginRoute", () => {
-    const Gate = makeAuthGate({
-      loginScreen: LoginWithMfaSetupTrigger,
-      mfaSetupScreen: CustomMfaSetup,
-    });
-    const session = makeSessionApi({ status: "unauthenticated" });
-    renderWithProviders(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-      { session },
-    );
-    fireEvent.click(screen.getByTestId("trigger-mfa-setup"));
-    expect(screen.getByTestId("mfa-setup-info").textContent).toBe(
-      "setup-token-123:user@example.com",
-    );
   });
 });
 
@@ -273,38 +227,39 @@ describe("makeSessionAuthGate — session bootstrap failure", () => {
     globalThis.fetch = originalFetch;
   });
 
-  test("429 on GET /auth/tenants → error screen with data-http-status=429, children not rendered; retry recovers", async () => {
-    let tenantsCalls = 0;
+  const tenantsOk = () =>
+    new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), { status: 200 });
+
+  function stubFetch(routes: Record<string, () => Response>) {
     globalThis.fetch = mock(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url === "/api/auth/tenants") {
-        tenantsCalls++;
-        if (tenantsCalls === 1) return new Response(null, { status: 429 });
-        return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), {
-          status: 200,
-        });
-      }
-      if (url === "/api/query") {
-        return new Response(
-          JSON.stringify({
-            data: { id: "u1", email: "u@example.com", displayName: "U", roles: "[]" },
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response(null, { status: 404 });
+      return routes[url]?.() ?? new Response(null, { status: 404 });
     }) as unknown as typeof fetch;
+  }
 
+  function renderGatedApp() {
     const Gate = makeAuthGate();
-    renderRealSession(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-    );
+    renderRealSession(<Gate>{protectedChild}</Gate>);
+  }
 
+  async function expectErrorScreen(httpStatus: string) {
     const errorScreen = await waitFor(() => screen.getByTestId("session-bootstrap-error"));
-    expect(errorScreen.getAttribute("data-http-status")).toBe("429");
+    expect(errorScreen.getAttribute("data-http-status")).toBe(httpStatus);
     expect(screen.queryByTestId("protected")).toBeNull();
+  }
+
+  test("429 on GET /auth/tenants → error screen with status 429; retry recovers", async () => {
+    let tenantsCalls = 0;
+    const user = { id: "u1", email: "u@example.com", displayName: "U", roles: "[]" };
+    stubFetch({
+      "/api/auth/tenants": () => {
+        tenantsCalls++;
+        return tenantsCalls === 1 ? new Response(null, { status: 429 }) : tenantsOk();
+      },
+      "/api/query": () => new Response(JSON.stringify({ data: user }), { status: 200 }),
+    });
+    renderGatedApp();
+    await expectErrorScreen("429");
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -314,72 +269,34 @@ describe("makeSessionAuthGate — session bootstrap failure", () => {
     expect(tenantsCalls).toBe(2);
   });
 
-  test("500 on POST /api/query (user:me) → error screen with data-http-status=500, children not rendered", async () => {
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url === "/api/auth/tenants") {
-        return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), {
-          status: 200,
-        });
-      }
-      if (url === "/api/query") {
-        return new Response(null, { status: 500 });
-      }
-      return new Response(null, { status: 404 });
-    }) as unknown as typeof fetch;
-
-    const Gate = makeAuthGate();
-    renderRealSession(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-    );
-
-    const errorScreen = await waitFor(() => screen.getByTestId("session-bootstrap-error"));
-    expect(errorScreen.getAttribute("data-http-status")).toBe("500");
-    expect(screen.queryByTestId("protected")).toBeNull();
+  test("500 on POST /api/query (user:me) → error screen with status 500", async () => {
+    stubFetch({
+      "/api/auth/tenants": tenantsOk,
+      "/api/query": () => new Response(null, { status: 500 }),
+    });
+    renderGatedApp();
+    await expectErrorScreen("500");
   });
 
-  test("network failure on GET /auth/tenants → error screen with data-http-status=network", async () => {
+  test("network failure on GET /auth/tenants → error screen with status network", async () => {
     globalThis.fetch = mock(async () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
-
-    const Gate = makeAuthGate();
-    renderRealSession(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-    );
-
-    const errorScreen = await waitFor(() => screen.getByTestId("session-bootstrap-error"));
-    expect(errorScreen.getAttribute("data-http-status")).toBe("network");
-    expect(screen.queryByTestId("protected")).toBeNull();
+    renderGatedApp();
+    await expectErrorScreen("network");
   });
 
   test("permanent 500 → Sign out button posts /api/auth/logout", async () => {
     const logoutCalls: string[] = [];
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url === "/api/auth/logout") {
-        logoutCalls.push(url);
+    stubFetch({
+      "/api/auth/logout": () => {
+        logoutCalls.push("/api/auth/logout");
         return new Response(null, { status: 200 });
-      }
-      if (url === "/api/auth/tenants") {
-        return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), {
-          status: 200,
-        });
-      }
-      if (url === "/api/query") return new Response(null, { status: 500 });
-      return new Response(null, { status: 404 });
-    }) as unknown as typeof fetch;
-
-    const Gate = makeAuthGate();
-    renderRealSession(
-      <Gate>
-        <div data-testid="protected">secret</div>
-      </Gate>,
-    );
+      },
+      "/api/auth/tenants": tenantsOk,
+      "/api/query": () => new Response(null, { status: 500 }),
+    });
+    renderGatedApp();
 
     await waitFor(() => screen.getByTestId("session-bootstrap-error"));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
