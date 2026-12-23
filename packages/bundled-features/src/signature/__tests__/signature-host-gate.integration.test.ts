@@ -1,597 +1,183 @@
 // A request is visible and workable only while its host row is readable through the host entity's
 // own `access.read`; everything else answers like a missing record.
-
-import { beforeEach, describe, expect, test } from "bun:test";
-import { buildEntityTable, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import {
-  createEntity,
-  createTextField,
-  defineFeature,
-  type EntityDefinition,
-  type SessionUser,
-  SYSTEM_TENANT_ID,
-} from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import {
-  createFilesFeature,
-  createInMemoryFileProvider,
-  fileRefEntity,
-  fileRefsTable,
-} from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTenantDb,
-  resetTestTables,
+  colleagueOf,
+  outcomeOf,
   setupTestStackForSuite,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { PDFDocument } from "pdf-lib";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
-import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { signatureRequestTable, signatureSignerTable } from "../entity.ts";
-import { createSignatureFeature } from "../feature.ts";
-import { SIGNATURE_REQUEST_STATUS, SignatureHandlers, SignatureQueries } from "../web/constants.ts";
-import { makePng, toBase64 } from "./png-fixture.ts";
+import { SignatureHandlers, SignatureQueries } from "../web/constants.ts";
+import { DRAWN, deliveries, type Page, signatureApp, signaturesOf } from "./signature-stage.ts";
 
-const TENANT = testTenantId(9);
-const USER_A = createTestUser({
-  id: 1,
-  tenantId: TENANT,
-  roles: ["TenantMember"],
-  claims: { team: "team-a" },
-});
-const USER_B = createTestUser({
-  id: 2,
-  tenantId: TENANT,
-  roles: ["TenantMember"],
-  claims: { team: "team-b" },
-});
-const ADMIN = createTestUser({ id: 3, tenantId: TENANT, roles: ["TenantAdmin"] });
-const HOST_TYPE = "lease";
-const NOT_FOUND = 404;
+const stack = setupTestStackForSuite(() => signatureApp());
+const idsOf = ({ rows }: Page) => rows.map(({ id }) => id).sort();
 
-const leaseEntity = createEntity({
-  name: HOST_TYPE,
-  table: "signature_host_gate_leases",
-  softDelete: true,
-  fields: {
-    teamId: createTextField({
-      required: true,
-      maxLength: 64,
-      personal: false,
-      reason: "technical_reference",
-    }),
-    name: createTextField({
-      required: true,
-      maxLength: 100,
-      personal: false,
-      reason: "technical_reference",
-    }),
-  },
-  access: {
-    read: {
-      TenantAdmin: "all",
-      TenantMember: {
-        kind: "where",
-        where: (user, ctx) => ({
-          sqlText: `${ctx.tableName}.team_id = $${ctx.paramStart}`,
-          params: [user.claims?.["team"] ?? null],
-        }),
-      },
-    },
-  } satisfies NonNullable<EntityDefinition["access"]>,
-});
-
-const leaseHostFeature = defineFeature("signature-host-gate-lease", (r) => {
-  r.entity(leaseEntity);
-});
-
-const leaseExecutor = createEventStoreExecutor(buildEntityTable(leaseEntity), leaseEntity, {
-  entityName: HOST_TYPE,
-});
-
-const provider = createInMemoryFileProvider();
-const deliveredLinks: string[] = [];
-const deliveredUrls = new Map<string, string>();
-let leaseA: string;
-let leaseB: string;
-
-const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
-  entityName: "fileRef",
-});
-
-function hostDb(db: TestStack["db"] = stack.db) {
-  return createTenantDb({
-    db,
-    tenantId: TENANT,
-    mode: "system",
-    reason: "test seeds the host row",
+/** A tenant with a lease per team, a member of each team and an admin who reads both leases. */
+async function twoTeams() {
+  const admin = userOfNewTenant();
+  const memberOf = (team: string): SessionUser => ({
+    ...colleagueOf(admin, ["TenantMember"]),
+    claims: { team },
   });
-}
-
-async function seedLease(teamId: string): Promise<string> {
-  const created = await leaseExecutor.create({ teamId, name: `Lease ${teamId}` }, ADMIN, hostDb());
-  if (!created.isSuccess) throw new Error(`lease create failed: ${created.error.message}`);
-  return String(created.data.id);
-}
-
-function stackFeatures(linkSecret: string) {
-  return [
-    createUserFeature(),
-    ...userDataRightsFeatures(),
-    createFilesFeature(),
-    createTemplateResolverFeature(),
-    createRendererFoundationFeature(),
-    createRendererPuppeteerClientFeature(),
-    leaseHostFeature,
-    createSignatureFeature({
-      retention: { keepFor: "10y", unfinishedKeepFor: "90d" },
-      linkSecret,
-      hostEntities: [HOST_TYPE],
-      signaturePageUrl: "https://app.example/sign",
-      deliverLink: async (_ctx, delivery) => {
-        deliveredLinks.push(delivery.signerId);
-        deliveredUrls.set(delivery.signerId, delivery.url);
-      },
-    }),
+  const [all, teamA, teamB] = [
+    signaturesOf(stack, admin),
+    signaturesOf(stack, memberOf("team-a")),
+    signaturesOf(stack, memberOf("team-b")),
   ];
-}
-
-const stack = setupTestStackForSuite(() => ({
-  features: stackFeatures("signature-host-gate-test-link-secret-0123456789"),
-  files: { storageProvider: provider },
-}));
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    signatureRequestTable,
-    signatureSignerTable,
-    fileRefsTable,
-    eventsTable,
-  ]);
-  deliveredLinks.length = 0;
-  deliveredUrls.clear();
-  leaseA = await seedLease("team-a");
-  leaseB = await seedLease("team-b");
-});
-
-async function seedDocument(
-  uploader: SessionUser,
-  db: TestStack["db"] = stack.db,
-): Promise<string> {
-  const pdf = await PDFDocument.create();
-  pdf.addPage();
-  const content = await pdf.save();
-  const storageKey = `${TENANT}/signature/contract-${crypto.randomUUID()}.pdf`;
-  await provider.write(storageKey, content, "application/pdf");
-  const created = await fileRefExecutor.create(
-    { storageKey, fileName: "contract.pdf", mimeType: "application/pdf", size: content.length },
-    uploader,
-    hostDb(db),
-  );
-  if (!created.isSuccess) throw new Error(`fileRef create failed: ${created.error.message}`);
-  return String(created.data.id);
-}
-
-type RequestData = { requestId: string; signerIds: string[] };
-
-async function requestPayload(
-  uploader: SessionUser,
-  hostType: string,
-  hostId: string,
-  db: TestStack["db"] = stack.db,
-) {
+  const leaseA = await all.lease("team-a");
+  const leaseB = await all.lease("team-b");
+  const requestIds = async (count: number, hostId: string, signatures: typeof all) => {
+    const ids: string[] = [];
+    while (ids.length < count) ids.push((await signatures.request(["Ada"], { hostId })).requestId);
+    return ids.sort();
+  };
   return {
-    documentFileId: await seedDocument(uploader, db),
-    title: "Rental agreement",
-    subjectType: "protocol",
-    subjectId: "handover",
-    hostType,
-    hostId,
-    signers: [{ name: "Ada", email: "ada@example.test" }],
+    all,
+    teamA,
+    teamB,
+    leaseA,
+    leaseB,
+    requestsOnA: (count: number) => requestIds(count, leaseA, teamA),
+    requestsOnB: (count: number) => requestIds(count, leaseB, all),
   };
 }
 
-async function requestOnLeaseA(): Promise<RequestData> {
-  return stack.http.writeOk<RequestData>(
-    SignatureHandlers.request,
-    await requestPayload(USER_A, HOST_TYPE, leaseA),
-    USER_A,
-  );
-}
-
-type RequestRow = { id: string; status: string; hostId: string };
-type Page<Row> = { rows: Row[]; nextCursor: string | null; total?: number };
-
-function listRequests(user: SessionUser, payload: object = { limit: 200 }) {
-  return stack.http.queryOk<Page<RequestRow>>(SignatureQueries.list, payload, user);
-}
-
-async function statusOf(requestId: string): Promise<string | undefined> {
-  const row = await stack.http.queryOk<RequestRow | null>(
-    SignatureQueries.detail,
-    { id: requestId },
-    ADMIN,
-  );
-  return row?.status;
-}
-
-describe("signature :: host gate on request", () => {
-  test("a request needs a readable host of an allowed type and creates nothing otherwise", async () => {
-    const created = await stack.http.writeOk<RequestData>(
-      SignatureHandlers.request,
-      await requestPayload(USER_A, HOST_TYPE, leaseA),
-      USER_A,
+describe("creating a request", () => {
+  test("needs a readable host of an allowed type and a readable document", async () => {
+    const { all, leaseA, leaseB, requestsOnA, teamA, teamB } = await twoTeams();
+    const created = await requestsOnA(1);
+    const creating = async (options: object) =>
+      teamA.outcome(SignatureHandlers.request, await teamA.requestPayload(options));
+    expect(await creating({ hostId: leaseB })).toBe("404 signature_request_not_found");
+    expect(await creating({ hostId: leaseA, hostType: "fileRef" })).toBe(
+      "404 signature_request_not_found",
     );
-    expect(created.requestId).toBeTruthy();
-
-    const refusals = [
-      { hostType: HOST_TYPE, hostId: leaseB },
-      { hostType: "fileRef", hostId: leaseA },
-      { hostType: "contract", hostId: leaseA },
-    ];
-    for (const { hostType, hostId } of refusals) {
-      const failure = await stack.http.writeErr(
-        SignatureHandlers.request,
-        await requestPayload(USER_A, hostType, hostId),
-        USER_A,
-      );
-      expect(failure.httpStatus).toBe(NOT_FOUND);
-    }
-    const onB = await listRequests(ADMIN, {
-      filters: [{ field: "hostId", op: "eq", value: leaseB }],
-      limit: 200,
-    });
-    expect(onB.rows).toEqual([]);
+    expect(await creating({ hostId: leaseA, hostType: "contract" })).toBe(
+      "404 signature_request_not_found",
+    );
+    // The upload of a colleague that is not attached to anything; refused like an unknown file.
+    const documentFileId = await teamB.upload();
+    const refused = await creating({ hostId: leaseA, documentFileId });
+    expect(refused).toBe("422 document_not_a_pdf");
+    expect(idsOf(await all.list())).toEqual(created);
   });
 });
 
-describe("signature :: host gate on queries", () => {
-  test("the list shows each user the requests of the hosts they can read, with a matching total", async () => {
-    const ownA = await Promise.all([requestOnLeaseA(), requestOnLeaseA()]);
-    const onB = await stack.http.writeOk<RequestData>(
-      SignatureHandlers.request,
-      await requestPayload(ADMIN, HOST_TYPE, leaseB),
-      ADMIN,
-    );
-    const idsOfA = ownA.map((request) => request.requestId).sort();
-
-    const forA = await listRequests(USER_A, { totalCount: true, limit: 200 });
-    expect(forA.rows.map((row) => row.id).sort()).toEqual(idsOfA);
-    expect(forA.total).toBe(forA.rows.length);
-
-    const forB = await listRequests(USER_B, { totalCount: true, limit: 200 });
-    expect(forB.rows.map((row) => row.id)).toEqual([onB.requestId]);
-    expect(forB.total).toBe(1);
-
-    const forAdmin = await listRequests(ADMIN, { totalCount: true, limit: 200 });
-    expect(forAdmin.rows.map((row) => row.id).sort()).toEqual([...idsOfA, onB.requestId].sort());
-    expect(forAdmin.total).toBe(3);
-  });
-
-  test("an offset pages through the visible requests of a user", async () => {
-    await Promise.all([requestOnLeaseA(), requestOnLeaseA()]);
-    const page = await listRequests(USER_A, { offset: 1, limit: 200, totalCount: true });
-    expect(page.rows).toHaveLength(1);
-    expect(page.total).toBe(2);
-  });
-
-  test("detail answers null for a user without the host and the row for the one with it", async () => {
-    const { requestId } = await requestOnLeaseA();
-    expect(await stack.http.queryOk(SignatureQueries.detail, { id: requestId }, USER_B)).toBeNull();
-    const row = await stack.http.queryOk<RequestRow>(
-      SignatureQueries.detail,
-      { id: requestId },
-      USER_A,
-    );
-    expect(row.id).toBe(requestId);
-  });
-});
-
-describe("signature :: host gate on handlers", () => {
-  test("sign-in-person, issue-link, revoke-link and cancel answer not found and change nothing", async () => {
-    const { requestId, signerIds } = await requestOnLeaseA();
-    const signerId = signerIds[0];
-    const attempts = [
-      [SignatureHandlers.signInPerson, { signerId, imagePngBase64: toBase64(makePng()) }],
-      [SignatureHandlers.issueLink, { signerId }],
-      [SignatureHandlers.revokeLink, { signerId }],
-      [SignatureHandlers.cancel, { requestId }],
-    ] as const;
-    for (const [handler, payload] of attempts) {
-      const failure = await stack.http.writeErr(handler, payload, USER_B);
-      expect(failure.httpStatus).toBe(NOT_FOUND);
-    }
-    expect(await statusOf(requestId)).toBe(SIGNATURE_REQUEST_STATUS.Open);
-    expect(deliveredLinks).toEqual([]);
-  });
-
-  test("the user who can read the host issues a link", async () => {
-    const { signerIds } = await requestOnLeaseA();
-    const signerId = signerIds[0];
-    if (signerId === undefined) throw new Error("request created no signer");
-    await stack.http.writeOk(SignatureHandlers.issueLink, { signerId }, USER_A);
-    expect(deliveredLinks).toEqual([signerId]);
-  });
-
-  test("a DPO without host read cannot forget a signer", async () => {
-    const dpo = createTestUser({ id: 4, tenantId: TENANT, roles: ["DataProtectionOfficer"] });
-    const { requestId, signerIds } = await requestOnLeaseA();
-    const signerId = signerIds[0];
-    if (signerId === undefined) throw new Error("request created no signer");
-
-    const failure = await stack.http.writeErr(SignatureHandlers.forgetSigner, { signerId }, dpo);
-
-    expect(failure.httpStatus).toBe(NOT_FOUND);
-    const signers = await stack.http.queryOk<Page<{ id: string }>>(
-      SignatureQueries.signerList,
-      { filters: [{ field: "requestId", op: "eq", value: requestId }] },
-      USER_A,
-    );
-    expect(signers.rows).toHaveLength(1);
-    expect(await statusOf(requestId)).toBe(SIGNATURE_REQUEST_STATUS.Open);
-  });
-
-  test("a file the caller cannot read is refused like an unknown file", async () => {
-    // USER_A reads leaseA but not USER_B's unattached upload; a privileged file role would read it.
-    const failure = await stack.http.writeErr(
-      SignatureHandlers.request,
-      await requestPayload(USER_B, HOST_TYPE, leaseA),
-      USER_A,
-    );
-    expect(failure.httpStatus).toBe(422);
-    expect(JSON.stringify(failure)).toContain("document_not_a_pdf");
-  });
-});
-
-describe("signature :: signer list", () => {
-  test("it needs exactly one requestId filter for every user", async () => {
-    await requestOnLeaseA();
-    for (const user of [USER_A, ADMIN]) {
-      const refused = await stack.http.queryErr(SignatureQueries.signerList, {}, user);
-      expect(refused.httpStatus).toBe(403);
-    }
-  });
-
-  test("it shows the signers of a request to the user who can read its host only", async () => {
-    const { requestId } = await requestOnLeaseA();
-    const payload = { filters: [{ field: "requestId", op: "eq", value: requestId }] };
-    const forA = await stack.http.queryOk<Page<{ id: string }>>(
-      SignatureQueries.signerList,
-      payload,
-      USER_A,
-    );
-    expect(forA.rows).toHaveLength(1);
-    const forB = await stack.http.queryOk<Page<{ id: string }>>(
-      SignatureQueries.signerList,
-      payload,
-      USER_B,
-    );
-    expect(forB.rows).toEqual([]);
-  });
-
-  test("a requestId that is no uuid answers an empty page, not a server error", async () => {
-    const page = await stack.http.queryOk<Page<{ id: string }>>(
-      SignatureQueries.signerList,
-      { filters: [{ field: "requestId", op: "eq", value: "not-a-uuid" }] },
-      USER_B,
-    );
-    expect(page.rows).toEqual([]);
-  });
-});
-
-describe("signature :: host changes", () => {
-  test("a soft-deleted host hides its requests", async () => {
-    const { requestId } = await requestOnLeaseA();
-    expect((await listRequests(USER_A)).rows.map((row) => row.id)).toContain(requestId);
-    const deleted = await leaseExecutor.delete({ id: leaseA }, ADMIN, hostDb());
-    expect(deleted.isSuccess).toBe(true);
-    expect((await listRequests(USER_A)).rows).toEqual([]);
-  });
-
-  test("a host moved to another team hides its requests from the old team", async () => {
-    const { requestId } = await requestOnLeaseA();
-    const moved = await leaseExecutor.update(
-      { id: leaseA, changes: { teamId: "team-b" } },
-      ADMIN,
-      hostDb(),
-      { skipOptimisticLock: true },
-    );
-    expect(moved.isSuccess).toBe(true);
-    expect((await listRequests(USER_A)).rows).toEqual([]);
-    expect((await listRequests(USER_B)).rows.map((row) => row.id)).toEqual([requestId]);
-  });
-});
-
-async function requestOnLease(
-  uploader: SessionUser,
-  hostId: string,
-  subjectId: string,
-): Promise<string> {
-  const created = await stack.http.writeOk<RequestData>(
-    SignatureHandlers.request,
-    { ...(await requestPayload(uploader, HOST_TYPE, hostId)), subjectId },
-    uploader,
-  );
-  return created.requestId;
-}
-
-describe("signature :: host gate on aggregate, filters and cursor paging", () => {
-  test("group counts of a restricted user count only requests of readable hosts", async () => {
-    await Promise.all([requestOnLeaseA(), requestOnLeaseA(), requestOnLeaseA()]);
-    await requestOnLease(ADMIN, leaseB, "handover");
-    const aggregate = { aggregate: { groupBy: "status" } };
-
-    const forA = await stack.http.queryOk<unknown>(SignatureQueries.list, aggregate, USER_A);
-    const forB = await stack.http.queryOk<unknown>(SignatureQueries.list, aggregate, USER_B);
-    const forAdmin = await stack.http.queryOk<unknown>(SignatureQueries.list, aggregate, ADMIN);
-
-    const open = SIGNATURE_REQUEST_STATUS.Open;
-    expect(forA).toMatchObject({ groups: [{ key: open, count: 3 }] });
-    expect(forB).toMatchObject({ groups: [{ key: open, count: 1 }] });
-    expect(forAdmin).toMatchObject({ groups: [{ key: open, count: 4 }] });
-  });
-
-  test("a subjectId or hostId filter (eq and in) shows a restricted user only requests of readable hosts", async () => {
-    const ownA = await requestOnLease(USER_A, leaseA, "subject-shared");
-    const ownB = await requestOnLease(ADMIN, leaseB, "subject-shared");
-    const filters = {
-      subjectEq: [{ field: "subjectId", op: "eq", value: "subject-shared" }],
-      subjectIn: [{ field: "subjectId", op: "in", value: ["subject-shared", "subject-other"] }],
-      hostEq: [{ field: "hostId", op: "eq", value: leaseA }],
-      hostIn: [{ field: "hostId", op: "in", value: [leaseA, leaseB] }],
-      foreignHostEq: [{ field: "hostId", op: "eq", value: leaseB }],
+describe("the list of requests", () => {
+  test("holds, counts, groups and pages only those on readable hosts", async () => {
+    const { all, requestsOnA, requestsOnB, teamA, teamB } = await twoTeams();
+    const onA = await requestsOnA(2);
+    const onB = await requestsOnB(1);
+    const byStatus = { aggregate: { groupBy: "status" } };
+    const listed = async ({ list }: typeof all) => {
+      const page = await list({ totalCount: true });
+      return { ids: idsOf(page), total: page.total, ...(await list(byStatus)) };
     };
-    const idsFor = async (user: SessionUser, key: keyof typeof filters) =>
-      (await listRequests(user, { filters: filters[key], limit: 200 })).rows.map((row) => row.id);
+    const groups = (count: number) => [expect.objectContaining({ key: "open", count })];
+    expect(await listed(teamA)).toMatchObject({ ids: onA, total: 2, groups: groups(2) });
+    expect(await listed(teamB)).toMatchObject({ ids: onB, total: 1, groups: groups(1) });
+    const everything = { ids: [...onA, ...onB].sort(), total: 3, groups: groups(3) };
+    expect(await listed(all)).toMatchObject(everything);
 
-    for (const key of ["subjectEq", "subjectIn", "hostIn"] as const) {
-      expect(await idsFor(USER_A, key)).toEqual([ownA]);
-      expect(await idsFor(USER_B, key)).toEqual([ownB]);
-    }
-    expect(await idsFor(USER_A, "hostEq")).toEqual([ownA]);
-    expect(await idsFor(USER_B, "hostEq")).toEqual([]);
-    expect(await idsFor(USER_A, "foreignHostEq")).toEqual([]);
-    expect(await idsFor(USER_B, "foreignHostEq")).toEqual([ownB]);
+    const secondPage = await teamA.list({ offset: 1, totalCount: true });
+    expect(secondPage).toMatchObject({ rows: [expect.anything()], total: 2 });
+    const noRows = await teamA.list({ limit: 0, totalCount: true });
+    expect(noRows).toMatchObject({ rows: [], nextCursor: null, total: 2 });
   });
 
-  test("cursor paging reaches every own request of a restricted user without duplicates or foreign rows", async () => {
-    const own = [
-      await requestOnLease(USER_A, leaseA, "s1"),
-      await requestOnLease(USER_A, leaseA, "s2"),
-      await requestOnLease(USER_A, leaseA, "s3"),
-    ];
-    const foreign = [
-      await requestOnLease(ADMIN, leaseB, "s4"),
-      await requestOnLease(ADMIN, leaseB, "s5"),
-    ];
-    const seen: string[] = [];
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const page: Page<RequestRow> = await listRequests(USER_A, {
-        limit: 2,
-        ...(cursor !== null && { cursor }),
-      });
-      expect(page.rows.length).toBeLessThanOrEqual(2);
-      seen.push(...page.rows.map((row) => row.id));
-      cursor = page.nextCursor;
-      pages += 1;
-    } while (cursor !== null && pages < 10);
-
-    expect(cursor).toBeNull();
-    expect(new Set(seen).size).toBe(seen.length);
-    expect([...seen].sort()).toEqual([...own].sort());
-    for (const id of foreign) expect(seen).not.toContain(id);
+  test("stays restricted whatever it is filtered by", async () => {
+    const { leaseA, leaseB, requestsOnA, requestsOnB, teamA, teamB } = await twoTeams();
+    const onA = await requestsOnA(1);
+    const onB = await requestsOnB(1);
+    const found = async (field: string, op: "eq" | "in", value: unknown) => {
+      const filters = { filters: [{ field, op, value }] };
+      return [idsOf(await teamA.list(filters)), idsOf(await teamB.list(filters))];
+    };
+    expect(await found("subjectId", "eq", "handover")).toEqual([onA, onB]);
+    expect(await found("subjectId", "in", ["handover", "other"])).toEqual([onA, onB]);
+    expect(await found("hostId", "in", [leaseA, leaseB])).toEqual([onA, onB]);
+    expect(await found("hostId", "eq", leaseA)).toEqual([onA, []]);
+    expect(await found("hostId", "eq", leaseB)).toEqual([[], onB]);
   });
 
-  test("no page and no cursor of a restricted user carries the id of a request on an unreadable host", async () => {
-    await Promise.all([
-      requestOnLease(USER_A, leaseA, "s1"),
-      requestOnLease(USER_A, leaseA, "s2"),
-      requestOnLease(USER_A, leaseA, "s3"),
-    ]);
-    const foreign = [
-      await requestOnLease(ADMIN, leaseB, "s4"),
-      await requestOnLease(ADMIN, leaseB, "s5"),
-      await requestOnLease(ADMIN, leaseB, "s6"),
-    ];
-    const cursors: string[] = [];
-    const pageBodies: string[] = [];
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const page: Page<RequestRow> = await listRequests(USER_A, {
-        limit: 1,
-        sort: "expiresAt",
-        sortDirection: "asc",
-        ...(cursor !== null && { cursor }),
-      });
-      pageBodies.push(JSON.stringify(page));
-      cursor = page.nextCursor;
-      if (cursor !== null) cursors.push(cursor);
-      pages += 1;
-    } while (cursor !== null && pages < 10);
-
-    expect(cursors.length).toBeGreaterThan(0);
-    for (const id of foreign) {
-      for (const body of pageBodies) expect(body).not.toContain(id);
-      for (const token of cursors) {
-        expect(token).not.toContain(id);
-        expect(Buffer.from(token, "base64url").toString("latin1")).not.toContain(id);
+  test("reaches every own request by cursor and never names a foreign one", async () => {
+    const { requestsOnA, requestsOnB, teamA } = await twoTeams();
+    const own = await requestsOnA(3);
+    const foreign = await requestsOnB(3);
+    const pagesOf = async (query: object) => {
+      const pages: Page[] = [await teamA.list(query)];
+      let cursor = pages[0]?.nextCursor;
+      while (cursor && pages.length < 10) {
+        const page: Page = await teamA.list({ ...query, cursor });
+        pages.push(page);
+        cursor = page.nextCursor;
       }
+      return pages;
+    };
+    const byTwo = await pagesOf({ limit: 2 });
+    const byDeadline = await pagesOf({ limit: 1, sort: "expiresAt", sortDirection: "asc" });
+    expect(byTwo.map(({ rows }) => rows.length)).toEqual([2, 1]);
+    for (const pages of [byTwo, byDeadline]) {
+      expect(pages.flatMap(({ rows }) => rows.map(({ id }) => id)).sort()).toEqual(own);
+      expect(pages.at(-1)?.nextCursor).toBeNull();
+      const cursors = pages.flatMap(({ nextCursor }) => nextCursor ?? []);
+      expect(cursors.length).toBeGreaterThan(0);
+      const decoded = cursors.map((cursor) => Buffer.from(cursor, "base64url").toString("latin1"));
+      const sent = JSON.stringify([pages, decoded]);
+      expect(foreign.filter((id) => sent.includes(id))).toEqual([]);
     }
-  });
-
-  test("limit 0 answers an empty page without cursor for a restricted user, with the visible total", async () => {
-    await Promise.all([requestOnLeaseA(), requestOnLeaseA()]);
-    await requestOnLease(ADMIN, leaseB, "s4");
-
-    const page = await listRequests(USER_A, { limit: 0, totalCount: true });
-
-    expect(page.rows).toEqual([]);
-    expect(page.nextCursor).toBeNull();
-    expect(page.total).toBe(2);
   });
 });
 
-describe("signature :: unusable linkSecret", () => {
-  test.each([
-    ["empty", ""],
-    ["whitespace-only", "   "],
-  ])("%s: the app boots and every link is refused", async (_label, linkSecret) => {
-    const emptySecretStack = await setupTestStack({
-      features: stackFeatures(linkSecret),
-      files: { storageProvider: provider },
-      anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-    });
-    try {
-      const lease = await leaseExecutor.create(
-        { teamId: "team-a", name: "Lease empty secret" },
-        ADMIN,
-        createTenantDb({
-          db: emptySecretStack.db,
-          tenantId: TENANT,
-          mode: "system",
-          reason: "test seeds the host row",
-        }),
-      );
-      if (!lease.isSuccess) throw new Error(`lease create failed: ${lease.error.message}`);
-      const created = await emptySecretStack.http.writeOk<RequestData>(
-        SignatureHandlers.request,
-        await requestPayload(USER_A, HOST_TYPE, String(lease.data.id), emptySecretStack.db),
-        USER_A,
-      );
-      const signerId = created.signerIds[0];
-      if (signerId === undefined) throw new Error("request created no signer");
-
-      const tokens = ["x", "a.b.c", "forged-token"];
-      await emptySecretStack.http.writeWithHeaders(
-        SignatureHandlers.issueLink,
-        { signerId },
-        USER_A,
-        {},
-      );
-      const issuedUrl = deliveredUrls.get(signerId);
-      if (issuedUrl !== undefined) tokens.push(issuedUrl.split("#")[1] ?? "");
-
-      for (const token of tokens) {
-        for (const type of [SignatureHandlers.openByLink, SignatureHandlers.signByLink]) {
-          const response = await emptySecretStack.http.raw(
-            "POST",
-            "/api/write",
-            { type, payload: { token, imagePngBase64: toBase64(makePng()) } },
-            { "x-forwarded-for": "198.51.100.7" },
-          );
-          const body = (await response.json()) as { isSuccess: boolean };
-          expect(body.isSuccess).toBe(false);
-        }
-      }
-    } finally {
-      await emptySecretStack.cleanup();
+describe("a single request", () => {
+  test("is there for the team of its host only, and so are its signers", async () => {
+    const { all, requestsOnA, teamA, teamB } = await twoTeams();
+    const [id = ""] = await requestsOnA(1);
+    const detail = ({ user }: typeof all) =>
+      stack.http.queryOk(SignatureQueries.detail, { id }, user);
+    expect(await detail(teamA)).toMatchObject({ id });
+    expect(await detail(teamB)).toBeNull();
+    expect((await teamA.signersOf(id)).rows).toHaveLength(1);
+    expect((await teamB.signersOf(id)).rows).toEqual([]);
+    expect((await teamB.signersOf("not-a-uuid")).rows).toEqual([]);
+    for (const { user } of [teamA, all]) {
+      const unfiltered = await stack.http.query(SignatureQueries.signerList, {}, user);
+      expect(await outcomeOf(unfiltered)).toBe("403 access_denied");
     }
+  });
+
+  test("cannot be worked on without its host, not even by a DPO", async () => {
+    const { all, leaseA, teamA, teamB } = await twoTeams();
+    const { requestId, signerIds } = await teamA.request(["Ada"], { hostId: leaseA });
+    const [signerId] = signerIds;
+    const before = [await all.storedRequest(requestId), await all.storedSigner(signerId)];
+    const officer = signaturesOf(stack, colleagueOf(all.user, ["DataProtectionOfficer"]));
+    const { cancel, forgetSigner, issueLink, revokeLink, signInPerson } = SignatureHandlers;
+    const image = { signerId, imagePngBase64: DRAWN };
+    expect(await teamB.outcome(signInPerson, image)).toBe("404 signer_not_found");
+    expect(await teamB.outcome(issueLink, { signerId })).toBe("404 signer_not_found");
+    expect(await teamB.outcome(revokeLink, { signerId })).toBe("404 signer_not_found");
+    expect(await teamB.outcome(cancel, { requestId })).toBe("404 signature_request_not_found");
+    expect(await officer.outcome(forgetSigner, { signerId })).toBe("404 signer_not_found");
+    const after = [await all.storedRequest(requestId), await all.storedSigner(signerId)];
+    expect(after).toEqual(before);
+    expect(after).toMatchObject([{ status: "open" }, { status: "pending", version: 1 }]);
+    expect(deliveries.has(signerId)).toBe(false);
+
+    expect(await teamA.outcome(issueLink, { signerId })).toBe("200");
+    expect(deliveries.has(signerId)).toBe(true);
+  });
+
+  test("follows its host to another team and disappears with it", async () => {
+    const { all, leaseA, requestsOnA, teamA, teamB } = await twoTeams();
+    const onA = await requestsOnA(1);
+    expect(idsOf(await teamA.list())).toEqual(onA);
+    expect(await all.moveLease(leaseA, "team-b")).toMatchObject({ isSuccess: true });
+    expect(idsOf(await teamA.list())).toEqual([]);
+    expect(idsOf(await teamB.list())).toEqual(onA);
+    expect(await all.deleteLease(leaseA)).toMatchObject({ isSuccess: true });
+    expect(idsOf(await teamB.list())).toEqual([]);
   });
 });

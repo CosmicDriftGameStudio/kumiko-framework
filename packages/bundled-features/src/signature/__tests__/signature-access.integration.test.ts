@@ -1,160 +1,37 @@
-// The `access` option replaces the default roles on the signed-in handlers: an app that never
-// hands out TenantMember mounts the feature with its own role.
-
-import { describe, expect, test } from "bun:test";
-import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
+// The `access` option replaces the default roles on the signed-in handlers and queries: an app
+// that never hands out TenantMember mounts the feature with its own role.
+import { expect, test } from "bun:test";
 import {
-  createFilesFeature,
-  createInMemoryFileProvider,
-  fileRefEntity,
-  fileRefsTable,
-} from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { PDFDocument } from "pdf-lib";
-import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
-import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
-import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
-import { createSignatureFeature } from "../feature.ts";
+  colleagueOf,
+  outcomeOf,
+  setupTestStackForSuite,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { SignatureHandlers, SignatureQueries } from "../web/constants.ts";
-import { leaseHostFeature, seedLease } from "./lease-host.ts";
+import { signatureApp, signaturesOf } from "./signature-stage.ts";
 
-const TENANT = testTenantId(8);
-const CUSTOM_ROLE_USER = createTestUser({ id: 1, tenantId: TENANT, roles: ["CustomRole"] });
-const MEMBER_USER = createTestUser({ id: 2, tenantId: TENANT, roles: ["TenantMember"] });
+const stack = setupTestStackForSuite(() => signatureApp({ access: { roles: ["CustomRole"] } }));
 
-const provider = createInMemoryFileProvider();
-
-const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
-  entityName: "fileRef",
-});
-
-const stack = setupTestStackForSuite(() => {
-  const resolver = createConfigResolver();
-
-  return {
-    features: [
-      ...identityFeatures(),
-      ...userDataRightsFeatures(),
-      createFilesFeature(),
-      leaseHostFeature,
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererPuppeteerClientFeature(),
-      createSignatureFeature({
-        hostEntities: ["lease"],
-        retention: { keepFor: "10y", unfinishedKeepFor: "90d" },
-        linkSecret: "signature-access-test-link-secret-0123456789",
-        signaturePageUrl: "https://app.example/sign",
-        deliverLink: async () => {},
-        access: { roles: ["CustomRole"] },
-      }),
-    ],
-    files: { storageProvider: provider },
-    extraContext: (deps) => ({
-      configResolver: resolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
-    }),
+test("only the configured role creates and reads requests", async () => {
+  const custom = signaturesOf(stack, userOfNewTenant(["CustomRole"]));
+  const { requestId, signerIds } = await custom.request(["Ada"]);
+  const member = {
+    ...colleagueOf(custom.user, ["TenantMember"]),
+    claims: { team: "team-a" },
   };
-});
-
-async function seedDocument(): Promise<string> {
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId: TENANT,
-    mode: "system",
-    reason: "test seeds the document the signature request refers to",
-  });
-  const pdf = await PDFDocument.create();
-  pdf.addPage();
-  const content = await pdf.save();
-  const storageKey = `${TENANT}/signature/contract-${crypto.randomUUID()}.pdf`;
-  await provider.write(storageKey, content, "application/pdf");
-  const created = await fileRefExecutor.create(
-    {
-      storageKey,
-      fileName: "contract.pdf",
-      mimeType: "application/pdf",
-      size: content.length,
-    },
-    CUSTOM_ROLE_USER,
-    db,
-  );
-  if (!created.isSuccess) throw new Error(`fileRef create failed: ${created.error.message}`);
-  return String(created.data.id);
-}
-
-async function requestPayload() {
-  return {
-    documentFileId: await seedDocument(),
-    title: "Rental agreement",
-    subjectType: "lease",
-    subjectId: "lease-1",
-    hostType: "lease",
-    hostId: await seedLease(stack.db, TENANT, CUSTOM_ROLE_USER),
-    signers: [{ name: "Ada", email: "ada@example.test" }],
-  };
-}
-
-describe("signature :: access option", () => {
-  test("a user holding only the configured role can create a request", async () => {
-    const created = await stack.http.writeOk<{ requestId: string }>(
-      SignatureHandlers.request,
-      await requestPayload(),
-      CUSTOM_ROLE_USER,
-    );
-    expect(created.requestId).toBeTruthy();
-  });
-
-  test("a TenantMember without the configured role is rejected", async () => {
-    const res = await stack.http.write(
-      SignatureHandlers.request,
-      await requestPayload(),
-      MEMBER_USER,
-    );
-    expect(res.status).toBe(403);
-  });
-
-  test("the configured role reads list, detail and signer list", async () => {
-    const { requestId } = await stack.http.writeOk<{ requestId: string }>(
-      SignatureHandlers.request,
-      await requestPayload(),
-      CUSTOM_ROLE_USER,
-    );
-    const list = await stack.http.queryOk<{ rows: { id: string }[] }>(
-      SignatureQueries.list,
-      {},
-      CUSTOM_ROLE_USER,
-    );
-    expect(list.rows.map((row) => row.id)).toContain(requestId);
-    const detail = await stack.http.queryOk<{ id: string }>(
-      SignatureQueries.detail,
-      { id: requestId },
-      CUSTOM_ROLE_USER,
-    );
-    expect(detail.id).toBe(requestId);
-    const signers = await stack.http.queryOk<{ rows: unknown[] }>(
-      SignatureQueries.signerList,
-      { filters: [{ field: "requestId", op: "eq", value: requestId }] },
-      CUSTOM_ROLE_USER,
-    );
-    expect(signers.rows).toHaveLength(1);
-  });
-
-  test("a TenantMember without the configured role cannot read list, detail or signer list", async () => {
-    const { requestId } = await stack.http.writeOk<{ requestId: string }>(
-      SignatureHandlers.request,
-      await requestPayload(),
-      CUSTOM_ROLE_USER,
-    );
-    const requestFilter = { filters: [{ field: "requestId", op: "eq", value: requestId }] };
-    const denied = [
-      await stack.http.queryErr(SignatureQueries.list, {}, MEMBER_USER),
-      await stack.http.queryErr(SignatureQueries.detail, { id: requestId }, MEMBER_USER),
-      await stack.http.queryErr(SignatureQueries.signerList, requestFilter, MEMBER_USER),
-    ];
-    for (const each of denied) expect(each.httpStatus).toBe(403);
-  });
+  const filters = [{ field: "requestId", op: "eq", value: requestId }];
+  const reads: [string, object, object][] = [
+    [SignatureQueries.list, {}, { rows: [{ id: requestId }] }],
+    [SignatureQueries.detail, { id: requestId }, { id: requestId }],
+    [SignatureQueries.signerList, { filters }, { rows: [{ id: signerIds[0] }] }],
+  ];
+  for (const [query, payload, answer] of reads) {
+    expect(await stack.http.queryOk(query, payload, custom.user)).toMatchObject(answer);
+    const refused = await stack.http.query(query, payload, member);
+    expect(await outcomeOf(refused)).toBe("403 access_denied");
+  }
+  const payload = await custom.requestPayload();
+  const refused = await stack.http.write(SignatureHandlers.request, payload, member);
+  expect(await outcomeOf(refused)).toBe("403 access_denied");
+  expect((await custom.list()).rows).toHaveLength(1);
 });
