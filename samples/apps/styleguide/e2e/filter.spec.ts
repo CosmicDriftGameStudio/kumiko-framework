@@ -24,7 +24,7 @@ test("Faceted filter: Status=Draft filters server-side, reset clears it", async 
   await expect(page.getByText("Demo item #3")).toHaveCount(0);
 
   // The reset button brings all rows back.
-  await page.getByTestId("facet-reset").click();
+  await page.getByTestId("list-reset-all").click();
   await expect(page.getByText("Demo item #2")).toBeVisible();
   await expect(page.getByText("Demo item #3")).toBeVisible();
 });

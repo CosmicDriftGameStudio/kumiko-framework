@@ -13,7 +13,7 @@ type: breaking
 title: Every list in the web has the reset button for search, sort, page size, facets and date range
 detail: The button appears while something differs from the screen defaults, the trash view included. A list whose toolbar has no other content shows no reset button. The facet-only reset button next to the filters is gone. The phone list is unchanged; its reset still resets the filters only.
 affects: table.resetAll, listDefaults, DataTable, onFilterReset
-migration: `table.resetAll`: remove the option (screens and `listDefaults`). A custom `DataTable` or `RenderList` that passed only `onFilterReset` gets no reset button on the web; pass `resetAll`.
+migration: `table.resetAll`: remove the option (screens and `listDefaults`). A custom `DataTable` or `RenderList` that passed only `onFilterReset` gets no reset button on the web; pass `resetAll`. Browser tests that click `facet-reset` click `list-reset-all` instead.
 -->
 
 <!-- kumiko-changes
