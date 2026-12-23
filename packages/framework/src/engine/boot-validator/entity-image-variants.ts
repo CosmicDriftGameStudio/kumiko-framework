@@ -1,14 +1,11 @@
 import type { BlurRegion, VariantSpec } from "@cosmicdrift/kumiko-types/derivatives-types";
 import { VARIANT_NAME_PATTERN } from "../../derivatives/variant-key.ts";
+import { isPositiveInt } from "../../utils/is-positive-int.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { ENTITY_SELECT_IMAGE_RULES } from "./entity-select-image-rules.ts";
 
 // --- Image variant validation ---
-
-function isPositiveInt(value: number): boolean {
-  return Number.isInteger(value) && value > 0;
-}
 
 // Renderers cap dimensions in practice (sharp refuses output above 0x1000000
 // pixels); 8192 per edge is generously above any real thumbnail/preview use

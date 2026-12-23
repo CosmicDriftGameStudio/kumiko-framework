@@ -11,6 +11,11 @@ export function isOneOf<const T extends readonly unknown[]>(
   return values.some((value) => value === candidate);
 }
 
+/** The text of anything that was thrown; not everything thrown is an `Error`. */
+export function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Reads a string `code` (e.g. Node `ErrnoException`, Postgres SQLSTATE) off an unknown thrown value. */
 export function errorCodeOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
