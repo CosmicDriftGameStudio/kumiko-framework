@@ -6,6 +6,7 @@ export {
   requireRealProviders,
 } from "../helpers/real-providers.ts";
 export { SERVICE_ENV_DEFAULTS } from "../preload/service-env-defaults-values";
+export { readAppE2ePort } from "./app-e2e-port";
 export {
   apiCommand,
   apiQuery,
