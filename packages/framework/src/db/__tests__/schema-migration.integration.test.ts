@@ -1,273 +1,225 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+// What a developer does to an entity, applied to a real database: new tables, added fields, and
+// the rows from before the change. CI also runs this folder under several process time zones.
+
+import { describe, expect, test } from "bun:test";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { asRawClient, selectMany } from "../../db/query.ts";
 import {
   createBooleanField,
   createDateField,
   createEntity,
   createNumberField,
   createTextField,
+  createTimestampField,
   defineFeature,
 } from "../../engine/index.ts";
-import type { FeatureDefinition } from "../../engine/types/index.ts";
-import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
+import { extractPgError } from "../pg-error.ts";
+import { asRawClient, selectMany } from "../query.ts";
 import { buildEntityTable } from "../table-builder.ts";
-import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
+import {
+  unsafeCreateEntityTable,
+  unsafeEnsureEntityTable,
+  unsafePushTables,
+} from "../table-push.ts";
+import { dbStage, plainText, requiredText } from "./db-stage.ts";
 
-/**
- * Integration tests for the schema migration workflow.
- * Tests real developer scenarios: new feature, add field, change field, etc.
- *
- * Each test simulates:
- *   1. Developer defines/changes entities
- *   2. buildEntityTable creates Drizzle table objects
- *   3. Schema is applied to a real database via unsafePushTables (drizzle-kit push)
- *   4. We verify the DB state matches expectations
- */
+const stage = dbStage();
+const run = (sql: string) => asRawClient(stage.unscopedDb).unsafe<Record<string, unknown>>(sql);
 
-let testDb: BunTestDb;
-
-beforeAll(async () => {
-  await ensureTemporalPolyfill();
-  testDb = await createTestDb();
-});
-
-afterAll(async () => {
-  await testDb?.cleanup();
-});
-
-// Helper: apply schema by building Drizzle tables and pushing via drizzle-kit
-async function applySchema(features: readonly FeatureDefinition[]): Promise<void> {
-  const tables: Record<string, unknown> = {};
-  for (const feature of features) {
-    for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-      tables[entityName] = buildEntityTable({ ...entity, name: entityName });
-    }
-  }
-  await unsafePushTables(testDb.db, tables);
-}
-
-// Helper: read column info from information_schema
-async function getTableColumns(
-  tableName: string,
-): Promise<Map<string, { dataType: string; isNullable: boolean }>> {
-  const rows = await asRawClient(testDb.db).unsafe<{
-    column_name: string;
-    data_type: string;
-    is_nullable: string;
-  }>(
-    `SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = $1 ORDER BY ordinal_position`,
-    [tableName],
+/** Column name to type, with NOT NULL where it holds. */
+async function columnsOf(tableName: string): Promise<Record<string, string>> {
+  const columns = await run(
+    `SELECT column_name AS name,
+            data_type || CASE is_nullable WHEN 'NO' THEN ' NOT NULL' ELSE '' END AS type
+       FROM information_schema.columns WHERE table_name = '${tableName}'`,
   );
-
-  const result = new Map<string, { dataType: string; isNullable: boolean }>();
-  for (const row of rows) {
-    result.set(row.column_name, {
-      dataType: row.data_type,
-      isNullable: row.is_nullable === "YES",
-    });
-  }
-  return result;
+  return Object.fromEntries(columns.map(({ name, type }) => [String(name), String(type)]));
 }
 
-const text = () => createTextField({ personal: false, reason: "test_fixture" });
-const requiredText = () =>
-  createTextField({ required: true, personal: false, reason: "test_fixture" });
-
-function entityFeature(
-  featureName: string,
-  definition: Parameters<typeof createEntity>[0],
-): FeatureDefinition {
-  return defineFeature(featureName, (r) => {
-    r.entity(createEntity(definition));
-  });
-}
-
-async function seedFixtureRow(
-  table: ReturnType<typeof buildEntityTable>,
-  values: Record<string, unknown>,
-): Promise<void> {
-  await seedRow(
-    testDb.db,
+const seedFixture = (table: Parameters<typeof seedRow>[1], values: Record<string, unknown>) =>
+  seedRow(
+    stage.db,
     table,
     { tenantId: "00000000-0000-4000-8000-000000000001", ...values },
     { projectionOnly: "fixture plants a projection row without its event" },
   );
-}
 
-describe("schema migration workflows", () => {
-  test("workflow 1: new feature creates table with all base + field columns", async () => {
-    const fields = {
-      title: requiredText(),
-      body: text(),
+test("an entity gets a table with base columns, its fields and a tenant index", async () => {
+  const post = createEntity({
+    name: "post",
+    table: "new_posts",
+    fields: {
+      title: requiredText,
+      body: plainText,
       viewCount: createNumberField(),
       publishedAt: createDateField(),
       isDraft: createBooleanField({ default: true }),
-    };
+    },
+  });
+  const product = createEntity({
+    name: "product",
+    table: "new_products",
+    fields: { name: plainText },
+    softDelete: true,
+  });
+  const features = [
+    defineFeature("blog", (r) => {
+      r.entity(post);
+    }),
+    defineFeature("shop", (r) => {
+      r.entity(product);
+    }),
+  ];
+  const entities = features.flatMap((feature) => Object.entries(feature.entities ?? {}));
+  const tables = entities.map(([name, entity]) => [name, buildEntityTable({ ...entity, name })]);
+  await unsafePushTables(stage.unscopedDb, Object.fromEntries(tables));
 
-    await applySchema([entityFeature("blog", { name: "post", table: "wf1_posts", fields })]);
-
-    const columns = await getTableColumns("wf1_posts");
-    expect([...columns.keys()]).toEqual(
-      expect.arrayContaining([
-        "id",
-        "tenant_id",
-        "version",
-        "inserted_at",
-        "modified_at",
-        "inserted_by_id",
-        "modified_by_id",
-      ]),
-    );
-    expect(columns.get("title")?.dataType).toBe("text");
-    expect(columns.get("body")?.dataType).toBe("text");
-    expect(columns.get("view_count")?.dataType).toBe("double precision");
-    expect(columns.get("published_at")?.dataType).toBe("date");
-    expect(columns.get("is_draft")?.dataType).toBe("boolean");
-    expect(columns.get("is_draft")?.isNullable).toBe(false); // has default → NOT NULL
-    expect(columns.has("is_deleted")).toBe(false);
+  const baseColumns = {
+    id: "uuid NOT NULL",
+    tenant_id: "uuid NOT NULL",
+    version: "integer NOT NULL",
+    inserted_at: "timestamp with time zone NOT NULL",
+    modified_at: "timestamp with time zone",
+    inserted_by_id: "text",
+    modified_by_id: "text",
+  };
+  expect(await columnsOf("new_posts")).toEqual({
+    ...baseColumns,
+    title: "text NOT NULL",
+    body: "text",
+    view_count: "double precision",
+    published_at: "date",
+    is_draft: "boolean NOT NULL",
+  });
+  expect(await columnsOf("new_products")).toEqual({
+    ...baseColumns,
+    name: "text",
+    is_deleted: "boolean NOT NULL",
+    deleted_at: "timestamp with time zone",
+    deleted_by_id: "text",
   });
 
-  test("workflow 1b: tenant_id index is created on every table", async () => {
-    const definition = { name: "article", table: "wf1b_articles", fields: { title: text() } };
-    await applySchema([entityFeature("indexed-blog", definition)]);
-
-    const indexRows = await asRawClient(testDb.db).unsafe<{ indexname: string; indexdef: string }>(
-      `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'wf1b_articles' AND indexname = 'wf1b_articles_tenant_id_idx'`,
-    );
-    expect(indexRows.length).toBe(1);
-    expect(indexRows[0]?.indexdef).toContain("tenant_id");
-  });
-
-  test("workflow 2: add field to existing entity → ADD COLUMN", async () => {
-    const definition = { name: "user", table: "wf2_users" };
-    const initial = buildEntityTable(createEntity({ ...definition, fields: { email: text() } }));
-    await unsafePushTables(testDb.db, { user: initial });
-
-    const fields = { email: text(), displayName: text() };
-    const updated = buildEntityTable(createEntity({ ...definition, fields }));
-    await unsafePushTables(testDb.db, { user: updated }, { user: initial });
-
-    const columns = await getTableColumns("wf2_users");
-    expect(columns.has("display_name")).toBe(true);
-    expect(columns.has("email")).toBe(true);
-    expect(columns.get("display_name")?.dataType).toBe("text");
-  });
-
-  test("workflow 3: add required boolean field with default → safe ADD COLUMN", async () => {
-    const definition = { name: "project", table: "wf3_projects" };
-    const initial = buildEntityTable(createEntity({ ...definition, fields: { name: text() } }));
-    await unsafePushTables(testDb.db, { project: initial });
-    // A row from before the change proves ADD COLUMN with default keeps existing rows working.
-    await seedFixtureRow(initial, { name: "Test Project" });
-
-    const fields = { name: text(), isArchived: createBooleanField({ default: false }) };
-    const updated = buildEntityTable(createEntity({ ...definition, fields }));
-    await unsafePushTables(testDb.db, { project: updated }, { project: initial });
-
-    const rows = await selectMany(testDb.db, updated);
-    expect(rows[0]).toMatchObject({ name: "Test Project", isArchived: false });
-  });
-
-  test("workflow 3b: text field with default → DEFAULT-clause backfills existing rows", async () => {
-    // Without the DEFAULT clause, ALTER TABLE ADD COLUMN of a NOT NULL text column fails on
-    // existing data; the text branch in table-builder once ignored `field.default`.
-    const definition = { name: "user", table: "wf3b_users" };
-    const initial = buildEntityTable(
-      createEntity({ ...definition, fields: { email: requiredText() } }),
-    );
-    await unsafePushTables(testDb.db, { user: initial });
-    await seedFixtureRow(initial, { email: "x@y.z" });
-
-    const roles = createTextField({
-      required: true,
-      default: "[]",
-      personal: false,
-      reason: "test_fixture",
-    });
-    const fields = { email: requiredText(), roles };
-    const updated = buildEntityTable(createEntity({ ...definition, fields }));
-    await unsafePushTables(testDb.db, { user: updated }, { user: initial });
-
-    const rows = await selectMany(testDb.db, updated);
-    expect(rows[0]).toMatchObject({ email: "x@y.z", roles: "[]" });
-  });
-
-  test("workflow 4: activate soft delete → adds 3 columns", async () => {
-    const definition = { name: "task", table: "wf4_tasks", fields: { title: text() } };
-
-    await applySchema([entityFeature("tasks", { ...definition, softDelete: true })]);
-
-    const columns = await getTableColumns("wf4_tasks");
-    expect(columns.has("is_deleted")).toBe(true);
-    expect(columns.get("is_deleted")?.isNullable).toBe(false);
-    expect(columns.has("deleted_at")).toBe(true);
-    expect(columns.get("deleted_at")?.isNullable).toBe(true);
-    expect(columns.has("deleted_by_id")).toBe(true);
-  });
-
-  test("workflow 5: multiple features each create their own tables", async () => {
-    const article = { name: "article", table: "wf5_articles", fields: { title: text() } };
-    const product = {
-      name: "product",
-      table: "wf5_products",
-      fields: { name: text(), price: createNumberField() },
-    };
-
-    await applySchema([entityFeature("blog", article), entityFeature("shop", product)]);
-
-    const articleColumns = await getTableColumns("wf5_articles");
-    const productColumns = await getTableColumns("wf5_products");
-    expect(articleColumns.has("title")).toBe(true);
-    expect(productColumns.has("name")).toBe(true);
-    expect(productColumns.has("price")).toBe(true);
-  });
+  const indexes = await run(
+    `SELECT tablename, indexdef FROM pg_indexes
+      WHERE indexname IN ('new_posts_tenant_id_idx', 'new_products_tenant_id_idx')
+      ORDER BY tablename`,
+  );
+  expect(indexes.map(({ tablename }) => tablename)).toEqual(["new_posts", "new_products"]);
+  for (const { indexdef } of indexes) expect(indexdef).toContain("tenant_id");
 });
 
-async function pushInvoiceTable(tableName: string) {
-  const entity = createEntity({
+const requiredWithDefault = { required: true, default: "[]" } as const;
+test.each([
+  ["optional", plainText, "text", null],
+  ["boolean", createBooleanField({ default: false }), "boolean NOT NULL", false],
+  [
+    "required",
+    createTextField({ ...requiredWithDefault, personal: false, reason: "test_fixture" }),
+    "text NOT NULL",
+    "[]",
+  ],
+])(
+  "a row from before an added %s field stays and gets its default",
+  async (kind, added, type, value) => {
+    const definition = { name: "account", table: `added_${kind}` };
+    const before = buildEntityTable(
+      createEntity({ ...definition, fields: { email: requiredText } }),
+    );
+    await unsafePushTables(stage.unscopedDb, { account: before });
+    await seedFixture(before, { email: "x@y.z" });
+
+    const fields = { email: requiredText, added };
+    const after = buildEntityTable(createEntity({ ...definition, fields }));
+    await unsafePushTables(stage.unscopedDb, { account: after }, { account: before });
+
+    expect(await columnsOf(definition.table)).toMatchObject({
+      email: "text NOT NULL",
+      added: type,
+    });
+    expect(await selectMany(stage.db, after)).toMatchObject([{ email: "x@y.z", added: value }]);
+  },
+);
+
+// A timestamptz column would shift the day with the time zone of the session or the process.
+test.each([
+  ["a string", (day: string) => day, "2026-03-15"],
+  ["a PlainDate", (day: string) => Temporal.PlainDate.from(day), "2026-12-31"],
+])("a day written as %s is stored as that date and read as PlainDate", async (_, write, day) => {
+  const invoice = createEntity({
     name: "invoice",
-    table: tableName,
+    table: "dated_invoices",
     fields: { periodFrom: createDateField({ required: true }) },
   });
-  const table = buildEntityTable(entity);
-  await unsafePushTables(testDb.db, { invoice: table });
-  return table;
-}
+  const table = buildEntityTable(invoice);
+  await run(`DROP TABLE IF EXISTS dated_invoices`);
+  await unsafePushTables(stage.unscopedDb, { invoice: table });
+  expect(await columnsOf("dated_invoices")).toMatchObject({ period_from: "date NOT NULL" });
+  await seedFixture(table, { periodFrom: write(day) });
 
-// `type:"date"` used to be a TIMESTAMPTZ alias — read
-// gave back an ISO Instant, write took a bare "yyyy-mm-dd" that bound
-// straight to a timestamptz column via the session TZ. Both sides are now a
-// real PG `date` column round-tripping Temporal.PlainDate. This test proves
-// the full path (write → column DDL → read) and — since it lives under
-// `packages/framework/src/db/__tests__/`, the same glob the CI `tz-matrix`
-// job (.github/workflows/ci.yml) runs under America/Los_Angeles, Europe/
-// Berlin, Asia/Tokyo and Pacific/Apia — proves it independent of process TZ.
-describe("date field — real DATE column, no TZ dependence", () => {
-  test("column is a genuine `date`, not timestamptz", async () => {
-    await pushInvoiceTable("df1_invoices");
-    const columns = await getTableColumns("df1_invoices");
-    expect(columns.get("period_from")?.dataType).toBe("date");
+  const rows = await selectMany(stage.db, table);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.["periodFrom"]).toBeInstanceOf(Temporal.PlainDate);
+  expect(String(rows[0]?.["periodFrom"])).toBe(day);
+});
+
+// A field called `source` once replaced the marker of the same name on the table object, and
+// writing any instant then failed.
+test("an entity with a field called source stores its instants", async () => {
+  const entity = createEntity({
+    name: "sourced",
+    table: "sourced_rows",
+    fields: { source: requiredText, seenAt: createTimestampField({}) },
   });
+  const table = buildEntityTable(entity);
+  await unsafeCreateEntityTable(stage.unscopedDb, entity, "sourced");
+  const insertedAt = Temporal.Instant.from("2026-01-15T12:00:00Z");
+  await seedFixture(table, { source: "import", insertedAt });
 
-  test.each<[string, string, () => unknown, string]>([
-    ["a written calendar day", "df2_invoices", () => "2026-03-15", "2026-03-15"],
-    [
-      "a Temporal.PlainDate value on write",
-      "df3_invoices",
-      () => Temporal.PlainDate.from("2026-12-31"),
-      "2026-12-31",
-    ],
-  ])("%s round-trips exactly, as Temporal.PlainDate", async (_, tableName, written, day) => {
-    const table = await pushInvoiceTable(tableName);
-    await seedFixtureRow(table, { periodFrom: written() });
+  const rows = await selectMany(stage.db, table);
+  expect(rows).toMatchObject([{ source: "import" }]);
+  expect(rows[0]?.["insertedAt"]).toBeInstanceOf(Temporal.Instant);
+  expect(String(rows[0]?.["insertedAt"])).toBe("2026-01-15T12:00:00Z");
+});
 
-    const rows = await selectMany(testDb.db, table);
-    expect(rows).toHaveLength(1);
-    const periodFrom = (rows[0] as { periodFrom: unknown }).periodFrom;
-    expect(periodFrom).toBeInstanceOf(Temporal.PlainDate);
-    expect((periodFrom as Temporal.PlainDate).toString()).toBe(day);
+// The dev server starts on the database of its last run.
+test("ensuring a table creates it once, creating it again does not throw", async () => {
+  const entity = createEntity({ name: "probe", table: "ensured", fields: { title: requiredText } });
+  const ensure = () => unsafeEnsureEntityTable(stage.unscopedDb, entity, "probe");
+
+  expect(await columnsOf("ensured")).toEqual({});
+  expect(await ensure()).toBe(true);
+  expect(await columnsOf("ensured")).toMatchObject({ title: "text NOT NULL" });
+  expect(await ensure()).toBe(false);
+  expect(await unsafeCreateEntityTable(stage.unscopedDb, entity, "probe")).toBeUndefined();
+});
+
+// A field that becomes required adds SET NOT NULL to the migration of an existing app. Before
+// deploying it, count the NULLs in the column.
+describe("making a column required", () => {
+  const NOT_NULL_VIOLATION = "23502";
+  const outcome = (sql: string) =>
+    run(sql).then(
+      () => "done",
+      (error: unknown) => extractPgError(error)?.code,
+    );
+
+  test.each([
+    ["refused while a row has no value", "holey", ["foo", null], NOT_NULL_VIOLATION, "text"],
+    ["done when every row has one", "filled", ["foo", "bar"], "done", "text NOT NULL"],
+    ["done on an empty table", "empty", [], "done", "text NOT NULL"],
+  ])("is %s", async (_, name, values, expected, column) => {
+    const table = `required_${name}`;
+    await run(`CREATE TABLE ${table} (id serial PRIMARY KEY, key text)`);
+    for (const value of values) {
+      await asRawClient(stage.unscopedDb).unsafe(`INSERT INTO ${table} (key) VALUES ($1)`, [value]);
+    }
+
+    expect(await outcome(`ALTER TABLE ${table} ALTER COLUMN key SET NOT NULL`)).toBe(expected);
+
+    expect(await columnsOf(table)).toMatchObject({ key: column });
+    expect(await run(`SELECT key FROM ${table} ORDER BY id`)).toEqual(
+      values.map((key) => ({ key })),
+    );
+    const insertNull = await outcome(`INSERT INTO ${table} (key) VALUES (NULL)`);
+    expect(insertNull).toBe(expected === "done" ? NOT_NULL_VIOLATION : "done");
   });
 });

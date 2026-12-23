@@ -1,19 +1,13 @@
-// Blind-index end-to-end: create/update write the bidx column
-// (never the event log), equality lookups match both encrypted and
-// plaintext legacy rows through the OR rewrite, rebuild recomputes bidx from
-// the ciphertext (erased → NULL), and the forget sweep nulls it immediately.
+// The blind index makes an encrypted field findable by its exact value. It lives in the row only,
+// never in the event, and has to vanish with the subject's key: it would still link the person.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   seedRow,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import type { WhereObject } from "@cosmicdrift/kumiko-types/where-clause-types";
 import {
   computeBlindIndex,
   configureBlindIndexKey,
@@ -23,413 +17,222 @@ import {
   isPiiCiphertext,
   subjectIdToKey,
 } from "../../crypto/index.ts";
-import { defineFeature } from "../../engine/define-feature.ts";
-import { createEntity, createTextField } from "../../engine/factories.ts";
+import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { createRegistry } from "../../engine/registry.ts";
 import { rebuildProjection } from "../../pipeline/index.ts";
-import { createProjectionStateTable } from "../../pipeline/projection-state.ts";
+import { projectionStateTable } from "../../pipeline/projection-state.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { nullBlindIndexesForSubject, subjectRowExistsInTenant } from "../blind-index-cleanup.ts";
-import { createEventStoreExecutor } from "../event-store-executor.ts";
-import { withEsMaintenance } from "../queries/es-maintenance.ts";
-import { asRawClient, fetchOne, selectMany } from "../query.ts";
+import { asRawClient } from "../query.ts";
 import { buildEntityTable } from "../table-builder.ts";
-import { createTenantDb, type TenantDb } from "../tenant-db.ts";
+import { dbStage, entityStore, plainText, tenantDbOf, written } from "./db-stage.ts";
 
-const TEST_KEY_B64 = Buffer.alloc(32, 7).toString("base64");
-const TEST_KEY = decodeBlindIndexKey(TEST_KEY_B64);
+const INDEX_KEY = Buffer.alloc(32, 7).toString("base64");
+const indexOf = (value: string) => computeBlindIndex(decodeBlindIndexKey(INDEX_KEY), value);
+const { admin, otherTenant } = TestUsers;
 
-const personEntity = createEntity({
+const email = createTextField({ required: true, personal: "self", find: "exact" });
+const phone = createTextField({ personal: "self", find: "exact" });
+const person = createEntity({
   name: "person",
-  table: "read_bidx_persons",
-  fields: {
-    email: createTextField({ required: true, personal: "self", find: "exact" }),
-    firstName: createTextField({ personal: false, reason: "test_fixture" }),
-  },
+  table: "read_persons",
+  fields: { email, firstName: plainText },
 });
-const personFeature = defineFeature("bidxtest", (r) => {
-  r.entity(personEntity);
-});
-const personTable = buildEntityTable(personEntity);
+// Never created: a feature whose migration has not run.
+const ghost = createEntity({ name: "ghost", table: "read_ghosts", fields: { email } });
+// The table is from before the field `phone`, the feature already has it.
+const oldDrift = createEntity({ name: "drift", table: "read_drift", fields: { email } });
+const drift = createEntity({ name: "drift", table: "read_drift", fields: { email, phone } });
+// A uuid subject can never match a serial id, and comparing the two throws in Postgres.
+const serial = createEntity({ name: "serialrow", idType: "serial", fields: { email } });
 
-// Lookupable entity whose read table is deliberately never created — used to
-// prove the forget sweep skips missing relations.
-const ghostEntity = createEntity({
-  name: "ghost",
-  table: "read_bidx_ghosts_missing",
-  fields: {
-    email: createTextField({ required: true, personal: "self", find: "exact" }),
-  },
-});
-const ghostFeature = defineFeature("bidxghost", (r) => {
-  r.entity(ghostEntity);
-});
+const stage = dbStage({ entities: [person, serial, oldDrift], tables: [projectionStateTable] });
+const people = entityStore(stage, person);
+const registry = createRegistry([
+  defineFeature("people", (r) => {
+    for (const entity of [person, ghost, drift, serial]) r.entity(entity);
+  }),
+]);
+const rebuildPeople = () =>
+  rebuildProjection("people:projection:person-entity", { db: stage.db, registry });
 
-// Migrated table that predates the `phone` lookupable field: `phone` and
-// `phone_bidx` are physically missing (feature version without migration).
-const driftEntity = createEntity({
-  name: "drift",
-  table: "read_bidx_drift",
-  fields: {
-    email: createTextField({ required: true, personal: "self", find: "exact" }),
-    phone: createTextField({ personal: "self", find: "exact" }),
-  },
-});
-const driftFeature = defineFeature("bidxdrift", (r) => {
-  r.entity(driftEntity);
-});
-
-// Self-PII entity with a serial id: a uuid subject id can never match it, and
-// probing it would throw "invalid input syntax for type integer".
-const serialEntity = createEntity({
-  name: "serialrow",
-  table: "read_bidx_serial",
-  idType: "serial",
-  fields: {
-    email: createTextField({ required: true, personal: "self", find: "exact" }),
-  },
-});
-const serialFeature = defineFeature("bidxserial", (r) => {
-  r.entity(serialEntity);
-});
-
-let testDb: TestDb;
-let tdb: TenantDb;
 let kms: InMemoryKmsAdapter;
-const adminUser = TestUsers.admin;
-
-beforeAll(async () => {
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, personEntity, "person");
-  await createProjectionStateTable(testDb.db);
-  await unsafeCreateEntityTable(testDb.db, serialEntity, "serialrow");
-  await asRawClient(testDb.db).unsafe(
-    `CREATE TABLE IF NOT EXISTS read_bidx_drift (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, email text, email_bidx text)`,
-  );
-  tdb = createTenantDb({ db: testDb.db, tenantId: adminUser.tenantId });
-});
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-beforeEach(async () => {
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, read_bidx_persons, kumiko_projections RESTART IDENTITY CASCADE`,
-    ),
-  );
-  kms = new InMemoryKmsAdapter();
+function switchKeysOn() {
   configurePiiSubjectKms(kms);
-  configureBlindIndexKey(TEST_KEY_B64);
-});
-
-afterEach(() => {
+  configureBlindIndexKey(INDEX_KEY);
+}
+function switchKeysOff() {
   resetPiiSubjectKmsForTests();
   resetBlindIndexKeyForTests();
+}
+beforeEach(() => {
+  kms = new InMemoryKmsAdapter();
+  switchKeysOn();
 });
+afterEach(switchKeysOff);
 
-const crud = createEventStoreExecutor(personTable, personEntity, { entityName: "person" });
-
-async function rawRow(id: string): Promise<Record<string, unknown>> {
-  const rows = await asRawClient(testDb.db).unsafe<Record<string, unknown>>(
-    `SELECT * FROM read_bidx_persons WHERE id = $1`,
+/** The row as stored: only raw SQL shows the index column. */
+async function storedRow(id: unknown, tableName = "read_persons") {
+  const [row] = await asRawClient(stage.db).unsafe<Record<string, unknown>>(
+    `SELECT * FROM ${tableName} WHERE id = $1`,
     [id],
   );
-  const row = rows[0];
-  if (!row) throw new Error(`no row for ${id}`);
+  if (!row) throw new Error(`no row ${id} in ${tableName}`);
   return row;
 }
 
-describe("blind-index write path", () => {
-  test("create: bidx in the row, ciphertext in the email column, NOTHING in the event", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
+const found = async (where: WhereObject, user = admin) => {
+  const db = tenantDbOf(stage.db, user);
+  const rows = await db.selectMany<Record<string, unknown>>(people.table, where);
+  return rows.map(({ firstName }) => firstName).sort();
+};
 
-    const row = await rawRow(String(created.data.id));
-    expect(row["email_bidx"]).toBe(computeBlindIndex(TEST_KEY, "marc@example.com"));
+describe("writes", () => {
+  test("a create stores ciphertext and index, answers in plaintext and logs no index", async () => {
+    const { id, data } = await written(people.create({ email: "marc@example.com" }));
+
+    const row = await storedRow(id);
     expect(isPiiCiphertext(row["email"])).toBe(true);
-
-    // Executor response: plaintext email, no bidx leak.
-    expect(created.data.data["email"]).toBe("marc@example.com");
-    expect("emailBidx" in created.data.data).toBe(false);
-
-    const events = await asRawClient(testDb.db).unsafe<{ payload: unknown }>(
-      `SELECT payload FROM kumiko_events WHERE aggregate_id = $1`,
-      [String(created.data.id)],
-    );
-    const payloadText = JSON.stringify(events.map((e) => e.payload));
-    expect(payloadText).not.toContain("bidx");
+    expect(row["email_bidx"]).toBe(indexOf("marc@example.com"));
+    expect(data).toMatchObject({ email: "marc@example.com" });
+    expect(data).not.toHaveProperty("emailBidx");
+    const [event] = await people.events();
+    expect(event?.payload).toMatchObject({ email: row["email"] });
+    expect(JSON.stringify(event?.payload)).not.toContain("bidx");
   });
 
-  test("update recomputes bidx for the changed field", async () => {
-    const created = await crud.create({ email: "old@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    await crud.update(
-      { id: created.data.id, version: 1, changes: { email: "new@example.com" } },
-      adminUser,
-      tdb,
-    );
-    const row = await rawRow(String(created.data.id));
-    expect(row["email_bidx"]).toBe(computeBlindIndex(TEST_KEY, "new@example.com"));
+  test("an update recomputes the index", async () => {
+    const id = await people.add({ email: "old@example.com", firstName: "Marc" });
+    await written(people.update({ id, version: 1, changes: { email: "new@example.com" } }));
+
+    expect(await storedRow(id)).toMatchObject({ email_bidx: indexOf("new@example.com") });
+    expect(await found({ email: "new@example.com" })).toEqual(["Marc"]);
+    expect(await found({ email: "old@example.com" })).toEqual([]);
   });
 });
 
-describe("blind-index lookup (OR-rewrite)", () => {
-  test("fetchOne by plaintext email finds the encrypted row", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
+describe("lookups", () => {
+  const LEGACY = "legacy@example.com";
+  const ANNA = "anna@example.com";
+  const BEN = "ben@example.com";
 
-    const hit = await fetchOne<Record<string, unknown>>(tdb, personTable, {
-      email: "marc@example.com",
-    });
-    expect(hit).toBeDefined();
-    expect(hit?.["id"]).toBe(created.data.id);
-    // Read-Strip: bidx nie am Caller.
-    expect(hit && "emailBidx" in hit).toBe(false);
-    expect(hit && "email_bidx" in hit).toBe(false);
-
-    expect(await fetchOne(tdb, personTable, { email: "other@example.com" })).toBeUndefined();
+  // "legacy" is from before the keys: plaintext and no index.
+  beforeEach(async () => {
+    switchKeysOff();
+    const legacy = await people.add({ email: LEGACY, firstName: "legacy" });
+    expect(await storedRow(legacy)).toMatchObject({ email: LEGACY, email_bidx: null });
+    switchKeysOn();
+    await people.add({ email: ANNA, firstName: "anna" });
+    await people.add({ email: BEN, firstName: "ben" });
+    await people.add({ email: ANNA, firstName: "foreign" }, otherTenant);
   });
 
-  test("plaintext legacy row (written pre-rollout) still matches the same query", async () => {
-    // Rollout-Zustand VOR KMS+Key: Klartext-Row, bidx NULL.
-    resetPiiSubjectKmsForTests();
-    resetBlindIndexKeyForTests();
-    const legacy = await crud.create({ email: "legacy@example.com" }, adminUser, tdb);
-    if (!legacy.isSuccess) throw new Error("create failed");
-    const legacyRow = await rawRow(String(legacy.data.id));
-    expect(legacyRow["email"]).toBe("legacy@example.com");
-    expect(legacyRow["email_bidx"]).toBeNull();
-
-    // After rollout: the same query matches through the plaintext arm.
-    configurePiiSubjectKms(kms);
-    configureBlindIndexKey(TEST_KEY_B64);
-    const hit = await fetchOne<Record<string, unknown>>(tdb, personTable, {
-      email: "legacy@example.com",
-    });
-    expect(hit?.["id"]).toBe(legacy.data.id);
+  test.each<[string, WhereObject["string"], string[]]>([
+    ["one encrypted value", ANNA, ["anna"]],
+    ["one plaintext value", LEGACY, ["legacy"]],
+    ["a value nobody has", "nobody@example.com", []],
+    ["in", { in: [ANNA, BEN] }, ["anna", "ben"]],
+    ["a list", [ANNA, BEN], ["anna", "ben"]],
+    ["a list of encrypted and plaintext values", [LEGACY, BEN], ["ben", "legacy"]],
+    ["ne of an encrypted value", { ne: ANNA }, ["ben", "legacy"]],
+    ["ne of a plaintext value", { ne: LEGACY }, ["anna", "ben"]],
+    ["notIn of an encrypted value", { notIn: [ANNA] }, ["ben", "legacy"]],
+    ["notIn of both kinds", { notIn: [LEGACY, ANNA] }, ["ben"]],
+  ])("%s", async (_, condition, names) => {
+    expect(await found({ email: condition })).toEqual(names);
   });
 
-  async function createPerson(email: string) {
-    const created = await crud.create({ email }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    return created.data.id;
-  }
-
-  async function idsMatching(where: Parameters<typeof selectMany>[2]) {
-    const rows = await selectMany<Record<string, unknown>>(tdb, personTable, where);
-    return rows.map((row) => String(row["id"])).sort();
-  }
-
-  test("selectMany with a list of plaintext emails finds the encrypted rows", async () => {
-    const first = await createPerson("first@example.com");
-    const second = await createPerson("second@example.com");
-    await createPerson("third@example.com");
-    const wanted = ["first@example.com", "second@example.com"];
-    const expected = [String(first), String(second)].sort();
-
-    expect(await idsMatching({ email: { in: wanted } })).toEqual(expected);
-    expect(await idsMatching({ email: wanted })).toEqual(expected);
+  test("the same value of another tenant is found only there", async () => {
+    expect(await found({ email: ANNA }, otherTenant)).toEqual(["foreign"]);
+    expect(await found({ email: BEN }, otherTenant)).toEqual([]);
+    expect(await people.rows({ email: ANNA })).toHaveLength(2);
   });
 
-  test("a list matches encrypted and plaintext legacy rows together", async () => {
-    resetPiiSubjectKmsForTests();
-    resetBlindIndexKeyForTests();
-    const legacy = await createPerson("legacy@example.com");
-    configurePiiSubjectKms(kms);
-    configureBlindIndexKey(TEST_KEY_B64);
-    const encrypted = await createPerson("new@example.com");
+  test("no answer carries the index column", async () => {
+    const row = await tenantDbOf(stage.db, admin).fetchOne(people.table, { email: ANNA });
+    const page = await people.list({ filter: { field: "email", op: "eq", value: ANNA } });
 
-    expect(await idsMatching({ email: ["legacy@example.com", "new@example.com"] })).toEqual(
-      [String(legacy), String(encrypted)].sort(),
-    );
-  });
-
-  async function seedLegacyAndEncrypted() {
-    resetPiiSubjectKmsForTests();
-    resetBlindIndexKeyForTests();
-    const legacy = await createPerson("legacy@example.com");
-    configurePiiSubjectKms(kms);
-    configureBlindIndexKey(TEST_KEY_B64);
-    const excluded = await createPerson("excluded@example.com");
-    const kept = await createPerson("kept@example.com");
-    return { legacy: String(legacy), excluded: String(excluded), kept: String(kept) };
-  }
-
-  test("ne leaves out the encrypted row with that email and keeps legacy rows", async () => {
-    const ids = await seedLegacyAndEncrypted();
-
-    expect(await idsMatching({ email: { ne: "excluded@example.com" } })).toEqual(
-      [ids.legacy, ids.kept].sort(),
-    );
-    expect(await idsMatching({ email: { ne: "legacy@example.com" } })).toEqual(
-      [ids.excluded, ids.kept].sort(),
-    );
-  });
-
-  test("notIn leaves out the encrypted rows with those emails and keeps legacy rows", async () => {
-    const ids = await seedLegacyAndEncrypted();
-
-    expect(await idsMatching({ email: { notIn: ["excluded@example.com"] } })).toEqual(
-      [ids.legacy, ids.kept].sort(),
-    );
-    expect(
-      await idsMatching({ email: { notIn: ["legacy@example.com", "excluded@example.com"] } }),
-    ).toEqual([ids.kept]);
-  });
-
-  test("list filter eq matches the encrypted row and strips bidx", async () => {
-    const created = await crud.create(
-      { email: "marc@example.com", firstName: "Marc" },
-      adminUser,
-      tdb,
-    );
-    if (!created.isSuccess) throw new Error("create failed");
-
-    const page = await crud.list(
-      { filter: { field: "email", op: "eq", value: "marc@example.com" } },
-      adminUser,
-      tdb,
-    );
-    expect(page.rows).toHaveLength(1);
-    expect(page.rows[0]?.["email"]).toBe("marc@example.com");
-    expect(page.rows[0] && "emailBidx" in page.rows[0]).toBe(false);
-
-    const miss = await crud.list(
-      { filter: { field: "email", op: "eq", value: "nobody@example.com" } },
-      adminUser,
-      tdb,
-    );
-    expect(miss.rows).toHaveLength(0);
+    expect(page.rows).toMatchObject([{ email: ANNA, firstName: "anna" }]);
+    expect(row).toMatchObject({ firstName: "anna" });
+    for (const answer of [row, page.rows[0]]) {
+      expect(answer).not.toHaveProperty("emailBidx");
+      expect(answer).not.toHaveProperty("email_bidx");
+    }
+    const filter = { field: "email", op: "eq", value: "nobody@example.com" } as const;
+    expect((await people.list({ filter })).rows).toEqual([]);
   });
 });
 
-describe("blind-index rebuild + forget", () => {
-  const implicitName = "bidxtest:projection:person-entity";
+describe("rebuild and forget", () => {
+  let id: string;
+  const forget = () => kms.eraseKey({ kind: "user", userId: id });
+  const MARC = { email: "marc@example.com" };
+  const NEIGHBOR = { email: "neighbor@example.com" };
 
-  test("rebuild recomputes bidx from ciphertext (identical to live)", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    const liveBidx = (await rawRow(String(created.data.id)))["email_bidx"];
+  beforeEach(async () => {
+    id = await people.add({ ...MARC, firstName: "Marc" });
+    await people.add({ ...NEIGHBOR, firstName: "Neighbor" });
+    expect(await found(MARC)).toEqual(["Marc"]);
+  });
+  const expectOnlyNeighborFound = async () => {
+    expect(await storedRow(id)).toMatchObject({ email_bidx: null });
+    expect(await found(MARC)).toEqual([]);
+    expect(await found(NEIGHBOR)).toEqual(["Neighbor"]);
+  };
 
-    const registry = createRegistry([personFeature]);
-    expect(registry.getAllProjections().has(implicitName)).toBe(true);
-    await rebuildProjection(implicitName, { db: testDb.db, registry });
+  test("a rebuild computes the same index from the ciphertext", async () => {
+    const live = await storedRow(id);
+    expect(live["email_bidx"]).toBe(indexOf(MARC.email));
 
-    const rebuilt = await rawRow(String(created.data.id));
-    expect(rebuilt["email_bidx"]).toBe(liveBidx);
-    expect(rebuilt["email_bidx"]).toBe(computeBlindIndex(TEST_KEY, "marc@example.com"));
+    await rebuildPeople();
+
+    expect(await storedRow(id)).toEqual(live);
   });
 
-  test("erased subject → rebuild sets bidx NULL, lookup stops matching", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
+  // The live row still holds the index when the rebuild compares: that difference is no drift.
+  test("a rebuild after the key is erased drops the index and reports no drift", async () => {
+    await forget();
 
-    await kms.eraseKey({ kind: "user", userId: String(created.data.id) });
+    expect((await rebuildPeople()).columnDriftCount).toBe(0);
 
-    const registry = createRegistry([personFeature]);
-    await rebuildProjection(implicitName, { db: testDb.db, registry });
-
-    const rebuilt = await rawRow(String(created.data.id));
-    expect(rebuilt["email_bidx"]).toBeNull();
-    expect(await fetchOne(tdb, personTable, { email: "marc@example.com" })).toBeUndefined();
+    await expectOnlyNeighborFound();
   });
 
-  test("erased subject → column drift excludes bidx from counting", async () => {
-    // Pre-swap, live still holds the OLD bidx hash while the shadow already
-    // computed NULL for the erased subject — a real live-vs-shadow divergence,
-    // but the exact legitimate class countColumnDrift is designed to ignore.
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-
-    await kms.eraseKey({ kind: "user", userId: String(created.data.id) });
-
-    const registry = createRegistry([personFeature]);
-    const result = await rebuildProjection(implicitName, { db: testDb.db, registry });
-
-    expect(result.columnDriftCount).toBe(0);
-    expect((await rawRow(String(created.data.id)))["email_bidx"]).toBeNull();
-  });
-
-  test("nullBlindIndexesForSubject nulls bidx immediately (no rebuild needed)", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    expect((await rawRow(String(created.data.id)))["email_bidx"]).not.toBeNull();
-
-    await kms.eraseKey({ kind: "user", userId: String(created.data.id) });
-    const registry = createRegistry([personFeature]);
-    await nullBlindIndexesForSubject(
-      testDb.db,
-      registry.features,
-      subjectIdToKey({ kind: "user", userId: String(created.data.id) }),
-    );
-
-    expect((await rawRow(String(created.data.id)))["email_bidx"]).toBeNull();
-    expect(await fetchOne(tdb, personTable, { email: "marc@example.com" })).toBeUndefined();
-  });
-
-  test("nullBlindIndexesForSubject skips missing projection tables", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    expect((await rawRow(String(created.data.id)))["email_bidx"]).not.toBeNull();
-
-    await kms.eraseKey({ kind: "user", userId: String(created.data.id) });
-    // Registry includes a lookupable ghost whose table was never migrated —
-    // pre-fix this UPDATE threw after eraseKey and left bidx linkable.
-    const registry = createRegistry([personFeature, ghostFeature]);
-    await expect(
-      nullBlindIndexesForSubject(
-        testDb.db,
-        registry.features,
-        subjectIdToKey({ kind: "user", userId: String(created.data.id) }),
-      ),
-    ).resolves.toBeUndefined();
-
-    expect((await rawRow(String(created.data.id)))["email_bidx"]).toBeNull();
-  });
-
-  test("nullBlindIndexesForSubject skips lookupable fields whose columns are missing", async () => {
-    const created = await crud.create({ email: "marc@example.com" }, adminUser, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    const subjectId = String(created.data.id);
+  test("a forget drops it at once, past features whose table or column is missing", async () => {
     await seedRow(
-      testDb.db,
-      buildEntityTable(driftEntity),
+      stage.db,
+      buildEntityTable(oldDrift),
       {
-        id: subjectId,
-        tenantId: adminUser.tenantId,
-        email: `kumiko-pii:v1:user:${subjectId}:x`,
+        id,
+        tenantId: admin.tenantId,
+        email: `kumiko-pii:v1:user:${id}:x`,
         emailBidx: "h",
       },
       { projectionOnly: "second self-PII row on the person's id; that aggregate id is taken" },
     );
-    await kms.eraseKey({ kind: "user", userId: subjectId });
+    expect(await storedRow(id, "read_drift")).toMatchObject({ email_bidx: "h" });
+    await forget();
 
-    const registry = createRegistry([personFeature, driftFeature]);
-    await nullBlindIndexesForSubject(
-      testDb.db,
-      registry.features,
-      subjectIdToKey({ kind: "user", userId: subjectId }),
-    );
+    const subjectKey = subjectIdToKey({ kind: "user", userId: id });
+    await nullBlindIndexesForSubject(stage.db, registry.features, subjectKey);
 
-    const driftRows = await asRawClient(testDb.db).unsafe<Record<string, unknown>>(
-      `SELECT email_bidx FROM read_bidx_drift WHERE id = $1`,
-      [subjectId],
-    );
-    expect(driftRows[0]?.["email_bidx"]).toBeNull();
-    expect((await rawRow(subjectId))["email_bidx"]).toBeNull();
+    expect(await storedRow(id, "read_drift")).toMatchObject({ email_bidx: null });
+    await expectOnlyNeighborFound();
   });
+});
 
-  test("subjectRowExistsInTenant ignores serial-id self-PII entities instead of throwing", async () => {
-    const registry = createRegistry([serialFeature]);
-    await expect(
-      subjectRowExistsInTenant(
-        testDb.db,
-        registry.features,
-        "11111111-1111-4111-8111-111111111111",
-        adminUser.tenantId,
-      ),
-    ).resolves.toBe(false);
-  });
+test("a subject's row is looked for in its own tenant and never by a serial id", async () => {
+  const id = await people.add({ email: "marc@example.com" });
+  const existsIn = ({ tenantId }: typeof admin, ...entities: (typeof person | typeof serial)[]) => {
+    const features = createRegistry([
+      defineFeature("subjects", (r) => {
+        for (const entity of entities) r.entity(entity);
+      }),
+    ]).features;
+    return subjectRowExistsInTenant(stage.db, features, id, tenantId);
+  };
+
+  expect(await existsIn(admin, serial, person)).toBe(true);
+  expect(await existsIn(otherTenant, serial, person)).toBe(false);
+  expect(await existsIn(admin, serial)).toBe(false);
 });

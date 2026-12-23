@@ -28,7 +28,6 @@
     "packages/framework/src/crypto/__tests__/kms-outage.test.ts": 1,
     "packages/framework/src/db/__tests__/query/tenant-db-column-row.test.ts": 1,
     "packages/framework/src/db/__tests__/query/write-brand.test.ts": 1,
-    "packages/framework/src/db/__tests__/required-not-null-migration-safety.integration.test.ts": 1,
     "packages/framework/src/db/__tests__/table-builder-meta-lockstep.test.ts": 1,
     "packages/framework/src/engine/__tests__/boot-validator-api-exposure.test.ts": 1,
     "packages/framework/src/engine/__tests__/boot-validator-pii-retention.test.ts": 2,

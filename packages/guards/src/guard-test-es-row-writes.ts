@@ -92,7 +92,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/framework\/src\/db\/__tests__\/executor-managed-write-lock\.integration\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/query\/write-brand\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/schema-migration\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/source-shadow-create\.integration\.test\.ts$/,
   // A hook writes a marker row through its TenantDb, which the event-store helpers do not take.
   /^packages\/bundled-features\/src\/feature-toggles\/__tests__\/feature-toggles\.integration\.test\.ts$/,
 ];
