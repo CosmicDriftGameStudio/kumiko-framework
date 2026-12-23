@@ -30,8 +30,9 @@ export type AcquireOutcome =
   | { readonly state: ConsumerStateRow; readonly skip: null }
   | {
       readonly state: null;
-      readonly skip: "locked_by_other_instance" | "disabled" | "dead" | "not_registered";
-    };
+      readonly skip: "locked_by_other_instance" | "disabled" | "not_registered";
+    }
+  | { readonly state: null; readonly skip: "dead"; readonly rearmExhausted: boolean };
 
 // Lock the consumer's state row with SKIP LOCKED. No in-tx bootstrap: start() pre-registers
 // every consumer so event retention sees its cursor as soon as the process is up. A lazily
@@ -56,9 +57,9 @@ export async function acquireConsumerState(
     const rearmed = await rearmDeadConsumer(tx, name, instanceId);
     if (rearmed) return { state: toStateRow(rearmed), skip: null };
   }
-  // Staying dead: the consumer pass reports rearm exhaustion once per process, which needs
-  // state across passes that this function does not have.
-  return { state: null, skip: "dead" };
+  // The consumer pass reports rearm exhaustion once per process, which needs state across passes
+  // that this function does not have.
+  return { state: null, skip: "dead", rearmExhausted: state.rearmCount >= maxRearmCount };
 }
 
 // A transient failure (e.g. a Meilisearch blip) should not need an operator to run

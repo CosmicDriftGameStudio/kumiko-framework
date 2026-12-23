@@ -151,9 +151,13 @@ describe("a dead consumer re-arms itself after the cooldown", () => {
     expect(await state()).toMatchObject({ status: "dead", rearmCount: 0 });
   });
 
-  test("three times at most, then it stays dead", async () => {
+  test("three times at most, then it stays dead and is reported once", async () => {
+    const reported = () => stage.metric("kumiko_event_consumer_rearm_exhausted_total");
     await dieOn("poison");
     for (let cycle = 1; cycle <= 3; cycle++) {
+      // Dead, but it still comes back by itself: nobody has to act.
+      await pass();
+      expect(reported()).toEqual([]);
       await cooldownElapses();
       await pass();
       expect((await state())?.rearmCount).toBe(cycle);
@@ -162,17 +166,10 @@ describe("a dead consumer re-arms itself after the cooldown", () => {
     expect(await state()).toMatchObject({ status: "dead", rearmCount: 3 });
 
     await cooldownElapses();
-    await pass();
-    expect(await state()).toMatchObject({ status: "dead", rearmCount: 3 });
-  });
-
-  test("a dead consumer is counted once, not on every pass that finds it dead", async () => {
-    const reported = () => stage.metric("kumiko_event_consumer_rearm_exhausted_total");
-    const once = [{ type: "counter.inc", labels: { consumer: consumer.name } }];
-    await dieOn("poison");
-    await pass();
-    expect(reported()).toMatchObject(once);
     await passes(stage.dispatcher, 5);
-    expect(reported()).toMatchObject(once);
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 3 });
+    expect(reported()).toMatchObject([
+      { type: "counter.inc", labels: { consumer: consumer.name } },
+    ]);
   });
 });

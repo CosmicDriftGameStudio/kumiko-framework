@@ -323,13 +323,13 @@ export function emitEventConsumerPendingGaps(
   });
 }
 
-// Caller (event-dispatcher.ts) is responsible for calling this exactly
-// once per (consumer, instanceId) transition into exhausted-dead — not
-// once per poll pass while it stays dead.
 export function emitRateLimitFailOpen(meter: Meter, label: string): void {
   meter.counter("kumiko_rate_limit_fail_open_total").inc(1, { label });
 }
 
+// Caller (event-dispatcher.ts) is responsible for calling this exactly
+// once per (consumer, instanceId) transition into exhausted-dead — not
+// once per poll pass while it stays dead.
 export function emitEventConsumerRearmExhausted(
   meter: Meter,
   labels: { readonly consumer: string; readonly instanceId: string },
