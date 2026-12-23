@@ -38,8 +38,6 @@ export const MOCK_EXEMPTION_REASONS: Readonly<Record<string, string>> = {
     "spies console.warn to assert a cleanup-failure warning fires; the job run + DB state are real (setupTestStack).",
   "packages/dev-server/src/__tests__/run-dev-app.integration.test.ts":
     "spies console.warn to assert the missing-sessionStore boot warning fires (#2027); runDevApp itself boots for real (server, DB).",
-  "packages/framework/src/api/__tests__/http-route-rate-limit.integration.test.ts":
-    'spies console.warn to assert the warn-once "trustedProxyHops is 0 but X-Forwarded-For was set" notice fires exactly once across repeated requests, not once per request; the stack, HTTP calls and rate-limit enforcement are all real.',
 };
 
 const SCAN: ScanSpec = {

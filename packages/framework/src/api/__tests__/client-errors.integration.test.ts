@@ -1,156 +1,101 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createLogger, setProcessLogger } from "../../logging/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
-
-let logLines: Record<string, unknown>[];
-let nextIp = 0;
+import {
+  type ApiCall,
+  inTurn,
+  newClientIp,
+  processLogOfEachTest,
+  RATE_LIMITED,
+  refusalOf,
+  send,
+} from "./api-stage.ts";
 
 const stack = setupTestStackForSuite(() => ({ features: [], trustedProxyHops: 1 }));
+const log = processLogOfEachTest();
+const loggedErrors = () => log.linesSaying("client error");
 
-beforeEach(async () => {
-  await stack.redis.flushNamespace();
-  logLines = [];
-  setProcessLogger(
-    createLogger({
-      destination: {
-        write(chunk: string) {
-          logLines.push(JSON.parse(chunk));
-        },
-      },
-    }),
-  );
+const validReport = (overrides: object = {}) => ({
+  errorId: crypto.randomUUID(),
+  kind: "render",
+  message: "Cannot read properties of undefined",
+  ...overrides,
 });
 
-afterEach(() => setProcessLogger(null));
-
-function uniqueIp(): string {
-  nextIp += 1;
-  return `10.20.${Math.floor(nextIp / 250)}.${(nextIp % 250) + 1}`;
-}
-
-function validReport(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    errorId: crypto.randomUUID(),
-    kind: "render",
-    message: "Cannot read properties of undefined",
-    ...overrides,
-  };
-}
-
-function report(
-  body: unknown,
-  headers: Record<string, string> = {},
-  ip = uniqueIp(),
-): Promise<Response> {
-  return Promise.resolve(
-    stack.app.request("/api/client-errors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": ip, ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    }),
-  );
-}
-
-function clientErrorLines(): Record<string, unknown>[] {
-  return logLines.filter((line) => line["msg"] === "client error");
-}
+const report = (body: string | object, call: ApiCall = {}) =>
+  send(stack, "POST /api/client-errors", { forwardedFor: newClientIp(), ...call, body });
 
 describe("POST /api/client-errors", () => {
-  test("accepts an anonymous report with 204, no body, and logs a warn line", async () => {
-    const res = await report(validReport({ screen: "orders:screen:list", buildVersion: "1.2.3" }));
-
-    expect(res.status).toBe(204);
-    expect(await res.text()).toBe("");
-    const [line] = clientErrorLines();
-    expect(line).toMatchObject({
+  test("takes a visitor's report, answers without a body and logs a warning", async () => {
+    const response = await report(
+      validReport({ screen: "orders:screen:list", buildVersion: "1.2.3" }),
+    );
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(loggedErrors()).toHaveLength(1);
+    expect(loggedErrors()[0]).toMatchObject({
       level: 40,
       kind: "render",
       screen: "orders:screen:list",
       buildVersion: "1.2.3",
       component: "client-errors",
     });
-    expect(line).not.toHaveProperty("userId");
+    expect(loggedErrors()[0]).not.toHaveProperty("userId");
   });
 
-  test("a session attributes the report to tenant and user", async () => {
-    const token = await stack.jwt.sign(TestUsers.admin);
-
-    const res = await report(validReport(), { Authorization: `Bearer ${token}` });
-
-    expect(res.status).toBe(204);
-    expect(clientErrorLines()[0]).toMatchObject({
-      tenantId: TestUsers.admin.tenantId,
-      userId: TestUsers.admin.id,
-    });
+  test("a session adds tenant and user, an invalid token does not stop the report", async () => {
+    const { id: userId, tenantId } = TestUsers.admin;
+    expect((await report(validReport(), { as: TestUsers.admin })).status).toBe(204);
+    expect((await report(validReport(), { token: "not-a-jwt" })).status).toBe(204);
+    expect(loggedErrors()).toHaveLength(2);
+    expect(loggedErrors()[0]).toMatchObject({ tenantId, userId });
+    expect(loggedErrors()[1]).not.toHaveProperty("userId");
   });
 
-  test("an invalid session token does not block the report", async () => {
-    const res = await report(validReport(), { Authorization: "Bearer not-a-jwt" });
-
-    expect(res.status).toBe(204);
-    expect(clientErrorLines()[0]).not.toHaveProperty("userId");
-  });
-
-  test("strips query and fragment from the path", async () => {
-    await report(validReport({ path: "/invoices/42?token=abc123&mail=x@y.de#section" }));
-
-    const line = clientErrorLines()[0];
-    expect(line?.["path"]).toBe("/invoices/42");
-    expect(JSON.stringify(line)).not.toContain("abc123");
-  });
-
-  test("scrubs email addresses from message and stack", async () => {
+  test("logs the path without query and fragment, and mail addresses only masked", async () => {
     await report(
       validReport({
+        path: "/invoices/42?token=abc123&mail=x@y.de#section",
         message: "failed for anna.meier@example.com",
         stack: "Error: anna.meier@example.com\n  at render",
       }),
     );
-
-    const serialized = JSON.stringify(clientErrorLines()[0]);
-    expect(serialized).not.toContain("anna.meier@example.com");
-    expect(serialized).toContain("a***@example.com");
+    const [line] = loggedErrors();
+    expect(line).toMatchObject({ path: "/invoices/42" });
+    const written = JSON.stringify(line);
+    expect(written).not.toContain("abc123");
+    expect(written).not.toContain("anna.meier@example.com");
+    expect(written).toContain("a***@example.com");
   });
 
-  test.each([
-    ["unknown key", validReport({ extra: "x" })],
-    ["bad kind", validReport({ kind: "other" })],
-    ["errorId not a uuid", validReport({ errorId: "nope" })],
-    ["message too long", validReport({ message: "m".repeat(501) })],
-    ["stack too long", validReport({ stack: "s".repeat(4001) })],
-    ["path too long", validReport({ path: "/".repeat(301) })],
-    ["buildVersion with unsafe characters", validReport({ buildVersion: "1.0 <script>" })],
-  ])("rejects %s with 400 and does not echo the input", async (_name, body) => {
-    const res = await report(body);
-
-    expect(res.status).toBe(400);
-    const text = await res.text();
-    expect(text).not.toContain("nope");
-    expect(text).not.toContain("mmmm");
-    expect(clientErrorLines()).toHaveLength(0);
+  test.each<[string, string | object]>([
+    ["an unknown key", validReport({ extra: "x" })],
+    ["an unknown kind", validReport({ kind: "other" })],
+    ["an errorId that is no uuid", validReport({ errorId: "nope" })],
+    ["a message that is too long", validReport({ message: "m".repeat(501) })],
+    ["a stack that is too long", validReport({ stack: "s".repeat(4001) })],
+    ["a path that is too long", validReport({ path: "/".repeat(301) })],
+    ["unsafe characters in buildVersion", validReport({ buildVersion: "1.0 <script>" })],
+    ["malformed JSON", "{not json"],
+  ])("refuses %s, repeats none of it and logs nothing", async (_name, body) => {
+    const response = await report(body);
+    expect(await response.clone().text()).not.toMatch(/nope|mmmm|ssss|script|not json/);
+    expect(await refusalOf(response)).toBe("400 invalid_client_error_report");
+    expect(loggedErrors()).toEqual([]);
   });
 
-  test("rejects malformed JSON with 400", async () => {
-    expect((await report("{not json")).status).toBe(400);
+  test("refuses more than 8 KB and logs nothing", async () => {
+    const response = await report(validReport({ stack: "x".repeat(9000) }));
+    expect(await refusalOf(response)).toBe("413 payload_too_large");
+    expect(loggedErrors()).toEqual([]);
   });
 
-  test("rejects a body over 8 KB with 413 and logs nothing", async () => {
-    const res = await report(validReport({ stack: "x".repeat(9000) }));
-
-    expect(res.status).toBe(413);
-    expect(clientErrorLines()).toHaveLength(0);
-  });
-
-  test("limits reports to 10 per minute per IP", async () => {
-    const ip = uniqueIp();
-    for (let i = 0; i < 10; i++) {
-      expect((await report(validReport(), {}, ip)).status).toBe(204);
-    }
-
-    const blocked = await report(validReport(), {}, ip);
-
-    expect(blocked.status).toBe(429);
-    expect((await report(validReport(), {}, uniqueIp())).status).toBe(204);
+  test("takes ten reports per minute from one address", async () => {
+    const forwardedFor = newClientIp();
+    expect(await inTurn(11, () => report(validReport(), { forwardedFor }))).toEqual([
+      ...Array<string>(10).fill("204"),
+      RATE_LIMITED,
+    ]);
+    expect((await report(validReport())).status).toBe(204);
   });
 });

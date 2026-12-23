@@ -1,6 +1,6 @@
 // GET /api/schema is the only way a client gets the
 // AppSchema now — HTML never carries it. anonymousAccess is deliberately
-// wired here (like http-route-entry.integration.test.ts): without it, a
+// wired here (like http-routes.integration.test.ts): without it, a
 // wrongly-mounted route (jwtGuard skipping instead of rejecting) would
 // still 401 on a missing token and mask the "anonymous user reaches the
 // schema" bug the anonymous-401 test exists to catch.
