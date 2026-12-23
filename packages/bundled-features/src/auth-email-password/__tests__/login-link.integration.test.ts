@@ -1,572 +1,438 @@
-// Login link over the real stack: an app issues a link for an existing account (no mail), the
-// link signs in exactly once through POST /api/auth/session-exchange, and request-login-link
-// mails a fresh link without revealing whether the address exists.
+// Login link: an app issues one for an existing account without a mail, or its owner requests one.
+// It signs in once, and no answer tells whether an address has an account.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  configureBlindIndexKey,
+  configurePiiSubjectKms,
+  InMemoryKmsAdapter,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
-  createTestEnvelopeCipher,
-  resetTestTables,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
+  outcomeOf,
+  resetBlindIndexKeyForTests,
+  resetPiiSubjectKmsForTests,
+  storedEvents,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import type { Account, AccountOptions } from "../../__tests__/account-stage.ts";
 import { revokeAllUserCredentials } from "../../auth-foundation/credential-revoker.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { credentialsChangedSince } from "../../shared/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { seedTenantMembership } from "../../tenant/testing.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { withinAccountMailBudget } from "../handlers/request-login-link.write.ts";
 import { LOGIN_LINK_REQUESTED_EVENT_QN } from "../login-link-requested-event.ts";
-import {
-  AuthErrors,
-  AuthHandlers,
-  AuthQueries,
-  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
-} from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { AuthErrors, AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "../web/constants.ts";
+import { answerOf, authStackForSuite, unusedEmail } from "./auth-stage.ts";
 
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const LINK_PAGE = "https://app.example.com/login/link";
 const LANDING_PATH = "/dealer/offers";
-const START = "2027-01-10T08:00:00Z";
 
-const emailTransport = createInMemoryTransport();
-// The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
-let mfaUserId: string | null = null;
-let claimWipesFactorsSinceMs: number | null = null;
+const withFactor = new Set<string>();
+// A claim removes the factors of an unconfirmed account and marks its credentials as changed at
+// once, while its row writes are still uncommitted; the stub follows that mark.
+const factorGoneOnceChangedSince = new Map<string, number>();
 
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-
-  return {
-    now: START,
-    features: [
-      ...identityFeatures(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        loginLink: { appUrl: LINK_PAGE, tokenTtlMinutes: 60, landingPath: LANDING_PATH },
-        mfaStatusChecker: async (_ctx, userId) => {
-          if (userId !== mfaUserId) return { required: false };
-          // A claim removes the factors of an unconfirmed account and bumps the credentials epoch
-          // at once (its row writes are still uncommitted here); the stub models that.
-          if (
-            claimWipesFactorsSinceMs !== null &&
-            (await credentialsChangedSince(stack.redis.redis, userId, claimWipesFactorsSinceMs))
-          ) {
-            return { required: false };
-          }
-          return { required: true, challengeToken: "challenge-for-test" };
-        },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver({ cipher: encryption }),
-      configEncryption: encryption,
-    }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      loginErrorStatusMap: { [AuthErrors.invalidLoginLink]: 422 },
-      loginLink: {
-        requestHandler: AuthHandlers.requestLoginLink,
-        infoHandler: AuthQueries.loginLinkInfo,
-      },
-      sessionExchangeHandlers: {
-        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+const { stack, post, sentMails, mailedToken, tokenMailedBy, accountInNewTenant } =
+  authStackForSuite({
+    now: "2027-01-10T08:00:00Z",
+    mails: true,
+    auth: {
+      loginLink: { appUrl: LINK_PAGE, tokenTtlMinutes: 60, landingPath: LANDING_PATH },
+      mfaStatusChecker: async (_ctx, userId) => {
+        const since = factorGoneOnceChangedSince.get(userId);
+        const claimed =
+          since !== undefined && (await credentialsChangedSince(stack.redis.redis, userId, since));
+        if (claimed || !withFactor.has(userId)) return { required: false };
+        return { required: true, challengeToken: "challenge-for-test" };
       },
     },
-  };
-});
-
-beforeAll(async () => {
-  await seedAuthMailTemplates(stack);
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-  await stack.redis.flushNamespace();
-  emailTransport.sent.length = 0;
-  mfaUserId = null;
-  claimWipesFactorsSinceMs = null;
-});
-
-async function seedUser(email: string, status: string = USER_STATUS.Active): Promise<string> {
-  const id = crypto.randomUUID();
-  await seedRowViaEventStore(stack.db, userTable, {
-    id,
-    email,
-    displayName: email.split("@")[0] ?? "user",
-    emailVerified: false,
-    roles: "[]",
-    status,
   });
-  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT_ID, roles: ["User"] });
-  return id;
-}
 
-// Expiry is stored as an instant and compared with the handler's clock, so the manual clock decides it.
+const unconfirmedAccount = (options?: AccountOptions) =>
+  accountInNewTenant({ emailVerified: false, ...options });
+const restrict = ({ id }: Account) =>
+  updateUserViaEventStore(stack.db, id, { status: USER_STATUS.Restricted });
+const revokeCredentials = ({ id }: Account) =>
+  revokeAllUserCredentials(stack.registry, stack.db, id, { redis: stack.redis.redis });
+const userRow = async ({ id }: Account) => (await selectMany(stack.db, userTable, { id }))[0];
+
 function advanceClock(step: { hours?: number; minutes?: number; seconds?: number }): void {
   if (!stack.clock) throw new Error("test stack has no manual clock");
   stack.clock.advance(step);
 }
 
-type Issued = { kind: string; url: string; expiresAt: string };
+// The system identity exists in-process only; no session carries it.
+const issueLink = (userId: string, tenantId: Account["tenantId"]) =>
+  stack.dispatcher.write(AuthHandlers.issueLoginLink, { userId }, createSystemUser(tenantId));
 
-async function issueFor(userId: string): Promise<{ token: string; issued: Issued }> {
-  // The system identity is in-process only; JWTs never carry it.
-  const result = await stack.dispatcher.write(
-    AuthHandlers.issueLoginLink,
-    { userId },
-    createSystemUser(TENANT_ID),
-  );
+async function issuedUrl({ id, tenantId }: Account): Promise<URL> {
+  const result = await issueLink(id, tenantId);
   if (!result.isSuccess) throw new Error("issue-login-link failed");
-  const issued = result.data as Issued;
-  const token = new URL(issued.url).searchParams.get("token");
+  return new URL((result.data as { url: string }).url);
+}
+
+function tokenOf(url: URL): string {
+  const token = url.searchParams.get("token");
   if (!token) throw new Error("issued url carries no token");
-  return { token, issued };
+  return token;
 }
+const issuedToken = async (account: Account) => tokenOf(await issuedUrl(account));
 
-async function redeem(token: string): Promise<Response> {
-  return stack.http.raw("POST", "/api/auth/session-exchange", {
-    method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
-    payload: { token },
-  });
-}
+const request = (payload: object) => post("request-login-link", payload);
+const requestedToken = ({ email }: Account) => tokenMailedBy(() => request({ email }));
+const redeem = (token: string) =>
+  post("session-exchange", { method: LOGIN_LINK_SESSION_EXCHANGE_METHOD, payload: { token } });
+const unknownToken = () => Buffer.from(crypto.randomUUID().repeat(2)).toString("base64url");
 
-async function expectUniformRejection(res: Response): Promise<void> {
-  expect(res.status).toBe(422);
-  expect(res.headers.get("set-cookie")).toBeNull();
-  expect((await res.json()).error?.details?.reason).toBe(AuthErrors.invalidLoginLink);
-}
-
-type WriteBody = { isSuccess: boolean; data?: Record<string, unknown> };
-
-async function requestLink(email: string): Promise<{ status: number; body: WriteBody }> {
-  const res = await stack.http.raw("POST", "/api/auth/request-login-link", { email });
-  return { status: res.status, body: (await res.json()) as WriteBody };
-}
-
-async function requestedEvents(): Promise<{ payload: Record<string, unknown> }[]> {
-  const events = await selectMany(stack.db, eventsTable, {});
-  return events
-    .filter((event) => event["type"] === LOGIN_LINK_REQUESTED_EVENT_QN)
-    .map((event) => ({ payload: event["payload"] as Record<string, unknown> }));
-}
-
-function tokenFromSentMail(): string {
-  const sent = emailTransport.sent.at(-1);
-  if (!sent) throw new Error("no mail sent");
-  const token = /[?&]token=([\w.-]+)/.exec(sent.text ?? "")?.[1];
-  if (!token) throw new Error("no token in mail");
+async function usedToken(account: Account): Promise<string> {
+  const token = await issuedToken(account);
+  expect((await redeem(token)).status).toBe(200);
   return token;
 }
 
-describe("issue-login-link + login-with-link", () => {
-  test("an issued link signs in once with the same cookies and shape as a password login", async () => {
-    const userId = await seedUser("alice@example.com");
-    const { token, issued } = await issueFor(userId);
+async function expectRefused(token: string): Promise<void> {
+  const response = await redeem(token);
+  expect(response.headers.get("set-cookie")).toBeNull();
+  expect(await answerOf(response)).toBe(`422 ${AuthErrors.invalidLoginLink}`);
+}
 
-    expect(issued.url.startsWith(`${LINK_PAGE}?token=`)).toBe(true);
-    expect(new URL(issued.url).searchParams.get("returnTo")).toBe(LANDING_PATH);
-    expect(emailTransport.sent).toHaveLength(0);
+describe("signing in with a link", () => {
+  test("the app issued works like a password login and sends no mail", async () => {
+    const account = await unconfirmedAccount();
+    const url = await issuedUrl(account);
+    expect(url.href.startsWith(`${LINK_PAGE}?token=`)).toBe(true);
+    expect(url.searchParams.get("returnTo")).toBe(LANDING_PATH);
+    expect(sentMails).toHaveLength(0);
 
-    const res = await redeem(token);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      isSuccess: boolean;
-      token: string;
-      user: { id: string; tenantId: string };
-    };
-    expect(body.isSuccess).toBe(true);
-    expect(body.user.id).toBe(userId);
-    expect(body.user.tenantId).toBe(TENANT_ID);
-    expect(typeof body.token).toBe("string");
-    expect(res.headers.get("set-cookie")).toContain("kumiko_auth");
+    const response = await redeem(tokenOf(url));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toContain("kumiko_auth");
+    const { id, tenantId } = account;
+    const { token, ...body } = await response.json();
+    expect(body).toMatchObject({ isSuccess: true, user: { id, tenantId } });
+    expect(token).toBeTypeOf("string");
   });
 
-  test("a second click is rejected", async () => {
-    const { token } = await issueFor(await seedUser("once@example.com"));
-
-    expect((await redeem(token)).status).toBe(200);
-    await expectUniformRejection(await redeem(token));
-  });
-
-  test("an expired link is rejected, one second before expiry it still works", async () => {
-    const userId = await seedUser("late@example.com");
-    const fresh = await issueFor(userId);
+  test("works until one second before it expires", async () => {
+    const token = await issuedToken(await unconfirmedAccount());
     advanceClock({ minutes: 59, seconds: 59 });
-    expect((await redeem(fresh.token)).status).toBe(200);
-
-    const stale = await issueFor(userId);
-    advanceClock({ hours: 1, seconds: 1 });
-    await expectUniformRejection(await redeem(stale.token));
+    expect((await redeem(token)).status).toBe(200);
   });
 
-  test("a new link for the same user invalidates the older one", async () => {
-    const userId = await seedUser("twice@example.com");
-    const first = await issueFor(userId);
-    const second = await issueFor(userId);
-
-    await expectUniformRejection(await redeem(first.token));
-    expect((await redeem(second.token)).status).toBe(200);
+  test("works for the newest issued one, not for the one before", async () => {
+    const account = await unconfirmedAccount();
+    const first = await issuedToken(account);
+    const second = await issuedToken(account);
+    await expectRefused(first);
+    expect((await redeem(second)).status).toBe(200);
   });
 
-  test("a restricted user is rejected with the same uniform error", async () => {
-    const { token } = await issueFor(await seedUser("blocked@example.com", USER_STATUS.Restricted));
+  test("works for an issued one next to the newest requested one", async () => {
+    const account = await unconfirmedAccount();
+    const issued = await issuedToken(account);
+    const firstRequested = await requestedToken(account);
+    const secondRequested = await requestedToken(account);
 
-    await expectUniformRejection(await redeem(token));
+    await expectRefused(firstRequested);
+    // A requested link claims the unconfirmed account, which revokes every open link, so the
+    // issued one goes first.
+    expect((await redeem(issued)).status).toBe(200);
+    expect((await redeem(secondRequested)).status).toBe(200);
   });
 
-  test("a user with a second factor gets no session from a link", async () => {
-    const userId = await seedUser("totp@example.com");
-    mfaUserId = userId;
-    const { token } = await issueFor(userId);
-
-    await expectUniformRejection(await redeem(token));
+  test.each<[string, (account: Account) => Promise<string>]>([
+    ["is unknown", async () => "not-a-real-token"],
+    ["was used", usedToken],
+    [
+      "expired",
+      async (account) => {
+        const token = await issuedToken(account);
+        advanceClock({ hours: 1, seconds: 1 });
+        return token;
+      },
+    ],
+    [
+      "belongs to a restricted account",
+      async (account) => {
+        await restrict(account);
+        return issuedToken(account);
+      },
+    ],
+    [
+      "belongs to an account with a second factor",
+      async (account) => {
+        withFactor.add(account.id);
+        return issuedToken(account);
+      },
+    ],
+    [
+      "is older than a revocation, also once the mark of that expired",
+      async (account) => {
+        const token = await issuedToken(account);
+        await revokeCredentials(account);
+        advanceClock({ hours: 25 });
+        return token;
+      },
+    ],
+    [
+      "was mailed to an address the account no longer has",
+      async (account) => {
+        const token = await requestedToken(account);
+        await updateUserViaEventStore(stack.db, account.id, { email: unusedEmail() });
+        return token;
+      },
+    ],
+  ])("is refused in the same way when it %s", async (_reason, deadToken) => {
+    await expectRefused(await deadToken(await unconfirmedAccount()));
   });
 
-  test("an unknown token is rejected with the same uniform error", async () => {
-    await expectUniformRejection(await redeem("not-a-real-token"));
+  test("that is refused leaves a confirmed account as it was", async () => {
+    const account = await accountInNewTenant({ passwordHash: "keep" });
+    withFactor.add(account.id);
+    await expectRefused(await requestedToken(account));
+    expect((await userRow(account))?.["passwordHash"]).toBe("keep");
   });
 
-  test("issue-login-link refuses a SystemAdmin and a regular user, and an unknown account is 404", async () => {
-    const userId = await seedUser("plain@example.com");
-    for (const caller of [
-      { id: userId, tenantId: TENANT_ID, roles: ["User"] },
-      { id: userId, tenantId: TENANT_ID, roles: ["SystemAdmin"] },
-    ]) {
-      const denied = await stack.http.writeErr(AuthHandlers.issueLoginLink, { userId }, caller);
-      expect(denied.httpStatus).toBe(403);
+  test("by mail claims an unconfirmed account even with a factor due", async () => {
+    const account = await unconfirmedAccount();
+    withFactor.add(account.id);
+    factorGoneOnceChangedSince.set(account.id, Date.now());
+    expect((await redeem(await requestedToken(account))).status).toBe(200);
+    expect((await userRow(account))?.["emailVerified"]).toBe(true);
+  });
+});
+
+describe("issuing a link", () => {
+  test.each(["User", "SystemAdmin"])("is refused to a %s and sends no mail", async (role) => {
+    const { id, tenantId } = await unconfirmedAccount();
+    const caller = { id, tenantId, roles: [role] };
+    const payload = { userId: id };
+    const denied = await stack.http.writeErr(AuthHandlers.issueLoginLink, payload, caller);
+    expect(denied.httpStatus).toBe(403);
+    expect(sentMails).toHaveLength(0);
+  });
+
+  test("for an unknown account answers 404", async () => {
+    const { tenantId } = await unconfirmedAccount();
+    expect(await issueLink(crypto.randomUUID(), tenantId)).toMatchObject({
+      isSuccess: false,
+      error: { httpStatus: 404 },
+    });
+  });
+});
+
+describe("requesting a link", () => {
+  test("answers a known and an unknown address the same, only the known one gets it", async () => {
+    const { id, email } = await unconfirmedAccount();
+
+    const known = await request({ email });
+    const unknown = await request({ email: unusedEmail() });
+
+    expect([known.status, unknown.status]).toEqual([200, 200]);
+    const answer = await known.json();
+    expect(answer.isSuccess).toBe(true);
+    expect(await unknown.json()).toEqual(answer);
+    expect(sentMails.map(({ to }) => to)).toEqual([email]);
+    expect(JSON.stringify(answer)).not.toContain(mailedToken());
+    const response = await redeem(mailedToken());
+    expect(response.status).toBe(200);
+    expect((await response.json()).user.id).toBe(id);
+  });
+
+  test("answers a dead link and an unknown token the same, the owner gets a new one", async () => {
+    const account = await unconfirmedAccount();
+    const dead = await request({ token: await usedToken(account) });
+    const unknown = await request({ token: unknownToken() });
+
+    expect([dead.status, unknown.status]).toEqual([200, 200]);
+    expect(await dead.json()).toEqual(await unknown.json());
+    expect(sentMails.map(({ to }) => to)).toEqual([account.email]);
+    expect((await redeem(mailedToken())).status).toBe(200);
+  });
+
+  test("answers a restricted account the same, without a mail", async () => {
+    const account = await unconfirmedAccount();
+    await restrict(account);
+    const response = await request({ email: account.email });
+    expect(response.status).toBe(200);
+    expect((await response.json()).isSuccess).toBe(true);
+    expect(sentMails).toHaveLength(0);
+  });
+
+  test("by token is limited per account, however many old tokens there are", async () => {
+    const { id } = await unconfirmedAccount();
+    const allowed: boolean[] = [];
+    for (let attempt = 0; attempt < 11; attempt++) {
+      allowed.push(await withinAccountMailBudget(stack.redis.redis, id));
     }
-    expect(emailTransport.sent).toHaveLength(0);
-
-    const missing = await stack.dispatcher.write(
-      AuthHandlers.issueLoginLink,
-      { userId: crypto.randomUUID() },
-      createSystemUser(TENANT_ID),
-    );
-    expect(missing.isSuccess).toBe(false);
-    if (!missing.isSuccess) expect(missing.error.httpStatus).toBe(404);
+    expect(allowed).toEqual([...Array(10).fill(true), false]);
   });
 
-  test("a link issued before the credentials were revoked is dead, also after the epoch marker expired", async () => {
-    const userId = await seedUser("revoked@example.com");
-    const { token } = await issueFor(userId);
+  test("gives that counter an expiry even if an interrupted count left it without", async () => {
+    const { redis } = stack.redis;
+    const { id } = await unconfirmedAccount();
+    const key = `login-link:token-requests:${id}`;
+    await redis.set(key, "3");
+    expect(await redis.ttl(key)).toBe(-1);
+    expect(await withinAccountMailBudget(redis, id)).toBe(true);
+    expect(await redis.ttl(key)).toBeGreaterThan(0);
+  });
+});
 
-    await revokeAllUserCredentials(stack.registry, stack.db, userId, { redis: stack.redis.redis });
+describe("the event of a requested link", () => {
+  const recorded = () => storedEvents(stack.db, { type: LOGIN_LINK_REQUESTED_EVENT_QN });
+  async function recordedBy(...payloads: object[]) {
+    const before = (await recorded()).length;
+    for (const payload of payloads) expect((await request(payload)).status).toBe(200);
+    return (await recorded()).slice(before).map(({ payload }) => payload);
+  }
+
+  // The payload is compared as a whole: the address must never be in it.
+  test.each([
+    ["with its source", { source: "weekly-46" }, { source: "weekly-46" }],
+    ["without a source", {}, {}],
+    ["without an invalid source, which still gets the mail", { source: "not valid!" }, {}],
+  ])("names the account %s", async (_title, sent, stored) => {
+    const { id: userId, email } = await unconfirmedAccount();
+    expect(await recordedBy({ email, ...sent })).toEqual([{ userId, ...stored }]);
+    expect(sentMails).toHaveLength(1);
+  });
+
+  test("names the account and the source for a request by the token of a dead link", async () => {
+    const account = await unconfirmedAccount();
+    const token = await usedToken(account);
+    const events = await recordedBy({ token, source: "weekly-47" });
+    expect(events).toEqual([{ userId: account.id, source: "weekly-47" }]);
+    expect(sentMails).toHaveLength(1);
+  });
+
+  test("is missing for an unknown address, an unknown token and a restricted account", async () => {
+    const restricted = await unconfirmedAccount();
+    await restrict(restricted);
+    const events = await recordedBy(
+      { email: unusedEmail() },
+      { email: restricted.email },
+      { token: unknownToken(), source: "weekly-46" },
+    );
+    expect(events).toEqual([]);
+    expect(sentMails).toHaveLength(0);
+  });
+});
+
+describe("looking at a link before signing in", () => {
+  async function lookAt(token: string) {
+    const response = await post("login-link-info", { token });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    return { text, data: JSON.parse(text).data };
+  }
+
+  test("shows the account name and the expiry, not the address, and does not use it", async () => {
+    // Its tenant has no row, so there is no tenant name to show instead.
+    const tenants = [crypto.randomUUID()];
+    const account = await unconfirmedAccount({ displayName: "dora", tenants });
+    const token = await issuedToken(account);
+
+    const { text, data } = await lookAt(token);
+
+    expect(data).toMatchObject({ state: "valid", accountName: "dora" });
+    expect(data.expiresAt).toBeTypeOf("string");
+    expect(text).not.toContain(account.email);
+    expect((await lookAt(token)).data.state).toBe("valid");
+    expect((await redeem(token)).status).toBe(200);
+  });
+
+  test("tells an unknown one like an expired one, without an address", async () => {
+    const account = await unconfirmedAccount();
+    const token = await issuedToken(account);
+    advanceClock({ hours: 1, seconds: 1 });
+    const expired = await lookAt(token);
+    expect(expired.data.state).toBe("expired");
+    expect(expired.text).not.toContain(account.email);
+    expect((await lookAt(unknownToken())).data.state).toBe("expired");
+  });
+
+  test("shows the address of a used one only masked", async () => {
+    const token = await usedToken(await unconfirmedAccount({ email: "florian@example.es" }));
+    const { text, data } = await lookAt(token);
+    expect(data).toMatchObject({ state: "expired", maskedEmail: "f***@e***.es" });
+    expect(text).not.toContain("florian@example.es");
+  });
+
+  test("shows no mask for a restricted account, which gets no new link either", async () => {
+    const account = await unconfirmedAccount();
+    const token = await usedToken(account);
+    await restrict(account);
+    expect((await lookAt(token)).data.maskedEmail).toBeUndefined();
+    await request({ token });
+    expect(sentMails).toHaveLength(0);
+  });
+
+  test("tells a replaced one like an unknown one after a revocation and its mark", async () => {
+    const account = await unconfirmedAccount();
+    const replaced = await issuedToken(account);
+    await issuedToken(account);
+    await revokeCredentials(account);
     advanceClock({ hours: 25 });
 
-    await expectUniformRejection(await redeem(token));
-  });
-
-  test("a refused mailed link leaves a confirmed account untouched", async () => {
-    const userId = await seedUser("claim-mfa@example.com");
-    await updateUserViaEventStore(stack.db, userId, { emailVerified: true, passwordHash: "keep" });
-    mfaUserId = userId;
-    await requestLink("claim-mfa@example.com");
-
-    await expectUniformRejection(await redeem(tokenFromSentMail()));
-
-    const [row] = await selectMany<{ passwordHash: string | null }>(stack.db, userTable, {
-      id: userId,
-    });
-    expect(row?.passwordHash).toBe("keep");
-  });
-
-  test("a mailed link claims a pre-registered unconfirmed account even with a factor due", async () => {
-    const userId = await seedUser("owner@example.com");
-    mfaUserId = userId;
-    claimWipesFactorsSinceMs = Date.now();
-    await requestLink("owner@example.com");
-
-    const res = await redeem(tokenFromSentMail());
-
-    expect(res.status).toBe(200);
-    const [row] = await selectMany<{ emailVerified: boolean | null }>(stack.db, userTable, {
-      id: userId,
-    });
-    expect(row?.emailVerified).toBe(true);
-  });
-
-  test("a mailed link is dead once the account's address changed", async () => {
-    const userId = await seedUser("moved@example.com");
-    await requestLink("moved@example.com");
-    const token = tokenFromSentMail();
-
-    await updateUserViaEventStore(stack.db, userId, { email: "moved-on@example.com" });
-
-    await expectUniformRejection(await redeem(token));
+    expect((await lookAt(replaced)).data).toEqual((await lookAt(unknownToken())).data);
+    await request({ token: replaced });
+    expect(sentMails).toHaveLength(0);
   });
 });
 
-describe("request-login-link", () => {
-  test("a known and an unknown address get the same answer, only the known one gets a mail", async () => {
-    const userId = await seedUser("known@example.com");
-
-    const known = await requestLink("known@example.com");
-    expect(known.status).toBe(200);
-    expect(known.body.isSuccess).toBe(true);
-    expect(emailTransport.sent).toHaveLength(1);
-    expect(emailTransport.sent[0]?.to).toBe("known@example.com");
-
-    const unknown = await requestLink("ghost@example.com");
-    expect(unknown.status).toBe(known.status);
-    expect(unknown.body).toEqual(known.body);
-    expect(emailTransport.sent).toHaveLength(1);
-
-    const token = tokenFromSentMail();
-    expect(JSON.stringify(known.body)).not.toContain(token);
-    const res = await redeem(token);
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { id: string } }).user.id).toBe(userId);
+// The user row holds ciphertext here, so the link has to be bound to the decrypted address.
+describe("a mailed link of an account with an encrypted address", () => {
+  let kms: InMemoryKmsAdapter;
+  beforeEach(() => {
+    kms = new InMemoryKmsAdapter();
+    configurePiiSubjectKms(kms);
+    configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+  });
+  afterEach(() => {
+    resetPiiSubjectKmsForTests();
+    resetBlindIndexKeyForTests();
   });
 
-  test("a restricted account gets the same answer and no mail", async () => {
-    await seedUser("blocked@example.com", USER_STATUS.Restricted);
-
-    const answer = await requestLink("blocked@example.com");
-
-    expect(answer.status).toBe(200);
-    expect(answer.body.isSuccess).toBe(true);
-    expect(emailTransport.sent).toHaveLength(0);
-  });
-
-  test("a requested link leaves an app-issued link valid, a newer request replaces an older one", async () => {
-    const userId = await seedUser("replace@example.com");
-    const issued = await issueFor(userId);
-
-    await requestLink("replace@example.com");
-    const firstMailed = tokenFromSentMail();
-    await requestLink("replace@example.com");
-    const secondMailed = tokenFromSentMail();
-
-    await expectUniformRejection(await redeem(firstMailed));
-    // Redeeming the mailed link claims the unconfirmed account, which revokes every open link, so
-    // the issued one is used first.
-    expect((await redeem(issued.token)).status).toBe(200);
-    expect((await redeem(secondMailed)).status).toBe(200);
-  });
-});
-
-describe("login-link-requested event", () => {
-  test("a request by address records the account and the source, never the address", async () => {
-    const userId = await seedUser("dealer@example.com");
-
-    await stack.http.raw("POST", "/api/auth/request-login-link", {
-      email: "dealer@example.com",
-      source: "weekly-46",
-    });
-
-    const events = await requestedEvents();
-    expect(events).toHaveLength(1);
-    expect(events[0]?.payload).toEqual({ userId, source: "weekly-46" });
-    expect(JSON.stringify(events)).not.toContain("dealer@example.com");
-  });
-
-  test("a request by the token of a dead link records the account and the source", async () => {
-    const userId = await seedUser("byToken@example.com");
-    const { token } = await issueFor(userId);
-    expect((await redeem(token)).status).toBe(200);
-
-    await stack.http.raw("POST", "/api/auth/request-login-link", { token, source: "weekly-47" });
-
-    expect(emailTransport.sent).toHaveLength(1);
-    const events = await requestedEvents();
-    expect(events).toHaveLength(1);
-    expect(events[0]?.payload).toEqual({ userId, source: "weekly-47" });
-  });
-
-  test("an unknown address, an unknown token and a restricted account record nothing", async () => {
-    await seedUser("blocked2@example.com", USER_STATUS.Restricted);
-
-    await requestLink("ghost@example.com");
-    await requestLink("blocked2@example.com");
-    await stack.http.raw("POST", "/api/auth/request-login-link", {
-      token: randomBytes(32).toString("base64url"),
-      source: "weekly-46",
-    });
-
-    expect(emailTransport.sent).toHaveLength(0);
-    expect(await requestedEvents()).toHaveLength(0);
-  });
-
-  test("an invalid source still sends the mail and the event has no source", async () => {
-    const userId = await seedUser("badsource@example.com");
-
-    const res = await stack.http.raw("POST", "/api/auth/request-login-link", {
-      email: "badsource@example.com",
-      source: "not valid!",
-    });
-
-    expect(res.status).toBe(200);
-    expect(emailTransport.sent).toHaveLength(1);
-    const events = await requestedEvents();
-    expect(events).toHaveLength(1);
-    expect(events[0]?.payload).toEqual({ userId });
-  });
-
-  test("a request without a source records the event without one", async () => {
-    const userId = await seedUser("nosource@example.com");
-
-    await requestLink("nosource@example.com");
-
-    expect((await requestedEvents())[0]?.payload).toEqual({ userId });
+  test.each<[string, string, (account: Account) => Promise<unknown>]>([
+    [
+      "works after an update that keeps the address",
+      "200",
+      ({ id, email }) => updateUserViaEventStore(stack.db, id, { email, displayName: "Renamed" }),
+    ],
+    [
+      "is refused after a change of the address",
+      `422 ${AuthErrors.invalidLoginLink}`,
+      ({ id }) => updateUserViaEventStore(stack.db, id, { email: unusedEmail() }),
+    ],
+    [
+      "is refused, without failing, after the key of the user was destroyed",
+      `422 ${AuthErrors.invalidLoginLink}`,
+      ({ id: userId }) => kms.eraseKey({ kind: "user", userId }),
+    ],
+  ])("%s", async (_title, answer, change) => {
+    const account = await accountInNewTenant();
+    const token = await requestedToken(account);
+    await change(account);
+    expect(await outcomeOf(await redeem(token))).toBe(answer);
   });
 });
 
 describe("without the loginLink option", () => {
-  const plain = setupTestStackForSuite(() => ({
-    features: [...identityFeatures(), createAuthEmailPasswordFeature({})],
-  }));
+  const plain = authStackForSuite();
 
-  test("none of the three handlers exists", async () => {
-    const userId = crypto.randomUUID();
-    for (const type of [
-      AuthHandlers.issueLoginLink,
-      AuthHandlers.loginWithLink,
-      AuthHandlers.requestLoginLink,
-    ]) {
-      const payload =
-        type === AuthHandlers.requestLoginLink ? { email: "a@example.com" } : { userId };
-      const result = await plain.dispatcher.write(type, payload, createSystemUser(TENANT_ID));
-      expect(result.isSuccess).toBe(false);
-      if (!result.isSuccess) expect(result.error.httpStatus).toBe(404);
-    }
-  });
-});
-
-type PeekBody = {
-  isSuccess: boolean;
-  data?: {
-    state?: string;
-    accountName?: string;
-    expiresAt?: string;
-    maskedEmail?: string;
-  };
-};
-
-async function peek(token: string): Promise<{ status: number; body: PeekBody; raw: string }> {
-  const res = await stack.http.raw("POST", "/api/auth/login-link-info", { token });
-  const raw = await res.text();
-  const body: PeekBody = JSON.parse(raw);
-  return { status: res.status, body, raw };
-}
-
-describe("login-link-info (peek) and new link by token", () => {
-  test("a live link shows the account name and validity and is not consumed", async () => {
-    const { token } = await issueFor(await seedUser("dora@example.com"));
-
-    const first = await peek(token);
-    expect(first.status).toBe(200);
-    expect(first.body.data?.state).toBe("valid");
-    expect(first.body.data?.accountName).toBe("dora");
-    expect(typeof first.body.data?.expiresAt).toBe("string");
-    expect(first.raw).not.toContain("dora@example.com");
-
-    expect((await peek(token)).body.data?.state).toBe("valid");
-    expect((await redeem(token)).status).toBe(200);
-  });
-
-  test("an unknown token looks exactly like an expired one from outside, without any address", async () => {
-    const userId = await seedUser("erik@example.com");
-    const stale = await issueFor(userId);
-    advanceClock({ hours: 1, seconds: 1 });
-
-    const unknown = await peek(randomBytes(32).toString("base64url"));
-    const expired = await peek(stale.token);
-    expect(unknown.body.data?.state).toBe("expired");
-    expect(expired.body.data?.state).toBe("expired");
-    expect(expired.raw).not.toContain("erik@example.com");
-  });
-
-  test("a used link shows the masked address, never the clear text", async () => {
-    const { token } = await issueFor(await seedUser("florian@example.es"));
-    expect((await redeem(token)).status).toBe(200);
-
-    const after = await peek(token);
-    expect(after.body.data?.state).toBe("expired");
-    expect(after.body.data?.maskedEmail).toBe("f***@e***.es");
-    expect(after.raw).not.toContain("florian@example.es");
-  });
-
-  test("a new link goes to the address behind the dead link, the answer is the same for an unknown token", async () => {
-    const { token } = await issueFor(await seedUser("gina@example.com"));
-    expect((await redeem(token)).status).toBe(200);
-
-    const known = await stack.http.raw("POST", "/api/auth/request-login-link", { token });
-    const unknown = await stack.http.raw("POST", "/api/auth/request-login-link", {
-      token: randomBytes(32).toString("base64url"),
+  test.each([
+    [AuthHandlers.issueLoginLink, { userId: crypto.randomUUID() }],
+    [AuthHandlers.loginWithLink, { userId: crypto.randomUUID() }],
+    [AuthHandlers.requestLoginLink, { email: "a@example.com" }],
+  ])("%s does not exist", async (handler, payload) => {
+    const user = createSystemUser(crypto.randomUUID());
+    expect(await plain.stack.dispatcher.write(handler, payload, user)).toMatchObject({
+      isSuccess: false,
+      error: { httpStatus: 404 },
     });
-    expect(known.status).toBe(200);
-    expect(unknown.status).toBe(200);
-    expect(await known.json()).toEqual(await unknown.json());
-
-    expect(emailTransport.sent).toHaveLength(1);
-    expect(emailTransport.sent[0]?.to).toBe("gina@example.com");
-    expect((await redeem(tokenFromSentMail())).status).toBe(200);
-  });
-
-  test("a restricted account gets neither a mask nor a new link", async () => {
-    const userId = await seedUser("hugo@example.com");
-    const { token } = await issueFor(userId);
-    expect((await redeem(token)).status).toBe(200);
-    await updateUserViaEventStore(stack.db, userId, { status: USER_STATUS.Restricted });
-
-    const after = await peek(token);
-    expect(after.body.data?.maskedEmail).toBeUndefined();
-    await stack.http.raw("POST", "/api/auth/request-login-link", { token });
-    expect(emailTransport.sent).toHaveLength(0);
-  });
-
-  test("a replaced link stays unknown-looking after a revoke, also after the epoch marker expired", async () => {
-    const userId = await seedUser("ida@example.com");
-    const old = await issueFor(userId);
-    await issueFor(userId);
-    await revokeAllUserCredentials(stack.registry, stack.db, userId, { redis: stack.redis.redis });
-    advanceClock({ hours: 25 });
-
-    const after = await peek(old.token);
-    const unknown = await peek(randomBytes(32).toString("base64url"));
-    expect(after.body.data).toEqual(unknown.body.data);
-
-    const sentBefore = emailTransport.sent.length;
-    await stack.http.raw("POST", "/api/auth/request-login-link", { token: old.token });
-    expect(emailTransport.sent).toHaveLength(sentBefore);
-  });
-
-  test("mails by token are capped per account, however many old tokens there are", async () => {
-    const userId = await seedUser("jonas@example.com");
-    const results: boolean[] = [];
-    for (let attempt = 0; attempt < 11; attempt++) {
-      results.push(await withinAccountMailBudget(stack.redis.redis, userId));
-    }
-    expect(results.filter(Boolean)).toHaveLength(10);
-    expect(results[10]).toBe(false);
-  });
-
-  test("the per-account counter always carries a TTL, even one left without by an interrupted increment", async () => {
-    const userId = await seedUser("ana@example.com");
-    const key = `login-link:token-requests:${userId}`;
-    await stack.redis.redis.set(key, "3");
-    expect(await stack.redis.redis.ttl(key)).toBe(-1);
-
-    expect(await withinAccountMailBudget(stack.redis.redis, userId)).toBe(true);
-    expect(await stack.redis.redis.ttl(key)).toBeGreaterThan(0);
   });
 });

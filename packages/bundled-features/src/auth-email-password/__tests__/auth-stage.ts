@@ -26,7 +26,12 @@ import { createChannelEmailFeature, createInMemoryTransport } from "../../channe
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
-import { AuthErrors, AuthHandlers, AuthQueries } from "../web/constants.ts";
+import {
+  AuthErrors,
+  AuthHandlers,
+  AuthQueries,
+  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
+} from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
 
 export const REFUSED = `401 ${AuthErrors.invalidCredentials}`;
@@ -36,6 +41,29 @@ export const INVITE = { tokenTtlMinutes: 60, appUrl: "https://app.example.com/in
 const SIGNUP_ROUTES = {
   requestHandler: AuthHandlers.signupRequest,
   confirmHandler: AuthHandlers.signupConfirm,
+};
+const RESET_ROUTES = {
+  requestHandler: AuthHandlers.requestPasswordReset,
+  confirmHandler: AuthHandlers.resetPassword,
+};
+const VERIFICATION_ROUTES = {
+  requestHandler: AuthHandlers.requestEmailVerification,
+  confirmHandler: AuthHandlers.verifyEmail,
+};
+const UNLOCK_ROUTES = {
+  requestHandler: AuthHandlers.requestAccountUnlock,
+  confirmHandler: AuthHandlers.confirmAccountUnlock,
+};
+const LOGIN_CODE_ROUTES = {
+  requestHandler: AuthHandlers.requestLoginCode,
+  loginHandler: AuthHandlers.loginWithCode,
+};
+const LOGIN_LINK_ROUTES = {
+  loginLink: {
+    requestHandler: AuthHandlers.requestLoginLink,
+    infoHandler: AuthQueries.loginLinkInfo,
+  },
+  sessionExchangeHandlers: { [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink },
 };
 const INVITE_ROUTES = {
   acceptHandler: AuthHandlers.inviteAccept,
@@ -69,7 +97,7 @@ export async function answersInTurn(
 }
 
 type StageOptions = Omit<TestStackOptions, "features" | "extraContext" | "authConfig"> & {
-  /** `signup` and `invite` mount their /api/auth routes too. */
+  /** `signup`, `invite` and the other ways by mail mount their /api/auth routes too. */
   readonly auth?: Parameters<typeof createAuthEmailPasswordFeature>[0];
   /** In place of config, user and tenant. */
   readonly identity?: FeatureDefinition[];
@@ -116,10 +144,16 @@ export function authStackForSuite(stage: StageOptions = {}) {
         loginErrorStatusMap: {
           [AuthErrors.invalidCredentials]: 401,
           [AuthErrors.noMembership]: 403,
+          [AuthErrors.emailNotVerified]: 403,
           [AuthErrors.accountLocked]: 423,
         },
         ...(auth?.signup && { signup: SIGNUP_ROUTES }),
         ...(auth?.invite && { invite: INVITE_ROUTES }),
+        ...(auth?.passwordReset && { passwordReset: RESET_ROUTES }),
+        ...(auth?.emailVerification && { emailVerification: VERIFICATION_ROUTES }),
+        ...(auth?.accountUnlock && { accountUnlock: UNLOCK_ROUTES }),
+        ...(auth?.loginMethods?.includes("code") && { loginCode: LOGIN_CODE_ROUTES }),
+        ...(auth?.loginLink && LOGIN_LINK_ROUTES),
         ...authConfig,
       },
     };
@@ -131,15 +165,21 @@ export function authStackForSuite(stage: StageOptions = {}) {
 
   const post = (path: string, payload: object) =>
     postAnonymously(stack, `/api/auth/${path}`, payload);
+  async function postFrom(ip: string, path: string, payload: object, headers = {}) {
+    const body = JSON.stringify(payload);
+    const json = { "content-type": "application/json", ...headers };
+    return stack.app.request(`/api/auth/${path}`, { method: "POST", headers: json, body }, ip);
+  }
   const login = (email: string, password = PASSWORD) => post("login", { email, password });
 
-  function mailed(pattern: RegExp): string {
-    const found = pattern.exec(transport.sent.at(-1)?.text ?? "")?.[1];
+  function mailed(pattern: RegExp, mails = transport.sent): string {
+    const found = pattern.exec(mails.at(-1)?.text ?? "")?.[1];
     if (found === undefined) throw new Error(`the last mail has nothing like ${pattern}`);
     return decodeURIComponent(found);
   }
-  /** The token in the link of the last mail. */
-  const mailedToken = () => mailed(/[?&]token=([^&"'<\s\]]+)/);
+  /** The token in the link of the last mail, or of the last one to `email`. */
+  const mailedToken = (email?: string) =>
+    mailed(/[?&]token=([^&"'<\s\]]+)/, email ? mailsTo(transport.sent, email) : undefined);
 
   /** The token of the one mail that `call` sends; it never reads an older one. */
   async function tokenMailedBy(call: () => Promise<Response>): Promise<string> {
@@ -152,10 +192,14 @@ export function authStackForSuite(stage: StageOptions = {}) {
 
   return {
     stack,
+    configCipher: cipher,
     sentMails: transport.sent,
     post,
+    /** `post` as one and the same caller; without `ip` every call has an address of its own. */
+    postFrom,
     login,
     mailedToken,
+    tokenMailedBy,
     /** The six digits in the last mail. */
     mailedCode: () => mailed(/\b(\d{6})\b/),
 
