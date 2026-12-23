@@ -296,7 +296,6 @@ export function createInboundMailSupervisor(
     log,
   });
 
-  // kumiko-lint-ignore complexity-budget watch lifecycle (start/stop/restart) stays cohesive
   async function ensureWatcher(
     account: SyncableAccount,
     plugin: InboundMailProviderPlugin,
