@@ -47,7 +47,10 @@ const { stack, as, storedRow } = templateSuite({
 type Entry = { slug: string; title: string; folder: string | null; content: string };
 
 const entry = (title: string, more: object = {}) => ({
-  ...{ slug: "standard", locale: "de", title, contentFormat: "html" },
+  slug: "standard",
+  locale: "de",
+  title,
+  contentFormat: "html",
   content: `<p>${title}</p>`,
   ...more,
 });

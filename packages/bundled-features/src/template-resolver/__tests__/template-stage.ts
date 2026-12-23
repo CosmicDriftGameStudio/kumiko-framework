@@ -1,13 +1,20 @@
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createEventStoreExecutor, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createSystemUser,
   defineFeature,
   type FeatureDefinition,
   type FeatureRegistrar,
   type SessionUser,
   SYSTEM_TENANT_ID,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
-import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  createFilesFeature,
+  fileRefEntity,
+  fileRefsTable,
+} from "@cosmicdrift/kumiko-framework/files";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
@@ -19,6 +26,7 @@ import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
@@ -69,15 +77,18 @@ export type DocumentBlocks = {
 
 export type DocumentTarget = { slug: string; kind: string; region?: string; locale?: string };
 
-const PNG_BASE64 =
+export const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+export const PDF_FILE = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+const PNG = { name: "banner.png", type: "image/png" };
 
 export type TemplateSuiteOptions = TemplateResolverOptions & {
   /** Slugs every TenantAdmin may edit besides the ones `freshSlug` hands out; "none" mounts the
    *  feature without any edit policy. */
   readonly openSlugs?: readonly string[] | "none";
   readonly features?: readonly FeatureDefinition[];
-  /** Mounts config, user and tenant with a config resolver. */
+  /** Mounts config, user and tenant with a config resolver and accessor. */
   readonly identity?: boolean;
   /** Mounts the files feature with this storage. */
   readonly files?: TestStackOptions["files"];
@@ -177,10 +188,14 @@ export function templateSuite(options: TemplateSuiteOptions = {}) {
       ...features,
     ],
     ...(files && { files }),
-    extraContext: (deps) => ({
-      ...(identity && { configResolver: createConfigResolver() }),
-      ...(typeof extraContext === "function" ? extraContext(deps) : extraContext),
-    }),
+    extraContext: (deps) => {
+      const configResolver = createConfigResolver();
+      const configAccessorFactory = createConfigAccessorFactory(deps.registry, configResolver);
+      return {
+        ...(identity && { configResolver, configAccessorFactory }),
+        ...(typeof extraContext === "function" ? extraContext(deps) : extraContext),
+      };
+    },
   }));
 
   const as = (user: SessionUser = userOfNewTenant()) => {
@@ -208,6 +223,22 @@ export function templateSuite(options: TemplateSuiteOptions = {}) {
       const { base } = await blocks(target);
       return { locale: "de", ...target, base, ops };
     };
+    /** Uploads a file to the files feature and returns its id. */
+    const upload = async (bytes: Uint8Array, file = PNG, fields: Record<string, string> = {}) => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries(fields)) form.append(name, value);
+      form.append("file", new File([Buffer.from(bytes)], file.name, { type: file.type }));
+      const { body, contentType } = await buildMultipartBody(form);
+      const authorization = `Bearer ${await stack.jwt.sign(user)}`;
+      const response = await stack.app.request("/api/files", {
+        method: "POST",
+        headers: { Authorization: authorization, "Content-Type": contentType },
+        body,
+      });
+      const uploaded: { id: string } = await response.json();
+      if (response.status !== 201) throw new Error(`upload answered ${response.status}`);
+      return uploaded.id;
+    };
     return {
       user,
       call,
@@ -219,21 +250,13 @@ export function templateSuite(options: TemplateSuiteOptions = {}) {
         call("patchDraft", await patch(target, ops)),
       patchRefusal: async (target: DocumentTarget, ops: readonly object[]) =>
         refusal("patchDraft", await patch(target, ops)),
-      /** Uploads a PNG to the files feature and returns its id. */
-      uploadImage: async (): Promise<string> => {
-        const form = new FormData();
-        const bytes = Buffer.from(PNG_BASE64, "base64");
-        form.append("file", new File([bytes], "banner.png", { type: "image/png" }));
-        const { body, contentType } = await buildMultipartBody(form);
-        const authorization = `Bearer ${await stack.jwt.sign(user)}`;
-        const response = await stack.app.request("/api/files", {
-          method: "POST",
-          headers: { Authorization: authorization, "Content-Type": contentType },
-          body,
-        });
-        const uploaded: { id: string } = await response.json();
-        if (response.status !== 201) throw new Error(`upload answered ${response.status}`);
-        return uploaded.id;
+      upload,
+      uploadImage: () => upload(Buffer.from(PNG_BASE64, "base64")),
+      uploadPdf: () => upload(PDF_FILE, { name: "offer.pdf", type: "application/pdf" }),
+      /** The images, files and PDF links of a template by their key. */
+      linked: async <T = Row>(id: string): Promise<T> => {
+        const found = await call<{ linkedResources: string | null } | null>("findById", { id });
+        return JSON.parse(found?.linkedResources ?? "{}");
       },
       save: (payload: object) => call("upsertTenant", payload),
       saveSystem: (payload: object) => call("upsertSystem", payload),
@@ -265,7 +288,29 @@ export function templateSuite(options: TemplateSuiteOptions = {}) {
     if (row === undefined || rows.length > 1) {
       throw new Error(`${rows.length} template rows match ${JSON.stringify(columns)}`);
     }
-    return row;
+    return { ...row, id: String(row.id) };
+  };
+  /** A stored file: its tenant, its storage key and its bytes. */
+  const storedFile = async (id: string) => {
+    type FileRow = { storageKey: string; tenantId: TenantId };
+    const [row] = await selectMany<FileRow>(stack.db, fileRefsTable, { id });
+    if (row === undefined || !files) throw new Error(`no stored file ${id}`);
+    return { ...row, bytes: await files.storageProvider.read(row.storageKey) };
+  };
+  /** Erases the record of a stored file, so that links to it lead nowhere. */
+  const forgetFile = async (id: string) => {
+    const { tenantId } = await storedFile(id);
+    const db = createTenantDb({
+      db: stack.db,
+      tenantId,
+      mode: "system",
+      reason: "test erases a linked file",
+    });
+    const executor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
+      entityName: "fileRef",
+    });
+    const forgotten = await executor.forget({ id }, createSystemUser(tenantId), db);
+    if (!forgotten.isSuccess) throw new Error(`forgetting ${id} failed`);
   };
   const resolverApi = () => createTemplateResolverApi(stack.db, stack.registry);
 
@@ -273,8 +318,12 @@ export function templateSuite(options: TemplateSuiteOptions = {}) {
     stack,
     as,
     system: as(TestUsers.systemAdmin),
+    /** A SystemAdmin whose session is in the system tenant. */
+    inSystemTenant: as(createTestUser({ roles: ["SystemAdmin"], tenantId: SYSTEM_TENANT_ID })),
     resolverApi,
     storedRow,
+    storedFile,
+    forgetFile,
     /** Stores a row past the write handlers, active and in the scope its tenant implies. */
     seedRow: ({ tenantId, variableSchema, linkedResources, meta, ...row }: Row) =>
       seedRowViaEventStore(stack.db, templateResourcesTable, {

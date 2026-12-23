@@ -191,7 +191,10 @@ describe("a system draft", () => {
   /** Only a copy leaves a system template as a draft. */
   const copyInSystem = (slug: string, fromLocale: string, toLocale: string, kind = "mail") =>
     system.call("copyLocale", {
-      ...{ slug, kind, fromLocale, toLocale },
+      slug,
+      kind,
+      fromLocale,
+      toLocale,
       overwrite: true,
       scope: "system",
     });
@@ -306,7 +309,10 @@ describe("rows from seeds, old releases and a rebuild", () => {
     const slug = freshSlug();
     const seed = (content: string) =>
       seedSystemTemplate(stack.db, {
-        ...{ slug, kind: "ai-prompt", locale: "de", content },
+        slug,
+        kind: "ai-prompt",
+        locale: "de",
+        content,
         contentFormat: "plain",
         ifExists: "update",
       });

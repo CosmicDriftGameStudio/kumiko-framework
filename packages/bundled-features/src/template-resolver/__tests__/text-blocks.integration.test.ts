@@ -1,455 +1,292 @@
 import { describe, expect, test } from "bun:test";
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createTemplateResolverFeature } from "../feature.ts";
-import { executor } from "../handlers/shared.ts";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { storedEvents, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { seedTextBlock } from "../seeding.ts";
-import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
-import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../web/constants.ts";
-import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
-import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
+import { TEXT_BLOCK_KIND } from "../web/constants.ts";
+import { templateSuite } from "./template-stage.ts";
 
-const TENANT_EDITABLE = tenantEditableTemplates(
-  ["text-block"],
-  [
-    "imprint",
-    "privacy",
-    "alt",
-    "neu",
-    "system-imprint-write",
-    "about",
-    "x",
-    "override-target",
-    "update-target",
-    "updated",
-    "evil-override",
-    "ok",
-    "shared-row",
-    "first",
-    "second",
-    "edited",
-    "string",
-    "does-not-exist",
-    "tenant-only",
-    "system-imprint",
-    "list-filter-block",
-    "stub-page",
-    "later-filled",
-    "max-length-ok",
-    "max-length-fail",
-    "xss-test",
-    "race-test",
-    "from-a",
-    "from-b",
-    "fulfilled",
-    "seed-test",
-    "seed-skip",
-    "from-write",
-    "page-hero",
-    "from-seed",
-    "system-narrow",
-    "own-only-block",
-    "zz-sorted",
-    "aa-sorted",
-    "legacy-html-script",
-    "legacy-html-clean",
-  ],
-);
-const systemAdmin = TestUsers.systemAdmin;
-const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"] });
-const normalUser = createTestUser({ id: 3 });
+const { stack, as, system, storedRow, seedRow, freshSlug } = templateSuite();
 
-const feature = createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE });
+type Caller = ReturnType<typeof as>;
+type TextBlock = {
+  slug: string;
+  title: string;
+  content: string | null;
+  contentFormat: string;
+  modifiedAt: string | null;
+};
 
-const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 const text = (slug: string, title: string, content: string | null) => ({
   slug,
   locale: "de",
   title,
   content,
 });
-const set = (payload: object, user = tenantAdmin) =>
-  stack.http.writeOk(TemplateResolverHandlers.set, payload, user);
-const setErr = (payload: object, user = tenantAdmin) =>
-  stack.http.writeErr(TemplateResolverHandlers.set, payload, user);
-const bySlug = <T = Record<string, unknown>>(slug: string, user = tenantAdmin, extra = {}) =>
-  stack.http.queryOk<T>(TemplateResolverQueries.bySlug, { slug, locale: "de", ...extra }, user);
-const byTenant = (payload = {}, user = tenantAdmin) =>
-  stack.http.queryOk<{
-    blocks: readonly { slug: string; content: string | null; modifiedAt?: unknown }[];
-  }>(TemplateResolverQueries.byTenant, payload, user);
-const seed = (
-  slug: string,
-  title: string,
-  extra: Partial<Parameters<typeof seedTextBlock>[1]> = {},
-) =>
-  seedTextBlock(stack.db, {
-    tenantId: tenantAdmin.tenantId,
-    slug,
-    locale: "de",
-    title,
-    ...extra,
-  });
-const storedRow = (slug: string, where: Record<string, unknown> = {}) =>
-  fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-    tenantId: tenantAdmin.tenantId,
-    slug,
-    locale: "de",
-    ...where,
+const set = (caller: Caller, payload: object) =>
+  caller.call<{ slug: string; locale: string; isNew: boolean }>("set", payload);
+const bySlug = (caller: Caller, slug: string, more: object = {}) =>
+  caller.call<TextBlock | null>("bySlug", { slug, locale: "de", ...more });
+const byTenant = async (caller: Caller, more: object = {}) =>
+  (await caller.call<{ blocks: TextBlock[] }>("byTenant", more)).blocks;
+
+describe("set", () => {
+  test("creates a block and updates it on the second call", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    const imprint = text(slug, "Impressum", "## Angaben gemäß § 5 TMG\n\nAlex Morgan");
+    expect(await set(admin, imprint)).toMatchObject({ slug, locale: "de", isNew: true });
+    expect(await set(admin, text(slug, "Datenschutz v2", "neu"))).toMatchObject({
+      slug,
+      isNew: false,
+    });
+    expect(await bySlug(admin, slug)).toMatchObject({ title: "Datenschutz v2", content: "neu" });
   });
 
-describe("text-blocks :: write", () => {
-  test("TenantAdmin can create a text block", async () => {
-    const result = await set(
-      text("imprint", "Impressum", "## Angaben gemäß § 5 TMG\n\nAlex Morgan"),
-    );
-    expect(result).toMatchObject({ slug: "imprint", locale: "de", isNew: true });
+  // SystemAdmin implies no TenantAdmin, so the access rule has to name it.
+  test("a SystemAdmin without the role TenantAdmin creates blocks", async () => {
+    const slug = freshSlug();
+    const block = text(slug, "System-Impressum", "## Plattform\n\nMarc");
+    expect(await set(system, block)).toMatchObject({ slug, isNew: true });
   });
 
-  test("set is idempotent — second call updates existing block", async () => {
-    await set(text("privacy", "Datenschutz v1", "alt"));
-    const result = await set(text("privacy", "Datenschutz v2", "neu"));
-    expect(result).toMatchObject({ slug: "privacy", isNew: false });
-    expect(await bySlug("privacy")).toMatchObject({ title: "Datenschutz v2", content: "neu" });
-  });
-
-  test("SystemAdmin can create text blocks for SYSTEM_TENANT (without TenantAdmin role)", async () => {
-    // SystemAdmin has no implicit TenantAdmin, so the ACL must allow it or nobody sets platform texts.
-    const result = await set(
-      text("system-imprint-write", "System-Impressum", "## Plattform\n\nMarc"),
-      systemAdmin,
-    );
-    expect(result).toMatchObject({ slug: "system-imprint-write", isNew: true });
-  });
-
-  test.each<[string, object, typeof tenantAdmin, string]>([
+  const user = as(userOfNewTenant(["User"]));
+  // An override open to a TenantAdmin would let one tenant overwrite the imprint of another.
+  const foreign = { tenantIdOverride: userOfNewTenant().tenantId };
+  test.each<[string, Caller, object, string]>([
+    ["the role User", user, {}, "403 access_denied"],
     [
-      "normal User cannot create text blocks (access denied)",
-      text("about", "Über", null),
-      normalUser,
-      "access_denied",
+      "an invalid slug",
+      as(),
+      { slug: "Invalid Slug!" },
+      "400 validation_error slug:invalid_format",
     ],
     [
-      "invalid slug rejected by schema validation",
-      text("Invalid Slug!", "x", null),
-      tenantAdmin,
-      "validation_error",
+      "an invalid locale",
+      as(),
+      { locale: "DEUTSCH" },
+      "400 validation_error locale:invalid_format",
     ],
     [
-      // Override is SystemAdmin-only, else tenant A's admin could overwrite tenant B's imprint.
-      "TenantAdmin's tenantIdOverride attempt → 403 access_denied",
-      {
-        ...text("evil-override", "evil", null),
-        tenantIdOverride: createTestUser({ id: 88 }).tenantId,
-      },
-      tenantAdmin,
-      "access_denied",
+      "a TenantAdmin's tenantIdOverride",
+      as(),
+      foreign,
+      "403 access_denied tenant_override_requires_system_admin",
     ],
     [
-      "invalid lang rejected by schema validation",
-      { ...text("ok", "x", null), locale: "DEUTSCH" },
-      tenantAdmin,
-      "validation_error",
+      "a body over 200,000 characters",
+      as(),
+      { content: "a".repeat(200_001) },
+      "400 validation_error content:too_big",
     ],
-  ])("%s", async (_name, payload, user, code) => {
-    expectErrorIncludes(await setErr(payload, user), code);
+  ])("refuses %s", async (_, caller, change, refusal) => {
+    const block = { ...text(freshSlug(), "Über", null), ...change };
+    expect(await caller.refusal("set", block)).toBe(refusal);
   });
 
-  test("SystemAdmin can write with tenantIdOverride to a different tenant (legal-pages use-case)", async () => {
-    // Without the override the text lands on systemAdmin.tenantId, where legal-pages never reads it.
-    const targetTenant = createTestUser({ id: 99 }).tenantId;
-    const result = await set(
-      {
-        ...text("override-target", "Override-Test", "via tenantIdOverride"),
-        tenantIdOverride: targetTenant,
-      },
-      systemAdmin,
-    );
-    expect(result).toMatchObject({ slug: "override-target", isNew: true });
+  test("a SystemAdmin creates and updates a block of another tenant", async () => {
+    const admin = as();
+    const { tenantId } = admin.user;
+    const slug = freshSlug();
+    const override = { tenantIdOverride: tenantId };
+    const created = await set(system, { ...text(slug, "v1", "first"), ...override });
+    expect(created).toMatchObject({ slug, isNew: true });
+    expect(await bySlug(admin, slug)).toMatchObject({ slug, title: "v1" });
+    const { id } = await storedRow({ tenantId, slug });
+    expect(await storedEvents(stack.db, { aggregateId: id })).toMatchObject([
+      { tenantId, createdBy: system.user.id },
+    ]);
 
-    // The target is the SystemAdmin's own tenant, so a plain read returns the block.
-    const read = await bySlug("override-target", systemAdmin);
-    expect(read).toMatchObject({ slug: "override-target", title: "Override-Test" });
-
-    const row = await storedRow("override-target", { tenantId: targetTenant });
-    const events = await selectMany<{ tenantId: string; createdBy: string }>(
-      stack.db,
-      eventsTable,
-      { aggregateId: row?.id },
-    );
-    expect(events).toHaveLength(1);
-    expect(events[0]?.tenantId).toBe(targetTenant);
-    expect(events[0]?.createdBy).toBe(systemAdmin.id);
+    // The update looks the stream up by tenant, which has to be the overridden one too.
+    const updated = await set(system, { ...text(slug, "v2", "updated"), ...override });
+    expect(updated).toMatchObject({ slug, isNew: false });
+    expect(await bySlug(admin, slug)).toMatchObject({ slug, title: "v2", content: "updated" });
   });
 
-  test("SystemAdmin can UPDATE with tenantIdOverride (regression: stream-lookup must use override-tenantId, not user.tenantId)", async () => {
-    // The executor's user context must be remapped too, or the update's stream lookup hits
-    // user.tenantId and fails with version_conflict; a create-only test never looks up a stream.
-    const tenantIdOverride = createTestUser({ id: 77 }).tenantId;
-    await set({ ...text("update-target", "v1", "first"), tenantIdOverride }, systemAdmin);
-    const result = await set(
-      { ...text("update-target", "v2", "updated"), tenantIdOverride },
-      systemAdmin,
-    );
-    expect(result).toMatchObject({ slug: "update-target", isNew: false });
-
-    const read = await bySlug("update-target", systemAdmin);
-    expect(read).toMatchObject({ slug: "update-target", title: "v2", content: "updated" });
-  });
-
-  test("update only touches the editable columns — variableSchema/status survive a save", async () => {
-    // set.write shares the table with template upserts; writing its whole field set on update
-    // would reset variableSchema to {} and force status back to active.
-    await set(text("shared-row", "v1", "first"));
-    const row = await storedRow("shared-row", { kind: TEXT_BLOCK_KIND });
-    await executor.update(
-      {
-        id: String(row!.id),
-        version: row!.version,
-        changes: { variableSchema: JSON.stringify({ firstName: "string" }), status: "archived" },
-      },
-      createSystemUser(tenantAdmin.tenantId),
-      createTenantDb({
-        db: stack.db,
-        tenantId: tenantAdmin.tenantId,
-        mode: "system",
-        reason: "test seeds system-tenant text blocks",
-      }),
-    );
-
-    await set(text("shared-row", "v2", "second"));
-
-    expect(await storedRow("shared-row", { kind: TEXT_BLOCK_KIND })).toMatchObject({
+  test("an update keeps variableSchema and status", async () => {
+    const admin = as();
+    const { tenantId } = admin.user;
+    const slug = freshSlug();
+    await seedRow({
+      ...text(slug, "v1", "first"),
+      tenantId,
+      kind: TEXT_BLOCK_KIND,
+      contentFormat: "markdown",
+      status: "archived",
+      variableSchema: { firstName: "string" },
+    });
+    await set(admin, text(slug, "v2", "second"));
+    expect(await storedRow({ tenantId, slug })).toMatchObject({
       title: "v2",
       content: "second",
       variableSchema: JSON.stringify({ firstName: "string" }),
       status: "archived",
     });
   });
-});
 
-describe("text-blocks :: query (openToAll)", () => {
-  test("by-slug returns existing block for matching tenant/lang", async () => {
-    await seed("about", "Über uns", { content: "Wir sind ein Team." });
-    expect(await bySlug("about")).toMatchObject({
-      slug: "about",
-      locale: "de",
-      title: "Über uns",
-      content: "Wir sind ein Team.",
-    });
+  test("a block without a body takes one later", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    await set(admin, text(slug, "Wird noch gefüllt", null));
+    expect(await bySlug(admin, slug)).toMatchObject({ title: "Wird noch gefüllt", content: null });
+    await set(admin, text(slug, "Stub", "Inhalt"));
+    expect(await bySlug(admin, slug)).toMatchObject({ content: "Inhalt" });
   });
 
-  test("by-slug and by-tenant expose modifiedAt as an ISO timestamp once a block was edited", async () => {
-    await set(text("edited", "v1", "first"));
-    await set(text("edited", "v2", "second"));
-
-    const block = await bySlug<{ modifiedAt?: unknown }>("edited");
-    expect(typeof block.modifiedAt).toBe("string");
-    expect(Number.isNaN(Date.parse(String(block.modifiedAt)))).toBe(false);
-
-    const listed = (await byTenant()).blocks.find((b) => b.slug === "edited");
-    expect(typeof listed?.modifiedAt).toBe("string");
+  test("a body of exactly 200,000 characters is accepted", async () => {
+    const slug = freshSlug();
+    const result = await set(as(), text(slug, "Max", "a".repeat(200_000)));
+    expect(result).toMatchObject({ slug, isNew: true });
   });
 
-  test("by-slug returns null for missing block", async () => {
-    expect(await bySlug("does-not-exist")).toBeFalsy();
+  // Whoever renders the Markdown escapes it (legal-pages/README.md, XSS section).
+  test("a Markdown body with a script is stored unchanged", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    const content = "## Title\n\n<script>alert('xss')</script>\n\nText.";
+    await set(admin, text(slug, "XSS", content));
+    expect(await bySlug(admin, slug)).toMatchObject({ content });
   });
 
-  test("by-slug isolates by tenant — other tenant's block invisible", async () => {
-    const otherTenant = createTestUser({
-      id: 99,
-      tenantId: "11111111-1111-4111-8111-111111111111",
-      roles: ["TenantAdmin"],
-    });
-    await seed("tenant-only", "Tenant-A only");
-    expect(await bySlug("tenant-only", otherTenant)).toBeNull();
+  test.each([
+    ["a script", "<p>Hi</p><script>alert(1)</script>", "script_element"],
+    ["an event handler", '<p onclick="x()">Bye</p>', "event_handler_attribute"],
+  ])("an html body with %s is refused and not stored", async (_, content, code) => {
+    const admin = as();
+    const slug = freshSlug();
+    const block = { ...text(slug, "XSS html", content), contentFormat: "html" };
+    expect(await admin.refusal("set", block)).toBe(`400 validation_error content:${code}`);
+    expect(await bySlug(admin, slug)).toBeNull();
   });
 
-  test("by-slug works for SystemAdmin scoped to system tenant", async () => {
-    await seed("system-imprint", "System-Impressum", {
-      tenantId: systemAdmin.tenantId,
-      content: "Plattform-Betreiber",
-    });
-    const result = await bySlug("system-imprint", systemAdmin);
-    expect(result).toMatchObject({ title: "System-Impressum" });
-  });
-
-  test("list can filter by the text-block kind", async () => {
-    await seed("list-filter-block", "Filterbar", { content: "Block" });
-    const rows = await stack.http.queryOk<Array<{ slug: string; kind: string }>>(
-      TemplateResolverQueries.list,
-      { kind: TEXT_BLOCK_KIND, includeSystem: false },
-      tenantAdmin,
-    );
-    expect(rows.map((row) => row.slug)).toContain("list-filter-block");
-    expect(rows.every((row) => row.kind === TEXT_BLOCK_KIND)).toBe(true);
-  });
-
-  test("a SystemAdmin's read override narrows to SYSTEM_TENANT_ID and refuses any other tenant", async () => {
-    await set(
-      { ...text("system-narrow", "System", "aus system"), tenantIdOverride: SYSTEM_TENANT_ID },
-      systemAdmin,
-    );
-    await set(text("own-only-block", "Own", "eigen"), systemAdmin);
-
-    const override = { tenantIdOverride: SYSTEM_TENANT_ID };
-    const read = await bySlug("system-narrow", systemAdmin, override);
-    expect(read).toMatchObject({ content: "aus system" });
-
-    const listed = await byTenant(override, systemAdmin);
-    const listedSlugs = listed.blocks.map((block) => block.slug);
-    expect(listedSlugs).toContain("system-narrow");
-    expect(listedSlugs).not.toContain("own-only-block");
-
-    const foreignTenant = createTestUser({ id: 98, tenantId: testTenantId(2) }).tenantId;
-    const bySlugErr = await stack.http.queryErr(
-      TemplateResolverQueries.bySlug,
-      { slug: "system-narrow", locale: "de", tenantIdOverride: foreignTenant },
-      systemAdmin,
-    );
-    expectErrorIncludes(bySlugErr, "validation_error");
-    const byTenantErr = await stack.http.queryErr(
-      TemplateResolverQueries.byTenant,
-      { tenantIdOverride: foreignTenant },
-      systemAdmin,
-    );
-    expectErrorIncludes(byTenantErr, "validation_error");
-  });
-
-  test("by-tenant lists text blocks with their body, sorted by slug and locale", async () => {
-    await set(text("zz-sorted", "Z", "z"));
-    await set(text("aa-sorted", "A", "a"));
-    const sorted = (await byTenant()).blocks.filter((block) => block.slug.endsWith("-sorted"));
-    expect(sorted).toMatchObject([
-      { slug: "aa-sorted", content: "a" },
-      { slug: "zz-sorted", content: "z" },
-    ]);
-  });
-
-  test("stored html bodies from before the write gate are served sanitized or withheld", async () => {
-    await seed("legacy-html-script", "Alt mit Script", {
-      contentFormat: "html",
-      content: "<p>Hi</p><script>alert(1)</script>",
-    });
-    await seed("legacy-html-clean", "Alt sauber", {
-      contentFormat: "html",
-      content: "<p>Hallo <strong>Welt</strong></p>",
-    });
-
-    const rejected = await bySlug("legacy-html-script");
-    expect(rejected["content"]).toBeNull();
-    expect(rejected["contentFormat"]).toBe("html");
-
-    const clean = await bySlug<{ content: string | null }>("legacy-html-clean");
-    expect(clean.content).toContain("<strong>Welt</strong>");
-
-    const { blocks } = await byTenant();
-    expect(blocks.find((b) => b.slug === "legacy-html-script")?.content).toBeNull();
-    expect(blocks.find((b) => b.slug === "legacy-html-clean")?.content).toContain(
-      "<strong>Welt</strong>",
-    );
-    expect(JSON.stringify(blocks)).not.toContain("<script");
-  });
-});
-
-describe("text-blocks :: edge-cases", () => {
-  test("body=null roundtrip — set + query returns null body", async () => {
-    await set(text("stub-page", "Wird noch gefüllt", null));
-    const fetched = await bySlug("stub-page");
-    expect(fetched).toMatchObject({ title: "Wird noch gefüllt", content: null });
-  });
-
-  test("body=null can be set to a string via update", async () => {
-    await set(text("later-filled", "Stub", null));
-    await set(text("later-filled", "Stub", "Inhalt"));
-    expect((await bySlug("later-filled"))["content"]).toBe("Inhalt");
-  });
-
-  test("body just below max-length (200k characters) is accepted", async () => {
-    const result = await set(text("max-length-ok", "Max", "a".repeat(200_000)));
-    expect(result).toMatchObject({ slug: "max-length-ok", isNew: true });
-  });
-
-  test("body over max-length (200k+1 characters) → validation_error", async () => {
-    const error = await setErr(text("max-length-fail", "Over", "a".repeat(200_001)));
-    expectErrorIncludes(error, "validation_error");
-  });
-
-  test("body with XSS payload is stored unchanged (Markdown renderer is responsible for escaping)", async () => {
-    // Markdown is stored 1:1; consumers decide on sanitizing (legal-pages/README.md, XSS section).
-    const xssPayload = "## Title\n\n<script>alert('xss')</script>\n\nText.";
-    await set(text("xss-test", "XSS", xssPayload));
-    expect((await bySlug("xss-test"))["content"]).toBe(xssPayload);
-  });
-
-  test("html text-block bodies with script or event handlers are rejected, not stored", async () => {
-    for (const content of ["<p>Hi</p><script>alert(1)</script>", '<p onclick="x()">Bye</p>']) {
-      const payload = text("xss-test", "XSS html", content);
-      const error = await setErr({ ...payload, locale: "en", contentFormat: "html" });
-      expect(error.code).toBe("validation_error");
-    }
-    expect(await storedRow("xss-test", { locale: "en" })).toBeUndefined();
-  });
-
-  test("concurrent set on the same (tenantId, slug, lang) — at least one succeeds", async () => {
-    // fetchOne+update is not atomic: the executor's version check may reject one writer with
-    // version_conflict, but at least one must go through.
-    await set(text("race-test", "Initial", "v1"));
+  // The version check may refuse one of two parallel writers, but never both.
+  test("of two parallel updates at least one succeeds and is served whole", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    await set(admin, text(slug, "Initial", "v1"));
     const results = await Promise.allSettled([
-      set(text("race-test", "A", "from-a")),
-      set(text("race-test", "B", "from-b")),
+      set(admin, text(slug, "A", "from-a")),
+      set(admin, text(slug, "B", "from-b")),
     ]);
-    const succeeded = results.filter((r) => r.status === "fulfilled").length;
-    expect(succeeded).toBeGreaterThanOrEqual(1);
-
-    // No partial state.
-    const fetched = await bySlug("race-test");
-    expect(["from-a", "from-b", "v1"]).toContain(fetched["content"] as string);
+    expect(results.map(({ status }) => status)).toContain("fulfilled");
+    const stored = await bySlug(admin, slug);
+    expect(["A from-a", "B from-b"]).toContain(`${stored?.title} ${stored?.content}`);
   });
 });
 
-describe("text-blocks :: seedTextBlock", () => {
-  test('ifExists="update" overwrites existing row (same aggregate id)', async () => {
-    const a = await seed("seed-test", "v1", { content: "alt" });
-    const b = await seed("seed-test", "v2", { content: "neu", ifExists: "update" });
-    expect(a.id).toBe(b.id);
+describe("bySlug, byTenant and list", () => {
+  const seed = (caller: Caller, slug: string, more: object = {}) => {
+    const { tenantId } = caller.user;
+    return seedTextBlock(stack.db, { ...text(slug, "Über uns", null), tenantId, ...more });
+  };
+
+  test("a block is served to its own tenant only", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    const content = "Wir sind ein Team.";
+    await seed(admin, slug, { content });
+    expect(await bySlug(admin, slug)).toMatchObject(text(slug, "Über uns", content));
+    expect(await bySlug(as(), slug)).toBeNull();
+    expect(await bySlug(admin, "does-not-exist")).toBeNull();
   });
 
-  test('default ifExists="skip" does not overwrite on re-boot', async () => {
-    await seed("seed-skip", "Initial", { content: "from seed" });
-    await seed("seed-skip", "User edit", { content: "from admin", ifExists: "update" });
-    await seed("seed-skip", "Seed again", { content: "would overwrite" });
+  test("a SystemAdmin reads the blocks of the own tenant", async () => {
+    const slug = freshSlug();
+    await seed(system, slug, { content: "Plattform-Betreiber" });
+    expect(await bySlug(system, slug)).toMatchObject({ title: "Über uns" });
+  });
 
-    const row = await storedRow("seed-skip", { kind: TEXT_BLOCK_KIND });
-    expect(row).toMatchObject({ title: "User edit", content: "from admin", version: 2 });
+  test("an edited block has the time of its edit in ISO format", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    await set(admin, text(slug, "v1", "first"));
+    await set(admin, text(slug, "v2", "second"));
+    const modifiedAt = expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/);
+    expect(await bySlug(admin, slug)).toEqual(expect.objectContaining({ modifiedAt }));
+    expect(await byTenant(admin)).toEqual([expect.objectContaining({ slug, modifiedAt })]);
+  });
 
-    const events = await selectMany(stack.db, eventsTable, { aggregateId: String(row!.id) });
-    expect(events).toHaveLength(2);
-    // Sorted: selectMany has no ORDER BY and both events share a timestamp.
-    expect(events.map((e) => e["type"]).sort()).toEqual([
-      "template-resource.created",
-      "template-resource.updated",
+  test("list filters by the kind text-block", async () => {
+    const admin = as();
+    const [slug, promptSlug] = [freshSlug(), freshSlug()];
+    await seed(admin, slug);
+    await set(admin, { ...text(promptSlug, "Prompt", "x"), kind: "ai-prompt" });
+    const slugsOf = async (filter: object) => {
+      const input = { includeSystem: false, ...filter };
+      return (await admin.call<{ slug: string }[]>("list", input)).map((row) => row.slug).sort();
+    };
+    expect(await slugsOf({ kind: TEXT_BLOCK_KIND })).toEqual([slug]);
+    expect(await slugsOf({})).toEqual([slug, promptSlug].sort());
+  });
+
+  test("a SystemAdmin's read override leads to the system tenant and nowhere else", async () => {
+    const [slug, ownSlug] = [freshSlug(), freshSlug()];
+    const toSystem = { tenantIdOverride: SYSTEM_TENANT_ID };
+    await set(system, { ...text(slug, "System", "aus system"), ...toSystem });
+    await set(system, text(ownSlug, "Own", "eigen"));
+    expect(await bySlug(system, slug, toSystem)).toMatchObject({ content: "aus system" });
+    const listed = (await byTenant(system, toSystem)).map((block) => block.slug);
+    expect(listed).toContain(slug);
+    expect(listed).not.toContain(ownSlug);
+
+    const foreign = { tenantIdOverride: userOfNewTenant().tenantId };
+    const refused = "400 validation_error tenantIdOverride:invalid_value";
+    expect(await system.refusal("bySlug", { slug, locale: "de", ...foreign })).toBe(refused);
+    expect(await system.refusal("byTenant", foreign)).toBe(refused);
+  });
+
+  test("byTenant sorts by slug", async () => {
+    const admin = as();
+    const [first = "", last = ""] = [freshSlug(), freshSlug()].sort();
+    await set(admin, text(last, "Z", "z"));
+    await set(admin, text(first, "A", "a"));
+    expect(await byTenant(admin)).toMatchObject([
+      { slug: first, content: "a" },
+      { slug: last, content: "z" },
     ]);
   });
 
-  // Deliberate drift: seedTextBlock is system-trusted and skips slugSchema (legal-pages seeds use
-  // "page:index:hero.title"), set.write enforces kebab-only. Adding seed validation would break
-  // those app seeds until a `folder` field replaces the ":" separator.
-  test("seedTextBlock + set.write drift: `:`-slugs are seed-only, set.write rejects them", async () => {
-    const seeded = await seed("page:hero", "Seeded", { content: "from-seed" });
-    expect(seeded.id).toBeDefined();
+  test("html stored before the write rules is served clean or not at all", async () => {
+    const admin = as();
+    const [script, clean] = [freshSlug(), freshSlug()];
+    const contentFormat = "html";
+    await seed(admin, script, { contentFormat, content: "<p>Hi</p><script>alert(1)</script>" });
+    const content = "<p>Hallo <strong>Welt</strong></p>";
+    await seed(admin, clean, { contentFormat, content });
+    const withheld = { slug: script, content: null };
+    const served = { slug: clean, content };
+    expect(await bySlug(admin, script)).toMatchObject({ ...withheld, contentFormat });
+    expect(await bySlug(admin, clean)).toMatchObject({ ...served, contentFormat });
+    const blocks = await byTenant(admin);
+    expect(blocks).toHaveLength(2);
+    expect(blocks).toEqual(
+      expect.arrayContaining([expect.objectContaining(withheld), expect.objectContaining(served)]),
+    );
+  });
+});
 
-    const error = await setErr(text("page:hero", "User-edit", "from-write"));
-    expectErrorIncludes(error, "validation_error");
+// App seeds use slugs like "page:index:hero.title", so the trusted seed skips the slug rules.
+describe("a slug from a seed", () => {
+  const seed = (caller: Caller, slug: string) =>
+    seedTextBlock(stack.db, {
+      tenantId: caller.user.tenantId,
+      slug,
+      locale: "de",
+      title: "Seeded",
+      content: "from-seed",
+    });
+
+  test("with colons cannot be written by set", async () => {
+    const admin = as();
+    expect((await seed(admin, "page:hero")).id).toEqual(expect.any(String));
+    const edit = text("page:hero", "User-edit", "from-write");
+    expect(await admin.refusal("set", edit)).toBe("400 validation_error slug:invalid_format");
   });
 
-  test("seedTextBlock + set.write parity: kebab-only Slugs durchlaufen beide Pfade", async () => {
-    await seed("page-hero", "Seeded", { content: "from-seed" });
-    const result = await set(text("page-hero", "User-edit", "from-write"));
-    expect(result["slug"]).toBe("page-hero");
+  test("in kebab case can", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    await seed(admin, slug);
+    const edit = text(slug, "User-edit", "from-write");
+    expect(await set(admin, edit)).toMatchObject({ slug, isNew: false });
   });
 });

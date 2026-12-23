@@ -47,7 +47,10 @@ const WRITES: [
   [
     "patchDraft",
     ({ slug }) => ({
-      ...{ slug, kind: "mail", locale: "de", base: { scope: "tenant", version: 1 } },
+      slug,
+      kind: "mail",
+      locale: "de",
+      base: { scope: "tenant", version: 1 },
       ops: [{ op: "setMeta", meta: { subject: "Neu" } }],
     }),
   ],
@@ -56,7 +59,9 @@ const WRITES: [
   [
     "resourceLinkPdf",
     ({ id }) => ({
-      ...{ templateId: id, key: "invoice", templateSlug: "policy:pdf" },
+      templateId: id,
+      key: "invoice",
+      templateSlug: "policy:pdf",
       fileName: "invoice.pdf",
     }),
   ],
@@ -130,7 +135,10 @@ describe("without tenantEditable", () => {
     await seedRow({ ...locked, tenantId });
 
     const { warnings } = await admin.call<{ warnings: { detail: string }[] }>("validate", {
-      ...{ slug: LOCKED_USE, kind: "mail", contentFormat: "html", locale: "de" },
+      slug: LOCKED_USE,
+      kind: "mail",
+      contentFormat: "html",
+      locale: "de",
       content: `<p>Hallo</p><img data-resource="banner" alt="Banner">`,
       meta: { subject: "Betreff" },
     });
@@ -163,7 +171,10 @@ describe("without tenantEditable", () => {
   describe("a collection does not open system templates", () => {
     const set = collectionHandlerName("reply-snippets");
     const snippet = (slug: string, content: string) => ({
-      ...{ slug, locale: "de", title: "Eintrag", contentFormat: "html" },
+      slug,
+      locale: "de",
+      title: "Eintrag",
+      contentFormat: "html",
       content,
     });
 

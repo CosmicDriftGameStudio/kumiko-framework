@@ -1,10 +1,5 @@
-// Template image resources: the upload goes through the real multipart POST /api/files, then
-// resource-upload turns the caller's unclaimed upload into a normalized resource. Real stack,
-// real HTTP calls, no hand-fed rows.
-
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createFileField,
@@ -13,45 +8,10 @@ import {
   defineFeature,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  createFilesFeature,
-  createInMemoryFileProvider,
-  fileRefsTable,
-} from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  buildMultipartBody,
-  expectErrorIncludes,
-  patchFileInstanceofForBunTest,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
+import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import sharp from "sharp";
-import { createTemplateResolverFeature } from "../feature.ts";
-import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
-import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
-
-const TENANT_EDITABLE = tenantEditableTemplates(
-  ["mail"],
-  [
-    "res-basic",
-    "res-wide",
-    "res-half",
-    "res-big",
-    "res-svg",
-    "res-pdf",
-    "res-foreign-user",
-    "res-bound",
-    "res-foreign-tenant",
-    "res-system-guard",
-    "res-other-tenant",
-    "res-override-denied",
-    "res-system-ok",
-    "res-remove",
-    "res-remove-guard",
-    "res-upsert-create",
-    "res-upsert-keeps",
-  ],
-);
+import { LOCKED, mail, templateSuite } from "./template-stage.ts";
 
 const noteEntity = createEntity({
   name: "note",
@@ -61,373 +21,184 @@ const noteEntity = createEntity({
     attachment: createFileField(),
   },
 });
-
-const noteFeature = defineFeature("resource-test-notes", (r) => {
+const notes = defineFeature("resource-test-notes", (r) => {
   r.entity(noteEntity);
   r.writeHandler(
-    defineEntityCreateHandler("note", noteEntity, {
-      access: { roles: ["TenantAdmin", "SystemAdmin"] },
-    }),
+    defineEntityCreateHandler("note", noteEntity, { access: { roles: ["TenantAdmin"] } }),
   );
 });
 
-const systemAdmin = TestUsers.systemAdmin;
-const tenantA_Admin = createTestUser({ id: 2, roles: ["TenantAdmin"], tenantId: testTenantId(10) });
-const tenantA_OtherAdmin = createTestUser({
-  id: 5,
-  roles: ["TenantAdmin"],
-  tenantId: testTenantId(10),
-});
-const normalUser = createTestUser({ id: 4, tenantId: testTenantId(10) });
-const tenantB_Admin = createTestUser({ id: 3, roles: ["TenantAdmin"], tenantId: testTenantId(20) });
-
-const provider = createInMemoryFileProvider();
-
-const stack = setupTestStackForSuite(() => {
-  patchFileInstanceofForBunTest();
-
-  return {
-    features: [
-      createFilesFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-      noteFeature,
-    ],
-    files: { storageProvider: provider },
-  };
+const { as, system, storedFile, freshSlug } = templateSuite({
+  files: { storageProvider: createInMemoryFileProvider() },
+  features: [notes],
 });
 
-async function png(width: number, height = width): Promise<Buffer> {
-  return sharp({
-    create: { width, height, channels: 3, background: { r: 200, g: 30, b: 30 } },
-  })
+type Caller = ReturnType<typeof as>;
+type StoredImage = { fileRefId: string; width: number };
+
+const SOME_ID = "00000000-0000-4000-8000-000000000001";
+const UNSUPPORTED = "422 unprocessable template_resource_unsupported_image";
+const NO_FILE = "404 not_found file_ref_not_found";
+const textFile = (text: string) => new TextEncoder().encode(text);
+
+const png = (width: number, height = width) => {
+  const background = { r: 200, g: 30, b: 30 };
+  return sharp({ create: { width, height, channels: 3, background } })
     .png()
     .toBuffer();
-}
-
-// Incompressible noise: a PNG of it stays above the default 2 MiB cap.
-async function noisyPng(side: number): Promise<Buffer> {
-  return sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } })
-    .png()
-    .toBuffer();
-}
-
-async function upload(
-  as: typeof tenantA_Admin,
-  bytes: Uint8Array,
-  file: { name: string; type: string },
-  fields: { entityType?: string; fieldName?: string } = {},
-): Promise<string> {
-  const token = await stack.jwt.sign(as);
-  const fd = new FormData();
-  for (const [key, value] of Object.entries(fields)) fd.append(key, value);
-  fd.append("file", new File([Buffer.from(bytes)], file.name, { type: file.type }));
-  const { body, contentType } = await buildMultipartBody(fd);
-  const res = await stack.app.request("/api/files", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-    body,
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-const uploadPng = (as: typeof tenantA_Admin, bytes: Uint8Array) =>
-  upload(as, bytes, { name: "logo.png", type: "image/png" });
-
-type UploadResult = {
-  fileRefId: string;
-  key?: string;
-  contentType: string;
-  width: number;
-  height: number;
-  size: number;
 };
+/** Incompressible noise: at 1000 px it stays above the default cap of 2 MiB. */
+const noisyPng = (side: number) =>
+  sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } })
+    .png()
+    .toBuffer();
 
-type User = typeof tenantA_Admin;
-
-const SOME_UUID = "00000000-0000-4000-8000-000000000001";
-const SVG = new TextEncoder().encode(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
-);
-
-const templatePayload = (slug: string) => ({
-  slug,
-  kind: "mail",
-  meta: { subject: "Hello" },
-  locale: "de",
-  content: "<p>Hello</p>",
-  contentFormat: "html",
-  variableSchema: {},
+/** The caller's upload, addressed to the template under `logo`. */
+const linkTo = async (templateId: string, uploader: Caller, more: object = {}) => ({
+  sourceFileRefId: await uploader.uploadImage(),
+  templateId,
+  key: "logo",
+  ...more,
 });
 
-async function createTenantTemplate(as: User, slug: string): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    TemplateResolverHandlers.upsertTenant,
-    templatePayload(slug),
-    as,
-  );
-  return created.id;
-}
-
-async function createSystemTemplate(slug: string): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    TemplateResolverHandlers.upsertSystem,
-    templatePayload(slug),
-    systemAdmin,
-  );
-  return created.id;
-}
-
-const resourceUpload = (payload: Record<string, unknown>, as: User = tenantA_Admin) =>
-  stack.http.writeOk<UploadResult>(TemplateResolverHandlers.resourceUpload, payload, as);
-const resourceUploadErr = (payload: Record<string, unknown>, as: User = tenantA_Admin) =>
-  stack.http.writeErr(TemplateResolverHandlers.resourceUpload, payload, as);
-
-// Uploads a fresh 16 px image and links it into the template under `key`.
-async function linkPng(templateId: string, key: string) {
-  const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-  return resourceUpload({ sourceFileRefId, templateId, key });
-}
-
-async function linkedResourcesOf(templateId: string, as: User): Promise<unknown> {
-  const found = await stack.http.queryOk<{ linkedResources: string } | null>(
-    TemplateResolverQueries.findById,
-    { id: templateId },
-    as,
-  );
-  return JSON.parse(found?.linkedResources ?? "{}");
-}
-
-async function storedBytes(fileRefId: string): Promise<{ bytes: Uint8Array; tenantId: string }> {
-  const [row] = await selectMany<{ storageKey: string; tenantId: string }>(
-    stack.db,
-    fileRefsTable,
-    { id: fileRefId },
-  );
-  if (row === undefined) throw new Error(`no file ref ${fileRefId}`);
-  return { bytes: await provider.read(row.storageKey), tenantId: row.tenantId };
-}
-
-describe("template-resolver :: resource-upload", () => {
+describe("resource-upload", () => {
   test("links a normalized copy of the caller's upload into the template", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-basic");
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(40, 20));
-
-    const result = await resourceUpload({ sourceFileRefId, templateId, key: "logo" });
-
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
+    const sourceFileRefId = await admin.upload(await png(40, 20));
+    const link = { sourceFileRefId, templateId: id, key: "logo" };
+    const result = await admin.call<StoredImage>("resourceUpload", link);
     expect(result).toMatchObject({ key: "logo", contentType: "image/png", width: 40, height: 20 });
     expect(result.fileRefId).not.toBe(sourceFileRefId);
-    expect(await linkedResourcesOf(templateId, tenantA_Admin)).toEqual({ logo: result.fileRefId });
+    expect(await admin.linked(id)).toEqual({ logo: result.fileRefId });
 
-    const stored = await storedBytes(result.fileRefId);
-    expect(stored.tenantId).toBe(tenantA_Admin.tenantId);
-    const meta = await sharp(stored.bytes).metadata();
-    expect(meta).toMatchObject({ format: "png", width: 40, height: 20 });
+    const { tenantId, bytes } = await storedFile(result.fileRefId);
+    expect(tenantId).toBe(admin.user.tenantId);
+    expect(await sharp(bytes).metadata()).toMatchObject({ format: "png", width: 40, height: 20 });
   });
 
   test("a 2000 px wide image is stored at 1200 px", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-wide");
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(2000, 100));
-
-    const result = await resourceUpload({ sourceFileRefId, templateId, key: "banner" });
-
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
+    const sourceFileRefId = await admin.upload(await png(2000, 100));
+    const link = { sourceFileRefId, templateId: id, key: "banner" };
+    const result = await admin.call<StoredImage>("resourceUpload", link);
     expect(result.width).toBe(1200);
-    const meta = await sharp((await storedBytes(result.fileRefId)).bytes).metadata();
-    expect(meta.width).toBe(1200);
+    const { bytes } = await storedFile(result.fileRefId);
+    expect((await sharp(bytes).metadata()).width).toBe(1200);
   });
 
-  test("without templateId the upload is a validation error", async () => {
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    expectErrorIncludes(await resourceUploadErr({ sourceFileRefId }), "validation_error");
+  test("a file a SystemAdmin links into a system template is in the system tenant", async () => {
+    const { id } = await system.saveSystem(mail(freshSlug()));
+    const link = await linkTo(id, system, { tenantIdOverride: SYSTEM_TENANT_ID });
+    const { fileRefId } = await system.call<StoredImage>("resourceUpload", link);
+    expect(await system.linked(id)).toEqual({ logo: fileRefId });
+    expect((await storedFile(fileRefId)).tenantId).toBe(SYSTEM_TENANT_ID);
   });
 
-  test("templateId without key is a validation error", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-half");
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await resourceUploadErr({ sourceFileRefId, templateId });
-    expectErrorIncludes(err, "validation_error");
+  test("needs a template and a key", async () => {
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
+    const { sourceFileRefId } = await linkTo(id, admin);
+    expect(await admin.refusal("resourceUpload", { sourceFileRefId })).toBe(
+      "400 validation_error templateId:invalid_type key:invalid_type",
+    );
+    expect(await admin.refusal("resourceUpload", { sourceFileRefId, templateId: id })).toBe(
+      "400 validation_error key:invalid_type",
+    );
   });
 
-  test("an upload above the cap fails with template_resource_too_large", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-big");
+  test("an upload above the cap is too large", async () => {
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
     const big = await noisyPng(1000);
     expect(big.length).toBeGreaterThan(2 * 1024 * 1024);
-    const sourceFileRefId = await uploadPng(tenantA_Admin, big);
-
-    const err = await resourceUploadErr({ sourceFileRefId, templateId, key: "logo" });
-    expectErrorIncludes(err, '"reason":"template_resource_too_large"');
-    expect(await linkedResourcesOf(templateId, tenantA_Admin)).toEqual({});
+    const link = { sourceFileRefId: await admin.upload(big), templateId: id, key: "logo" };
+    expect(await admin.refusal("resourceUpload", link)).toBe(
+      "422 unprocessable template_resource_too_large",
+    );
+    expect(await admin.linked(id)).toEqual({});
   });
 
   test.each([
-    ["an SVG", "res-svg", SVG, { name: "logo.svg", type: "image/svg+xml" }],
     [
-      "a non-image upload",
-      "res-pdf",
-      new TextEncoder().encode("%PDF-1.4 minimal"),
-      { name: "doc.pdf", type: "application/pdf" },
+      "an SVG",
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>',
+      { name: "logo.svg", type: "image/svg+xml" },
     ],
-  ])("%s fails with template_resource_unsupported_image", async (_name, slug, bytes, file) => {
-    const templateId = await createTenantTemplate(tenantA_Admin, slug);
-    const sourceFileRefId = await upload(tenantA_Admin, bytes, file);
-    const err = await resourceUploadErr({ sourceFileRefId, templateId, key: "logo" });
-    expectErrorIncludes(err, '"reason":"template_resource_unsupported_image"');
+    ["a PDF", "%PDF-1.4 minimal", { name: "doc.pdf", type: "application/pdf" }],
+  ])("%s is no supported image", async (_, text, file) => {
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
+    const sourceFileRefId = await admin.upload(textFile(text), file);
+    const link = { sourceFileRefId, templateId: id, key: "logo" };
+    expect(await admin.refusal("resourceUpload", link)).toBe(UNSUPPORTED);
   });
 
-  test.each<[string, string, User, { entityType?: string; fieldName?: string }]>([
-    ["another user's upload", "res-foreign-user", tenantA_OtherAdmin, {}],
-    [
-      "a file bound to an entity field",
-      "res-bound",
-      tenantA_Admin,
-      { entityType: "note", fieldName: "attachment" },
-    ],
-    ["an upload of another tenant", "res-foreign-tenant", tenantB_Admin, {}],
-  ])("%s is not found", async (_name, slug, uploader, fields) => {
-    const templateId = await createTenantTemplate(tenantA_Admin, slug);
-    const file = { name: "logo.png", type: "image/png" };
-    const sourceFileRefId = await upload(uploader, await png(16), file, fields);
-    const err = await resourceUploadErr({ sourceFileRefId, templateId, key: "logo" });
-    expect(err.httpStatus).toBe(404);
+  test("only an own upload that belongs to no entity is found", async () => {
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
+    const colleague = as(colleagueOf(admin.user, ["TenantAdmin"]));
+    const field = { entityType: "note", fieldName: "attachment" };
+    const bound = await admin.upload(await png(16), undefined, field);
+    for (const sourceFileRefId of [
+      await colleague.uploadImage(),
+      await as().uploadImage(),
+      bound,
+    ]) {
+      const link = { sourceFileRefId, templateId: id, key: "logo" };
+      expect(await admin.refusal("resourceUpload", link)).toBe(NO_FILE);
+    }
   });
 
-  test("a TenantAdmin cannot change a system template", async () => {
-    const systemTemplateId = await createSystemTemplate("res-system-guard");
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await resourceUploadErr({
-      sourceFileRefId,
-      templateId: systemTemplateId,
-      key: "logo",
-    });
-    expect(err.httpStatus).toBe(403);
-    expect(await linkedResourcesOf(systemTemplateId, systemAdmin)).toEqual({});
-  });
-
-  test("a TenantAdmin cannot change another tenant's template", async () => {
-    const foreignTemplateId = await createTenantTemplate(tenantB_Admin, "res-other-tenant");
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await resourceUploadErr({
-      sourceFileRefId,
-      templateId: foreignTemplateId,
-      key: "logo",
-    });
-    expect(err.httpStatus).toBe(403);
-    expect(await linkedResourcesOf(foreignTemplateId, tenantB_Admin)).toEqual({});
-  });
-
-  test("a TenantAdmin cannot target another tenant via tenantIdOverride", async () => {
-    const foreignTemplateId = await createTenantTemplate(tenantB_Admin, "res-override-denied");
-    const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await resourceUploadErr({
-      sourceFileRefId,
-      templateId: foreignTemplateId,
-      key: "logo",
-      tenantIdOverride: tenantB_Admin.tenantId,
-    });
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(await linkedResourcesOf(foreignTemplateId, tenantB_Admin)).toEqual({});
-  });
-
-  test("a SystemAdmin links into a system template; the file lands in the system tenant", async () => {
-    const systemTemplateId = await createSystemTemplate("res-system-ok");
-    const sourceFileRefId = await uploadPng(systemAdmin, await png(24));
-
-    const result = await resourceUpload(
-      {
-        sourceFileRefId,
-        templateId: systemTemplateId,
-        key: "logo",
-        tenantIdOverride: SYSTEM_TENANT_ID,
-      },
-      systemAdmin,
-    );
-
-    expect(await linkedResourcesOf(systemTemplateId, systemAdmin)).toEqual({
-      logo: result.fileRefId,
-    });
-    expect((await storedBytes(result.fileRefId)).tenantId).toBe(SYSTEM_TENANT_ID);
+  test("a TenantAdmin changes no template of the system or of another tenant", async () => {
+    const admin = as();
+    const other = as();
+    const delivered = await system.saveSystem(mail(freshSlug()));
+    const foreign = await other.save(mail(freshSlug()));
+    const override = { tenantIdOverride: other.user.tenantId };
+    expect([
+      await admin.refusal("resourceUpload", await linkTo(delivered.id, admin)),
+      await admin.refusal("resourceUpload", await linkTo(foreign.id, admin)),
+      await admin.refusal("resourceUpload", await linkTo(foreign.id, admin, override)),
+      await admin.refusal("resourceRemove", { templateId: delivered.id, key: "logo" }),
+    ]).toEqual([LOCKED, LOCKED, "403 access_denied tenant_override_requires_system_admin", LOCKED]);
+    expect(await system.linked(delivered.id)).toEqual({});
+    expect(await other.linked(foreign.id)).toEqual({});
   });
 });
 
-describe("template-resolver :: access", () => {
-  test.each([
-    ["resource-upload", TemplateResolverHandlers.resourceUpload, { sourceFileRefId: SOME_UUID }],
-    [
-      "resource-remove",
-      TemplateResolverHandlers.resourceRemove,
-      { templateId: SOME_UUID, key: "logo" },
-    ],
-  ])("%s rejects a caller without TenantAdmin", async (_name, handler, payload) => {
-    expectErrorIncludes(await stack.http.writeErr(handler, payload, normalUser), "access_denied");
-  });
+test.each([
+  ["resourceUpload", { sourceFileRefId: SOME_ID }],
+  ["resourceRemove", { templateId: SOME_ID, key: "logo" }],
+])("%s refuses the role User", async (operation, payload) => {
+  const member = as(userOfNewTenant(["User"]));
+  expect(await member.refusal(operation, payload)).toBe("403 access_denied");
 });
 
-describe("template-resolver :: resource-remove and upserts", () => {
-  test("remove drops the key and keeps the others", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-remove");
-    const logo = await linkPng(templateId, "logo");
-    const seal = await linkPng(templateId, "seal");
+test("resource-remove drops the key and keeps the others", async () => {
+  const admin = as();
+  const { id } = await admin.save(mail(freshSlug()));
+  const logo = await admin.call<StoredImage>("resourceUpload", await linkTo(id, admin));
+  const sealLink = await linkTo(id, admin, { key: "seal" });
+  const seal = await admin.call<StoredImage>("resourceUpload", sealLink);
+  expect(logo.fileRefId).not.toBe(seal.fileRefId);
+  const target = { templateId: id, key: "logo" };
+  expect(await admin.call<object>("resourceRemove", target)).toMatchObject({ removed: true });
+  expect(await admin.linked(id)).toEqual({ seal: seal.fileRefId });
+});
 
-    const removed = await stack.http.writeOk<{ removed: boolean }>(
-      TemplateResolverHandlers.resourceRemove,
-      { templateId, key: "logo" },
-      tenantA_Admin,
-    );
-    expect(removed.removed).toBe(true);
-    expect(await linkedResourcesOf(templateId, tenantA_Admin)).toEqual({ seal: seal.fileRefId });
-    expect(logo.fileRefId).not.toBe(seal.fileRefId);
-  });
+test("upsertTenant takes no images from its payload and keeps the linked ones", async () => {
+  const admin = as();
+  const delivered = await system.saveSystem(mail(freshSlug()));
+  const link = await linkTo(delivered.id, system, { tenantIdOverride: SYSTEM_TENANT_ID });
+  const foreign = await system.call<StoredImage>("resourceUpload", link);
+  const slug = freshSlug();
+  const { id } = await admin.save(mail(slug, { linkedResources: { logo: foreign.fileRefId } }));
+  expect(await admin.linked(id)).toEqual({});
 
-  test("a TenantAdmin cannot remove a key of a system template", async () => {
-    const systemTemplateId = await createSystemTemplate("res-remove-guard");
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceRemove,
-      { templateId: systemTemplateId, key: "logo" },
-      tenantA_Admin,
-    );
-    expect(err.httpStatus).toBe(403);
-  });
-
-  test("upsertTenant ignores a linkedResources payload on create", async () => {
-    const sourceFileRefId = await uploadPng(systemAdmin, await png(16));
-    const foreign = await resourceUpload(
-      {
-        sourceFileRefId,
-        templateId: await createSystemTemplate("res-upsert-foreign"),
-        key: "logo",
-        tenantIdOverride: SYSTEM_TENANT_ID,
-      },
-      systemAdmin,
-    );
-
-    const created = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        ...templatePayload("res-upsert-create"),
-        linkedResources: { logo: foreign.fileRefId },
-      },
-      tenantA_Admin,
-    );
-
-    expect(await linkedResourcesOf(created.id, tenantA_Admin)).toEqual({});
-  });
-
-  test("upsertTenant update keeps the existing linkedResources", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-upsert-keeps");
-    const uploaded = await linkPng(templateId, "logo");
-
-    await stack.http.writeOk(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        ...templatePayload("res-upsert-keeps"),
-        content: "<p>Changed</p>",
-        linkedResources: { logo: SOME_UUID },
-      },
-      tenantA_Admin,
-    );
-
-    expect(await linkedResourcesOf(templateId, tenantA_Admin)).toEqual({
-      logo: uploaded.fileRefId,
-    });
-  });
+  const own = await admin.call<StoredImage>("resourceUpload", await linkTo(id, admin));
+  const changed = { content: "<p>Changed</p>", linkedResources: { logo: SOME_ID } };
+  await admin.save(mail(slug, changed));
+  expect(await admin.linked(id)).toEqual({ logo: own.fileRefId });
 });

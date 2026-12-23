@@ -37,7 +37,11 @@ function variantSuite(tenantEditable: TemplateResolverOptions["tenantEditable"])
   const { stack, as, system } = suite;
   const seedSystem = (slug: string, more: object = {}) =>
     seedSystemTemplate(stack.db, {
-      ...{ ...asPdf, slug, locale: "de", contentFormat: "html", ...base },
+      ...asPdf,
+      slug,
+      locale: "de",
+      contentFormat: "html",
+      ...base,
       ...more,
     });
   beforeAll(async () => {
@@ -77,7 +81,10 @@ function variantSuite(tenantEditable: TemplateResolverOptions["tenantEditable"])
       },
       replaceBody: (created: Created, blocks: readonly object[]) =>
         admin.call("patchDraft", {
-          ...{ ...asPdf, slug: created.slug, locale: "de", base: created.base },
+          ...asPdf,
+          slug: created.slug,
+          locale: "de",
+          base: created.base,
           ops: [{ op: "replaceBody", blocks }],
         }),
     };
@@ -101,7 +108,9 @@ describe("bases that allow variants", () => {
     const created = await admin.call<Created>("createVariant", input);
     const { slug } = created;
     expect(created).toMatchObject({
-      ...{ ...asPdf, slug: `${BASE}:furnished`, title: "Möbliert" },
+      ...asPdf,
+      slug: `${BASE}:furnished`,
+      title: "Möbliert",
       base: { scope: "tenant" },
     });
     const row = await admin.row(slug);
