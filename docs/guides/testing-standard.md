@@ -193,7 +193,7 @@ for dependencies apply:
 
 Tests in one file run one after another, so two handler calls only overlap when a single test fires them together. `Promise.all` over `stack.http.write` is the whole mechanism. Two helpers in `@cosmicdrift/kumiko-testing/helpers` make the recurring shapes deterministic.
 
-`burst` fires N requests at once and tallies the statuses. It throws before sending anything when N exceeds `stack.dbPoolMax`: every request inside a transaction holds a pool connection, so a larger burst queues on the pool instead of running concurrently, and a handler that waits for a peer deadlocks. The pool holds 4 connections by default; raise `dbPoolMax` in `setupTestStack` or lower N. A bare `Promise.all` has no such check: with more than 4 parallel writes set `dbPoolMax` to their number, otherwise the rest queues and the race is smaller than it looks.
+`burst` fires N requests at once and tallies the statuses. It throws before sending anything when N exceeds `stack.dbPoolMax`: every request inside a transaction holds a pool connection, so a larger burst queues on the pool instead of running concurrently, and a handler that waits for a peer deadlocks. The pool holds 4 connections by default; raise `dbPoolMax` in `setupTestStack` or lower N. A bare `Promise.all` has no such check: with more than 4 parallel writes set `dbPoolMax` to their number, otherwise the rest queues and the race is smaller than it looks. A run that holds a lock connection while it works on a second one counts twice: four of them on a pool of 4 wait for each other until the test times out.
 
 ```ts illustration
 const { statuses } = await burst(stack, 4, () => stack.http.write(QN, {}, user));
