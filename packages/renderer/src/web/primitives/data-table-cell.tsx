@@ -55,32 +55,20 @@ import { isPlainPrimaryClick } from "./layout-elements.tsx";
 // Projection lists synthesize every column as type "text", so a boolean format spec
 // marks a boolean column on its own.
 function isBooleanColumn(type: string, renderer: unknown): boolean {
-  if (type === "boolean") return true;
-  return (
-    typeof renderer === "object" &&
-    renderer !== null &&
-    "format" in renderer &&
-    renderer.format === "boolean"
-  );
+  return type === "boolean" || (isFormatSpecRenderer(renderer) && renderer.format === "boolean");
 }
 
 export function isUnlabeledFalse(type: string, value: unknown, renderer: unknown): boolean {
   if (value !== false || !isBooleanColumn(type, renderer)) return false;
   if (renderer === undefined) return true;
   return (
-    typeof renderer === "object" &&
-    renderer !== null &&
-    "format" in renderer &&
-    renderer.format === "boolean" &&
-    !("falseLabel" in renderer)
+    isFormatSpecRenderer(renderer) && renderer.format === "boolean" && !("falseLabel" in renderer)
   );
 }
 
 function isUnlabeledBooleanFormat(renderer: unknown): boolean {
   return (
-    typeof renderer === "object" &&
-    renderer !== null &&
-    "format" in renderer &&
+    isFormatSpecRenderer(renderer) &&
     renderer.format === "boolean" &&
     !("trueLabel" in renderer) &&
     !("falseLabel" in renderer)
@@ -115,13 +103,7 @@ function BooleanCell({
 // format spec that names no trueLabel of its own.
 export function showsBareCheckMark(type: string, value: unknown, renderer: unknown): boolean {
   if (value !== true || !isBooleanColumn(type, renderer)) return false;
-  if (renderer === undefined) return true;
-  return (
-    typeof renderer === "object" &&
-    renderer !== null &&
-    "format" in renderer &&
-    !("trueLabel" in renderer)
-  );
+  return renderer === undefined || (isFormatSpecRenderer(renderer) && !("trueLabel" in renderer));
 }
 
 // Badges (select pills, component renderers) must never be clipped by the card's meta truncation.
@@ -521,12 +503,9 @@ function plainCellText({
   optionLabels,
   locale,
   field,
-  grouping,
+  grouping = true,
   translate,
-}: Pick<
-  DataTableCellProps,
-  "value" | "row" | "type" | "renderer" | "optionLabels" | "locale" | "field" | "translate"
-> & { readonly grouping: boolean }): string {
+}: DataTableCellProps): string {
   if (isFunctionRenderer(renderer)) {
     return renderer(value, row);
   }
@@ -536,60 +515,61 @@ function plainCellText({
   return defaultCellRender(value, type, optionLabels, locale, field, grouping);
 }
 
+function rowTone(
+  row: Readonly<Record<string, unknown>>,
+  toneField: string | undefined,
+): StatusBadgeTone | undefined {
+  const toneKey = toneField === undefined ? undefined : row[toneField];
+  return typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined;
+}
+
+function linkedText(text: string, link: DataTableCellProps["link"]): ReactNode {
+  return link === undefined ? text : <CellTextLink link={link}>{text}</CellTextLink>;
+}
+
+function pillList(
+  values: readonly unknown[],
+  renderPill: (value: unknown) => ReactNode,
+): ReactNode {
+  // Duplicates are legal in a string[], so the position is part of the key.
+  const pills = values.map((entry, position) => ({ entry, key: `${position}-${String(entry)}` }));
+  return (
+    <span className="flex flex-wrap gap-1">
+      {pills.map(({ entry, key }) => (
+        <Fragment key={key}>{renderPill(entry)}</Fragment>
+      ))}
+    </span>
+  );
+}
+
 // A list column's `display` (badge pill, outline link button); undefined = fall through to the normal paths.
-function renderDisplayCell({
-  display,
-  value,
-  textOf,
-  row,
-  badgeToneField,
-  badgeDot,
-  emptyPlaceholder,
-  link,
-}: {
-  readonly emptyPlaceholder: string | false | undefined;
-  readonly display: DataTableCellProps["display"];
-  readonly value: unknown;
-  readonly textOf: () => string;
-  readonly row: Readonly<Record<string, unknown>>;
-  readonly badgeToneField: string | undefined;
-  readonly badgeDot: false | undefined;
-  readonly link: DataTableCellProps["link"];
-}): ReactNode | undefined {
+function renderDisplayCell(cell: DataTableCellProps): ReactNode | undefined {
+  const { display, value, row, badgeToneField, badgeDot, emptyPlaceholder, link } = cell;
   // A column renderer skips the generic empty-cell path, so a pill or button would otherwise wrap nothing.
   if ((display === "badge" || display === "button") && isEmptyCellValue(value)) {
     return <EmptyCell placeholder={emptyPlaceholder} />;
   }
   if (display === "badge") {
-    const toneKey = badgeToneField === undefined ? undefined : row[badgeToneField];
-    const tone = (typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined) ?? "muted";
     return (
-      <StatusBadge tone={tone} dot={badgeDot !== false}>
-        {textOf()}
+      <StatusBadge tone={rowTone(row, badgeToneField) ?? "muted"} dot={badgeDot !== false}>
+        {plainCellText(cell)}
       </StatusBadge>
     );
   }
   if (display === "button" && link !== undefined) {
     return (
       <CellTextLink link={link} className={LINK_BUTTON_CLASS}>
-        {textOf()}
+        {plainCellText(cell)}
       </CellTextLink>
     );
   }
   return undefined;
 }
 
-function renderFileCell({
-  value,
-  fileDisplay,
-  compactFile,
-  translate,
-}: {
-  readonly value: unknown;
-  readonly fileDisplay: NonNullable<DataTableCellProps["fileDisplay"]>;
-  readonly compactFile: boolean;
-  readonly translate: DataTableCellProps["translate"];
-}): ReactNode {
+function renderFileCell(
+  { value, compactFile = false, translate }: DataTableCellProps,
+  fileDisplay: NonNullable<DataTableCellProps["fileDisplay"]>,
+): ReactNode {
   const [firstFileId] = fileIdsOf(value);
   return (
     <span className="inline-flex items-center gap-3">
@@ -622,15 +602,6 @@ function ReferenceFileCell({
   );
 }
 
-// Cell renderer as a component (instead of a plain function) so the
-// useColumnRenderer hook can read from the provider. The four paths:
-//   1. FormatSpec (`{ format: "timestamp" }` etc.) -> applyFormatSpec.
-//   2. RuntimeRenderer (function) -> direct call. Only for render-list-
-//      internal reference-lookup closures, never from the serialized schema.
-//   3. PlatformComponent (`{ react: { __component: "X" } }`) -> looks up
-//      "X" via useColumnRenderer and renders `<X value row column/>`.
-//      Not registered -> one-time warning + default fallback.
-//   4. Otherwise -> defaultCellRender (type-based string renderer).
 /** The extra pill a column draws beside its value in a table row, or in the header line of a phone card. */
 export function CellPill({
   row,
@@ -643,9 +614,7 @@ export function CellPill({
 }): ReactNode {
   const pillText = pillField === undefined ? undefined : row[pillField];
   if (typeof pillText !== "string" || pillText === "") return null;
-  const toneKey = pillToneField === undefined ? undefined : row[pillToneField];
-  const tone = (typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined) ?? "muted";
-  return <StatusBadge tone={tone}>{pillText}</StatusBadge>;
+  return <StatusBadge tone={rowTone(row, pillToneField) ?? "muted"}>{pillText}</StatusBadge>;
 }
 
 /** The icon a column draws left of its value; nothing when the row holds no known `NavIconKey`. */
@@ -660,8 +629,7 @@ export function CellIcon({
 }): ReactNode {
   const name = iconField === undefined ? undefined : row[iconField];
   if (!isOneOf(NAV_ICON_KEYS, name)) return null;
-  const toneKey = iconToneField === undefined ? undefined : row[iconToneField];
-  const tone = typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined;
+  const tone = rowTone(row, iconToneField);
   return (
     <span data-cell-icon={name} className="inline-flex shrink-0">
       <Icon
@@ -700,6 +668,9 @@ export function BadgeDetailLine({
   return <small className="text-xs text-muted-foreground">{detail}</small>;
 }
 
+// A component rather than a plain function, so the body can read the column renderers and
+// primitives from their providers. Function renderers only come from render-list's own
+// reference lookups, never from the serialized schema.
 export function DataTableCell(props: DataTableCellProps): ReactNode {
   const { pillField, pillToneField, row, iconField, iconToneField, badgeDetailField, display } =
     props;
@@ -732,33 +703,27 @@ export function DataTableCell(props: DataTableCellProps): ReactNode {
   return content;
 }
 
-function DataTableCellBody({
-  value,
-  row,
-  field,
-  type,
-  renderer,
-  optionLabels,
-  optionTones,
-  onChange,
-  translate,
-  locale,
-  grouping = true,
-  fileDisplay,
-  compactFile = false,
-  link,
-  linkItems,
-  referenceFileId,
-  hint,
-  display,
-  badgeToneField,
-  badgeDot,
-  iconField,
-  iconToneField,
-  emptyPlaceholder,
-  dateOnlyAfterDays,
-  onOpenRow,
-}: DataTableCellProps): ReactNode {
+function DataTableCellBody(cell: DataTableCellProps): ReactNode {
+  const {
+    value,
+    row,
+    field,
+    type,
+    renderer,
+    optionLabels,
+    translate,
+    locale,
+    grouping = true,
+    fileDisplay,
+    link,
+    referenceFileId,
+    hint,
+    iconField,
+    iconToneField,
+    emptyPlaceholder,
+    dateOnlyAfterDays,
+    onOpenRow,
+  } = cell;
   const componentRef = isComponentRendererRef(renderer);
   const ResolvedComponent = useColumnRenderer(componentRef?.name);
   const RegisteredStatusBadge = useOptionalPrimitives()?.StatusBadge;
@@ -787,40 +752,14 @@ function DataTableCellBody({
   if (value === PII_ERASED_SENTINEL && translate !== undefined) {
     return translate("kumiko.pii.erased");
   }
-  const displayCell = renderDisplayCell({
-    display,
-    value,
-    textOf: () =>
-      plainCellText({
-        value,
-        row,
-        type,
-        renderer,
-        optionLabels,
-        locale,
-        field,
-        grouping,
-        translate,
-      }),
-    row,
-    badgeToneField,
-    badgeDot,
-    emptyPlaceholder,
-    link,
-  });
+  const displayCell = renderDisplayCell(cell);
   if (displayCell !== undefined) return displayCell;
   const dateOnlyText =
     dateOnlyAfterDays === undefined
       ? undefined
       : dateOnlyWhenOlderThan(value, dateOnlyAfterDays, locale, renderer);
-  if (dateOnlyText !== undefined) {
-    return link === undefined ? (
-      dateOnlyText
-    ) : (
-      <CellTextLink link={link}>{dateOnlyText}</CellTextLink>
-    );
-  }
-  const booleanPill = booleanTonePill(renderer, value, translate, locale, RegisteredStatusBadge);
+  if (dateOnlyText !== undefined) return linkedText(dateOnlyText, link);
+  const booleanPill = booleanTonePill(cell, RegisteredStatusBadge);
   if (booleanPill !== undefined) return booleanPill;
   if (
     typeof value === "boolean" &&
@@ -831,41 +770,19 @@ function DataTableCellBody({
   }
   if (isUnlabeledFalse(type, value, renderer)) return <EmptyCell placeholder={emptyPlaceholder} />;
   if (referenceFileId !== undefined) {
-    const label = plainCellText({
-      value,
-      row,
-      type,
-      renderer,
-      optionLabels,
-      locale,
-      field,
-      grouping,
-      translate,
-    });
-    return <ReferenceFileCell fileId={referenceFileId} label={label} />;
+    return <ReferenceFileCell fileId={referenceFileId} label={plainCellText(cell)} />;
   }
   if (fileDisplay?.kind === "image" && isHttpOrSameOriginFileUrl(value, window.location.origin)) {
     return <UrlThumbnail url={value} className="size-8" />;
   }
-  if (fileDisplay !== undefined) {
-    return renderFileCell({ value, fileDisplay, compactFile, translate });
-  }
+  if (fileDisplay !== undefined) return renderFileCell(cell, fileDisplay);
   if (isFormatSpecRenderer(renderer)) {
-    return renderFormatSpecCell({
-      renderer,
-      value,
-      translate,
-      locale,
-      link,
-      RegisteredStatusBadge,
-    });
+    return renderFormatSpecCell(renderer, cell, RegisteredStatusBadge);
   }
-  if (isFunctionRenderer(renderer)) {
-    return renderFunctionRendererCell({ renderer, value, row, link, linkItems });
-  }
+  if (isFunctionRenderer(renderer)) return renderFunctionRendererCell(renderer, cell);
   if (componentRef !== undefined) {
     if (ResolvedComponent !== undefined) {
-      return renderResolvedComponentCell({ ResolvedComponent, value, row, field, onChange });
+      return renderResolvedComponentCell(ResolvedComponent, cell);
     }
     // Renderer referenced in the schema but no map entry client-side —
     // typical case: clientFeatures.columnRenderers forgotten or a typo in the
@@ -873,25 +790,14 @@ function DataTableCellBody({
     // (the default type renderer takes over).
     rendererWarn(`[kumiko] columnRenderer "${componentRef.name}" not registered`);
   }
-  const selectCell = renderSelectTypeCell({
-    type,
-    value,
-    optionLabels,
-    optionTones,
-    locale,
-    RegisteredStatusBadge,
-  });
+  const selectCell = renderSelectTypeCell(cell, RegisteredStatusBadge);
   if (selectCell !== undefined) return selectCell;
-  const text = defaultCellRender(value, type, optionLabels, locale, field, grouping);
-  return link === undefined ? text : <CellTextLink link={link}>{text}</CellTextLink>;
+  return linkedText(defaultCellRender(value, type, optionLabels, locale, field, grouping), link);
 }
 
 // A boolean format spec with `trueTone` / `falseTone` draws that value's label as a status pill.
 function booleanTonePill(
-  renderer: unknown,
-  value: unknown,
-  translate: DataTableCellProps["translate"],
-  locale: string | undefined,
+  { renderer, value, translate, locale }: DataTableCellProps,
   RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined,
 ): ReactNode | undefined {
   if (!isFormatSpecRenderer(renderer) || renderer.format !== "boolean") return undefined;
@@ -903,67 +809,36 @@ function booleanTonePill(
   return selectPill(label, { [label]: label }, { [label]: tone }, locale, RegisteredStatusBadge);
 }
 
-function renderFormatSpecCell({
-  renderer,
-  value,
-  translate,
-  locale,
-  link,
-  RegisteredStatusBadge,
-}: {
-  renderer: FormatSpecRenderer;
-  value: unknown;
-  translate: DataTableCellProps["translate"];
-  locale: string | undefined;
-  link: DataTableCellProps["link"];
-  RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined;
-}): ReactNode {
+function renderFormatSpecCell(
+  renderer: FormatSpecRenderer,
+  { value, translate, locale, link }: DataTableCellProps,
+  RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined,
+): ReactNode {
   const text = applyFormatSpec(
     { ...renderer, locale: renderer.locale ?? locale },
     value,
     translate,
   );
   if (renderer.format === "chips" && Array.isArray(value)) {
-    // Duplicates are legal in a string[], so the position is part of the key.
-    const chips = value.map((entry, position) => ({ entry, key: `${position}-${String(entry)}` }));
-    return (
-      <span className="flex flex-wrap gap-1">
-        {chips.map(({ entry, key }) => (
-          <Fragment key={key}>
-            {selectPill(entry, undefined, undefined, locale, RegisteredStatusBadge)}
-          </Fragment>
-        ))}
-      </span>
+    return pillList(value, (entry) =>
+      selectPill(entry, undefined, undefined, locale, RegisteredStatusBadge),
     );
   }
   const phoneHref = renderer.format === "phone" ? telHref(text) : undefined;
   if (phoneHref !== undefined) {
-    return (
-      <CellTextLink link={{ href: phoneHref, onPress: () => window.location.assign(phoneHref) }}>
-        {text}
-      </CellTextLink>
-    );
+    return linkedText(text, { href: phoneHref, onPress: () => window.location.assign(phoneHref) });
   }
   const tones = enumOptionTones(renderer);
   if (tones !== undefined && typeof value === "string") {
     return selectPill(value, { [value]: text }, tones, locale, RegisteredStatusBadge);
   }
-  return link === undefined ? text : <CellTextLink link={link}>{text}</CellTextLink>;
+  return linkedText(text, link);
 }
 
-function renderFunctionRendererCell({
-  renderer,
-  value,
-  row,
-  link,
-  linkItems,
-}: {
-  renderer: FunctionRenderer;
-  value: unknown;
-  row: Record<string, unknown>;
-  link: DataTableCellProps["link"];
-  linkItems: DataTableCellProps["linkItems"];
-}): ReactNode {
+function renderFunctionRendererCell(
+  renderer: FunctionRenderer,
+  { value, row, link, linkItems }: DataTableCellProps,
+): ReactNode {
   if (linkItems !== undefined) {
     const linkItemKeys = uniqueLinkItemKeys(linkItems);
     return (
@@ -971,33 +846,19 @@ function renderFunctionRendererCell({
         {linkItems.map((item, index) => (
           <Fragment key={linkItemKeys[index]}>
             {index > 0 && ", "}
-            {item.link === undefined ? (
-              item.label
-            ) : (
-              <CellTextLink link={item.link}>{item.label}</CellTextLink>
-            )}
+            {linkedText(item.label, item.link)}
           </Fragment>
         ))}
       </>
     );
   }
-  const text = renderer(value, row);
-  return link === undefined ? text : <CellTextLink link={link}>{text}</CellTextLink>;
+  return linkedText(renderer(value, row), link);
 }
 
-function renderResolvedComponentCell({
-  ResolvedComponent,
-  value,
-  row,
-  field,
-  onChange,
-}: {
-  ResolvedComponent: NonNullable<ReturnType<typeof useColumnRenderer>>;
-  value: unknown;
-  row: Record<string, unknown>;
-  field: string;
-  onChange: DataTableCellProps["onChange"];
-}): ReactNode {
+function renderResolvedComponentCell(
+  ResolvedComponent: NonNullable<ReturnType<typeof useColumnRenderer>>,
+  { value, row, field, onChange }: DataTableCellProps,
+): ReactNode {
   const node = (
     <ResolvedComponent
       value={value}
@@ -1026,36 +887,18 @@ function renderResolvedComponentCell({
 // projectionDetail header badge — a status column stayed grey while the
 // detail view of the same value was coloured. Unknown values
 // keep the neutral outline pill.
-function renderSelectTypeCell({
-  type,
-  value,
-  optionLabels,
-  optionTones,
-  locale,
-  RegisteredStatusBadge,
-}: {
-  type: DataTableCellProps["type"];
-  value: unknown;
-  optionLabels: DataTableCellProps["optionLabels"];
-  optionTones: DataTableCellProps["optionTones"];
-  locale: string | undefined;
-  RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined;
-}): ReactNode | undefined {
+function renderSelectTypeCell(
+  { type, value, optionLabels, optionTones, locale }: DataTableCellProps,
+  RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined,
+): ReactNode | undefined {
+  const pill = (entry: unknown): ReactNode =>
+    selectPill(entry, optionLabels, optionTones, locale, RegisteredStatusBadge);
   if (type === "select" && value !== null && value !== undefined && value !== "") {
-    return selectPill(value, optionLabels, optionTones, locale, RegisteredStatusBadge);
+    return pill(value);
   }
   // One pill per picked value; a single pill would hold the whole joined list.
   if (type === "multiSelect" && Array.isArray(value) && value.length > 0) {
-    const pills = value.map((entry, position) => ({ entry, key: `${position}-${String(entry)}` }));
-    return (
-      <span className="flex flex-wrap gap-1">
-        {pills.map(({ entry, key }) => (
-          <Fragment key={key}>
-            {selectPill(entry, optionLabels, optionTones, locale, RegisteredStatusBadge)}
-          </Fragment>
-        ))}
-      </span>
-    );
+    return pillList(value, pill);
   }
   return undefined;
 }

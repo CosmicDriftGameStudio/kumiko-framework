@@ -485,35 +485,18 @@ function useNavProviderChildren(
   return { nodes, error };
 }
 
-type NavNodeState = {
-  readonly displayLabel: string;
-  readonly isCollapsed: boolean;
-  readonly expandable: boolean;
-  readonly isExpanded: boolean;
-  readonly active: boolean;
-  // Narrower than `active`: true only for the node that IS the routed
-  // screen — never for a parent-fallback match. Drives aria-current="page".
-  readonly ariaCurrent: boolean;
-  readonly childNodes: readonly NavNode[];
-  readonly hidden: boolean;
-  readonly providerLoading: boolean;
-  readonly providerError: string | null;
-  readonly workspaceId: string | undefined;
-};
-
 // Shared node logic for top-level (NavMenuNode) and nested (NavSubNode)
 // nodes: labels, expansion, active state (screen or target), and lazy provider
 // children. The two renderers differ only in their shadcn primitives.
-function useNavNodeState(node: NavNode, collapsed: ReadonlySet<string>): NavNodeState {
+function useNavNodeState(node: NavNode, collapsed: ReadonlySet<string>) {
   const nav = useNav();
   const { q: filterQ, matches } = useContext(NavFilterContext);
   const filterActive = filterQ !== "";
   const displayLabel = useLabel(node);
-  const isCollapsed = collapsed.has(node.qualifiedName);
   const expandable = node.children.length > 0 || node.provider === true;
   // An active filter expands every container so matches inside collapsed
   // folders become visible and provider children can load.
-  const isExpanded = expandable && (!isCollapsed || filterActive);
+  const isExpanded = expandable && (!collapsed.has(node.qualifiedName) || filterActive);
   const { nodes: providerChildren, error: providerError } = useNavProviderChildren(
     node.qualifiedName,
     node.provider === true && isExpanded,
@@ -532,10 +515,11 @@ function useNavNodeState(node: NavNode, collapsed: ReadonlySet<string>): NavNode
     : childNodes;
   return {
     displayLabel,
-    isCollapsed,
     expandable,
     isExpanded,
     active: screenActive || targetActive,
+    // Narrower than `active`: only the node that IS the routed screen, never a parent
+    // fallback. Drives aria-current="page".
     ariaCurrent: screenIsExactMatch || targetActive,
     childNodes: visibleChildNodes,
     // A filtered node is hidden only when neither it nor a visible child matches;
@@ -572,6 +556,10 @@ function warnTreeActionMisconfigured(label: string, problem: string): void {
   rendererWarn(`[kumiko] Nav action "${label}" ${problem}`);
 }
 
+function screenRoute(workspaceId: string | undefined, screen: string) {
+  return { ...(workspaceId !== undefined && { workspaceId }), screenId: lastSegment(screen) };
+}
+
 // An action button carries screen XOR target (see TreeAction) — `screen`
 // renders a KumikoLink to the route, `target` a dispatch button. Same
 // classes/size either way, only the element changes.
@@ -600,10 +588,9 @@ function TreeActionControl({
     );
   }
   if (loose.screen !== undefined) {
-    const screenId = lastSegment(loose.screen);
     return (
       <KumikoLink
-        to={{ ...(workspaceId !== undefined && { workspaceId }), screenId }}
+        to={screenRoute(workspaceId, loose.screen)}
         aria-label={ariaLabel}
         className={className}
         onClick={(e) => e.stopPropagation()}
@@ -747,18 +734,66 @@ function NavSection({ node, collapsed, onToggle }: NavSubProps): ReactNode {
         )}
       </SidebarGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu>
-          {node.children.map((child) => (
-            <NavMenuNode
-              key={child.qualifiedName}
-              node={child}
-              collapsed={collapsed}
-              onToggle={onToggle}
-            />
-          ))}
-        </SidebarMenu>
+        <SidebarMenu>{navEntries(NavMenuNode, node.children, collapsed, onToggle)}</SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
+  );
+}
+
+function navEntries(
+  Entry: (props: NavSubProps) => ReactNode,
+  nodes: readonly NavNode[],
+  collapsed: NavSubProps["collapsed"],
+  onToggle: NavSubProps["onToggle"],
+): ReactNode {
+  return nodes.map((child) => (
+    <Entry key={child.qualifiedName} node={child} collapsed={collapsed} onToggle={onToggle} />
+  ));
+}
+
+// Children go in their own SidebarMenuSub (<ul>): a sub-item is an <li>, so nested <li>
+// elements without an intervening <ul> would be invalid HTML (for example, nested content
+// folders such as Marketing/ > Block). The <ul> also indents and borders each depth.
+function navSubList(
+  state: ReturnType<typeof useNavNodeState>,
+  collapsed: NavSubProps["collapsed"],
+  onToggle: NavSubProps["onToggle"],
+): ReactNode {
+  if (!state.isExpanded) return null;
+  return (
+    <SidebarMenuSub>
+      <ProviderStatus loading={state.providerLoading} error={state.providerError} />
+      {navEntries(NavSubNode, state.childNodes, collapsed, onToggle)}
+    </SidebarMenuSub>
+  );
+}
+
+function NavHeading({
+  node,
+  label,
+}: {
+  readonly node: NavNode;
+  readonly label: string;
+}): ReactNode {
+  return (
+    <li className={SUB_HEADING_CLASS}>
+      {label}
+      <NavBadge node={node} />
+    </li>
+  );
+}
+
+function EntryLabel({
+  label,
+  className,
+}: {
+  readonly label: string;
+  readonly className?: string;
+}): ReactNode {
+  return (
+    <span className={cn(className, "truncate group-data-[collapsible=icon]:hidden")} title={label}>
+      {label}
+    </span>
   );
 }
 
@@ -779,106 +814,48 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   if (node.display === "heading") {
     return (
       <>
-        <li className={SUB_HEADING_CLASS}>
-          {s.displayLabel}
-          <NavBadge node={node} />
-        </li>
-        {s.childNodes.map((child) => (
-          <NavMenuNode
-            key={child.qualifiedName}
-            node={child}
-            collapsed={collapsed}
-            onToggle={onToggle}
-          />
-        ))}
+        <NavHeading node={node} label={s.displayLabel} />
+        {navEntries(NavMenuNode, s.childNodes, collapsed, onToggle)}
       </>
     );
   }
 
-  const sub = s.isExpanded ? (
-    <SidebarMenuSub>
-      <ProviderStatus loading={s.providerLoading} error={s.providerError} />
-      {s.childNodes.map((child) => (
-        <NavSubNode
-          key={child.qualifiedName}
-          node={child}
-          collapsed={collapsed}
-          onToggle={onToggle}
-        />
-      ))}
-    </SidebarMenuSub>
-  ) : null;
+  const { screen, target } = node;
+  const isContainer = screen === undefined && target === undefined;
+  const content = (
+    <>
+      <NavLeadingIcon node={node} active={s.active} label={s.displayLabel} />
+      <EntryLabel label={s.displayLabel} className="min-w-0" />
+      <NavBadge node={node} />
+    </>
+  );
 
-  const chevron = s.expandable ? (
-    <SidebarMenuAction
-      aria-label={t(s.isExpanded ? "kumiko.nav.collapse" : "kumiko.nav.expand")}
-      aria-expanded={s.isExpanded}
-      onClick={() => onToggle(node.qualifiedName)}
-    >
-      {s.isExpanded ? <ChevronDown /> : <ChevronRight />}
-    </SidebarMenuAction>
-  ) : null;
-
-  if (node.screen !== undefined) {
-    const screenId = lastSegment(node.screen);
-    return (
-      <SidebarMenuItem>
-        {/* tooltip = the label that shadcn displays only in the collapsed icon state. */}
-        <SidebarMenuButton
-          asChild
-          isActive={s.active}
-          tooltip={s.displayLabel}
-          className={itemClass}
+  let row: ReactNode;
+  if (screen !== undefined) {
+    row = (
+      // tooltip = the label that shadcn displays only in the collapsed icon state.
+      <SidebarMenuButton asChild isActive={s.active} tooltip={s.displayLabel} className={itemClass}>
+        <KumikoLink
+          to={screenRoute(s.workspaceId, screen)}
+          {...(s.ariaCurrent && { "aria-current": "page" })}
         >
-          <KumikoLink
-            to={{ ...(s.workspaceId !== undefined && { workspaceId: s.workspaceId }), screenId }}
-            {...(s.ariaCurrent && { "aria-current": "page" })}
-          >
-            <NavLeadingIcon node={node} active={s.active} label={s.displayLabel} />
-            <span
-              className="min-w-0 truncate group-data-[collapsible=icon]:hidden"
-              title={s.displayLabel}
-            >
-              {s.displayLabel}
-            </span>
-            <NavBadge node={node} />
-          </KumikoLink>
-        </SidebarMenuButton>
-        <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
-        {chevron}
-        {sub}
-      </SidebarMenuItem>
+          {content}
+        </KumikoLink>
+      </SidebarMenuButton>
     );
-  }
-
-  if (node.target !== undefined) {
-    const target = node.target;
-    return (
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          isActive={s.active}
-          className={itemClass}
-          tooltip={s.displayLabel}
-          onClick={() => dispatch(target)}
-        >
-          <NavLeadingIcon node={node} active={s.active} label={s.displayLabel} />
-          <span
-            className="min-w-0 truncate group-data-[collapsible=icon]:hidden"
-            title={s.displayLabel}
-          >
-            {s.displayLabel}
-          </span>
-          <NavBadge node={node} />
-        </SidebarMenuButton>
-        <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
-        {chevron}
-        {sub}
-      </SidebarMenuItem>
+  } else if (target !== undefined) {
+    row = (
+      <SidebarMenuButton
+        isActive={s.active}
+        className={itemClass}
+        tooltip={s.displayLabel}
+        onClick={() => dispatch(target)}
+      >
+        {content}
+      </SidebarMenuButton>
     );
-  }
-
-  return (
-    <SidebarMenuItem>
+  } else {
+    row = (
       <SidebarMenuButton
         className={itemClass}
         onClick={() => {
@@ -887,9 +864,7 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
         {...(s.expandable && { "aria-expanded": s.isExpanded })}
       >
         <NavLeadingIcon node={node} active={false} expanded={s.isExpanded} label={s.displayLabel} />
-        <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
-          {s.displayLabel}
-        </span>
+        <EntryLabel label={s.displayLabel} />
         <NavBadge node={node} />
         {s.expandable &&
           (s.isExpanded ? (
@@ -898,8 +873,24 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
             <ChevronRight className="ml-auto" />
           ))}
       </SidebarMenuButton>
+    );
+  }
+
+  return (
+    <SidebarMenuItem>
+      {row}
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
-      {sub}
+      {/* A container draws its chevron inside the row, the row itself toggles. */}
+      {s.expandable && !isContainer && (
+        <SidebarMenuAction
+          aria-label={t(s.isExpanded ? "kumiko.nav.collapse" : "kumiko.nav.expand")}
+          aria-expanded={s.isExpanded}
+          onClick={() => onToggle(node.qualifiedName)}
+        >
+          {s.isExpanded ? <ChevronDown /> : <ChevronRight />}
+        </SidebarMenuAction>
+      )}
+      {navSubList(s, collapsed, onToggle)}
     </SidebarMenuItem>
   );
 }
@@ -920,129 +911,87 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   if (node.display === "heading") {
     return (
       <>
-        <li className={SUB_HEADING_CLASS}>
-          {s.displayLabel}
-          <NavBadge node={node} />
-        </li>
-        {s.childNodes.map((child) => (
-          <NavSubNode
-            key={child.qualifiedName}
-            node={child}
-            collapsed={collapsed}
-            onToggle={onToggle}
-          />
-        ))}
+        <NavHeading node={node} label={s.displayLabel} />
+        {navEntries(NavSubNode, s.childNodes, collapsed, onToggle)}
       </>
     );
   }
 
-  // Children go in their own SidebarMenuSub (<ul>): a sub-item is an <li>, so
-  // nested <li> elements without an intervening <ul> would be invalid HTML
-  // (for example, nested content folders such as Marketing/ > Block). The
-  // <ul> also supplies the indentation and border level for each depth.
-  const deeper = s.isExpanded ? (
-    <SidebarMenuSub>
-      <ProviderStatus loading={s.providerLoading} error={s.providerError} />
-      {s.childNodes.map((child) => (
-        <NavSubNode
-          key={child.qualifiedName}
-          node={child}
-          collapsed={collapsed}
-          onToggle={onToggle}
-        />
-      ))}
-    </SidebarMenuSub>
-  ) : null;
+  const { screen, target } = node;
+  const content = (
+    <>
+      <NavLeadingIcon node={node} active={s.active} nested label={s.displayLabel} />
+      <EntryLabel label={s.displayLabel} className="min-w-0" />
+      <NavBadge node={node} />
+    </>
+  );
 
-  const chevron = s.expandable ? (
-    <button
-      type="button"
-      aria-label={t(s.isExpanded ? "kumiko.nav.collapse" : "kumiko.nav.expand")}
-      aria-expanded={s.isExpanded}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggle(node.qualifiedName);
-      }}
-      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-    >
-      {s.isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-    </button>
-  ) : null;
-
-  if (node.screen !== undefined) {
-    const screenId = lastSegment(node.screen);
-    return (
-      <SidebarMenuSubItem>
-        <SidebarMenuSubButton asChild isActive={s.active} className={itemClass}>
-          <KumikoLink
-            to={{ ...(s.workspaceId !== undefined && { workspaceId: s.workspaceId }), screenId }}
-            {...(s.ariaCurrent && { "aria-current": "page" })}
-          >
-            <NavLeadingIcon node={node} active={s.active} nested label={s.displayLabel} />
-            <span
-              className="min-w-0 truncate group-data-[collapsible=icon]:hidden"
-              title={s.displayLabel}
-            >
-              {s.displayLabel}
-            </span>
-            <NavBadge node={node} />
-          </KumikoLink>
-        </SidebarMenuSubButton>
-        <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
-        {chevron}
-        {deeper}
-      </SidebarMenuSubItem>
+  let row: ReactNode;
+  if (screen !== undefined) {
+    row = (
+      <KumikoLink
+        to={screenRoute(s.workspaceId, screen)}
+        {...(s.ariaCurrent && { "aria-current": "page" })}
+      >
+        {content}
+      </KumikoLink>
     );
-  }
-
-  if (node.target !== undefined) {
-    const target = node.target;
-    return (
-      <SidebarMenuSubItem>
-        <SidebarMenuSubButton asChild isActive={s.active} className={itemClass}>
-          <button type="button" onClick={() => dispatch(target)}>
-            <NavLeadingIcon node={node} active={s.active} nested label={s.displayLabel} />
-            <span
-              className="min-w-0 truncate group-data-[collapsible=icon]:hidden"
-              title={s.displayLabel}
-            >
-              {s.displayLabel}
-            </span>
-            <NavBadge node={node} />
-          </button>
-        </SidebarMenuSubButton>
-        <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
-        {chevron}
-        {deeper}
-      </SidebarMenuSubItem>
+  } else if (target !== undefined) {
+    row = (
+      <button type="button" onClick={() => dispatch(target)}>
+        {content}
+      </button>
+    );
+  } else {
+    row = (
+      <button
+        type="button"
+        onClick={() => {
+          if (s.expandable) onToggle(node.qualifiedName);
+        }}
+      >
+        <NavLeadingIcon
+          node={node}
+          active={false}
+          expanded={s.isExpanded}
+          nested
+          label={s.displayLabel}
+        />
+        <EntryLabel label={s.displayLabel} />
+        <NavBadge node={node} />
+      </button>
     );
   }
 
   return (
     <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild className={itemClass}>
-        <button
-          type="button"
-          onClick={() => {
-            if (s.expandable) onToggle(node.qualifiedName);
-          }}
-        >
-          <NavLeadingIcon
-            node={node}
-            active={false}
-            expanded={s.isExpanded}
-            nested
-            label={s.displayLabel}
-          />
-          <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
-            {s.displayLabel}
-          </span>
-          <NavBadge node={node} />
-        </button>
+      <SidebarMenuSubButton
+        asChild
+        isActive={(screen !== undefined || target !== undefined) && s.active}
+        className={itemClass}
+      >
+        {row}
       </SidebarMenuSubButton>
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
-      {chevron}
-      {deeper}
+      {s.expandable && (
+        <button
+          type="button"
+          aria-label={t(s.isExpanded ? "kumiko.nav.collapse" : "kumiko.nav.expand")}
+          aria-expanded={s.isExpanded}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle(node.qualifiedName);
+          }}
+          className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+        >
+          {s.isExpanded ? (
+            <ChevronDown className="size-3.5" />
+          ) : (
+            <ChevronRight className="size-3.5" />
+          )}
+        </button>
+      )}
+      {navSubList(s, collapsed, onToggle)}
     </SidebarMenuSubItem>
   );
 }

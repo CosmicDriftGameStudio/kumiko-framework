@@ -249,10 +249,11 @@ function readInjectedSchema(): AppSchema | FeatureSchema | undefined {
   return w.__KUMIKO_SCHEMA__;
 }
 
+type NavAdapter = NonNullable<CreateKumikoAppOptions["navAdapter"]>;
+
 type KumikoAppRootProps = {
+  readonly options: CreateKumikoAppOptions;
   readonly initialApp: AppSchema | undefined;
-  readonly schemaUrl?: string;
-  readonly screenQn?: string;
   readonly clientFeatures: readonly ClientFeatureDefinition[];
   readonly providers: readonly ComponentType<{ readonly children: ReactNode }>[];
   readonly gates: readonly ComponentType<{ readonly children: ReactNode }>[];
@@ -270,17 +271,7 @@ type KumikoAppRootProps = {
   readonly primitives: PrimitivesRegistry;
   readonly liveEvents: LiveEventSubscriber;
   readonly localeResolver: LocaleResolver;
-  readonly navAdapter: (options?: {
-    readonly hasWorkspaces?: boolean;
-    readonly features?: readonly FeatureSchema[];
-  }) => NavApi;
-  readonly screenWidth?: FormWidth;
-  readonly translate?: Translate;
-  readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
-  readonly shell?: (props: {
-    readonly children: ReactNode;
-    readonly schema: AppSchema;
-  }) => ReactNode;
+  readonly navAdapter: NavAdapter;
 };
 
 // Everything schema-INdependent (dispatcher, providers, gates, merged
@@ -332,8 +323,7 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
   const screenNode = (
     <AppSchemaBoundary
       app={app}
-      screenQn={props.screenQn}
-      {...(props.schemaUrl !== undefined && { schemaUrl: props.schemaUrl })}
+      options={props.options}
       navAdapter={props.navAdapter}
       onAppLoaded={(loaded) => {
         warnMissingCustomScreens(loaded, props.customScreens);
@@ -341,9 +331,6 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
       }}
       schemaIsRoleProjected={isFetchMode}
       {...(isFetchMode && { onUnmountResetSchema: () => setApp(undefined) })}
-      {...(props.translate !== undefined && { translate: props.translate })}
-      {...(props.onRowClick !== undefined && { onRowClick: props.onRowClick })}
-      {...(props.shell !== undefined && { shell: props.shell })}
     />
   );
 
@@ -352,7 +339,7 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
       <LocaleProvider resolver={props.localeResolver} fallbackBundles={fallbackBundles}>
         <DocumentLangSync resolver={props.localeResolver} />
         <PrimitivesProvider value={props.primitives}>
-          <ScreenWidthProvider width={props.screenWidth}>
+          <ScreenWidthProvider width={props.options.screenWidth}>
             <AppFeaturesProvider features={app?.features ?? EMPTY_FEATURES}>
               <DispatcherProvider dispatcher={props.dispatcher}>
                 <PageVisibilityProvider value={documentVisibility}>
@@ -423,35 +410,21 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
 // (and its schema fetch) from ever mounting until the user is signed in.
 function AppSchemaBoundary({
   app,
-  screenQn,
-  schemaUrl,
+  options,
   navAdapter,
   onAppLoaded,
   schemaIsRoleProjected,
   onUnmountResetSchema,
-  translate,
-  onRowClick,
-  shell,
 }: {
   readonly app: AppSchema | undefined;
-  readonly screenQn?: string;
-  readonly schemaUrl?: string;
-  readonly navAdapter: (options?: {
-    readonly hasWorkspaces?: boolean;
-    readonly features?: readonly FeatureSchema[];
-  }) => NavApi;
+  readonly options: CreateKumikoAppOptions;
+  readonly navAdapter: NavAdapter;
   readonly onAppLoaded: (app: AppSchema) => void;
   /** true for the fetch path (GET /api/schema, already role-projected
    *  server-side) — the landing fallback then also accepts a
    *  nav-reachable restricted screen instead of only openToAll ones. */
   readonly schemaIsRoleProjected: boolean;
   readonly onUnmountResetSchema?: () => void;
-  readonly translate?: Translate;
-  readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
-  readonly shell?: (props: {
-    readonly children: ReactNode;
-    readonly schema: AppSchema;
-  }) => ReactNode;
 }): ReactNode {
   // Called unconditionally regardless of which branch below actually
   // renders — this component's identity persists across the "no app yet"
@@ -478,12 +451,13 @@ function AppSchemaBoundary({
   }, []);
 
   if (app === undefined) {
+    const { schemaUrl } = options;
     return (
       <AppSchemaFetchBoot onLoaded={onAppLoaded} {...(schemaUrl !== undefined && { schemaUrl })} />
     );
   }
 
-  const fallbackQn = resolveRootScreenQn(app.features, screenQn, schemaIsRoleProjected);
+  const fallbackQn = resolveRootScreenQn(app.features, options.screenQn, schemaIsRoleProjected);
   if (fallbackQn === undefined) {
     return (
       <Banner variant="error" padded>
@@ -498,9 +472,7 @@ function AppSchemaBoundary({
       fallbackQn={fallbackQn}
       useNavApi={navAdapter}
       hasWorkspaces={(app.workspaces?.length ?? 0) > 0}
-      {...(translate !== undefined && { translate })}
-      {...(onRowClick !== undefined && { onRowClick })}
-      {...(shell !== undefined && { shell })}
+      options={options}
     />
   );
 }
@@ -628,9 +600,9 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
             mimeSaver={saveTextAsFile}
           >
             <KumikoAppRoot
+              // A copy, so a caller mutating its options object later changes nothing.
+              options={{ ...options }}
               initialApp={initialApp}
-              screenQn={options.screenQn}
-              {...(options.schemaUrl !== undefined && { schemaUrl: options.schemaUrl })}
               clientFeatures={clientFeatures}
               providers={providers}
               gates={gates}
@@ -649,10 +621,6 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
               liveEvents={liveEvents}
               localeResolver={localeResolver}
               navAdapter={navAdapter}
-              screenWidth={options.screenWidth}
-              {...(options.translate !== undefined && { translate: options.translate })}
-              {...(options.onRowClick !== undefined && { onRowClick: options.onRowClick })}
-              {...(options.shell !== undefined && { shell: options.shell })}
             />
           </TextFileSaverProvider>
         </BasePathProvider>
@@ -676,23 +644,13 @@ function BrowserNavBoot({
   fallbackQn,
   useNavApi,
   hasWorkspaces,
-  translate,
-  onRowClick,
-  shell,
+  options,
 }: {
   readonly app: AppSchema;
   readonly fallbackQn: string;
-  readonly useNavApi: (options?: {
-    readonly hasWorkspaces?: boolean;
-    readonly features?: readonly FeatureSchema[];
-  }) => NavApi;
+  readonly useNavApi: NavAdapter;
   readonly hasWorkspaces: boolean;
-  readonly translate?: Translate;
-  readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
-  readonly shell?: (props: {
-    readonly children: ReactNode;
-    readonly schema: AppSchema;
-  }) => ReactNode;
+  readonly options: CreateKumikoAppOptions;
 }): ReactNode {
   const browserNavApi = useNavApi({ hasWorkspaces, features: app.features });
   const fallbackScreenId =
@@ -707,18 +665,13 @@ function BrowserNavBoot({
         : browserNavApi,
     [browserNavApi, rootScreenId],
   );
-  const Shell = shell;
+  const Shell = options.shell;
   // RoutedScreen must see the real route: the synthetic one would send "/" down
   // the short-id branch, which picks the first feature with that screen id.
   // The override keeps the outer handoff slot, so shell-offered initial values reach the form.
   const screen = (
     <NavOverrideProvider value={browserNavApi}>
-      <RoutedScreen
-        app={app}
-        fallbackQn={fallbackQn}
-        {...(translate !== undefined && { translate })}
-        {...(onRowClick !== undefined && { onRowClick })}
-      />
+      <RoutedScreen app={app} fallbackQn={fallbackQn} options={options} />
     </NavOverrideProvider>
   );
   return (
@@ -730,62 +683,34 @@ function BrowserNavBoot({
   );
 }
 
-type ActiveRoute = {
-  readonly feature: FeatureSchema | undefined;
-  readonly qn: string;
-  readonly entityId: string | undefined;
-  readonly activeScreen: ScreenDef | undefined;
-};
-
 function RoutedScreen({
   app,
   fallbackQn,
-  translate,
-  onRowClick,
+  options,
 }: {
   readonly app: AppSchema;
   readonly fallbackQn: string;
-  readonly translate?: Translate;
-  readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  readonly options: CreateKumikoAppOptions;
 }): ReactNode {
+  const { translate, onRowClick } = options;
   const nav = useNav();
   const onBoundaryError = useContext(BoundaryErrorHandlerContext);
 
-  // ScreenId from the route is NOT qualified — nav.route.screenId
-  // comes from the URL path and is the short form ("order-list"). We
-  // need to pin it to the right feature. Strategy: iterate through all
-  // features until the matching screen decl turns up. No match →
-  // fallback feature (the one from fallbackQn).
-  const { feature, qn, entityId, activeScreen } = useMemo<ActiveRoute>(() => {
-    if (nav.route === undefined) {
-      const ownerFeature = findOwnerFeature(app.features, fallbackQn);
-      return {
-        feature: ownerFeature,
-        qn: fallbackQn,
-        entityId: undefined,
-        activeScreen: ownerFeature?.screens.find(
-          (s) => qualifyScreenId(ownerFeature.featureName, s.id) === fallbackQn,
-        ),
-      };
+  // nav.route.screenId is the short URL form ("order-list"): the first feature declaring
+  // it owns it, else the feature of fallbackQn.
+  const { feature, qn, entityId, activeScreen } = useMemo(() => {
+    const shortId = nav.route?.screenId;
+    const feature =
+      app.features.find((f) => f.screens.some((s) => s.id === shortId)) ??
+      findOwnerFeature(app.features, fallbackQn);
+    let qn = fallbackQn;
+    if (shortId !== undefined) {
+      qn = feature ? qualifyScreenId(feature.featureName, shortId) : shortId;
     }
-    const shortId = nav.route.screenId;
-    let matchedFeature: FeatureSchema | undefined;
-    for (const f of app.features) {
-      if (f.screens.some((s) => s.id === shortId)) {
-        matchedFeature = f;
-        break;
-      }
-    }
-    const ownerFeature = matchedFeature ?? findOwnerFeature(app.features, fallbackQn);
-    const qualifiedQn = ownerFeature ? qualifyScreenId(ownerFeature.featureName, shortId) : shortId;
-    return {
-      feature: ownerFeature,
-      qn: qualifiedQn,
-      entityId: nav.route.entityId,
-      activeScreen: ownerFeature?.screens.find(
-        (s) => qualifyScreenId(ownerFeature.featureName, s.id) === qualifiedQn,
-      ),
-    };
+    const activeScreen: ScreenDef | undefined = feature?.screens.find(
+      (s) => qualifyScreenId(feature.featureName, s.id) === qn,
+    );
+    return { feature, qn, entityId: nav.route?.entityId, activeScreen };
   }, [nav.route, app, fallbackQn]);
 
   const allScreens = useMemo(() => app.features.flatMap((f) => f.screens), [app.features]);
@@ -849,9 +774,6 @@ function RoutedScreen({
     return <ScreenMissingState screenQn={nav.route?.screenId ?? qn} />;
   }
 
-  // KumikoScreen takes a single-feature schema: the feature owning the active screen.
-  const schemaForScreen: FeatureSchema = feature;
-
   return (
     <ErrorBoundary
       key={`${qn}/${entityId ?? ""}`}
@@ -865,7 +787,8 @@ function RoutedScreen({
     >
       <ScreenFocus screen={activeScreen} screens={allScreens}>
         <KumikoScreen
-          schema={schemaForScreen}
+          // Single-feature schema: the feature owning the active screen.
+          schema={feature}
           qn={qn}
           {...(translate !== undefined && { translate })}
           {...(entityId !== undefined && { entityId })}

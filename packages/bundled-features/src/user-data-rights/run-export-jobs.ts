@@ -180,6 +180,9 @@ export interface RunExportJobsResult {
 
 type TenantProfileLookup = (tenantId: TenantId) => ReturnType<typeof resolveProfileForTenant>;
 
+// One run's arguments; `buildStorageProvider` and `profileFor` are cached per tenant.
+type ExportPass = RunExportJobsArgs & { readonly profileFor: TenantProfileLookup };
+
 // One lookup per tenant and run: a pass otherwise resolves the same tenant once per job.
 // Only resolved values are cached, so a failed lookup is retried by the next candidate.
 function cachePerTenant<T>(
@@ -196,26 +199,24 @@ function cachePerTenant<T>(
 }
 
 export async function runExportJobs(args: RunExportJobsArgs): Promise<RunExportJobsResult> {
-  const { db, registry, buildStorageProvider, now, sendExportReadyEmail, sendExportFailedEmail } =
-    args;
-
-  const profileFor: TenantProfileLookup = cachePerTenant((tenantId) =>
-    resolveProfileForTenant({ db, tenantId }),
-  );
-  const storageProviderFor = cachePerTenant(buildStorageProvider);
+  const { db, sendExportReadyEmail, sendExportFailedEmail, appExportDownloadUrl } = args;
+  const pass: ExportPass = {
+    ...args,
+    buildStorageProvider: cachePerTenant(args.buildStorageProvider),
+    profileFor: cachePerTenant((tenantId) => resolveProfileForTenant({ db, tenantId })),
+  };
 
   // Validate this configuration before the pass loop so a missing URL is not
   // swallowed by the per-job try/catch. Callback failures are best-effort, but
   // this is a hard application configuration error.
-  if (sendExportReadyEmail && args.appExportDownloadUrl === undefined) {
+  if (sendExportReadyEmail && appExportDownloadUrl === undefined) {
     throw new Error(
       "user-data-rights: sendExportReadyEmail is set but appExportDownloadUrl is missing, configure both together",
     );
   }
 
-  // Fail running jobs whose tenant-specific stale timeout has elapsed before
-  // pickup, so a new run recovers jobs left behind by an earlier crash.
-  const staleFailedJobIds = await staleDetectionPass({ db, now, profileFor });
+  // Before pickup, so a new run recovers jobs left behind by an earlier crash.
+  const staleFailedJobIds = await staleDetectionPass(pass);
 
   const completedJobIds: string[] = [];
   const failedJobIds: string[] = [];
@@ -226,17 +227,7 @@ export async function runExportJobs(args: RunExportJobsArgs): Promise<RunExportJ
   for (const job of pendingJobs) {
     let outcome: ProcessOutcome;
     try {
-      outcome = await processJob({
-        db,
-        registry,
-        buildStorageProvider: storageProviderFor,
-        profileFor,
-        now,
-        job,
-        escapeHatchAuditSink: args.escapeHatchAuditSink,
-        escapeHatchAuditLog: args.escapeHatchAuditLog,
-        actor: args.actor,
-      });
+      outcome = await processJob(pass, job);
     } catch {
       // Pre-claim and claim errors (erased check, version-checked claim) skip only this job: the
       // job stays pending for the next run, and the remaining jobs and the cleanup pass still run.
@@ -249,62 +240,33 @@ export async function runExportJobs(args: RunExportJobsArgs): Promise<RunExportJ
       // Keep the plain token only in memory for downstream callbacks; never put it
       // in logs, telemetry, or jobRunsTable.
       tokenByJobId.set(job.id, outcome.tokenPlain);
-
-      // A notification failure must not abort the batch: the job is already done,
-      // and retrying the worker would find no pending job and silently miss the
-      // notification. `console.warn` is the only available operator visibility
-      // because these arguments do not carry AppContext.log.
       if (sendExportReadyEmail) {
-        try {
-          await fireExportReadyCallback({
+        const done = outcome;
+        await notifyBestEffort("sendExportReadyEmail", job, () =>
+          fireExportReadyCallback({
             db,
             job,
-            plainToken: outcome.tokenPlain,
-            bytesWritten: outcome.bytesWritten,
-            expiresAt: outcome.expiresAt,
-            appExportDownloadUrl: args.appExportDownloadUrl,
+            plainToken: done.tokenPlain,
+            bytesWritten: done.bytesWritten,
+            expiresAt: done.expiresAt,
+            appExportDownloadUrl,
             send: sendExportReadyEmail,
-          });
-        } catch (err) {
-          // biome-ignore lint/suspicious/noConsole: operator-visibility for email-send-failure
-          console.warn(
-            `[user-data-rights:run-export-jobs] sendExportReadyEmail failed jobId=${job.id} userId=${job.userId} err=${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+          }),
+        );
       }
     } else if (outcome.kind === "failed") {
       failedJobIds.push(job.id);
       errors.push(outcome.error);
-
-      // A failed-job notification is best-effort so an email-send failure cannot
-      // abort processing of the remaining pending jobs.
       if (sendExportFailedEmail) {
-        try {
-          await fireExportFailedCallback({
-            db,
-            job,
-            errorMessage: outcome.error.message,
-            send: sendExportFailedEmail,
-          });
-        } catch (err) {
-          // biome-ignore lint/suspicious/noConsole: operator-visibility for email-send-failure
-          console.warn(
-            `[user-data-rights:run-export-jobs] sendExportFailedEmail failed jobId=${job.id} userId=${job.userId} err=${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+        const errorMessage = outcome.error.message;
+        await notifyBestEffort("sendExportFailedEmail", job, () =>
+          fireExportFailedCallback({ db, job, errorMessage, send: sendExportFailedEmail }),
+        );
       }
     }
   }
 
-  // Storage cleanup: expired done jobs (expiresAt + grace < now) get their
-  // storage object deleted and downloadStorageKey cleared in the database.
-  const cleanedJobIds = await storageCleanupPass({
-    db,
-    buildStorageProvider: storageProviderFor,
-    profileFor,
-    now,
-    metrics: args.metrics,
-  });
+  const cleanedJobIds = await storageCleanupPass(pass);
 
   return {
     completedJobIds,
@@ -314,6 +276,23 @@ export async function runExportJobs(args: RunExportJobsArgs): Promise<RunExportJ
     errors,
     tokenByJobId,
   };
+}
+
+// A notification failure must not abort the batch: the job has already left pending, so a rerun
+// would not find it. console.warn because the worker arguments carry no AppContext.log.
+async function notifyBestEffort(
+  callbackName: "sendExportReadyEmail" | "sendExportFailedEmail",
+  job: JobRow,
+  notify: () => Promise<void>,
+): Promise<void> {
+  try {
+    await notify();
+  } catch (err) {
+    // biome-ignore lint/suspicious/noConsole: operator-visibility for email-send-failure
+    console.warn(
+      `[user-data-rights:run-export-jobs] ${callbackName} failed jobId=${job.id} userId=${job.userId} err=${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 interface JobRow {
@@ -344,23 +323,8 @@ type ProcessOutcome =
   | { kind: "failed"; error: ExportJobError }
   | { kind: "skipped" }; // another worker won the claim, or the user was erased (no mail)
 
-async function processJob(args: {
-  db: DbConnection;
-  registry: Registry;
-  buildStorageProvider: (tenantId: TenantId) => Promise<FileStorageProvider>;
-  profileFor: TenantProfileLookup;
-  now: Instant;
-  job: JobRow;
-  escapeHatchAuditSink?: EscapeHatchAuditSink;
-  escapeHatchAuditLog?: Logger;
-  actor?: string;
-}): Promise<ProcessOutcome> {
-  const { db, registry, buildStorageProvider, now, job } = args;
-  const executor = createSystemUser(job.requestedFromTenantId);
-  // The event-store stream lookup requires a TenantDb even though an export job
-  // is tenant-agnostic. System mode bypasses the automatic tenant filter while
-  // `requestedFromTenantId` preserves the stream identity.
-  const tdb = systemTenantDb(db, job.requestedFromTenantId);
+async function processJob(pass: ExportPass, job: JobRow): Promise<ProcessOutcome> {
+  const { db, buildStorageProvider, now } = pass;
 
   // The forget run fails the jobs it sees; this catches one requested while that run was in flight.
   if (await isExportSubjectErased(db, job.userId)) {
@@ -373,35 +337,29 @@ async function processJob(args: {
   // writing the ZIP but before marking the job done, cleanup can find the
   // orphaned object instead of leaving it in storage indefinitely.
   const storageKey = buildExportStorageKey(job);
-  const claimResult = await crud.update(
-    {
-      id: job.id,
-      version: job.version,
-      changes: {
-        status: EXPORT_JOB_STATUS.Running,
-        startedAt: now,
-        downloadStorageKey: storageKey,
-      },
-    },
-    executor,
-    tdb,
-  );
+  const claimResult = await updateExportJob(db, job, {
+    status: EXPORT_JOB_STATUS.Running,
+    startedAt: now,
+    downloadStorageKey: storageKey,
+  });
   if (!claimResult.isSuccess) {
     return { kind: "skipped" };
   }
+  // The claim performed one update.
+  const claimed = { ...job, version: job.version + 1 };
 
   try {
     const bundle = await runUserExport({
       db,
-      registry,
+      registry: pass.registry,
       userId: job.userId,
       now,
-      escapeHatchAuditSink: args.escapeHatchAuditSink,
-      escapeHatchAuditLog: args.escapeHatchAuditLog,
-      actor: args.actor,
+      escapeHatchAuditSink: pass.escapeHatchAuditSink,
+      escapeHatchAuditLog: pass.escapeHatchAuditLog,
+      actor: pass.actor,
     });
 
-    const profile = await args.profileFor(job.requestedFromTenantId);
+    const profile = await pass.profileFor(job.requestedFromTenantId);
     const ttl = profile.profile.userRights.exportDownloadTtl;
 
     // Reads use the provider of each file reference's tenantId; the requesting
@@ -420,12 +378,7 @@ async function processJob(args: {
     // a parallel storage-cleanup pass may already have cleared the key on the job row.
     if (await isExportSubjectErased(db, job.userId)) {
       await writeProvider.delete(storageKey);
-      await failExportJob(
-        db,
-        { ...job, version: job.version + 1 },
-        now,
-        EXPORT_JOB_ERROR_USER_ERASED,
-      );
+      await failExportJob(db, claimed, now, EXPORT_JOB_ERROR_USER_ERASED);
       return { kind: "skipped" };
     }
 
@@ -433,84 +386,22 @@ async function processJob(args: {
     // job is still running and the catch path marks it failed (monotonic status).
     // A crash between the two calls can orphan a token and a ZIP; the next
     // stale-detection pass fails the job and the cleanup pass removes the ZIP.
-    //
-    // The plain token stays in worker memory and reaches the notification
-    // through RunExportJobsResult; only its hash is stored.
-    //
-    // **Reruns:** when an operator flips a done or failed job back to pending
-    // (lost plain token, email failure), a token row already exists for the
-    // jobId. A second create would emit another created event on a fresh
-    // aggregate, and projection rebuilds would keep colliding on the
-    // one_per_job index. Rotate the token in place on the existing aggregate
-    // instead (fresh hash, audit fields reset).
     const expiresAt = addDurationSpec(now, ttl);
-    const { plain: tokenPlain, hash: tokenHash } = await generateDownloadToken();
-    const existingToken = await fetchOne<{ id: string; version: number }>(
-      db,
-      exportDownloadTokensTable,
-      { jobId: job.id },
-    );
-    const tokenCreateResult = existingToken
-      ? await tokenCrud.update(
-          {
-            id: existingToken.id,
-            version: existingToken.version,
-            changes: {
-              tokenHash,
-              ownerUserId: job.userId,
-              issuedAt: now,
-              expiresAt,
-              useCount: 0,
-              lastUsedAt: null,
-              lastUsedFromIp: null,
-              lastUsedUserAgent: null,
-            },
-          },
-          executor,
-          tdb,
-        )
-      : await tokenCrud.create(
-          {
-            jobId: job.id,
-            tokenHash,
-            ownerUserId: job.userId,
-            issuedAt: now,
-            expiresAt,
-            // Set useCount explicitly to 0 so verification can increment it with
-            // `useCount + 1` without defensive COALESCE logic.
-            useCount: 0,
-          },
-          executor,
-          tdb,
-        );
-    if (!tokenCreateResult.isSuccess) {
-      throw new Error(
-        `Job ${job.id}: Token-Creation failed before done-flip. ` +
-          `${(tokenCreateResult as { error?: { code?: string } }).error?.code ?? "unknown"}`, // @cast-boundary engine-payload
-      );
-    }
+    const tokenPlain = await issueDownloadToken(db, job, now, expiresAt);
 
     // Persist the same expiresAt used for the token on the job row as well.
-    const doneResult = await crud.update(
-      {
-        id: job.id,
-        version: job.version + 1, // +1 because the claim already performed one update
-        changes: {
-          status: EXPORT_JOB_STATUS.Done,
-          completedAt: now,
-          expiresAt,
-          bytesWritten: tracker.bytes,
-        },
-      },
-      executor,
-      tdb,
-    );
+    const doneResult = await updateExportJob(db, claimed, {
+      status: EXPORT_JOB_STATUS.Done,
+      completedAt: now,
+      expiresAt,
+      bytesWritten: tracker.bytes,
+    });
     if (!doneResult.isSuccess) {
       // The done transition failed after claiming. Mark the job failed so the
       // operator can see the error; the token and ZIP remain for later cleanup.
       throw new Error(
         `Job ${job.id}: failed to flip status=done after successful Token-Create. ` +
-          `${(doneResult as { error?: { code?: string } }).error?.code ?? "unknown"}`, // @cast-boundary engine-payload
+          `${doneResult.error.code}`,
       );
     }
 
@@ -522,65 +413,69 @@ async function processJob(args: {
     // the cleanup pass of this run (failed job with key).
     if (await isExportSubjectErased(db, job.userId).catch(() => false)) {
       await expireExportToken(db, job, now);
-      await failExportJob(
-        db,
-        { ...job, version: job.version + 1 },
-        now,
-        EXPORT_JOB_ERROR_USER_ERASED,
-      ).catch(() => {
+      await failExportJob(db, claimed, now, EXPORT_JOB_ERROR_USER_ERASED).catch(() => {
         /* swallow: the forget run may have ended the job already */
       });
       return { kind: "skipped" };
     }
     // Failure handling is best-effort. If the failure transition also fails, the
     // job remains running and stale detection will recover it on a later run.
-    await crud
-      .update(
-        {
-          id: job.id,
-          version: job.version + 1,
-          changes: {
-            status: EXPORT_JOB_STATUS.Failed,
-            completedAt: now,
-            errorMessage: message,
-          },
-        },
-        executor,
-        tdb,
-      )
-      .catch(() => {
-        /* swallow: the next stale pass fails this job */
-      });
+    await failExportJob(db, claimed, now, message).catch(() => {
+      /* swallow: the next stale pass fails this job */
+    });
     return {
       kind: "failed",
-      error: {
-        jobId: job.id,
-        userId: job.userId,
-        phase: "zip-write",
-        message,
-      },
+      error: { jobId: job.id, userId: job.userId, phase: "zip-write", message },
     };
   }
 }
 
-async function staleDetectionPass(args: {
-  db: DbConnection;
-  now: Instant;
-  profileFor: TenantProfileLookup;
-}): Promise<readonly string[]> {
-  const { db, now, profileFor } = args;
+// Stores only the hash; the returned plain token reaches the notification in memory.
+// A rerun (operator flips a job back to pending) already has a token row: a second create would
+// start a fresh aggregate that keeps colliding on the one_per_job index during projection
+// rebuilds, so the token is rotated in place (fresh hash, audit fields reset).
+async function issueDownloadToken(
+  db: DbConnection,
+  job: JobRow,
+  now: Instant,
+  expiresAt: Instant,
+): Promise<string> {
+  const executor = createSystemUser(job.requestedFromTenantId);
+  const tdb = systemTenantDb(db, job.requestedFromTenantId);
+  const { plain, hash: tokenHash } = await generateDownloadToken();
+  const existingToken = await fetchOne<{ id: string; version: number }>(
+    db,
+    exportDownloadTokensTable,
+    { jobId: job.id },
+  );
+  const issued = { tokenHash, ownerUserId: job.userId, issuedAt: now, expiresAt, useCount: 0 };
+  const result = existingToken
+    ? await tokenCrud.update(
+        {
+          id: existingToken.id,
+          version: existingToken.version,
+          changes: { ...issued, lastUsedAt: null, lastUsedFromIp: null, lastUsedUserAgent: null },
+        },
+        executor,
+        tdb,
+      )
+    : // useCount is explicitly 0 so verification can increment it without COALESCE.
+      await tokenCrud.create({ jobId: job.id, ...issued }, executor, tdb);
+  if (!result.isSuccess) {
+    throw new Error(`Job ${job.id}: Token-Creation failed before done-flip. ${result.error.code}`);
+  }
+  return plain;
+}
+
+async function staleDetectionPass(pass: ExportPass): Promise<readonly string[]> {
+  const { db, now, profileFor } = pass;
 
   // Fetch all running jobs instead of applying a coarse one-hour filter:
   // exportStaleTimeoutMinutes is tenant-specific and may be as low as five
-  // minutes, so a coarse filter could miss stale jobs. Profiles are resolved
-  // once per run and tenant, which keeps the per-candidate check cheap.
-  const candidates = await selectMany<{
-    id: string;
-    version: number;
-    userId: string;
-    requestedFromTenantId: TenantId;
-    startedAt: Instant | null;
-  }>(db, exportJobsTable, { status: EXPORT_JOB_STATUS.Running });
+  // minutes, so a coarse filter could miss stale jobs.
+  const candidates = await selectMany<JobRow & { startedAt: Instant | null }>(db, exportJobsTable, {
+    status: EXPORT_JOB_STATUS.Running,
+  });
 
   const failed: string[] = [];
   for (const c of candidates) {
@@ -589,33 +484,14 @@ async function staleDetectionPass(args: {
       now.epochMilliseconds - profile.profile.userRights.exportStaleTimeoutMinutes * 60 * 1000;
     const startedMs = c.startedAt?.epochMilliseconds ?? Number.MAX_SAFE_INTEGER;
     if (startedMs < cutoffMs) {
-      const result = await crud.update(
-        {
-          id: c.id,
-          version: c.version,
-          changes: {
-            status: EXPORT_JOB_STATUS.Failed,
-            completedAt: now,
-            errorMessage: "stale: worker crashed mid-run",
-          },
-        },
-        createSystemUser(c.requestedFromTenantId),
-        systemTenantDb(db, c.requestedFromTenantId),
-      );
-      if (result.isSuccess) failed.push(c.id);
+      if (await failExportJob(db, c, now, "stale: worker crashed mid-run")) failed.push(c.id);
     }
   }
   return failed;
 }
 
-async function storageCleanupPass(args: {
-  db: DbConnection;
-  buildStorageProvider: (tenantId: TenantId) => Promise<FileStorageProvider>;
-  profileFor: TenantProfileLookup;
-  now: Instant;
-  metrics?: MetricsHandle;
-}): Promise<readonly string[]> {
-  const { db, buildStorageProvider, profileFor, now, metrics } = args;
+async function storageCleanupPass(pass: ExportPass): Promise<readonly string[]> {
+  const { db, buildStorageProvider, profileFor, now, metrics } = pass;
 
   // Done jobs are cleaned after expiresAt plus the tenant's grace period
   // (default 24h after expiry, so re-downloads after a dropped connection still
@@ -692,8 +568,18 @@ async function storageCleanupPass(args: {
     }
     passCompleted = true;
   } finally {
-    reportOldestOverdueAge(metrics, overdueDoneCleanupAfterMs, cleaned, now);
-    if (passCompleted) reportCleanupLastRun(metrics, now);
+    setCleanupGauge(
+      metrics,
+      EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
+      oldestOverdueAgeSeconds(overdueDoneCleanupAfterMs, cleaned, now),
+    );
+    if (passCompleted) {
+      setCleanupGauge(
+        metrics,
+        EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
+        now.epochMilliseconds / 1000,
+      );
+    }
   }
 
   return cleaned;
@@ -720,36 +606,15 @@ function oldestOverdueAgeSeconds(
 // Best-effort like the email callbacks above: an observability hiccup
 // (metric not yet registered on this meter, provider misconfig) must not
 // fail a pass that otherwise cleaned up fine.
-function reportOldestOverdueAge(
-  metrics: MetricsHandle | undefined,
-  overdueDoneCleanupAfterMs: ReadonlyMap<string, number>,
-  cleanedIds: readonly string[],
-  now: Instant,
-): void {
-  // skip: no meter configured means there is nothing to report — the cleanup pass itself already ran to completion.
-  if (!metrics) return;
-  try {
-    metrics.set(
-      EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
-      oldestOverdueAgeSeconds(overdueDoneCleanupAfterMs, cleanedIds, now),
-    );
-  } catch (err) {
-    // biome-ignore lint/suspicious/noConsole: operator-visibility for observability-emit-failure
-    console.warn(
-      `[user-data-rights:run-export-jobs] metrics.set(${EXPORT_CLEANUP_BACKLOG_AGE_METRIC}) failed err=${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-}
-
-function reportCleanupLastRun(metrics: MetricsHandle | undefined, now: Instant): void {
+function setCleanupGauge(metrics: MetricsHandle | undefined, name: string, value: number): void {
   // skip: no meter configured means there is nothing to report.
   if (!metrics) return;
   try {
-    metrics.set(EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC, now.epochMilliseconds / 1000);
+    metrics.set(name, value);
   } catch (err) {
     // biome-ignore lint/suspicious/noConsole: operator-visibility for observability-emit-failure
     console.warn(
-      `[user-data-rights:run-export-jobs] metrics.set(${EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC}) failed err=${err instanceof Error ? err.message : String(err)}`,
+      `[user-data-rights:run-export-jobs] metrics.set(${name}) failed err=${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -767,6 +632,18 @@ function systemTenantDb(db: DbRunner, tenantId: TenantId) {
   });
 }
 
+function updateExportJob(
+  db: DbRunner,
+  job: Pick<JobRow, "id" | "version" | "requestedFromTenantId">,
+  changes: Parameters<typeof crud.update>[0]["changes"],
+) {
+  return crud.update(
+    { id: job.id, version: job.version, changes },
+    createSystemUser(job.requestedFromTenantId),
+    systemTenantDb(db, job.requestedFromTenantId),
+  );
+}
+
 // Version-checked like the claim: false when another writer moved the job first.
 export async function failExportJob(
   db: DbRunner,
@@ -774,15 +651,11 @@ export async function failExportJob(
   now: Instant,
   errorMessage: string,
 ): Promise<boolean> {
-  const result = await crud.update(
-    {
-      id: job.id,
-      version: job.version,
-      changes: { status: EXPORT_JOB_STATUS.Failed, completedAt: now, errorMessage },
-    },
-    createSystemUser(job.requestedFromTenantId),
-    systemTenantDb(db, job.requestedFromTenantId),
-  );
+  const result = await updateExportJob(db, job, {
+    status: EXPORT_JOB_STATUS.Failed,
+    completedAt: now,
+    errorMessage,
+  });
   return result.isSuccess;
 }
 
@@ -801,11 +674,7 @@ export async function deleteExportBundle(
 
 // Version-checked: false when another writer moved the job first. Update errors propagate.
 async function clearExportBundleKey(db: DbRunner, bundle: ExportBundleRef): Promise<boolean> {
-  const result = await crud.update(
-    { id: bundle.id, version: bundle.version, changes: { downloadStorageKey: null } },
-    createSystemUser(bundle.requestedFromTenantId),
-    systemTenantDb(db, bundle.requestedFromTenantId),
-  );
+  const result = await updateExportJob(db, bundle, { downloadStorageKey: null });
   return result.isSuccess;
 }
 
@@ -888,31 +757,39 @@ function countingStream(source: AsyncIterable<Uint8Array>): {
 }
 
 // Reads directly from the database because the worker's AppContext has no
-// queryAs, unlike HandlerContext in the request path. The cross-tenant
-// export iteration uses the same approach; a dispatcher-based cross-feature
-// API would require a JobContext wrapper that the framework does not provide.
-//
-// userTable.id is globally unique. Even when a user belongs to multiple
-// tenants, there is only one user row with its home tenant as tenantId, so a
-// lookup without a tenantId filter works from any worker tenant context.
-async function lookupUserContact(
+// queryAs. userTable.id is globally unique and a user has one row under its home
+// tenant, so no tenantId filter is needed.
+async function loadRecipient(
   db: DbConnection,
-  userId: string,
-): Promise<{ email: string; locale: string | null } | null> {
+  job: JobRow,
+  callbackName: "sendExportReadyEmail" | "sendExportFailedEmail",
+) {
   // @cast-boundary db-row.
-  const row = (await fetchOne(db, userTable, { id: userId })) as {
+  const row = (await fetchOne(db, userTable, { id: job.userId })) as {
     email: string | null;
     locale: string | null;
   } | null;
-  if (!row?.email) return null;
-  const email = await decryptStoredUserEmail(row.email, "user-data-rights:export-ready");
-  if (email === null) return null;
-  return { email, locale: row.locale ?? null };
+  const email = row?.email
+    ? await decryptStoredUserEmail(row.email, "user-data-rights:export-ready")
+    : null;
+  if (email === null) {
+    // Skip instead of throwing: the job keeps its status and stays visible through
+    // export-status.query.
+    // biome-ignore lint/suspicious/noConsole: operator-visibility for missing-user edge-case
+    console.warn(
+      `[user-data-rights:run-export-jobs] userId=${job.userId} hat kein userEmail — ${callbackName} skipped`,
+    );
+    return null;
+  }
+  return {
+    userId: job.userId,
+    userEmail: email,
+    userLocale: row?.locale ?? null,
+    tenantId: job.requestedFromTenantId,
+    jobId: job.id,
+  };
 }
 
-// The callback is best-effort: its failure must not abort the batch because
-// the job is already done, and retrying the worker will not find it pending.
-// The failure remains visible in the worker-run audit log.
 async function fireExportReadyCallback(args: {
   readonly db: DbConnection;
   readonly job: JobRow;
@@ -922,33 +799,17 @@ async function fireExportReadyCallback(args: {
   readonly appExportDownloadUrl: string | undefined;
   readonly send: SendExportReadyEmailFn;
 }): Promise<void> {
-  const contact = await lookupUserContact(args.db, args.job.userId);
-  if (!contact) {
-    // If the user row is missing, skip the notification instead of throwing:
-    // the job remains done, and the token remains available through
-    // export-status.query. console.warn is used because the worker arguments
-    // do not currently carry AppContext.log.
-    // biome-ignore lint/suspicious/noConsole: operator-visibility for missing-user edge-case
-    console.warn(
-      `[user-data-rights:run-export-jobs] userId=${args.job.userId} hat kein userEmail — sendExportReadyEmail skipped`,
-    );
-    // skip: missing user-email row; console.warn above provides operator visibility
-    return;
-  }
-  const baseUrl = args.appExportDownloadUrl;
-  if (!baseUrl) {
+  const recipient = await loadRecipient(args.db, args.job, "sendExportReadyEmail");
+  // skip: no user email, loadRecipient already warned
+  if (!recipient) return;
+  if (!args.appExportDownloadUrl) {
     throw new Error(
       "user-data-rights: sendExportReadyEmail is set but appExportDownloadUrl is missing, configure both together",
     );
   }
-  const downloadUrl = `${baseUrl}#token=${encodeURIComponent(args.plainToken)}`;
   await args.send({
-    userId: args.job.userId,
-    userEmail: contact.email,
-    userLocale: contact.locale,
-    tenantId: args.job.requestedFromTenantId,
-    jobId: args.job.id,
-    downloadUrl,
+    ...recipient,
+    downloadUrl: `${args.appExportDownloadUrl}#token=${encodeURIComponent(args.plainToken)}`,
     expiresAt: args.expiresAt.toString(),
     bytesWritten: args.bytesWritten,
   });
@@ -960,21 +821,8 @@ async function fireExportFailedCallback(args: {
   readonly errorMessage: string;
   readonly send: SendExportFailedEmailFn;
 }): Promise<void> {
-  const contact = await lookupUserContact(args.db, args.job.userId);
-  if (!contact) {
-    // biome-ignore lint/suspicious/noConsole: operator-visibility
-    console.warn(
-      `[user-data-rights:run-export-jobs] userId=${args.job.userId} hat kein userEmail — sendExportFailedEmail skipped`,
-    );
-    // skip: missing user-email row; console.warn above provides operator visibility
-    return;
-  }
-  await args.send({
-    userId: args.job.userId,
-    userEmail: contact.email,
-    userLocale: contact.locale,
-    tenantId: args.job.requestedFromTenantId,
-    jobId: args.job.id,
-    errorMessage: args.errorMessage,
-  });
+  const recipient = await loadRecipient(args.db, args.job, "sendExportFailedEmail");
+  // skip: no user email, loadRecipient already warned
+  if (!recipient) return;
+  await args.send({ ...recipient, errorMessage: args.errorMessage });
 }
