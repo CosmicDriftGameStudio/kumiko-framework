@@ -15,19 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createExecutablePool } from "./executable-pool";
 
-// pre-push.sh is the POSIX-sh port of the former .husky/pre-push hook,
-// shipped as a bin (kumiko-pre-push) so every repo can wire it via a thin
-// shim instead of vendoring the logic. These tests exercise the real script
-// at its package path (not a chmod'd copy), so a missing executable bit on
-// the checked-in file fails here the same way it would in a real hook.
-//
-// A git hook sets GIT_DIR/GIT_WORK_TREE in its process environment; those
-// vars survive into a child `bun test` run and override any `cwd` passed to
-// spawned git commands. Every git subprocess below strips the inherited git
-// env and pins GIT_CEILING_DIRECTORIES/GIT_CONFIG_GLOBAL to the fixture tree,
-// so a run triggered by this very repo's pre-push hook can never touch the
-// real repo, even by accident.
-
+// Runs the checked-in script at its package path, so a missing executable bit fails here
+// like it would in a real hook. A git hook's own GIT_* env would override `cwd` in child
+// processes, so every spawn strips it and pins GIT_CEILING_DIRECTORIES to the fixture tree.
 const HOOK_PATH = join(import.meta.dir, "..", "pre-push.sh");
 
 const {
@@ -40,9 +30,7 @@ const {
   GIT_ALTERNATE_OBJECT_DIRECTORIES,
   GIT_CONFIG,
   GIT_CONFIG_GLOBAL,
-  // The hook sets these itself; inherited from a run under this repo's own
-  // pre-push they would leak into the fixture and break "must be unset"
-  // assertions below.
+  // The hook sets these itself; inherited ones would break the "must be unset" assertions.
   KUMIKO_CHECK_WT,
   KUMIKO_CHECK_WT_OWNER,
   KUMIKO_CLI_SCOPE,
@@ -52,6 +40,18 @@ const {
   ...INHERITED_ENV
 } = process.env;
 
+const SYSTEM_PATH = process.env["PATH"] ?? "";
+const ZERO_SHA = "0".repeat(40);
+const PUSHED_SHA = "a".repeat(40);
+const PUSH_STDIN = `refs/heads/x ${PUSHED_SHA} refs/heads/x ${ZERO_SHA}\n`;
+
+let fixtureRoot = "";
+let templateRepoDir = "";
+let tmp = "";
+let writeExecutable: (path: string, content: string) => void = () => {
+  throw new Error("fixtures not initialised");
+};
+
 function fixtureEnv(ceilingDir: string): Record<string, string> {
   return {
     ...INHERITED_ENV,
@@ -60,51 +60,42 @@ function fixtureEnv(ceilingDir: string): Record<string, string> {
   } as Record<string, string>;
 }
 
-function runGit(args: string[], cwd: string, ceilingDir: string): void {
-  const result = Bun.spawnSync(["git", ...args], {
-    cwd,
-    env: fixtureEnv(ceilingDir),
-  });
+function git(args: string[], cwd: string, ceilingDir = tmp): string {
+  const result = Bun.spawnSync(["git", ...args], { cwd, env: fixtureEnv(ceilingDir) });
   if (!result.success) {
     throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.stderr.toString()}`);
   }
-}
-
-function gitCommonDirOf(cwd: string, ceilingDir: string): string {
-  const result = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    cwd,
-    env: fixtureEnv(ceilingDir),
-  });
   return result.stdout.toString().trim();
 }
 
-let fixtureRoot = "";
-let templateRepoDir = "";
-let writeExecutable: (path: string, content: string) => void = () => {
-  throw new Error("fixtures not initialised");
-};
+const gitCommonDirOf = (cwd: string): string =>
+  git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
+
+function run(argv: string[], cwd: string, env: Record<string, string> = {}, stdin?: string) {
+  const result = Bun.spawnSync(argv, {
+    cwd,
+    env: { ...fixtureEnv(tmp), ...env },
+    ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin) }),
+  });
+  return {
+    output: result.stdout.toString() + result.stderr.toString(),
+    exitCode: result.exitCode ?? 1,
+  };
+}
+
+const runHook = (cwd: string, env: Record<string, string> = {}, stdin?: string) =>
+  run([HOOK_PATH], cwd, env, stdin);
 
 beforeAll(() => {
   fixtureRoot = realpathSync(mkdtempSync(join(tmpdir(), "kumiko-pre-push-fixtures-")));
   writeExecutable = createExecutablePool(join(fixtureRoot, "executables"));
   templateRepoDir = join(fixtureRoot, "template-repo");
   mkdirSync(templateRepoDir);
-  runGit(["init", "-q", "."], templateRepoDir, fixtureRoot);
-  runGit(
-    [
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "user.name=test",
-      // Detached auto-maintenance after the commit writes .git/objects/maintenance.lock while initGitRepo copies the template.
-      "-c",
-      "maintenance.auto=false",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "init",
-    ],
+  git(["init", "-q", "."], templateRepoDir, fixtureRoot);
+  // Detached auto-maintenance would write .git/objects/maintenance.lock while the template is copied.
+  const config = ["user.email=test@example.com", "user.name=test", "maintenance.auto=false"];
+  git(
+    [...config.flatMap((entry) => ["-c", entry]), "commit", "-q", "--allow-empty", "-m", "init"],
     templateRepoDir,
     fixtureRoot,
   );
@@ -115,123 +106,116 @@ afterAll(() => {
 });
 
 // Copying a committed template avoids two git spawns per test.
-function initGitRepo(dir: string): void {
-  cpSync(templateRepoDir, dir, { recursive: true });
+const initGitRepo = (dir: string): void => cpSync(templateRepoDir, dir, { recursive: true });
+
+function write(dir: string, relPath: string, content: string): string {
+  const path = join(dir, relPath);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, content);
+  return path;
+}
+
+function writeScript(dir: string, relPath: string, content: string): string {
+  const path = join(dir, relPath);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeExecutable(path, content);
+  return path;
 }
 
 // Tracked means "in the index" — no commit needed for `git ls-files --error-unmatch` to see it.
-function writeTracked(dir: string, relPath: string, content: string, ceilingDir: string): void {
-  const path = join(dir, relPath);
-  mkdirSync(join(dir, relPath, ".."), { recursive: true });
-  writeExecutable(path, content);
-  runGit(["add", relPath], dir, ceilingDir);
+function writeTracked(dir: string, relPath: string, content: string): void {
+  writeScript(dir, relPath, content);
+  git(["add", relPath], dir);
 }
 
-function writeUntrackedExecutable(dir: string, relPath: string, content: string): void {
-  const path = join(dir, relPath);
-  mkdirSync(join(dir, relPath, ".."), { recursive: true });
-  writeExecutable(path, content);
-}
+const read = (dir: string, file: string): string => readFileSync(join(dir, file), "utf-8");
+const lines = (dir: string, file: string): string[] => read(dir, file).trim().split("\n");
+const exists = (dir: string, file: string): boolean => existsSync(join(dir, file));
+const count = (text: string, marker: RegExp): number => text.match(marker)?.length ?? 0;
 
-function runHook(
-  cwd: string,
-  ceilingDir: string,
-  extraEnv: Record<string, string> = {},
-  stdin?: string,
-): { output: string; exitCode: number } {
-  const result = Bun.spawnSync([HOOK_PATH], {
-    cwd,
-    env: { ...fixtureEnv(ceilingDir), ...extraEnv },
-    ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin) }),
-  });
-  return {
-    output: result.stdout.toString() + result.stderr.toString(),
-    exitCode: result.exitCode ?? 1,
-  };
-}
-
-const KUMIKO_STUB = [
-  'console.log("MAIN_CHECK_RAN");',
-  'console.log("MAIN_ARGV=" + process.argv.slice(2).join(","));',
-  'console.log("MAIN_KUMIKO_CLI_SCOPE=" + (process.env.KUMIKO_CLI_SCOPE ?? "<unset>"));',
-  'console.log("MAIN_KUMIKO_PUSH_REPO_ROOT=" + (process.env.KUMIKO_PUSH_REPO_ROOT ?? "<unset>"));',
-  'console.log("MAIN_KUMIKO_PUSH_PARENT_DIR=" + (process.env.KUMIKO_PUSH_PARENT_DIR ?? "<unset>"));',
-  'console.log("MAIN_GIT_DIR=" + (process.env.GIT_DIR ?? "<unset>"));',
-  "",
-].join("\n");
+const sh = (...body: string[]): string => ["#!/usr/bin/env sh", ...body, ""].join("\n");
+const echoEnv = (prefix: string, name: string): string =>
+  `echo "${prefix}_${name}=\${${name}-<unset>}"`;
 
 // Hooks run with the repo root as cwd; logging there keeps the script content
 // identical across tests so the executable can be shared.
 const HOOK_LOG_NAME = "hook-order.log";
+const logToHookLog = (marker: string): string => `echo "${marker}" >> "$PWD/${HOOK_LOG_NAME}"`;
 
-function extraScript(): string {
-  return [
-    "#!/usr/bin/env sh",
-    `echo "EXTRA_RAN" >> "$PWD/${HOOK_LOG_NAME}"`,
-    'echo "EXTRA_ARGS=$*"',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX sh var expansion, not a JS template literal
-    'echo "EXTRA_KUMIKO_PUSH_REPO_ROOT=${KUMIKO_PUSH_REPO_ROOT-<unset>}"',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX sh var expansion, not a JS template literal
-    'echo "EXTRA_KUMIKO_PUSH_PARENT_DIR=${KUMIKO_PUSH_PARENT_DIR-<unset>}"',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX sh var expansion, not a JS template literal
-    'echo "EXTRA_GIT_DIR=${GIT_DIR-<unset>}"',
-    "",
-  ].join("\n");
-}
+const EXTRA_SCRIPT = sh(
+  logToHookLog("EXTRA_RAN"),
+  'echo "EXTRA_ARGS=$*"',
+  echoEnv("EXTRA", "KUMIKO_PUSH_REPO_ROOT"),
+  echoEnv("EXTRA", "KUMIKO_PUSH_PARENT_DIR"),
+  echoEnv("EXTRA", "GIT_DIR"),
+);
+const CHECK_WT_SCRIPT = sh(logToHookLog("CHECKWT_RAN"), "exit 0");
 
-function extraFailingScript(): string {
-  return ["#!/usr/bin/env sh", 'echo "EXTRA_FAIL_RAN"', "exit 1", ""].join("\n");
-}
+const FIXTURE_TEST_SCRIPT = sh(
+  "echo MARKER_A > marker-a.txt",
+  echoEnv("TEST", "KUMIKO_PUSH_REPO_ROOT"),
+  echoEnv("TEST", "KUMIKO_PUSH_PARENT_DIR"),
+  echoEnv("TEST", "GIT_DIR"),
+);
 
-function checkWtScript(): string {
-  return ["#!/usr/bin/env sh", `echo "CHECKWT_RAN" >> "$PWD/${HOOK_LOG_NAME}"`, "exit 0", ""].join(
-    "\n",
-  );
-}
+const KUMIKO_STUB = [
+  'console.log("MAIN_CHECK_RAN");',
+  'console.log("MAIN_ARGV=" + process.argv.slice(2).join(","));',
+  ...["KUMIKO_CLI_SCOPE", "KUMIKO_PUSH_REPO_ROOT", "KUMIKO_PUSH_PARENT_DIR", "GIT_DIR"].map(
+    (name) => `console.log("MAIN_${name}=" + (process.env.${name} ?? "<unset>"));`,
+  ),
+  "",
+].join("\n");
 
-function fixtureTestScript(): string {
-  return [
-    "#!/usr/bin/env sh",
-    "echo MARKER_A > marker-a.txt",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX sh var expansion, not a JS template literal
-    'echo "TEST_KUMIKO_PUSH_REPO_ROOT=${KUMIKO_PUSH_REPO_ROOT-<unset>}"',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX sh var expansion, not a JS template literal
-    'echo "TEST_KUMIKO_PUSH_PARENT_DIR=${KUMIKO_PUSH_PARENT_DIR-<unset>}"',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX sh var expansion, not a JS template literal
-    'echo "TEST_GIT_DIR=${GIT_DIR-<unset>}"',
-    "",
-  ].join("\n");
-}
+const STANDALONE_PACKAGE = { name: "standalone", scripts: { test: "sh fixture-test.sh" } };
 
-function writeStandaloneRepo(dir: string): void {
+function standaloneRepo(): string {
+  const dir = join(tmp, "standalone");
   initGitRepo(dir);
-  writeFileSync(
-    join(dir, "package.json"),
-    JSON.stringify({ name: "standalone", scripts: { test: "sh fixture-test.sh" } }),
+  write(dir, "package.json", JSON.stringify(STANDALONE_PACKAGE));
+  writeExecutable(join(dir, "fixture-test.sh"), FIXTURE_TEST_SCRIPT);
+  write(
+    dir,
+    "x.test.ts",
+    'import { writeFileSync } from "node:fs";\nwriteFileSync("marker-b.txt", "B");\n',
   );
-  writeExecutable(join(dir, "fixture-test.sh"), fixtureTestScript());
-  writeFileSync(
-    join(dir, "x.test.ts"),
-    ['import { writeFileSync } from "node:fs";', 'writeFileSync("marker-b.txt", "B");', ""].join(
-      "\n",
-    ),
-  );
+  return dir;
 }
 
-function writeParentWorkspace(tmp: string): { parentDir: string; repoDir: string } {
-  const parentDir = join(tmp, "parent");
-  mkdirSync(parentDir, { recursive: true });
-  writeFileSync(join(parentDir, "package.json"), JSON.stringify({ name: "cosmicdriftgamestudio" }));
+function standaloneRepoWithExtra(extra = EXTRA_SCRIPT): string {
+  const dir = standaloneRepo();
+  writeTracked(dir, "scripts/pre-push-extra.sh", extra);
+  return dir;
+}
 
+function parentWorkspace(): { parentDir: string; repoDir: string } {
+  const parentDir = join(tmp, "parent");
+  write(parentDir, "package.json", JSON.stringify({ name: "cosmicdriftgamestudio" }));
   const repoDir = join(parentDir, "kumiko-framework");
-  mkdirSync(join(parentDir, "kumiko-framework", "bin"), { recursive: true });
-  writeFileSync(join(parentDir, "kumiko-framework", "bin", "kumiko.ts"), KUMIKO_STUB);
+  write(repoDir, "bin/kumiko.ts", KUMIKO_STUB);
+  initGitRepo(repoDir);
   return { parentDir, repoDir };
 }
 
-function writeWorktreePackageJson(dir: string, scripts: Record<string, string>): void {
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts }));
-  mkdirSync(join(dir, "node_modules"), { recursive: true });
+function addWorktree(name = "fw-3152"): string {
+  const { parentDir, repoDir } = parentWorkspace();
+  const worktreeDir = join(parentDir, ".wt", name);
+  git(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir);
+  return worktreeDir;
+}
+
+function installedWorktree(scripts: Record<string, string>, checkWt?: string): string {
+  const worktreeDir = addWorktree();
+  if (checkWt !== undefined) writeTracked(worktreeDir, "scripts/check-wt.sh", checkWt);
+  write(worktreeDir, "package.json", JSON.stringify({ scripts }));
+  mkdirSync(join(worktreeDir, "node_modules"), { recursive: true });
+  return worktreeDir;
+}
+
+function stubGitleaks(...body: string[]): { PATH: string } {
+  const stubDir = join(tmp, "stub-bin");
+  writeScript(stubDir, "gitleaks", sh(...body));
+  return { PATH: `${stubDir}:${SYSTEM_PATH}` };
 }
 
 // Each script writes a marker file in the cwd it ran with, so tests can
@@ -242,15 +226,33 @@ const WORKTREE_MARKER_SCRIPTS = {
   test: "echo MARKER_TEST > marker-test.txt",
   "test:dom": "echo MARKER_TESTDOM > marker-testdom.txt",
 };
+const TEST_ONLY = { test: WORKTREE_MARKER_SCRIPTS.test };
+
+const CI_GUARD_CALLS = [
+  "checks",
+  "comment-lang --touched --base=origin/main",
+  "guards",
+  "public-exports-changelog --base=origin/main",
+];
+const UNRESOLVABLE_GUARDS = "FATAL: kumiko-guards: not resolvable in worktree/parent";
+const GUARDS_SKIPPED = "kumiko-guards: not a dependency of this repo, skipped";
+const GUARDS_DEPENDENCY = { "@cosmicdrift/kumiko-guards": "1.0.0" };
+
+// Guard steps run in parallel lanes, so their log order is not fixed.
+const sortedLines = (dir: string, file: string): string[] => lines(dir, file).sort();
+
+function writeFakeGuardBin(dir: string, exitCode: number): void {
+  writeScript(
+    dir,
+    "node_modules/.bin/kumiko-guards",
+    sh('echo "$*" >> "$PWD/kumiko-guards.log"', `exit ${exitCode}`),
+  );
+}
 
 describe("kumiko-pre-push", () => {
-  let tmp: string;
-
   beforeEach(() => {
-    // realpathSync: macOS resolves TMPDIR through /var -> /private/var, and
-    // git's --git-common-dir output is already fully resolved — without
-    // this the startsWith() check below fails on a path that's genuinely
-    // inside the fixture tree.
+    // realpathSync: macOS resolves TMPDIR through /var -> /private/var, and git's
+    // --git-common-dir output is already resolved, so startsWith() would fail otherwise.
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "kumiko-pre-push-")));
   });
 
@@ -259,46 +261,30 @@ describe("kumiko-pre-push", () => {
   });
 
   describe("parent-workspace detection", () => {
-    test("worktree under .wt/<name> without check-wt.sh runs its own package.json scripts, not the parent branch", () => {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
+    test("worktree under .wt/<name> without check-wt.sh runs its own scripts", () => {
+      const worktreeDir = addWorktree("fw-3152");
+      expect(gitCommonDirOf(worktreeDir)).toStartWith(tmp);
+      write(worktreeDir, "package.json", JSON.stringify({ scripts: WORKTREE_MARKER_SCRIPTS }));
+      mkdirSync(join(worktreeDir, "node_modules"), { recursive: true });
 
-      const worktreeDir = join(parentDir, ".wt", "fw-3152");
-      runGit(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir, tmp);
-
-      expect(
-        Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-          cwd: worktreeDir,
-          env: fixtureEnv(tmp),
-        })
-          .stdout.toString()
-          .trim(),
-      ).toStartWith(tmp);
-
-      writeWorktreePackageJson(worktreeDir, WORKTREE_MARKER_SCRIPTS);
-
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(output).toContain("worktree without scripts/check-wt.sh");
       expect(output).not.toContain("MAIN_CHECK_RAN");
       expect(output).not.toContain("bun check (scoped:");
       expect(output).not.toContain("scoped: fw-3152");
-      expect(readFileSync(join(worktreeDir, "marker-typecheck.txt"), "utf-8")).toContain(
+      const markers = ["typecheck", "lint", "test", "testdom"];
+      expect(markers.map((name) => read(worktreeDir, `marker-${name}.txt`).trim())).toEqual([
         "MARKER_TYPECHECK",
-      );
-      expect(readFileSync(join(worktreeDir, "marker-lint.txt"), "utf-8")).toContain("MARKER_LINT");
-      expect(readFileSync(join(worktreeDir, "marker-test.txt"), "utf-8")).toContain("MARKER_TEST");
-      expect(readFileSync(join(worktreeDir, "marker-testdom.txt"), "utf-8")).toContain(
+        "MARKER_LINT",
+        "MARKER_TEST",
         "MARKER_TESTDOM",
-      );
+      ]);
       expect(exitCode).toBe(0);
     });
 
     test("regular checkout one level under the parent still takes the parent branch", () => {
-      const { repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-
-      const { output, exitCode } = runHook(repoDir, tmp);
+      const { output, exitCode } = runHook(parentWorkspace().repoDir);
 
       expect(output).toContain("bun check (scoped: kumiko-framework)");
       expect(output).toContain("MAIN_KUMIKO_CLI_SCOPE=kumiko-framework");
@@ -306,134 +292,82 @@ describe("kumiko-pre-push", () => {
     });
 
     test("PRE_PUSH_SKIP=1 is no bypass: the main check still runs", () => {
-      const { repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-
-      const { output, exitCode } = runHook(repoDir, tmp, { PRE_PUSH_SKIP: "1" });
+      const { output, exitCode } = runHook(parentWorkspace().repoDir, { PRE_PUSH_SKIP: "1" });
 
       expect(output).not.toContain("hook skipped");
       expect(output).toContain("MAIN_CHECK_RAN");
       expect(exitCode).toBe(0);
     });
 
-    test("standalone clone with no cosmicdriftgamestudio ancestor falls back to the package.json test script", () => {
-      const standaloneDir = join(tmp, "standalone-clone");
-      writeStandaloneRepo(standaloneDir);
+    test("standalone clone without the studio ancestor runs the package.json test script", () => {
+      const dir = standaloneRepo();
 
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+      const { output, exitCode } = runHook(dir);
 
       expect(output).toContain("bun run test (standalone)");
-      expect(readFileSync(join(standaloneDir, "marker-a.txt"), "utf-8")).toContain("MARKER_A");
+      expect(read(dir, "marker-a.txt")).toContain("MARKER_A");
       expect(exitCode).toBe(0);
     });
   });
 
   describe("standalone runs the package.json test script, not a bare bun test", () => {
-    test("marker A from the script is written, marker B from a stray *.test.ts is not", async () => {
-      const standaloneDir = join(tmp, "standalone-script");
-      writeStandaloneRepo(standaloneDir);
+    test("the script's marker A is written, a stray *.test.ts's marker B is not", () => {
+      const dir = standaloneRepo();
 
-      const { exitCode } = runHook(standaloneDir, tmp);
-
-      expect(exitCode).toBe(0);
-      expect(Bun.file(join(standaloneDir, "marker-a.txt")).size).toBeGreaterThan(0);
-      expect(await Bun.file(join(standaloneDir, "marker-b.txt")).exists()).toBe(false);
+      expect(runHook(dir).exitCode).toBe(0);
+      expect(Bun.file(join(dir, "marker-a.txt")).size).toBeGreaterThan(0);
+      expect(exists(dir, "marker-b.txt")).toBe(false);
     });
   });
 
   describe("standalone clone runs the guards when the repo declares them", () => {
-    function writeStandaloneWithGuards(dir: string, guardsExitCode: number | undefined): string {
-      writeStandaloneRepo(dir);
-      writeFileSync(
-        join(dir, "package.json"),
-        JSON.stringify({
-          name: "standalone",
-          scripts: { test: "sh fixture-test.sh" },
-          devDependencies: { "@cosmicdrift/kumiko-guards": "1.0.0" },
-        }),
-      );
-      if (guardsExitCode !== undefined) {
-        writeUntrackedExecutable(
-          dir,
-          "node_modules/.bin/kumiko-guards",
-          [
-            "#!/usr/bin/env sh",
-            'echo "$*" >> "$PWD/kumiko-guards.log"',
-            `exit ${guardsExitCode}`,
-            "",
-          ].join("\n"),
-        );
-      }
-      return join(dir, "kumiko-guards.log");
+    function repoDeclaringGuards(guardsExitCode?: number): string {
+      const dir = standaloneRepo();
+      const manifest = { ...STANDALONE_PACKAGE, devDependencies: GUARDS_DEPENDENCY };
+      write(dir, "package.json", JSON.stringify(manifest));
+      if (guardsExitCode !== undefined) writeFakeGuardBin(dir, guardsExitCode);
+      return dir;
     }
 
     test("guards and checks run after the tests", () => {
-      const standaloneDir = join(tmp, "standalone-guards");
-      const guardsLog = writeStandaloneWithGuards(standaloneDir, 0);
+      const dir = repoDeclaringGuards(0);
 
-      const { exitCode } = runHook(standaloneDir, tmp);
-
-      expect(exitCode).toBe(0);
-      expect(readFileSync(join(standaloneDir, "marker-a.txt"), "utf-8")).toContain("MARKER_A");
-      expect(readFileSync(guardsLog, "utf-8").trim().split("\n").sort()).toEqual([
-        "checks",
-        "guards",
-      ]);
+      expect(runHook(dir).exitCode).toBe(0);
+      expect(read(dir, "marker-a.txt")).toContain("MARKER_A");
+      expect(sortedLines(dir, "kumiko-guards.log")).toEqual(["checks", "guards"]);
     });
 
-    test("a failing guard refuses the push", () => {
-      const standaloneDir = join(tmp, "standalone-guards-fail");
-      writeStandaloneWithGuards(standaloneDir, 1);
-
-      const { output, exitCode } = runHook(standaloneDir, tmp);
-
-      expect(exitCode).toBe(1);
-      expect(output).toContain("[pre-push] guard check failed:");
-    });
-
-    test("a declared but unresolvable guards bin refuses the push", () => {
-      const standaloneDir = join(tmp, "standalone-guards-missing");
-      writeStandaloneWithGuards(standaloneDir, undefined);
-
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+    test.each<[string, number | undefined, string]>([
+      ["a failing guard", 1, "[pre-push] guard check failed:"],
+      ["a declared but unresolvable guards bin", undefined, UNRESOLVABLE_GUARDS],
+    ])("%s refuses the push", (_name, guardsExitCode, message) => {
+      const { output, exitCode } = runHook(repoDeclaringGuards(guardsExitCode));
 
       expect(exitCode).toBe(1);
-      expect(output).toContain("FATAL: kumiko-guards: not resolvable in worktree/parent");
+      expect(output).toContain(message);
     });
 
     test("a repo without the guards dependency skips them", () => {
-      const standaloneDir = join(tmp, "standalone-no-guards");
-      writeStandaloneRepo(standaloneDir);
-
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+      const { output, exitCode } = runHook(standaloneRepo());
 
       expect(exitCode).toBe(0);
-      expect(output).toContain("kumiko-guards: not a dependency of this repo, skipped");
+      expect(output).toContain(GUARDS_SKIPPED);
     });
   });
 
   describe("standalone clone without a usable test script refuses the push", () => {
-    test("package.json without scripts.test", () => {
-      const standaloneDir = join(tmp, "standalone-no-test-script");
-      initGitRepo(standaloneDir);
-      writeFileSync(
-        join(standaloneDir, "package.json"),
-        JSON.stringify({ name: "x", scripts: { lint: "true" } }),
-      );
+    test.each<[string, Record<string, string>]>([
+      [
+        "package.json without scripts.test",
+        { "package.json": JSON.stringify({ name: "x", scripts: { lint: "true" } }) },
+      ],
+      ["no package.json at all", {}],
+    ])("%s", (_name, files) => {
+      const dir = join(tmp, "standalone-no-test");
+      initGitRepo(dir);
+      for (const [file, content] of Object.entries(files)) write(dir, file, content);
 
-      const { output, exitCode } = runHook(standaloneDir, tmp);
-
-      expect(exitCode).not.toBe(0);
-      expect(output).toContain('without a package.json "test" script');
-      expect(output).not.toContain("was not found");
-      expect(output).not.toContain("Script not found");
-    });
-
-    test("no package.json at all", () => {
-      const standaloneDir = join(tmp, "standalone-no-package-json");
-      initGitRepo(standaloneDir);
-
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+      const { output, exitCode } = runHook(dir);
 
       expect(exitCode).not.toBe(0);
       expect(output).toContain('without a package.json "test" script');
@@ -442,60 +376,52 @@ describe("kumiko-pre-push", () => {
     });
 
     test("a throwing top-level bunfig preload does not fake a missing test script", () => {
-      const standaloneDir = join(tmp, "standalone-throwing-preload");
-      writeStandaloneRepo(standaloneDir);
-      writeFileSync(join(standaloneDir, "bunfig.toml"), 'preload = ["./boom.ts"]\n');
-      writeFileSync(join(standaloneDir, "boom.ts"), 'throw new Error("boom");\n');
+      const dir = standaloneRepo();
+      write(dir, "bunfig.toml", 'preload = ["./boom.ts"]\n');
+      write(dir, "boom.ts", 'throw new Error("boom");\n');
 
-      const { output } = runHook(standaloneDir, tmp);
+      const { output } = runHook(dir);
 
       expect(output).not.toContain('without a package.json "test" script');
-      expect(readFileSync(join(standaloneDir, "marker-a.txt"), "utf-8")).toContain("MARKER_A");
+      expect(read(dir, "marker-a.txt")).toContain("MARKER_A");
     });
   });
 
   describe("worktree install check", () => {
     const INSTALL_HINT = "worktree not installed: run 'bun install --frozen-lockfile'";
 
-    function setupWorktreeWithPackageJson(): string {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      const worktreeDir = join(parentDir, ".wt", "fw-4284");
-      runGit(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir, tmp);
-      writeFileSync(
-        join(worktreeDir, "package.json"),
-        JSON.stringify({ scripts: WORKTREE_MARKER_SCRIPTS }),
-      );
+    function uninstalledWorktree(): string {
+      const worktreeDir = addWorktree("fw-4284");
+      write(worktreeDir, "package.json", JSON.stringify({ scripts: WORKTREE_MARKER_SCRIPTS }));
       return worktreeDir;
     }
 
     test("worktree without node_modules aborts before any check runs", () => {
-      const worktreeDir = setupWorktreeWithPackageJson();
+      const worktreeDir = uninstalledWorktree();
 
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(exitCode).toBe(1);
       expect(output).toContain(`${INSTALL_HINT} in ${worktreeDir}`);
-      expect(existsSync(join(worktreeDir, "marker-typecheck.txt"))).toBe(false);
-      expect(existsSync(join(worktreeDir, "marker-test.txt"))).toBe(false);
+      expect(exists(worktreeDir, "marker-typecheck.txt")).toBe(false);
+      expect(exists(worktreeDir, "marker-test.txt")).toBe(false);
     });
 
     test("worktree with node_modules gets no install hint", () => {
-      const worktreeDir = setupWorktreeWithPackageJson();
+      const worktreeDir = uninstalledWorktree();
       mkdirSync(join(worktreeDir, "node_modules"));
 
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(output).not.toContain(INSTALL_HINT);
       expect(exitCode).toBe(0);
     });
 
     test("main checkout without node_modules is not aborted by this check", () => {
-      const { repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      writeFileSync(join(repoDir, "package.json"), JSON.stringify({ name: "kumiko-framework" }));
+      const { repoDir } = parentWorkspace();
+      write(repoDir, "package.json", JSON.stringify({ name: "kumiko-framework" }));
 
-      const { output, exitCode } = runHook(repoDir, tmp);
+      const { output, exitCode } = runHook(repoDir);
 
       expect(output).not.toContain(INSTALL_HINT);
       expect(exitCode).toBe(0);
@@ -504,18 +430,10 @@ describe("kumiko-pre-push", () => {
 
   describe("scripts/check-wt.sh", () => {
     test("untracked but executable check-wt.sh is not run", () => {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      const worktreeDir = join(parentDir, ".wt", "fw-3152");
-      runGit(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir, tmp);
+      const worktreeDir = addWorktree();
+      writeScript(worktreeDir, "scripts/check-wt.sh", sh('echo "CHECKWT_RAN"', "exit 0"));
 
-      writeUntrackedExecutable(
-        worktreeDir,
-        "scripts/check-wt.sh",
-        ["#!/usr/bin/env sh", 'echo "CHECKWT_RAN"', "exit 0", ""].join("\n"),
-      );
-
-      const { output } = runHook(worktreeDir, tmp);
+      const { output } = runHook(worktreeDir);
 
       expect(output).not.toContain("worktree detected");
       expect(output).not.toContain("CHECKWT_RAN");
@@ -525,386 +443,265 @@ describe("kumiko-pre-push", () => {
   });
 
   describe("re-entry from a wrapping check-wt.sh", () => {
-    function wrappingCheckWt(spawnAsChild: boolean): string {
-      return [
-        "#!/usr/bin/env sh",
-        `echo "CHECKWT_RAN" >> "$PWD/${HOOK_LOG_NAME}"`,
-        `${spawnAsChild ? "" : "exec "}"${HOOK_PATH}"`,
-        "",
-      ].join("\n");
-    }
+    const wrappingCheckWt = (execPrefix: string): string =>
+      sh(logToHookLog("CHECKWT_RAN"), `${execPrefix}"${HOOK_PATH}"`);
+    const markedWorktree = (checkWt: string): string =>
+      installedWorktree(WORKTREE_MARKER_SCRIPTS, checkWt);
 
-    function setupWorktree(checkWt: string): string {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      const worktreeDir = join(parentDir, ".wt", "fw-3152");
-      runGit(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir, tmp);
-      writeTracked(worktreeDir, "scripts/check-wt.sh", checkWt, tmp);
-      writeWorktreePackageJson(worktreeDir, WORKTREE_MARKER_SCRIPTS);
-      return worktreeDir;
-    }
+    test.each<[string, string]>([
+      ["execs", "exec "],
+      ["spawns", ""],
+    ])("a check-wt.sh that %s the hook is not re-entered", (_verb, execPrefix) => {
+      const worktreeDir = markedWorktree(wrappingCheckWt(execPrefix));
 
-    for (const spawnAsChild of [false, true]) {
-      test(`a check-wt.sh that ${spawnAsChild ? "spawns" : "execs"} the hook is not re-entered; the worktree package.json scripts run`, () => {
-        const worktreeDir = setupWorktree(wrappingCheckWt(spawnAsChild));
+      const { exitCode } = runHook(worktreeDir);
 
-        const { exitCode } = runHook(worktreeDir, tmp);
-
-        const log = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8");
-        expect(log.match(/CHECKWT_RAN/g)).toHaveLength(1);
-        expect(readFileSync(join(worktreeDir, "marker-typecheck.txt"), "utf-8")).toContain(
-          "MARKER_TYPECHECK",
-        );
-        expect(exitCode).toBe(0);
-      });
-    }
+      expect(count(read(worktreeDir, HOOK_LOG_NAME), /CHECKWT_RAN/g)).toBe(1);
+      expect(read(worktreeDir, "marker-typecheck.txt")).toContain("MARKER_TYPECHECK");
+      expect(exitCode).toBe(0);
+    });
 
     describe("pre-flight steps run once per push", () => {
-      function setupWorktreeWithPreflight(checkWt = wrappingCheckWt(false)): {
-        worktreeDir: string;
-        stubPath: string;
-      } {
-        const worktreeDir = setupWorktree(checkWt);
-        writeTracked(worktreeDir, "scripts/pre-push-extra.sh", extraScript(), tmp);
-        runGit(["update-ref", "refs/remotes/origin/main", "HEAD"], worktreeDir, tmp);
-        const stubDir = join(tmp, "stub-bin");
-        mkdirSync(stubDir);
-        writeExecutable(
-          join(stubDir, "gitleaks"),
-          '#!/usr/bin/env sh\necho "$*" >> "$PWD/gitleaks.log"\nexit 0\n',
-        );
-        return { worktreeDir, stubPath: `${stubDir}:${process.env["PATH"] ?? ""}` };
+      function worktreeWithPreflight(checkWt = wrappingCheckWt("exec ")) {
+        const worktreeDir = markedWorktree(checkWt);
+        writeTracked(worktreeDir, "scripts/pre-push-extra.sh", EXTRA_SCRIPT);
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], worktreeDir);
+        const stubEnv = stubGitleaks('echo "$*" >> "$PWD/gitleaks.log"', "exit 0");
+        return { worktreeDir, stubEnv };
       }
+      const scanOf = (head: string): string[] => [
+        `git --no-banner --redact --log-opts=origin/main..${head} .`,
+      ];
 
-      test("a push through the wrapping check-wt.sh runs extra and the secret scan once, on the pushed sha", () => {
-        const { worktreeDir, stubPath } = setupWorktreeWithPreflight();
-        const sha = "a".repeat(40);
+      test("a push through the wrapping check-wt.sh runs extra and secret scan once", () => {
+        const { worktreeDir, stubEnv } = worktreeWithPreflight();
 
-        const { output, exitCode } = runHook(
-          worktreeDir,
-          tmp,
-          { PATH: stubPath },
-          `refs/heads/x ${sha} refs/heads/x ${"0".repeat(40)}\n`,
-        );
+        const { output, exitCode } = runHook(worktreeDir, stubEnv, PUSH_STDIN);
 
         expect(exitCode).toBe(0);
         expect(output).toContain("re-entered from scripts/check-wt.sh");
-        const log = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8");
-        expect(log.match(/EXTRA_RAN/g)).toHaveLength(1);
-        expect(log.match(/CHECKWT_RAN/g)).toHaveLength(1);
-        expect(readFileSync(join(worktreeDir, "gitleaks.log"), "utf-8").trim().split("\n")).toEqual(
-          [`git --no-banner --redact --log-opts=origin/main..${sha} .`],
-        );
-        expect(readFileSync(join(worktreeDir, "marker-test.txt"), "utf-8")).toContain(
-          "MARKER_TEST",
-        );
+        const log = read(worktreeDir, HOOK_LOG_NAME);
+        expect(count(log, /EXTRA_RAN/g)).toBe(1);
+        expect(count(log, /CHECKWT_RAN/g)).toBe(1);
+        expect(lines(worktreeDir, "gitleaks.log")).toEqual(scanOf(PUSHED_SHA));
+        expect(read(worktreeDir, "marker-test.txt")).toContain("MARKER_TEST");
       });
 
-      test.each([
-        { label: "no nonce", nonce: undefined },
-        { label: "a wrong nonce", nonce: "0123456789abcdef" },
-      ])(
-        "an exported owner pid of a live ancestor with $label does not skip extra and the secret scan",
-        ({ nonce }) => {
-          const { worktreeDir, stubPath } = setupWorktreeWithPreflight(checkWtScript());
+      test.each<[string, Record<string, string>]>([
+        ["no nonce", {}],
+        ["a wrong nonce", { KUMIKO_CHECK_WT_NONCE: "0123456789abcdef" }],
+      ])("a live ancestor's owner pid with %s skips no pre-flight step", (_name, nonceEnv) => {
+        const { worktreeDir, stubEnv } = worktreeWithPreflight(CHECK_WT_SCRIPT);
+        const env = { ...stubEnv, KUMIKO_CHECK_WT_OWNER: String(process.pid), ...nonceEnv };
 
-          const { output, exitCode } = runHook(
-            worktreeDir,
-            tmp,
-            {
-              PATH: stubPath,
-              KUMIKO_CHECK_WT_OWNER: String(process.pid),
-              ...(nonce !== undefined && { KUMIKO_CHECK_WT_NONCE: nonce }),
-            },
-            `refs/heads/x ${"a".repeat(40)} refs/heads/x ${"0".repeat(40)}\n`,
-          );
+        const { output, exitCode } = runHook(worktreeDir, env, PUSH_STDIN);
 
-          expect(exitCode).toBe(0);
-          expect(output).not.toContain("re-entered from scripts/check-wt.sh");
-          const log = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8");
-          expect(log.match(/EXTRA_RAN/g)).toHaveLength(1);
-          expect(log.match(/CHECKWT_RAN/g)).toHaveLength(1);
-          expect(existsSync(join(worktreeDir, "gitleaks.log"))).toBe(true);
-        },
-      );
+        expect(exitCode).toBe(0);
+        expect(output).not.toContain("re-entered from scripts/check-wt.sh");
+        const log = read(worktreeDir, HOOK_LOG_NAME);
+        expect(count(log, /EXTRA_RAN/g)).toBe(1);
+        expect(count(log, /CHECKWT_RAN/g)).toBe(1);
+        expect(exists(worktreeDir, "gitleaks.log")).toBe(true);
+      });
 
-      test("a nonce file matching the env nonce does not make a non-check-wt ancestor an owner", () => {
-        const { worktreeDir, stubPath } = setupWorktreeWithPreflight(checkWtScript());
+      test("a matching nonce file does not make a non-check-wt ancestor an owner", () => {
+        const { worktreeDir, stubEnv } = worktreeWithPreflight(CHECK_WT_SCRIPT);
         const nonce = "abcdef0123456789";
-        const nonceFile = join(gitCommonDirOf(worktreeDir, tmp), `kumiko-prepush-${process.pid}`);
-        writeFileSync(nonceFile, `${nonce}\n`);
+        write(gitCommonDirOf(worktreeDir), `kumiko-prepush-${process.pid}`, `${nonce}\n`);
 
-        const { output } = runHook(worktreeDir, tmp, {
-          PATH: stubPath,
+        const { output } = runHook(worktreeDir, {
+          ...stubEnv,
           KUMIKO_CHECK_WT_OWNER: String(process.pid),
           KUMIKO_CHECK_WT_NONCE: nonce,
         });
 
         expect(output).not.toContain("re-entered from scripts/check-wt.sh");
-        expect(
-          readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8").match(/EXTRA_RAN/g),
-        ).toHaveLength(1);
+        expect(count(read(worktreeDir, HOOK_LOG_NAME), /EXTRA_RAN/g)).toBe(1);
       });
 
       test("a finished run's nonce file is swept by the next outer run", () => {
-        const { worktreeDir, stubPath } = setupWorktreeWithPreflight(checkWtScript());
-        const commonDir = gitCommonDirOf(worktreeDir, tmp);
-        const stale = join(commonDir, "kumiko-prepush-999999999");
-        writeFileSync(stale, "deadbeef\n");
+        const { worktreeDir, stubEnv } = worktreeWithPreflight(CHECK_WT_SCRIPT);
+        const commonDir = gitCommonDirOf(worktreeDir);
+        const stale = write(commonDir, "kumiko-prepush-999999999", "deadbeef\n");
 
-        runHook(worktreeDir, tmp, { PATH: stubPath });
+        runHook(worktreeDir, stubEnv);
 
         expect(existsSync(stale)).toBe(false);
       });
 
       test("check-wt.sh run by hand still runs extra and the secret scan once", () => {
-        const { worktreeDir, stubPath } = setupWorktreeWithPreflight();
+        const { worktreeDir, stubEnv } = worktreeWithPreflight();
 
-        const result = Bun.spawnSync([join(worktreeDir, "scripts", "check-wt.sh")], {
-          cwd: worktreeDir,
-          env: { ...fixtureEnv(tmp), PATH: stubPath },
-        });
+        const checkWt = join(worktreeDir, "scripts", "check-wt.sh");
+        const { exitCode } = run([checkWt], worktreeDir, stubEnv);
 
-        expect(result.exitCode).toBe(0);
-        const log = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8");
-        expect(log.match(/EXTRA_RAN/g)).toHaveLength(1);
-        expect(readFileSync(join(worktreeDir, "gitleaks.log"), "utf-8").trim().split("\n")).toEqual(
-          ["git --no-banner --redact --log-opts=origin/main..HEAD ."],
-        );
-        expect(readFileSync(join(worktreeDir, "marker-test.txt"), "utf-8")).toContain(
-          "MARKER_TEST",
-        );
+        expect(exitCode).toBe(0);
+        expect(count(read(worktreeDir, HOOK_LOG_NAME), /EXTRA_RAN/g)).toBe(1);
+        expect(lines(worktreeDir, "gitleaks.log")).toEqual(scanOf("HEAD"));
+        expect(read(worktreeDir, "marker-test.txt")).toContain("MARKER_TEST");
       });
     });
 
     test("a freely exported KUMIKO_CHECK_WT does not skip the tracked check-wt.sh", () => {
-      const worktreeDir = setupWorktree(checkWtScript());
+      const worktreeDir = markedWorktree(CHECK_WT_SCRIPT);
 
-      const { output, exitCode } = runHook(worktreeDir, tmp, {
-        KUMIKO_CHECK_WT: "1",
-        KUMIKO_CHECK_WT_OWNER: "1",
-      });
+      const env = { KUMIKO_CHECK_WT: "1", KUMIKO_CHECK_WT_OWNER: "1" };
+      const { output, exitCode } = runHook(worktreeDir, env);
 
       expect(output).toContain("worktree detected");
-      expect(readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8")).toContain("CHECKWT_RAN");
+      expect(read(worktreeDir, HOOK_LOG_NAME)).toContain("CHECKWT_RAN");
       expect(exitCode).toBe(0);
     });
   });
 
   describe("worktree without scripts/check-wt.sh runs package.json scripts", () => {
-    function setupWorktree(scripts: Record<string, string>): string {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      const worktreeDir = join(parentDir, ".wt", "fw-3152");
-      runGit(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir, tmp);
-      writeWorktreePackageJson(worktreeDir, scripts);
+    function worktreeWithGuardBin(guardsExitCode = 0): string {
+      const worktreeDir = installedWorktree(TEST_ONLY);
+      writeFakeGuardBin(worktreeDir, guardsExitCode);
       return worktreeDir;
     }
 
     test("a failing script is reported, but later declared scripts still run", () => {
-      const worktreeDir = setupWorktree({
-        typecheck: "exit 1",
-        test: WORKTREE_MARKER_SCRIPTS.test,
-      });
+      const worktreeDir = installedWorktree({ typecheck: "exit 1", ...TEST_ONLY });
 
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(exitCode).not.toBe(0);
       expect(output).toContain("[pre-push] worktree check failed: typecheck");
-      expect(readFileSync(join(worktreeDir, "marker-test.txt"), "utf-8")).toContain("MARKER_TEST");
+      expect(read(worktreeDir, "marker-test.txt")).toContain("MARKER_TEST");
     });
 
     test("undeclared optional scripts are skipped, only test runs", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
+      const worktreeDir = installedWorktree(TEST_ONLY);
 
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(exitCode).toBe(0);
       expect(output).toContain("typecheck: no script, skipped");
       expect(output).toContain("lint: no script, skipped");
       expect(output).toContain("test:dom: no script, skipped");
       expect(output).toContain("test:lib-coverage: no script, skipped");
-      expect(readFileSync(join(worktreeDir, "marker-test.txt"), "utf-8")).toContain("MARKER_TEST");
+      expect(read(worktreeDir, "marker-test.txt")).toContain("MARKER_TEST");
     });
 
     test("test:lib-coverage runs after test when declared", () => {
-      const worktreeDir = setupWorktree({
-        // The delay lets a parallel test:lib-coverage lane log first, so the order assertion catches that regression.
+      const worktreeDir = installedWorktree({
+        // The delay lets a parallel test:lib-coverage lane log first, so the order catches it.
         test: `sleep 0.3 && echo test >> ${HOOK_LOG_NAME}`,
         "test:lib-coverage": `echo test:lib-coverage >> ${HOOK_LOG_NAME}`,
       });
 
-      const { exitCode } = runHook(worktreeDir, tmp, { KUMIKO_PRE_PUSH_POOL: "4" });
-
-      expect(exitCode).toBe(0);
-      const logged = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8").trim().split("\n");
-      expect(logged).toEqual(["test", "test:lib-coverage"]);
+      expect(runHook(worktreeDir, { KUMIKO_PRE_PUSH_POOL: "4" }).exitCode).toBe(0);
+      expect(lines(worktreeDir, HOOK_LOG_NAME)).toEqual(["test", "test:lib-coverage"]);
     });
 
     test("a worktree without a test script refuses the push", () => {
-      const worktreeDir = setupWorktree({ lint: "true" });
-
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(installedWorktree({ lint: "true" }));
 
       expect(exitCode).not.toBe(0);
       expect(output).toContain('FATAL: worktree without a package.json "test" script');
       expect(output).not.toContain("MAIN_CHECK_RAN");
     });
 
-    // Guard steps run in parallel lanes, so their log order is not fixed.
-    function logLines(path: string): string[] {
-      return readFileSync(path, "utf-8").trim().split("\n").sort();
-    }
-
-    function writeFakeGuardBin(worktreeDir: string, name: string, exitCode: number): string {
-      const logName = `${name}.log`;
-      writeUntrackedExecutable(
-        worktreeDir,
-        `node_modules/.bin/${name}`,
-        ["#!/usr/bin/env sh", `echo "$*" >> "$PWD/${logName}"`, `exit ${exitCode}`, ""].join("\n"),
-      );
-      return join(worktreeDir, logName);
-    }
-
     test("guard bins run with CI arguments when resolvable", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-      const guardsLog = writeFakeGuardBin(worktreeDir, "kumiko-guards", 0);
+      const worktreeDir = worktreeWithGuardBin();
 
-      const { exitCode } = runHook(worktreeDir, tmp);
-
-      expect(exitCode).toBe(0);
-      expect(logLines(guardsLog)).toEqual([
-        "checks",
-        "comment-lang --touched --base=origin/main",
-        "guards",
-        "public-exports-changelog --base=origin/main",
-      ]);
+      expect(runHook(worktreeDir).exitCode).toBe(0);
+      expect(sortedLines(worktreeDir, "kumiko-guards.log")).toEqual(CI_GUARD_CALLS);
     });
 
     test("test:dom runs after test", () => {
-      const worktreeDir = setupWorktree({
+      const worktreeDir = installedWorktree({
         typecheck: `echo typecheck >> ${HOOK_LOG_NAME}`,
         test: `echo test >> ${HOOK_LOG_NAME}`,
         "test:dom": `echo test:dom >> ${HOOK_LOG_NAME}`,
       });
 
-      const { exitCode } = runHook(worktreeDir, tmp, { KUMIKO_PRE_PUSH_POOL: "4" });
-
-      expect(exitCode).toBe(0);
-      const logged = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8").trim().split("\n");
+      expect(runHook(worktreeDir, { KUMIKO_PRE_PUSH_POOL: "4" }).exitCode).toBe(0);
+      const logged = lines(worktreeDir, HOOK_LOG_NAME);
       expect([...logged].sort()).toEqual(["test", "test:dom", "typecheck"]);
       expect(logged.indexOf("test")).toBeLessThan(logged.indexOf("test:dom"));
     });
 
     test("declared uiRoots add the UI guards, as in kumiko check", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-      writeFileSync(join(worktreeDir, "kumiko.json"), JSON.stringify({ uiRoots: ["src/web"] }));
-      const guardsLog = writeFakeGuardBin(worktreeDir, "kumiko-guards", 0);
+      const worktreeDir = worktreeWithGuardBin();
+      write(worktreeDir, "kumiko.json", JSON.stringify({ uiRoots: ["src/web"] }));
 
-      const { exitCode } = runHook(worktreeDir, tmp);
-
-      expect(exitCode).toBe(0);
-      expect(logLines(guardsLog)).toEqual([
-        "checks",
-        "comment-lang --touched --base=origin/main",
-        "guards",
-        "public-exports-changelog --base=origin/main",
-        "ui",
-      ]);
+      expect(runHook(worktreeDir).exitCode).toBe(0);
+      const calls = [...CI_GUARD_CALLS, "ui"];
+      expect(sortedLines(worktreeDir, "kumiko-guards.log")).toEqual(calls);
     });
 
     test("empty uiRoots skip the UI guards", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-      writeFileSync(join(worktreeDir, "kumiko.json"), JSON.stringify({ uiRoots: [] }));
-      const guardsLog = writeFakeGuardBin(worktreeDir, "kumiko-guards", 0);
+      const worktreeDir = worktreeWithGuardBin();
+      write(worktreeDir, "kumiko.json", JSON.stringify({ uiRoots: [] }));
 
-      const { output } = runHook(worktreeDir, tmp);
+      const { output } = runHook(worktreeDir);
 
       expect(output).toContain("ui: no uiRoots in kumiko.json, skipped");
-      expect(readFileSync(guardsLog, "utf-8")).not.toContain("ui");
+      expect(read(worktreeDir, "kumiko-guards.log")).not.toContain("ui");
     });
 
-    test("the kumiko-guards repo runs its checked-out cli.ts instead of a node_modules bin", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-      const binLog = writeFakeGuardBin(worktreeDir, "kumiko-guards", 0);
-      mkdirSync(join(worktreeDir, "packages", "guards", "src"), { recursive: true });
-      writeFileSync(
-        join(worktreeDir, "packages", "guards", "package.json"),
-        JSON.stringify({ name: "@cosmicdrift/kumiko-guards" }),
-      );
-      writeFileSync(
-        join(worktreeDir, "packages", "guards", "src", "cli.ts"),
+    test("the kumiko-guards repo runs its checked-out cli.ts, not a node_modules bin", () => {
+      const worktreeDir = worktreeWithGuardBin();
+      const pkg = JSON.stringify({ name: "@cosmicdrift/kumiko-guards" });
+      write(worktreeDir, "packages/guards/package.json", pkg);
+      write(
+        worktreeDir,
+        "packages/guards/src/cli.ts",
         'import { appendFileSync } from "node:fs";\nappendFileSync("in-repo-cli.log", process.argv.slice(2).join(" ") + "\\n");\n',
       );
 
-      const { exitCode } = runHook(worktreeDir, tmp);
-
-      expect(exitCode).toBe(0);
-      expect(logLines(join(worktreeDir, "in-repo-cli.log"))).toEqual([
-        "checks",
-        "comment-lang --touched --base=origin/main",
-        "guards",
-        "public-exports-changelog --base=origin/main",
-      ]);
-      expect(existsSync(binLog)).toBe(false);
+      expect(runHook(worktreeDir).exitCode).toBe(0);
+      expect(sortedLines(worktreeDir, "in-repo-cli.log")).toEqual(CI_GUARD_CALLS);
+      expect(exists(worktreeDir, "kumiko-guards.log")).toBe(false);
     });
 
     test("a failing guard bin refuses the push and is named in the failure line", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-      const guardsLog = writeFakeGuardBin(worktreeDir, "kumiko-guards", 1);
+      const worktreeDir = worktreeWithGuardBin(1);
 
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(exitCode).toBe(1);
       expect(output).toContain("[pre-push] worktree check failed: guards checks comment-lang");
-      expect(readFileSync(guardsLog, "utf-8")).toContain("comment-lang --touched");
+      expect(read(worktreeDir, "kumiko-guards.log")).toContain("comment-lang --touched");
     });
 
-    test("a repo that declares the guards package but cannot resolve the bin refuses the push", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-      writeFileSync(
-        join(worktreeDir, "package.json"),
-        JSON.stringify({
-          scripts: WORKTREE_MARKER_SCRIPTS,
-          devDependencies: { "@cosmicdrift/kumiko-guards": "1.0.0" },
-        }),
-      );
+    test("a repo that declares the guards package but cannot resolve the bin refuses", () => {
+      const worktreeDir = installedWorktree(TEST_ONLY);
+      const manifest = { scripts: WORKTREE_MARKER_SCRIPTS, devDependencies: GUARDS_DEPENDENCY };
+      write(worktreeDir, "package.json", JSON.stringify(manifest));
 
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(worktreeDir);
 
       expect(exitCode).toBe(1);
-      expect(output).toContain("FATAL: kumiko-guards: not resolvable in worktree/parent");
+      expect(output).toContain(UNRESOLVABLE_GUARDS);
     });
 
     test("a repo without the guards dependency skips the guards", () => {
-      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
-
-      const { output, exitCode } = runHook(worktreeDir, tmp);
+      const { output, exitCode } = runHook(installedWorktree(TEST_ONLY));
 
       expect(exitCode).toBe(0);
-      expect(output).toContain("kumiko-guards: not a dependency of this repo, skipped");
+      expect(output).toContain(GUARDS_SKIPPED);
     });
   });
 
   describe("scripts/pre-push-extra.sh", () => {
-    test("untracked but executable extra is not run", async () => {
-      const standaloneDir = join(tmp, "standalone-extra-untracked");
-      writeStandaloneRepo(standaloneDir);
-      writeUntrackedExecutable(standaloneDir, "scripts/pre-push-extra.sh", extraScript());
+    test("untracked but executable extra is not run", () => {
+      const dir = standaloneRepo();
+      writeScript(dir, "scripts/pre-push-extra.sh", EXTRA_SCRIPT);
 
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+      const { output, exitCode } = runHook(dir);
 
       expect(output).not.toContain("EXTRA_RAN");
       expect(exitCode).toBe(0);
-      expect(await Bun.file(join(standaloneDir, HOOK_LOG_NAME)).exists()).toBe(false);
+      expect(exists(dir, HOOK_LOG_NAME)).toBe(false);
     });
 
     test("tracked extra exiting non-zero aborts before the main check", () => {
-      const standaloneDir = join(tmp, "standalone-extra-fail");
-      writeStandaloneRepo(standaloneDir);
-      writeTracked(standaloneDir, "scripts/pre-push-extra.sh", extraFailingScript(), tmp);
+      const dir = standaloneRepoWithExtra(sh('echo "EXTRA_FAIL_RAN"', "exit 1"));
 
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+      const { output, exitCode } = runHook(dir);
 
       expect(output).toContain("EXTRA_FAIL_RAN");
       expect(output).not.toContain("MARKER_A");
@@ -912,28 +709,21 @@ describe("kumiko-pre-push", () => {
     });
 
     test("tracked extra runs before scripts/check-wt.sh in the worktree branch", () => {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      const worktreeDir = join(parentDir, ".wt", "fw-3152");
-      runGit(["worktree", "add", "-q", "-b", "test-branch", worktreeDir], repoDir, tmp);
+      const worktreeDir = addWorktree();
+      writeTracked(worktreeDir, "scripts/pre-push-extra.sh", EXTRA_SCRIPT);
+      writeTracked(worktreeDir, "scripts/check-wt.sh", CHECK_WT_SCRIPT);
 
-      writeTracked(worktreeDir, "scripts/pre-push-extra.sh", extraScript(), tmp);
-      writeTracked(worktreeDir, "scripts/check-wt.sh", checkWtScript(), tmp);
-
-      const { exitCode } = runHook(worktreeDir, tmp);
-
-      expect(exitCode).toBe(0);
-      const logContent = readFileSync(join(worktreeDir, HOOK_LOG_NAME), "utf-8");
-      expect(logContent.indexOf("EXTRA_RAN")).toBeGreaterThanOrEqual(0);
-      expect(logContent.indexOf("CHECKWT_RAN")).toBeGreaterThan(logContent.indexOf("EXTRA_RAN"));
+      expect(runHook(worktreeDir).exitCode).toBe(0);
+      const log = read(worktreeDir, HOOK_LOG_NAME);
+      expect(log.indexOf("EXTRA_RAN")).toBeGreaterThanOrEqual(0);
+      expect(log.indexOf("CHECKWT_RAN")).toBeGreaterThan(log.indexOf("EXTRA_RAN"));
     });
 
     test("extra sees KUMIKO_PUSH_REPO_ROOT/PARENT_DIR, main check sees only REPO_ROOT", () => {
-      const { parentDir, repoDir } = writeParentWorkspace(tmp);
-      initGitRepo(repoDir);
-      writeTracked(repoDir, "scripts/pre-push-extra.sh", extraScript(), tmp);
+      const { parentDir, repoDir } = parentWorkspace();
+      writeTracked(repoDir, "scripts/pre-push-extra.sh", EXTRA_SCRIPT);
 
-      const { output } = runHook(repoDir, tmp);
+      const { output } = runHook(repoDir);
 
       expect(output).toContain(`EXTRA_KUMIKO_PUSH_REPO_ROOT=${repoDir}`);
       expect(output).toContain(`EXTRA_KUMIKO_PUSH_PARENT_DIR=${parentDir}`);
@@ -941,115 +731,93 @@ describe("kumiko-pre-push", () => {
       expect(output).toContain("MAIN_KUMIKO_PUSH_PARENT_DIR=<unset>");
     });
 
-    test("standalone: extra sees an empty KUMIKO_PUSH_PARENT_DIR, test script sees none", () => {
-      const standaloneDir = join(tmp, "standalone-env");
-      writeStandaloneRepo(standaloneDir);
-      writeTracked(standaloneDir, "scripts/pre-push-extra.sh", extraScript(), tmp);
+    test("standalone: extra sees an empty KUMIKO_PUSH_PARENT_DIR, test script none", () => {
+      const dir = standaloneRepoWithExtra();
 
-      const { output } = runHook(standaloneDir, tmp);
+      const { output } = runHook(dir);
 
-      expect(output).toContain(`EXTRA_KUMIKO_PUSH_REPO_ROOT=${standaloneDir}`);
+      expect(output).toContain(`EXTRA_KUMIKO_PUSH_REPO_ROOT=${dir}`);
       expect(output).toContain("EXTRA_KUMIKO_PUSH_PARENT_DIR=");
       expect(output).not.toContain("EXTRA_KUMIKO_PUSH_PARENT_DIR=<unset>");
       expect(output).toContain("TEST_KUMIKO_PUSH_PARENT_DIR=<unset>");
     });
 
-    test("a GIT_DIR set in the hook's own environment does not leak into extra or the test script", () => {
-      const standaloneDir = join(tmp, "standalone-gitdir-leak");
-      writeStandaloneRepo(standaloneDir);
-      writeTracked(standaloneDir, "scripts/pre-push-extra.sh", extraScript(), tmp);
+    test("a GIT_DIR in the hook's environment does not leak into extra or the tests", () => {
+      const dir = standaloneRepoWithExtra();
 
-      const { output } = runHook(standaloneDir, tmp, { GIT_DIR: join(standaloneDir, ".git") });
+      const { output } = runHook(dir, { GIT_DIR: join(dir, ".git") });
 
       expect(output).toContain("EXTRA_GIT_DIR=<unset>");
       expect(output).toContain("TEST_GIT_DIR=<unset>");
     });
 
     test("extra receives the hook's positional arguments", () => {
-      const standaloneDir = join(tmp, "standalone-argv");
-      writeStandaloneRepo(standaloneDir);
-      writeTracked(standaloneDir, "scripts/pre-push-extra.sh", extraScript(), tmp);
+      const dir = standaloneRepoWithExtra();
 
-      const result = Bun.spawnSync([HOOK_PATH, "origin", "refs/heads/main"], {
-        cwd: standaloneDir,
-        env: fixtureEnv(tmp),
-      });
-      const output = result.stdout.toString() + result.stderr.toString();
+      const { output } = run([HOOK_PATH, "origin", "refs/heads/main"], dir);
 
       expect(output).toContain("EXTRA_ARGS=origin refs/heads/main");
     });
   });
 
   describe("upgrade-state guard", () => {
-    function writeMarker(dir: string, version: string): void {
-      mkdirSync(join(dir, ".kumiko"), { recursive: true });
-      writeFileSync(join(dir, ".kumiko", "upgrade-state.json"), JSON.stringify({ version }));
+    const RUNNING = ".kumiko/upgrade-state.json present — running upgrade-state guard";
+
+    function repoWithMarker(): string {
+      const dir = standaloneRepo();
+      write(dir, ".kumiko/upgrade-state.json", JSON.stringify({ version: "1.0.0" }));
+      return dir;
+    }
+    // The guard's resolveRepoRoots() needs a derivable src/ layout, or it treats the
+    // fixture as "not a checkout" and skips without checking.
+    function checkableRepoWithMarker(): string {
+      const dir = repoWithMarker();
+      mkdirSync(join(dir, "src"), { recursive: true });
+      return dir;
     }
 
     test("no marker — guard is not run, main check still runs", () => {
-      const standaloneDir = join(tmp, "standalone-no-marker");
-      writeStandaloneRepo(standaloneDir);
-
-      const { output, exitCode } = runHook(standaloneDir, tmp);
+      const { output, exitCode } = runHook(standaloneRepo());
 
       expect(output).not.toContain("upgrade-state guard");
       expect(output).toContain("bun run test (standalone)");
       expect(exitCode).toBe(0);
     });
 
-    test("marker present, guard fails (no kumiko-upgrade bin installed) — push refused before the main check", () => {
-      const standaloneDir = join(tmp, "standalone-marker-guard-fails");
-      writeStandaloneRepo(standaloneDir);
-      // The guard's own resolveRepoRoots() needs a derivable src/ layout, or
-      // it treats the fixture as "not a checkout" and skips without checking.
-      mkdirSync(join(standaloneDir, "src"), { recursive: true });
-      writeMarker(standaloneDir, "1.0.0");
+    test("marker present, guard fails (no kumiko-upgrade bin) — push refused early", () => {
+      const { output, exitCode } = runHook(checkableRepoWithMarker());
 
-      const { output, exitCode } = runHook(standaloneDir, tmp);
-
-      expect(output).toContain(".kumiko/upgrade-state.json present — running upgrade-state guard");
+      expect(output).toContain(RUNNING);
       expect(output).toContain("upgrade-state guard failed — refusing push");
       expect(output).not.toContain("bun run test (standalone)");
       expect(output).not.toContain("MARKER_A");
       expect(exitCode).not.toBe(0);
     });
 
-    test("guard-upgrade-state.ts not found next to the resolved script location fails closed", () => {
-      const standaloneDir = join(tmp, "standalone-guard-missing");
-      writeStandaloneRepo(standaloneDir);
-      writeMarker(standaloneDir, "1.0.0");
+    test("guard-upgrade-state.ts missing next to the script location fails closed", () => {
+      const dir = repoWithMarker();
+      const hook = readFileSync(HOOK_PATH, "utf-8");
+      const copyPath = writeScript(join(tmp, "hook-copy"), "pre-push.sh", hook);
 
-      const copyDir = join(tmp, "hook-copy-without-guard");
-      mkdirSync(copyDir, { recursive: true });
-      const copyPath = join(copyDir, "pre-push.sh");
-      writeExecutable(copyPath, readFileSync(HOOK_PATH, "utf-8"));
+      const { output, exitCode } = run([copyPath], dir);
 
-      const result = Bun.spawnSync([copyPath], { cwd: standaloneDir, env: fixtureEnv(tmp) });
-      const output = result.stdout.toString() + result.stderr.toString();
-
-      expect(result.exitCode).not.toBe(0);
+      expect(exitCode).not.toBe(0);
       expect(output).toContain(
         "FATAL: guard-upgrade-state.ts not found next to resolved script location",
       );
     });
 
-    test("hook invoked via a symlink still resolves guard-upgrade-state.ts next to the real script", () => {
-      const standaloneDir = join(tmp, "standalone-guard-symlink");
-      writeStandaloneRepo(standaloneDir);
-      mkdirSync(join(standaloneDir, "src"), { recursive: true });
-      writeMarker(standaloneDir, "1.0.0");
-
-      const binDir = join(tmp, "bin-symlink");
-      mkdirSync(binDir, { recursive: true });
-      const symlinkPath = join(binDir, "kumiko-pre-push");
+    test("a symlinked hook still resolves guard-upgrade-state.ts next to the real script", () => {
+      const dir = checkableRepoWithMarker();
+      const symlinkPath = join(tmp, "bin-symlink", "kumiko-pre-push");
+      mkdirSync(join(symlinkPath, ".."), { recursive: true });
       symlinkSync(HOOK_PATH, symlinkPath);
 
-      const result = Bun.spawnSync([symlinkPath], { cwd: standaloneDir, env: fixtureEnv(tmp) });
-      const output = result.stdout.toString() + result.stderr.toString();
+      const { output, exitCode } = run([symlinkPath], dir);
 
       expect(output).not.toContain("FATAL: guard-upgrade-state.ts not found");
-      expect(output).toContain(".kumiko/upgrade-state.json present — running upgrade-state guard");
-      expect(result.exitCode).not.toBe(0);
+      expect(output).toContain(RUNNING);
+      expect(exitCode).not.toBe(0);
     });
   });
 
@@ -1057,8 +825,7 @@ describe("kumiko-pre-push", () => {
     // A dev machine may have gitleaks on PATH: replace each PATH dir that has it
     // by a symlink mirror without it, so the other tools there (git, bun) stay reachable.
     function pathWithoutGitleaks(): string {
-      return (process.env["PATH"] ?? "")
-        .split(":")
+      return SYSTEM_PATH.split(":")
         .map((dir, index) => {
           if (!dir || !existsSync(join(dir, "gitleaks"))) return dir;
           const mirror = join(tmp, `path-mirror-${index}`);
@@ -1076,17 +843,16 @@ describe("kumiko-pre-push", () => {
         .join(":");
     }
 
-    function writeStandaloneRepoWithOriginMain(): string {
-      const dir = join(tmp, "repo");
-      writeStandaloneRepo(dir);
-      runGit(["update-ref", "refs/remotes/origin/main", "HEAD"], dir, tmp);
+    function repoWithOriginMain(): string {
+      const dir = standaloneRepo();
+      git(["update-ref", "refs/remotes/origin/main", "HEAD"], dir);
       return dir;
     }
 
     test("missing binary warns and lets the push through", () => {
-      const dir = writeStandaloneRepoWithOriginMain();
+      const dir = repoWithOriginMain();
 
-      const { output, exitCode } = runHook(dir, tmp, { PATH: pathWithoutGitleaks() });
+      const { output, exitCode } = runHook(dir, { PATH: pathWithoutGitleaks() });
 
       expect(exitCode).toBe(0);
       expect(output).toContain(
@@ -1095,17 +861,10 @@ describe("kumiko-pre-push", () => {
     });
 
     test("a finding from gitleaks blocks the push before the main check", () => {
-      const dir = writeStandaloneRepoWithOriginMain();
-      const stubDir = join(tmp, "stub-bin");
-      mkdirSync(stubDir);
-      writeExecutable(
-        join(stubDir, "gitleaks"),
-        '#!/usr/bin/env sh\necho "GITLEAKS_ARGS=$*"\nexit 1\n',
-      );
+      const dir = repoWithOriginMain();
 
-      const { output, exitCode } = runHook(dir, tmp, {
-        PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
-      });
+      const env = stubGitleaks('echo "GITLEAKS_ARGS=$*"', "exit 1");
+      const { output, exitCode } = runHook(dir, env);
 
       expect(exitCode).toBe(1);
       expect(output).toContain(
@@ -1116,57 +875,32 @@ describe("kumiko-pre-push", () => {
     });
 
     test("scans the pushed shas from stdin, skips deletes", () => {
-      const dir = writeStandaloneRepoWithOriginMain();
-      const stubDir = join(tmp, "stub-bin");
-      mkdirSync(stubDir);
-      writeExecutable(
-        join(stubDir, "gitleaks"),
-        '#!/usr/bin/env sh\necho "GITLEAKS_ARGS=$*"\nexit 0\n',
-      );
-      const zeroSha = "0".repeat(40);
-      const sha = "a".repeat(40);
+      const dir = repoWithOriginMain();
+      const env = stubGitleaks('echo "GITLEAKS_ARGS=$*"', "exit 0");
+      const deletion = `(delete) ${ZERO_SHA} refs/heads/gone ${PUSHED_SHA}\n`;
 
-      const { output, exitCode } = runHook(
-        dir,
-        tmp,
-        { PATH: `${stubDir}:${process.env["PATH"] ?? ""}` },
-        `refs/heads/x ${sha} refs/heads/x ${zeroSha}\n(delete) ${zeroSha} refs/heads/gone ${sha}\n`,
-      );
+      const { output, exitCode } = runHook(dir, env, PUSH_STDIN + deletion);
 
       expect(exitCode).toBe(0);
-      expect(output).toContain(`--log-opts=origin/main..${sha} .`);
+      expect(output).toContain(`--log-opts=origin/main..${PUSHED_SHA} .`);
       expect(output).not.toContain("origin/main..HEAD");
-      expect(output.match(/GITLEAKS_ARGS=/g)?.length).toBe(1);
+      expect(count(output, /GITLEAKS_ARGS=/g)).toBe(1);
     });
 
     test("a delete-only push runs no secret scan", () => {
-      const dir = writeStandaloneRepoWithOriginMain();
-      const stubDir = join(tmp, "stub-bin");
-      mkdirSync(stubDir);
-      writeExecutable(join(stubDir, "gitleaks"), "#!/usr/bin/env sh\nexit 1\n");
-      const zeroSha = "0".repeat(40);
+      const dir = repoWithOriginMain();
+      const deletion = `(delete) ${ZERO_SHA} refs/heads/gone ${"b".repeat(40)}\n`;
 
-      const { output, exitCode } = runHook(
-        dir,
-        tmp,
-        { PATH: `${stubDir}:${process.env["PATH"] ?? ""}` },
-        `(delete) ${zeroSha} refs/heads/gone ${"b".repeat(40)}\n`,
-      );
+      const { output, exitCode } = runHook(dir, stubGitleaks("exit 1"), deletion);
 
       expect(exitCode).toBe(0);
       expect(output).not.toContain("gitleaks found secrets");
     });
 
     test("missing origin/main warns instead of failing", () => {
-      const dir = join(tmp, "repo");
-      writeStandaloneRepo(dir);
-      const stubDir = join(tmp, "stub-bin");
-      mkdirSync(stubDir);
-      writeExecutable(join(stubDir, "gitleaks"), "#!/usr/bin/env sh\nexit 1\n");
+      const dir = standaloneRepo();
 
-      const { output, exitCode } = runHook(dir, tmp, {
-        PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
-      });
+      const { output, exitCode } = runHook(dir, stubGitleaks("exit 1"));
 
       expect(exitCode).toBe(0);
       expect(output).toContain("origin/main not found — secret scan skipped");

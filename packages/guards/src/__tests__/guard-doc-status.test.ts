@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { describe, expect, test } from "bun:test";
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { parseStatusFrontmatter, statusDocHygieneWarnings } from "../_lib/doc-status";
 import { check } from "../guard-doc-status";
 import { fixtureRoot } from "./parent-workspace-fixture";
+import { useTempDirs } from "./source-fixtures";
 
 function frontmatter(lines: readonly string[]): string {
   return `---\n${lines.join("\n")}\n---\n\n# Title\n`;
@@ -80,80 +80,59 @@ describe("parseStatusFrontmatter", () => {
 });
 
 describe("statusDocHygieneWarnings", () => {
-  function warningsFor(relPath: string, lines: readonly string[]): readonly string[] {
-    return statusDocHygieneWarnings(
-      { relPath, ...parseStatusFrontmatter(frontmatter(lines)) },
-      Temporal.PlainDate.from("2026-11-16"),
-    );
-  }
+  const active = (status: string, verified: string) => [
+    `status: ${status}`,
+    `verified: ${verified}`,
+    "issue: x#1",
+    "next: x",
+  ];
+  const stale = [expect.stringContaining("over 90 days ago")];
 
-  test("warns about an active plan not verified for over 90 days", () => {
-    expect(
-      warningsFor("docs/plans/a.md", [
-        "status: in-progress",
-        "verified: 2026-08-17",
-        "issue: x#1",
-        "next: x",
-      ]),
-    ).toEqual([expect.stringContaining("over 90 days ago")]);
-    expect(
-      warningsFor("docs/plans/a.md", [
-        "status: in-progress",
-        "verified: 2026-08-18",
-        "issue: x#1",
-        "next: x",
-      ]),
-    ).toEqual([]);
-    expect(
-      warningsFor("docs/plans/a.md", [
-        "status: blocked",
-        "verified: 2026-01-01",
-        "issue: x#1",
-        "next: x",
-      ]),
-    ).toEqual([expect.stringContaining("over 90 days ago")]);
-    expect(warningsFor("docs/plans/a.md", ["status: parked", "verified: 2026-01-01"])).toEqual([]);
-  });
-
-  test("warns about an active spec without issue and a finished plan outside the archive", () => {
-    expect(
-      warningsFor("docs/plans/a.md", ["status: in-progress", "verified: 2026-10-25", "next: x"]),
-    ).toEqual([expect.stringContaining("without issue")]);
-    expect(
-      warningsFor("docs/plans/a.md", ["status: shipped", "verified: 2026-10-25", "evidence: #1"]),
-    ).toEqual([expect.stringContaining("move it to docs/archive/plans/")]);
-  });
-
-  test("warns about malformed depends refs only", () => {
-    expect(
-      warningsFor("docs/reference/a.md", [
+  test.each<[string, string, string[], string[]]>([
+    ["warns: active plan over 90 days old", "plans", active("in-progress", "2026-08-17"), stale],
+    ["silent: active plan at 90 days", "plans", active("in-progress", "2026-08-18"), []],
+    ["warns: stale blocked plan", "plans", active("blocked", "2026-01-01"), stale],
+    ["silent: stale parked plan", "plans", ["status: parked", "verified: 2026-01-01"], []],
+    [
+      "warns: active spec without issue",
+      "plans",
+      ["status: in-progress", "verified: 2026-10-25", "next: x"],
+      [expect.stringContaining("without issue")],
+    ],
+    [
+      "warns: finished plan outside the archive",
+      "plans",
+      ["status: shipped", "verified: 2026-10-25", "evidence: #1"],
+      [expect.stringContaining("move it to docs/archive/plans/")],
+    ],
+    [
+      "warns about malformed depends refs only",
+      "reference",
+      [
         "status: idea",
         "verified: 2026-10-25",
         "depends: [kumiko-framework#12, infra:docs/x.md, owner/repo#3 (Sprint 2), docs/rfc#42.md]",
-      ]),
-    ).toEqual(["depends 'docs/rfc#42.md' is neither 'repo#issue' nor 'repo:path.md'"]);
+      ],
+      ["depends 'docs/rfc#42.md' is neither 'repo#issue' nor 'repo:path.md'"],
+    ],
+  ])("%s", (_name, docDir, lines, expected) => {
+    const relPath = `docs/${docDir}/a.md`;
+    const doc = { relPath, ...parseStatusFrontmatter(frontmatter(lines)) };
+    const today = Temporal.PlainDate.from("2026-11-16");
+    expect(statusDocHygieneWarnings(doc, today)).toEqual(expected);
   });
 });
 
 describe("doc-status check over a repo", () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-    dirs.length = 0;
-  });
+  const tempDir = useTempDirs();
+  const valid = frontmatter(["status: reference", "verified: 2026-10-25"]);
 
   function makeRepo(files: Record<string, string>) {
-    const dir = mkdtempSync(join(tmpdir(), "doc-status-"));
-    dirs.push(dir);
-    for (const [rel, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(dir, rel)), { recursive: true });
-      writeFileSync(join(dir, rel), content, "utf-8");
-    }
+    const dir = tempDir("doc-status-", files);
     return fixtureRoot("repo", dir, { kind: "app", sourceRoots: ["src"], testGlobs: [] });
   }
 
   test("reports broken docs and skips archive, templates and generated plan indexes", async () => {
-    const valid = frontmatter(["status: reference", "verified: 2026-10-25"]);
     const root = makeRepo({
       "docs/reference/ok.md": valid,
       "docs/runbooks/broken.md": "# no frontmatter\n",
@@ -174,9 +153,7 @@ describe("doc-status check over a repo", () => {
   });
 
   test("a symlink to a parent directory is skipped instead of recursing forever", async () => {
-    const root = makeRepo({
-      "docs/reference/ok.md": frontmatter(["status: reference", "verified: 2026-10-25"]),
-    });
+    const root = makeRepo({ "docs/reference/ok.md": valid });
     symlinkSync("..", join(root.absPath, "docs/reference/shared"));
     const outcome = await check.run([root]);
     expect(outcome.matchedFiles).toBe(1);

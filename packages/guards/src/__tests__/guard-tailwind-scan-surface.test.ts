@@ -1,43 +1,32 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeEach, describe, expect, test } from "bun:test";
 import * as path from "node:path";
-import { Project } from "ts-morph";
-import type { RepoRoot } from "../_lib/roots";
 import {
   analyse,
   baselineCounts,
   createGuard,
-  type Finding,
-  type PublishedScanSurfaceFinding,
   type SourceCoverageFinding,
   scanPublishedScanSurface,
   scanSourceCoverage,
   sourceCoverageBaselineCounts,
 } from "../guard-tailwind-scan-surface";
 import { fixtureRoot } from "./parent-workspace-fixture";
+import { memoryProject, useTempDirs, writeFiles } from "./source-fixtures";
+
+const tempDir = useTempDirs();
 
 // Each test gets an empty tmp baseline root; the repo's own baselines are never touched.
 let baselineRoot: string;
 let guard: ReturnType<typeof createGuard>;
 beforeEach(() => {
-  baselineRoot = mkdtempSync(path.join(tmpdir(), "tailwind-scan-surface-baseline-"));
+  baselineRoot = tempDir("tailwind-scan-surface-baseline-");
   guard = createGuard({ baselineRoot });
-});
-afterEach(() => {
-  rmSync(baselineRoot, { recursive: true, force: true });
 });
 
 function writeBaseline(perFile: Record<string, number>): void {
-  writeFileSync(
-    path.join(baselineRoot, ".kumiko-tailwind-scan-surface-baseline.json"),
-    JSON.stringify({ format: 1, generated: "2026-01-01", total: 0, perFile }),
-  );
-}
-
-function parse(source: string, file: string) {
-  const project = new Project({ useInMemoryFileSystem: true });
-  return project.createSourceFile(file, source);
+  const baseline = { format: 1, generated: "2026-01-01", total: 0, perFile };
+  writeFiles(baselineRoot, {
+    ".kumiko-tailwind-scan-surface-baseline.json": JSON.stringify(baseline),
+  });
 }
 
 const FLAT_APP_MANIFEST = {
@@ -51,104 +40,90 @@ const TARGET_FILE = path.join(process.cwd(), RELATIVE_TARGET_FILE);
 const ALLOW_FILE = path.join(process.cwd(), "packages/renderer-web/src/widgets/y.tsx");
 const SAMPLES_ALLOW_FILE = path.join(process.cwd(), "samples/apps/demo/src/screen.tsx");
 
-function runFor(
-  targetSource: string,
-  allowSource: string,
-  allowFile: string = ALLOW_FILE,
-): { warnings: string[]; violations: number } {
+const ROGUE = 'export function X() { return <div className="rogue-token" />; }';
+const EMPTY_ALLOW = 'export const x = "";';
+
+type RunOptions = {
+  readonly allow?: string;
+  readonly targetFile?: string;
+  readonly allowFile?: string;
+  readonly roots?: Parameters<typeof guard.run>[1];
+};
+
+function runFor(target: string, options: RunOptions = {}) {
+  const { allow = EMPTY_ALLOW, targetFile = TARGET_FILE, allowFile = ALLOW_FILE } = options;
   const warnSpy = console.warn;
   const warnings: string[] = [];
   console.warn = (...args: unknown[]) => {
     warnings.push(args.map(String).join(" "));
   };
   try {
-    const targetSf = parse(targetSource, TARGET_FILE);
-    const allowSf = parse(allowSource, allowFile);
-    const outcome = guard.run([targetSf, allowSf]);
+    const project = memoryProject({ [targetFile]: target, [allowFile]: allow });
+    const sources = [targetFile, allowFile].map((f) => project.getSourceFileOrThrow(f));
+    const outcome = guard.run(sources, options.roots);
     return { warnings, violations: outcome.violations.length };
   } finally {
     console.warn = warnSpy;
   }
 }
 
+const div = (className: string) =>
+  `export function X() { return <div className="${className}" />; }`;
+
 describe("guard-tailwind-scan-surface", () => {
   test("flags a className token missing from the allow-surface", () => {
-    const { warnings } = runFor(
-      'export function X() { return <div className="mb-2 rogue-token" />; }',
-      'export const x = "mb-2";',
-    );
+    const { warnings } = runFor(div("mb-2 rogue-token"), { allow: 'export const x = "mb-2";' });
     expect(warnings.some((w) => w.includes('"rogue-token"'))).toBe(true);
     expect(warnings.some((w) => w.includes('"mb-2"'))).toBe(false);
   });
 
-  test("does not flag a token present as a plain className string on the scan surface", () => {
-    const { warnings } = runFor(
-      'export function X() { return <div className="mb-2" />; }',
-      'export function Y() { return <span className="mb-2 flex" />; }',
-    );
-    expect(warnings).toHaveLength(0);
-  });
-
-  test("allow-set is generous: a token only reachable via cn(...) on the scan surface still counts", () => {
-    const { warnings } = runFor(
-      'export function X() { return <div className="rogue-token" />; }',
-      `import { cn } from "x";
-export function Y({ active }: { active: boolean }) {
-  return <span className={cn("rogue-token", active && "flex")} />;
-}`,
-    );
-    expect(warnings).toHaveLength(0);
-  });
-
   test("modifier prefixes are NOT stripped — hover:mb-2 is distinct from mb-2", () => {
-    const { warnings } = runFor(
-      'export function X() { return <div className="hover:mb-2" />; }',
-      'export const x = "mb-2";',
-    );
+    const { warnings } = runFor(div("hover:mb-2"), { allow: 'export const x = "mb-2";' });
     expect(warnings.some((w) => w.includes('"hover:mb-2"'))).toBe(true);
   });
 
-  test("V1 scope: className={cn(...)} expressions in bundled-features are not extracted", () => {
-    const { warnings } = runFor(
-      `import { cn } from "x";
-export function X() { return <div className={cn("rogue-token")} />; }`,
-      'export const x = "";',
-    );
-    expect(warnings).toHaveLength(0);
-  });
-
-  test("ignore-tag on the previous line suppresses a flagged token", () => {
-    const { warnings } = runFor(
-      `export function X() {
+  const CN_ALLOW = `import { cn } from "x";
+export function Y({ active }: { active: boolean }) {
+  return <span className={cn("rogue-token", active && "flex")} />;
+}`;
+  const CN_TARGET = `import { cn } from "x";
+export function X() { return <div className={cn("rogue-token")} />; }`;
+  const IGNORED_TARGET = `export function X() {
   return (
     // kumiko-lint-ignore tailwind-scan-surface Brand-Ausnahme
     <div className="rogue-token" />
   );
-}`,
-      'export const x = "";',
-    );
-    expect(warnings).toHaveLength(0);
-  });
+}`;
+  const testFile = "packages/bundled-features/src/demo/web/__tests__/x.test.tsx";
 
-  test("test files under bundled-features are excluded from scanning", () => {
-    const testFile = path.join(
-      process.cwd(),
-      "packages/bundled-features/src/demo/web/__tests__/x.test.tsx",
-    );
-    const warnSpy = console.warn;
-    const warnings: string[] = [];
-    console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
-    try {
-      const targetSf = parse(
-        'export function X() { return <div className="rogue-token" />; }',
-        testFile,
-      );
-      const allowSf = parse('export const x = "";', ALLOW_FILE);
-      guard.run([targetSf, allowSf]);
-    } finally {
-      console.warn = warnSpy;
-    }
-    expect(warnings).toHaveLength(0);
+  test.each<[string, string, RunOptions]>([
+    [
+      "a token present as a plain className string on the scan surface",
+      div("mb-2"),
+      { allow: 'export function Y() { return <span className="mb-2 flex" />; }' },
+    ],
+    [
+      "a token only reachable via cn(...) on the scan surface (allow-set is generous)",
+      ROGUE,
+      { allow: CN_ALLOW },
+    ],
+    ["V1 scope: className={cn(...)} in bundled-features is not extracted", CN_TARGET, {}],
+    ["an ignore-tag on the previous line", IGNORED_TARGET, {}],
+    [
+      "a test file under bundled-features",
+      ROGUE,
+      { targetFile: path.join(process.cwd(), testFile) },
+    ],
+    [
+      "a token fed into the allow-set by samples/**/src",
+      ROGUE,
+      {
+        allow: 'export function Y() { return <span className="rogue-token" />; }',
+        allowFile: SAMPLES_ALLOW_FILE,
+      },
+    ],
+  ])("no warning for %s", (_name, target, options) => {
+    expect(runFor(target, options).warnings).toHaveLength(0);
   });
 
   test("classifies files against the runner's roots, not the cwd repo", () => {
@@ -159,459 +134,203 @@ export function X() { return <div className={cn("rogue-token")} />; }`,
       sourceRoots: ["packages/*/src", "samples"],
       testGlobs: ["packages/*/src/**/*.{test,integration}.{ts,tsx}"],
     });
-    const warnSpy = console.warn;
-    const warnings: string[] = [];
-    console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
-    try {
-      const targetSf = parse(
-        'export function X() { return <div className="rogue-token" />; }',
-        path.join(parkedRoot.absPath, RELATIVE_TARGET_FILE),
-      );
-      const allowSf = parse(
-        'export const x = "";',
-        path.join(parkedRoot.absPath, "packages/renderer-web/src/widgets/y.tsx"),
-      );
-      guard.run([targetSf, allowSf], [parkedRoot]);
-    } finally {
-      console.warn = warnSpy;
-    }
+    const { warnings } = runFor(ROGUE, {
+      targetFile: path.join(parkedRoot.absPath, RELATIVE_TARGET_FILE),
+      allowFile: path.join(parkedRoot.absPath, "packages/renderer-web/src/widgets/y.tsx"),
+      roots: [parkedRoot],
+    });
     expect(warnings.some((w) => w.includes('"rogue-token"'))).toBe(true);
   });
 
-  test("renderer/src and samples/**/src also feed the allow-set", () => {
-    const { warnings } = runFor(
-      'export function X() { return <div className="rogue-token" />; }',
-      'export function Y() { return <span className="rogue-token" />; }',
-      SAMPLES_ALLOW_FILE,
-    );
-    expect(warnings).toHaveLength(0);
-  });
-
   test("without a baseline file, a flagged token fails as unfrozen", () => {
-    const { warnings, violations } = runFor(
-      'export function X() { return <div className="rogue-token" />; }',
-      'export const x = "";',
-    );
+    const { warnings, violations } = runFor(ROGUE);
     expect(warnings.some((w) => w.includes('"rogue-token"'))).toBe(true);
     expect(violations).toBeGreaterThan(0);
   });
 
   test("with a baseline, a new flagged token fails as a regression", () => {
     writeBaseline({});
-    const { violations } = runFor(
-      'export function X() { return <div className="rogue-token" />; }',
-      'export const x = "";',
-    );
-    expect(violations).toBeGreaterThan(0);
+    expect(runFor(ROGUE).violations).toBeGreaterThan(0);
   });
 
   test("with a baseline covering the existing count, no new violations", () => {
     writeBaseline({ [RELATIVE_TARGET_FILE]: 1 });
-    const { violations } = runFor(
-      'export function X() { return <div className="rogue-token" />; }',
-      'export const x = "";',
-    );
-    expect(violations).toBe(0);
+    expect(runFor(ROGUE).violations).toBe(0);
   });
 });
 
 describe("baselineCounts", () => {
-  const finding = (file: string, line = 1, token = "rogue-token"): Finding => ({
-    file,
-    line,
-    token,
-  });
-
   test("counts findings per file", () => {
-    expect(
-      baselineCounts([
-        finding("packages/bundled-features/src/a/web/x.tsx"),
-        finding("packages/bundled-features/src/a/web/x.tsx", 9),
-      ]),
-    ).toEqual({ "packages/bundled-features/src/a/web/x.tsx": 2 });
+    const file = "packages/bundled-features/src/a/web/x.tsx";
+    const finding = (line: number) => ({ file, line, token: "rogue-token" });
+    expect(baselineCounts([finding(1), finding(9)])).toEqual({ [file]: 2 });
   });
 });
 
-// Cross-package @source coverage: a consuming app (studio, publicstatus, …)
-// must @source every Framework/Enterprise package it imports that ships
-// .tsx className usage — reproduces the kumiko-designer and kumiko-ai-agent
-// cases as an isolated fixture instead of depending on real sibling checkouts
-// on disk.
+// The app-side rules below reproduce the kumiko-designer and kumiko-ai-agent cases as isolated
+// fixtures instead of depending on real sibling checkouts on disk.
+const DESIGNER = "@cosmicdriftgamestudio/kumiko-designer";
+const DESIGNER_DIR = `node_modules/${DESIGNER}`;
+const DESIGNER_SRC_GLOB =
+  '@source "../node_modules/@cosmicdriftgamestudio/kumiko-designer/src/**/*.{ts,tsx}";';
+const CLASSNAME_TSX = 'export function PatternForm() { return <div className="min-w-[16rem]" />; }';
+const RENDERER_IMPORT = '@import "@cosmicdrift/kumiko-renderer/web/styles.css";';
+const OWN_SOURCE = '@source "./**/*.{ts,tsx}";';
+
+const packageJson = (dependency: string) =>
+  JSON.stringify({ name: "studio-fixture", dependencies: { [dependency]: "^1.0.0" } });
+
+function studioRoot(files: Record<string, string>) {
+  const appRoot = tempDir("tailwind-app-", files);
+  return fixtureRoot("studio-fixture", appRoot, FLAT_APP_MANIFEST);
+}
+
+const flagsDesigner = (root: ReturnType<typeof studioRoot>) =>
+  scanSourceCoverage([root]).some((f) => f.packageName === DESIGNER);
+
+// Cross-package @source coverage: a consuming app (studio, publicstatus, …) must @source every
+// Framework/Enterprise package it imports that ships .tsx className usage.
 describe("scanSourceCoverage", () => {
-  function makeAppFixture(opts: {
-    readonly dependencyName: string;
-    readonly extraSourceEntry?: string;
-  }): { readonly root: RepoRoot; readonly cleanup: () => void } {
-    const appRoot = mkdtempSync(path.join(tmpdir(), "tailwind-app-"));
-    writeFileSync(
-      path.join(appRoot, "package.json"),
-      JSON.stringify({
-        name: "studio-fixture",
-        dependencies: { [opts.dependencyName]: "^1.0.0" },
-      }),
-    );
-    mkdirSync(path.join(appRoot, "src"), { recursive: true });
-    writeFileSync(
-      path.join(appRoot, "src/styles.css"),
-      [
-        '@import "@cosmicdrift/kumiko-renderer/web/styles.css";',
-        '@source "./**/*.{ts,tsx}";',
-        opts.extraSourceEntry ?? "",
-      ].join("\n"),
-    );
-    const pkgSrc = path.join(appRoot, "node_modules", opts.dependencyName, "src/web");
-    mkdirSync(pkgSrc, { recursive: true });
-    writeFileSync(
-      path.join(pkgSrc, "pattern-form.tsx"),
-      'export function PatternForm() { return <div className="min-w-[16rem]" />; }',
-    );
-    return {
-      root: fixtureRoot("studio-fixture", appRoot, FLAT_APP_MANIFEST),
-      cleanup: () => rmSync(appRoot, { recursive: true, force: true }),
-    };
-  }
+  const designerApp = (extraSourceEntry = "") =>
+    studioRoot({
+      "package.json": packageJson(DESIGNER),
+      "src/styles.css": [RENDERER_IMPORT, OWN_SOURCE, extraSourceEntry].join("\n"),
+      [`${DESIGNER_DIR}/src/web/pattern-form.tsx`]: CLASSNAME_TSX,
+    });
 
   test("flags an enterprise package with className .tsx and no @source entry", () => {
-    const { root, cleanup } = makeAppFixture({
-      dependencyName: "@cosmicdriftgamestudio/kumiko-designer",
-    });
-    try {
-      const findings = scanSourceCoverage([root]);
-      expect(findings.some((f) => f.packageName === "@cosmicdriftgamestudio/kumiko-designer")).toBe(
-        true,
-      );
-    } finally {
-      cleanup();
-    }
+    expect(flagsDesigner(designerApp())).toBe(true);
   });
 
   test("an @source entry for the package clears the finding", () => {
-    const { root, cleanup } = makeAppFixture({
-      dependencyName: "@cosmicdriftgamestudio/kumiko-designer",
-      extraSourceEntry:
-        '@source "./node_modules/@cosmicdriftgamestudio/kumiko-designer/src/**/*.{ts,tsx}";',
-    });
-    try {
-      const findings = scanSourceCoverage([root]);
-      expect(findings.some((f) => f.packageName === "@cosmicdriftgamestudio/kumiko-designer")).toBe(
-        false,
-      );
-    } finally {
-      cleanup();
-    }
+    const entry = `@source "./${DESIGNER_DIR}/src/**/*.{ts,tsx}";`;
+    expect(flagsDesigner(designerApp(entry))).toBe(false);
   });
 
   test("a package without any className .tsx needs no @source entry", () => {
-    const appRoot = mkdtempSync(path.join(tmpdir(), "tailwind-app-"));
-    try {
-      writeFileSync(
-        path.join(appRoot, "package.json"),
-        JSON.stringify({
-          name: "studio-fixture",
-          dependencies: { "@cosmicdrift/kumiko-headless": "^1.0.0" },
-        }),
-      );
-      mkdirSync(path.join(appRoot, "src"), { recursive: true });
-      writeFileSync(
-        path.join(appRoot, "src/styles.css"),
-        '@import "@cosmicdrift/kumiko-renderer/web/styles.css";\n@source "./**/*.{ts,tsx}";\n',
-      );
-      const pkgSrc = path.join(appRoot, "node_modules/@cosmicdrift/kumiko-headless/src");
-      mkdirSync(pkgSrc, { recursive: true });
-      writeFileSync(path.join(pkgSrc, "index.ts"), "export const x = 1;");
-      const root = fixtureRoot("studio-fixture", appRoot, FLAT_APP_MANIFEST);
-      expect(scanSourceCoverage([root])).toEqual([]);
-    } finally {
-      rmSync(appRoot, { recursive: true, force: true });
-    }
+    const root = studioRoot({
+      "package.json": packageJson("@cosmicdrift/kumiko-headless"),
+      "src/styles.css": `${RENDERER_IMPORT}\n${OWN_SOURCE}\n`,
+      "node_modules/@cosmicdrift/kumiko-headless/src/index.ts": "export const x = 1;",
+    });
+    expect(scanSourceCoverage([root])).toEqual([]);
   });
 
   test("an app without the renderer web @source convention is out of scope", () => {
-    const { root, cleanup } = makeAppFixture({
-      dependencyName: "@cosmicdriftgamestudio/kumiko-designer",
-    });
-    try {
-      writeFileSync(path.join(root.absPath, "src/styles.css"), "body { margin: 0; }");
-      expect(scanSourceCoverage([root])).toEqual([]);
-    } finally {
-      cleanup();
-    }
+    const root = designerApp();
+    writeFiles(root.absPath, { "src/styles.css": "body { margin: 0; }" });
+    expect(scanSourceCoverage([root])).toEqual([]);
   });
 
   test("a repo whose manifest is not a flat src/ layout is skipped entirely", () => {
-    const { root, cleanup } = makeAppFixture({
-      dependencyName: "@cosmicdriftgamestudio/kumiko-designer",
+    const frameworkRoot = fixtureRoot("framework-fixture", designerApp().absPath, {
+      kind: "framework",
+      sourceRoots: ["packages/*/src", "samples", "scripts"],
+      testGlobs: ["packages/*/src/**/*.{test,integration}.{ts,tsx}"],
     });
-    try {
-      const frameworkRoot: RepoRoot = fixtureRoot("framework-fixture", root.absPath, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src", "samples", "scripts"],
-        testGlobs: ["packages/*/src/**/*.{test,integration}.{ts,tsx}"],
-      });
-      expect(scanSourceCoverage([frameworkRoot])).toEqual([]);
-    } finally {
-      cleanup();
-    }
+    expect(scanSourceCoverage([frameworkRoot])).toEqual([]);
   });
 });
 
-// Follow-up: coverage can also come through the app's `@import` chain — the
-// imported CSS's OWN @source lines, resolved relative to where it actually
-// lives on disk in this install layout (e.g. the renderer's web stylesheet ships @source
-// entries for the framework's scan surface; once it adds one for
-// bundled-features, apps that only @import it need no line of their own).
+// Coverage can also come through the app's `@import` chain — the imported CSS's OWN @source lines,
+// resolved relative to where it actually lives on disk in this install layout (e.g. apps that only
+// @import the renderer's web stylesheet need no line of their own once it has one).
 describe("scanSourceCoverage — @import chain resolution", () => {
-  function makeImportChainFixture(
-    rendererWebSourceEntry: string,
-    appImport = "@cosmicdrift/kumiko-renderer/web/styles.css",
-  ): {
-    readonly root: RepoRoot;
-    readonly cleanup: () => void;
-  } {
-    const appRoot = mkdtempSync(path.join(tmpdir(), "tailwind-import-chain-"));
-    writeFileSync(
-      path.join(appRoot, "package.json"),
-      JSON.stringify({
-        name: "studio-fixture",
-        dependencies: {
-          "@cosmicdriftgamestudio/kumiko-designer": "^1.0.0",
-        },
-      }),
-    );
-    mkdirSync(path.join(appRoot, "src"), { recursive: true });
-    writeFileSync(
-      path.join(appRoot, "src/styles.css"),
-      [`@import "${appImport}";`, '@source "./**/*.{ts,tsx}";'].join("\n"),
-    );
-    const designerSrc = path.join(
-      appRoot,
-      "node_modules/@cosmicdriftgamestudio/kumiko-designer/src/web",
-    );
-    mkdirSync(designerSrc, { recursive: true });
-    writeFileSync(
-      path.join(designerSrc, "pattern-form.tsx"),
-      'export function PatternForm() { return <div className="min-w-[16rem]" />; }',
-    );
-    const rendererDir = path.join(appRoot, "node_modules/@cosmicdrift/kumiko-renderer");
-    mkdirSync(path.join(rendererDir, "src/web"), { recursive: true });
-    writeFileSync(
-      path.join(rendererDir, "package.json"),
-      JSON.stringify({ exports: { "./web/styles.css": "./src/web/styles.css" } }),
-    );
-    writeFileSync(
-      path.join(rendererDir, "src/web/styles.css"),
-      `@source "./**/*.{ts,tsx}";\n${rendererWebSourceEntry}\n`,
-    );
-    const shimDir = path.join(appRoot, "node_modules/@cosmicdrift/kumiko-renderer-web");
-    mkdirSync(path.join(shimDir, "src"), { recursive: true });
-    writeFileSync(
-      path.join(shimDir, "package.json"),
-      JSON.stringify({ exports: { "./styles.css": "./src/styles.css" } }),
-    );
-    writeFileSync(
-      path.join(shimDir, "src/styles.css"),
-      '@import "@cosmicdrift/kumiko-renderer/web/styles.css";\n',
-    );
-    const root = fixtureRoot("studio-fixture", appRoot, FLAT_APP_MANIFEST);
-    return {
-      root,
-      cleanup: () => rmSync(appRoot, { recursive: true, force: true }),
-    };
-  }
+  const RENDERER = "node_modules/@cosmicdrift/kumiko-renderer";
+  const SHIM = "node_modules/@cosmicdrift/kumiko-renderer-web";
+  const WEB_IMPORT = "@cosmicdrift/kumiko-renderer/web/styles.css";
+  const COVERING =
+    '@source "../../../../@cosmicdriftgamestudio/kumiko-designer/src/**/*.{ts,tsx}";';
+  const MISSING_DIR =
+    '@source "../../../../@cosmicdriftgamestudio/kumiko-designer-does-not-exist/src/**/*.{ts,tsx}";';
 
-  test("(a) an @source line in the imported CSS that resolves to the package's real dir clears the finding", () => {
-    const { root, cleanup } = makeImportChainFixture(
-      '@source "../../../../@cosmicdriftgamestudio/kumiko-designer/src/**/*.{ts,tsx}";',
-    );
-    try {
-      const findings = scanSourceCoverage([root]);
-      expect(findings.some((f) => f.packageName === "@cosmicdriftgamestudio/kumiko-designer")).toBe(
-        false,
-      );
-    } finally {
-      cleanup();
-    }
-  });
+  const exportsJson = (exports: Record<string, string>) => JSON.stringify({ exports });
+  const chainApp = (rendererWebSourceEntry: string, appImport: string) =>
+    studioRoot({
+      "package.json": packageJson(DESIGNER),
+      "src/styles.css": [`@import "${appImport}";`, OWN_SOURCE].join("\n"),
+      [`${DESIGNER_DIR}/src/web/pattern-form.tsx`]: CLASSNAME_TSX,
+      [`${RENDERER}/package.json`]: exportsJson({ "./web/styles.css": "./src/web/styles.css" }),
+      [`${RENDERER}/src/web/styles.css`]: `${OWN_SOURCE}\n${rendererWebSourceEntry}\n`,
+      [`${SHIM}/package.json`]: exportsJson({ "./styles.css": "./src/styles.css" }),
+      [`${SHIM}/src/styles.css`]: `@import "${WEB_IMPORT}";\n`,
+    });
 
-  test("(a2) the deprecated renderer-web stylesheet counts through its own @import", () => {
-    const { root, cleanup } = makeImportChainFixture(
-      '@source "../../../../@cosmicdriftgamestudio/kumiko-designer/src/**/*.{ts,tsx}";',
+  test.each<[string, string, string, boolean]>([
+    [
+      "an @source line in the imported CSS resolving to the package's dir clears the finding",
+      COVERING,
+      WEB_IMPORT,
+      false,
+    ],
+    [
+      "the deprecated renderer-web stylesheet counts through its own @import",
+      COVERING,
       "@cosmicdrift/kumiko-renderer-web/styles.css",
-    );
-    try {
-      const findings = scanSourceCoverage([root]);
-      expect(findings.some((f) => f.packageName === "@cosmicdriftgamestudio/kumiko-designer")).toBe(
-        false,
-      );
-    } finally {
-      cleanup();
-    }
-  });
-
-  test("(b) no @source line anywhere in the import chain still flags it (today's designer case)", () => {
-    const { root, cleanup } = makeImportChainFixture("");
-    try {
-      const findings = scanSourceCoverage([root]);
-      expect(findings.some((f) => f.packageName === "@cosmicdriftgamestudio/kumiko-designer")).toBe(
-        true,
-      );
-    } finally {
-      cleanup();
-    }
-  });
-
-  test("(c) an @source line whose resolved path does not exist in this layout does not count as coverage", () => {
-    const { root, cleanup } = makeImportChainFixture(
-      '@source "../../../../@cosmicdriftgamestudio/kumiko-designer-does-not-exist/src/**/*.{ts,tsx}";',
-    );
-    try {
-      const findings = scanSourceCoverage([root]);
-      expect(findings.some((f) => f.packageName === "@cosmicdriftgamestudio/kumiko-designer")).toBe(
-        true,
-      );
-    } finally {
-      cleanup();
-    }
+      false,
+    ],
+    // Today's designer case.
+    ["no @source line anywhere in the import chain still flags it", "", WEB_IMPORT, true],
+    [
+      "an @source line whose resolved path does not exist in this layout is no coverage",
+      MISSING_DIR,
+      WEB_IMPORT,
+      true,
+    ],
+  ])("%s", (_name, entry, appImport, flagged) => {
+    expect(flagsDesigner(chainApp(entry, appImport))).toBe(flagged);
   });
 });
 
-// Fourth rule: an @source line can already resolve on
-// disk and still match nothing once the referenced package is installed from
-// a registry instead of a workspace symlink — the symlink exposes the
-// package's full source checkout, a registry tarball only ships what its
-// package.json `files` allowlists.
+// An @source line can resolve on disk and still match nothing once the referenced package comes
+// from a registry instead of a workspace symlink — a tarball only ships what `files` allowlists.
 describe("scanPublishedScanSurface", () => {
-  function makePublishedSurfaceFixture(opts: {
-    readonly filesField?: readonly string[];
-    readonly extraSourceEntry?: string;
-  }): { readonly root: RepoRoot; readonly cleanup: () => void } {
-    const appRoot = mkdtempSync(path.join(tmpdir(), "tailwind-published-"));
-    mkdirSync(path.join(appRoot, "src"), { recursive: true });
-    writeFileSync(
-      path.join(appRoot, "src/styles.css"),
-      [
-        '@source "../node_modules/@cosmicdriftgamestudio/kumiko-designer/src/**/*.{ts,tsx}";',
-        opts.extraSourceEntry ?? "",
-      ].join("\n"),
-    );
-    const pkgDir = path.join(appRoot, "node_modules/@cosmicdriftgamestudio/kumiko-designer");
-    mkdirSync(pkgDir, { recursive: true });
-    const pkgJson: Record<string, unknown> = {
-      name: "@cosmicdriftgamestudio/kumiko-designer",
-      version: "0.31.0",
-    };
-    if (opts.filesField !== undefined) pkgJson["files"] = opts.filesField;
-    writeFileSync(path.join(pkgDir, "package.json"), JSON.stringify(pkgJson));
-    return {
-      root: fixtureRoot("app-fixture", appRoot, FLAT_APP_MANIFEST),
-      cleanup: () => rmSync(appRoot, { recursive: true, force: true }),
-    };
+  function publishedApp(filesField?: readonly string[], extraSourceEntry = "") {
+    const manifest = { name: DESIGNER, version: "0.31.0", files: filesField };
+    const appRoot = tempDir("tailwind-published-", {
+      "src/styles.css": [DESIGNER_SRC_GLOB, extraSourceEntry].join("\n"),
+      [`${DESIGNER_DIR}/package.json`]: JSON.stringify(manifest),
+    });
+    return fixtureRoot("app-fixture", appRoot, FLAT_APP_MANIFEST);
   }
-
-  function findingFor(
-    findings: readonly PublishedScanSurfaceFinding[],
-    packageName: string,
-  ): PublishedScanSurfaceFinding | undefined {
-    return findings.find((f) => f.packageName === packageName);
-  }
+  const designerFinding = (root: ReturnType<typeof publishedApp>) =>
+    scanPublishedScanSurface([root]).find((f) => f.packageName === DESIGNER);
 
   test("only a src glob, files=[dist] → finding", () => {
-    const { root, cleanup } = makePublishedSurfaceFixture({
-      filesField: ["dist"],
-    });
-    try {
-      const findings = scanPublishedScanSurface([root]);
-      const finding = findingFor(findings, "@cosmicdriftgamestudio/kumiko-designer");
-      expect(finding?.segment).toBe("src");
-      expect(finding?.filesField).toEqual(["dist"]);
-    } finally {
-      cleanup();
-    }
+    const finding = designerFinding(publishedApp(["dist"]));
+    expect(finding?.segment).toBe("src");
+    expect(finding?.filesField).toEqual(["dist"]);
   });
 
-  test("(b) a second glob hits a published path (dist) → no finding for the dead src glob", () => {
-    const { root, cleanup } = makePublishedSurfaceFixture({
-      filesField: ["dist"],
-      extraSourceEntry:
-        '@source "../node_modules/@cosmicdriftgamestudio/kumiko-designer/dist/**/*.js";',
-    });
-    try {
-      const findings = scanPublishedScanSurface([root]);
-      expect(findingFor(findings, "@cosmicdriftgamestudio/kumiko-designer")).toBeUndefined();
-    } finally {
-      cleanup();
-    }
+  const DIST_GLOB = `@source "../${DESIGNER_DIR}/dist/**/*.js";`;
+  test.each<[string, readonly string[] | undefined, string]>([
+    ["a second glob hits a published path (dist)", ["dist"], DIST_GLOB],
+    ["files already includes src", ["src", "LICENSE"], ""],
+    ["package.json has no files field (publishes everything)", undefined, ""],
+    ["a framework-style package already publishes src", ["src", "README.md", "LICENSE"], ""],
+  ])("no finding when %s", (_name, filesField, extraSourceEntry) => {
+    expect(designerFinding(publishedApp(filesField, extraSourceEntry))).toBeUndefined();
   });
 
-  test("(c) files already includes src → no finding", () => {
-    const { root, cleanup } = makePublishedSurfaceFixture({
-      filesField: ["src", "LICENSE"],
-    });
-    try {
-      const findings = scanPublishedScanSurface([root]);
-      expect(findingFor(findings, "@cosmicdriftgamestudio/kumiko-designer")).toBeUndefined();
-    } finally {
-      cleanup();
-    }
-  });
-
-  test("(d) package.json has no files field → no finding (files-less package publishes everything)", () => {
-    const { root, cleanup } = makePublishedSurfaceFixture({});
-    try {
-      const findings = scanPublishedScanSurface([root]);
-      expect(findingFor(findings, "@cosmicdriftgamestudio/kumiko-designer")).toBeUndefined();
-    } finally {
-      cleanup();
-    }
-  });
-
-  test("(e) a framework-style package that already publishes src → no finding", () => {
-    const { root, cleanup } = makePublishedSurfaceFixture({
-      filesField: ["src", "README.md", "LICENSE"],
-    });
-    try {
-      const findings = scanPublishedScanSurface([root]);
-      expect(findingFor(findings, "@cosmicdriftgamestudio/kumiko-designer")).toBeUndefined();
-    } finally {
-      cleanup();
-    }
-  });
-
-  // The whole point of the rule: this must be a hard failure, not a
-  // warning — a warning is exactly what let the problem go unnoticed.
-  test("a src-only glob is a real GuardOutcome violation via analyse(), not just a console warning", () => {
-    const { root, cleanup } = makePublishedSurfaceFixture({
-      filesField: ["dist"],
-    });
-    try {
-      const outcome = analyse([], true, [root]);
-      expect(
-        outcome.violations.some(
-          (v) =>
-            v.message.includes("@cosmicdriftgamestudio/kumiko-designer") &&
-            v.message.includes("only publishes [dist]"),
-        ),
-      ).toBe(true);
-    } finally {
-      cleanup();
-    }
+  // A warning is exactly what let the problem go unnoticed, so this must be a hard failure.
+  test("a src-only glob is a real GuardOutcome violation via analyse(), not just a warning", () => {
+    const outcome = analyse([], true, [publishedApp(["dist"])]);
+    expect(
+      outcome.violations.some(
+        (v) => v.message.includes(DESIGNER) && v.message.includes("only publishes [dist]"),
+      ),
+    ).toBe(true);
   });
 });
 
 describe("sourceCoverageBaselineCounts", () => {
-  const finding = (
-    file: string,
-    packageName = "@cosmicdriftgamestudio/kumiko-designer",
-  ): SourceCoverageFinding => ({
-    file,
-    line: 1,
-    packageName,
-    example: "src/web/x.tsx",
-  });
-
   test("counts findings per file", () => {
-    expect(sourceCoverageBaselineCounts([finding("src/styles.css")])).toEqual({
-      "src/styles.css": 1,
-    });
+    const finding: SourceCoverageFinding = {
+      file: "src/styles.css",
+      line: 1,
+      packageName: DESIGNER,
+      example: "src/web/x.tsx",
+    };
+    expect(sourceCoverageBaselineCounts([finding])).toEqual({ "src/styles.css": 1 });
   });
 });

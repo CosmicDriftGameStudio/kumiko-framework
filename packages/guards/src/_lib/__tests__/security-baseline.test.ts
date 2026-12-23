@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { useTempDirs, writeFiles } from "../../__tests__/source-fixtures";
 import {
   applySecurityBaseline,
   buildSecurityBaseline,
@@ -12,35 +11,32 @@ import {
   securityBaselinePath,
 } from "../security-baseline";
 
-const tmpDirs: string[] = [];
-afterEach(() => {
-  while (tmpDirs.length > 0) {
-    const dir = tmpDirs.pop();
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  }
-});
+const tempDir = useTempDirs();
+const GUARD = "Direct-Fetch Guard";
+const BASELINE_FILE = "/baselines/money-horse.json";
+const EMPTY_LOAD = { kind: "ok", findings: {}, hardFail: [] } as const;
 
-function tmpRoot(name: string): { name: string; absPath: string } {
-  const absPath = mkdtempSync(join(tmpdir(), "sec-baseline-root-"));
-  tmpDirs.push(absPath);
-  return { name, absPath };
-}
+const tmpRoot = (name: string) => ({ name, absPath: tempDir("sec-baseline-root-") });
+const baselineDir = () => tempDir("sec-baseline-dir-");
 
 function writeRealFile(root: string, relPath: string): string {
-  const abs = join(root, relPath);
-  mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, "export {};\n");
-  return abs;
+  writeFiles(root, { [relPath]: "export {};\n" });
+  return join(root, relPath);
 }
 
-function baselineDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "sec-baseline-dir-"));
-  tmpDirs.push(dir);
+const document = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  format: 1,
+  repo: "money-horse",
+  generated: "2026-01-01",
+  total: 0,
+  findings: {},
+  ...overrides,
+});
+
+function dirWithBaseline(content: string): string {
+  const dir = baselineDir();
+  writeFiles(dir, { ".kumiko-security-baseline.json": content });
   return dir;
-}
-
-function writeBaselineFile(dir: string, content: unknown): void {
-  writeFileSync(securityBaselinePath(dir), JSON.stringify(content));
 }
 
 describe("locateFinding", () => {
@@ -69,8 +65,7 @@ describe("locateFinding", () => {
 
   test("a path outside every resolved root is undefined", () => {
     const root = tmpRoot("solon");
-    const outside = tmpRoot("elsewhere");
-    const abs = writeRealFile(outside.absPath, "src/c.ts");
+    const abs = writeRealFile(tmpRoot("elsewhere").absPath, "src/c.ts");
     expect(locateFinding(abs, [root], "/irrelevant")).toBeUndefined();
   });
 });
@@ -82,15 +77,14 @@ describe("securityBaselinePath", () => {
 });
 
 describe("loadSecurityBaseline", () => {
-  test("a missing file is fail-closed zero tolerance, not an error", () => {
-    expect(loadSecurityBaseline("money-horse", baselineDir())).toEqual({
-      kind: "ok",
-      findings: {},
-      hardFail: [],
-    });
+  test.each([
+    ["a missing file is fail-closed zero tolerance, not an error", "money-horse"],
+    ["accepts a scoped npm package name", "@cosmicdrift/kumiko-guards"],
+  ])("%s", (_name, repo) => {
+    expect(loadSecurityBaseline(repo, baselineDir())).toEqual(EMPTY_LOAD);
   });
 
-  test("a repo name that isn't a plain or scoped npm package name is invalid (fail-closed, no throw)", () => {
+  test("a repo name that isn't a plain or scoped npm package name is invalid, no throw", () => {
     expect(loadSecurityBaseline("../x", baselineDir()).kind).toBe("invalid");
     expect(loadSecurityBaseline("a/../../b", baselineDir()).kind).toBe("invalid");
     const upperCase = loadSecurityBaseline("MoneyHorse", baselineDir());
@@ -100,66 +94,20 @@ describe("loadSecurityBaseline", () => {
     }
   });
 
-  test("accepts a scoped npm package name", () => {
-    expect(loadSecurityBaseline("@cosmicdrift/kumiko-guards", baselineDir())).toEqual({
-      kind: "ok",
-      findings: {},
-      hardFail: [],
-    });
-  });
-
-  test("broken JSON is invalid", () => {
-    const dir = baselineDir();
-    writeFileSync(securityBaselinePath(dir), "{ not json");
-    expect(loadSecurityBaseline("money-horse", dir).kind).toBe("invalid");
-  });
-
-  test("a repo field that does not match the requested repo is invalid", () => {
-    const dir = baselineDir();
-    writeBaselineFile(dir, {
-      format: 1,
-      repo: "solon",
-      generated: "2026-01-01",
-      total: 0,
-      findings: {},
-    });
-    expect(loadSecurityBaseline("money-horse", dir).kind).toBe("invalid");
-  });
-
-  test("a negative count is invalid", () => {
-    const dir = baselineDir();
-    writeBaselineFile(dir, {
-      format: 1,
-      repo: "money-horse",
-      generated: "2026-01-01",
-      total: 1,
-      findings: { "Direct-Fetch Guard": { "src/a.ts": -1 } },
-    });
-    expect(loadSecurityBaseline("money-horse", dir).kind).toBe("invalid");
-  });
-
-  test("a non-integer count is invalid", () => {
-    const dir = baselineDir();
-    writeBaselineFile(dir, {
-      format: 1,
-      repo: "money-horse",
-      generated: "2026-01-01",
-      total: 1,
-      findings: { "Direct-Fetch Guard": { "src/a.ts": 1.5 } },
-    });
-    expect(loadSecurityBaseline("money-horse", dir).kind).toBe("invalid");
+  const counted = (count: number) =>
+    JSON.stringify(document({ total: 1, findings: { [GUARD]: { "src/a.ts": count } } }));
+  test.each([
+    ["broken JSON", "{ not json"],
+    ["a repo field not matching the requested repo", JSON.stringify(document({ repo: "solon" }))],
+    ["a negative count", counted(-1)],
+    ["a non-integer count", counted(1.5)],
+  ])("%s is invalid", (_name, content) => {
+    expect(loadSecurityBaseline("money-horse", dirWithBaseline(content)).kind).toBe("invalid");
   });
 
   test("a valid baseline loads its findings", () => {
-    const dir = baselineDir();
-    const findings = { "Direct-Fetch Guard": { "src/a.ts": 2 } };
-    writeBaselineFile(dir, {
-      format: 1,
-      repo: "money-horse",
-      generated: "2026-01-01",
-      total: 2,
-      findings,
-    });
+    const findings = { [GUARD]: { "src/a.ts": 2 } };
+    const dir = dirWithBaseline(JSON.stringify(document({ total: 2, findings })));
     expect(loadSecurityBaseline("money-horse", dir)).toEqual({
       kind: "ok",
       findings,
@@ -169,118 +117,86 @@ describe("loadSecurityBaseline", () => {
 });
 
 describe("parseSecurityBaseline hardFail", () => {
-  function base(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-    return {
-      format: 1,
-      repo: "money-horse",
-      generated: "2026-01-01",
-      total: 0,
-      findings: {},
-      ...overrides,
-    };
-  }
-
   test("a valid hardFail array with no findings for those guards parses", () => {
-    const parsed = parseSecurityBaseline(base({ hardFail: ["Direct-Fetch Guard"] }));
-    expect(parsed?.hardFail).toEqual(["Direct-Fetch Guard"]);
+    const parsed = parseSecurityBaseline(document({ hardFail: [GUARD] }));
+    expect(parsed?.hardFail).toEqual([GUARD]);
   });
 
   test("a missing hardFail field parses as undefined", () => {
-    expect(parseSecurityBaseline(base())?.hardFail).toBeUndefined();
+    expect(parseSecurityBaseline(document())?.hardFail).toBeUndefined();
   });
 
-  test("hardFail that is not an array is invalid", () => {
-    expect(parseSecurityBaseline(base({ hardFail: "Direct-Fetch Guard" }))).toBeUndefined();
-  });
-
-  test("a duplicate guard name in hardFail is invalid", () => {
-    expect(
-      parseSecurityBaseline(base({ hardFail: ["Direct-Fetch Guard", "Direct-Fetch Guard"] })),
-    ).toBeUndefined();
-  });
-
-  test("a hardFail guard with current findings entries is invalid", () => {
-    expect(
-      parseSecurityBaseline(
-        base({
-          hardFail: ["Direct-Fetch Guard"],
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 1 } },
-        }),
-      ),
-    ).toBeUndefined();
+  test.each<[string, Record<string, unknown>]>([
+    ["hardFail that is not an array", { hardFail: GUARD }],
+    ["a duplicate guard name in hardFail", { hardFail: [GUARD, GUARD] }],
+    [
+      "a hardFail guard with current findings entries",
+      { hardFail: [GUARD], findings: { [GUARD]: { "src/a.ts": 1 } } },
+    ],
+  ])("%s is invalid", (_name, overrides) => {
+    expect(parseSecurityBaseline(document(overrides))).toBeUndefined();
   });
 
   test("a hardFail guard with an empty {} findings entry is valid", () => {
     const parsed = parseSecurityBaseline(
-      base({
-        hardFail: ["Direct-Fetch Guard"],
-        findings: { "Direct-Fetch Guard": {} },
-      }),
+      document({ hardFail: [GUARD], findings: { [GUARD]: {} } }),
     );
-    expect(parsed?.hardFail).toEqual(["Direct-Fetch Guard"]);
+    expect(parsed?.hardFail).toEqual([GUARD]);
   });
 });
 
-function loadFrom(
-  map: Record<string, SecurityBaselineLoad>,
-): (repo: string) => SecurityBaselineLoad {
-  return (repo) => map[repo] ?? { kind: "ok", findings: {}, hardFail: [] };
+const loadFrom =
+  (map: Record<string, SecurityBaselineLoad>) =>
+  (repo: string): SecurityBaselineLoad =>
+    map[repo] ?? EMPTY_LOAD;
+
+const frozenAt = (count: number, file = "src/a.ts", guard = GUARD) =>
+  loadFrom({
+    "money-horse": { kind: "ok", findings: { [guard]: { [file]: count } }, hardFail: [] },
+  });
+
+const invalidLoad = loadFrom({
+  "money-horse": { kind: "invalid", file: BASELINE_FILE, reason: "kaputt" },
+});
+
+type Hit = { message: string; line?: number; neverFrozen?: boolean };
+
+// A money-horse checkout holding src/a.ts; `apply` reports every hit against that file.
+function moneyRepo() {
+  const root = tmpRoot("money-horse");
+  const file = writeRealFile(root.absPath, "src/a.ts");
+  const apply = (hits: Hit[], load: (repo: string) => SecurityBaselineLoad, strict?: boolean) =>
+    applySecurityBaseline({
+      guardName: GUARD,
+      violations: hits.map((hit, i) => ({ file, line: i + 1, ...hit })),
+      roots: [root],
+      cwd: "/irrelevant",
+      load,
+      ...(strict !== undefined && { strict }),
+    });
+  return apply;
 }
+
+const RAW = { message: "raw fetch" };
+const RAW_A = { message: "raw fetch A" };
+const RAW_B = { message: "raw fetch B" };
+const PLACEHOLDER = { message: "placeholder reason", neverFrozen: true };
 
 describe("applySecurityBaseline", () => {
   test("(a) a finding with no baseline coverage is blocking", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({}),
-    });
+    const result = moneyRepo()([RAW], loadFrom({}));
     expect(result.blocking).toHaveLength(1);
     expect(result.frozen).toBe(0);
   });
 
   test("(b) a count equal to the baseline is frozen, not blocking", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 1 } },
-          hardFail: [],
-        },
-      }),
-    });
+    const result = moneyRepo()([RAW], frozenAt(1));
     expect(result.blocking).toHaveLength(0);
     expect(result.frozen).toBe(1);
   });
 
-  test("(c) a count above the baseline blocks every violation of the group, message suffixed", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [
-        { file, line: 1, message: "raw fetch A" },
-        { file, line: 2, message: "raw fetch B" },
-      ],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 1 } },
-          hardFail: [],
-        },
-      }),
-    });
+  test("(c) a count above the baseline blocks every violation of the group, suffixed", () => {
+    const result = moneyRepo()([RAW_A, RAW_B], frozenAt(1));
     expect(result.blocking).toHaveLength(2);
     expect(result.blocking[0]?.message).toContain("raw fetch A");
     expect(result.blocking[0]?.message).toContain(
@@ -290,51 +206,23 @@ describe("applySecurityBaseline", () => {
   });
 
   test("(d) a count below the baseline is not blocking and reports the reduction", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 3 } },
-          hardFail: [],
-        },
-      }),
-    });
+    const result = moneyRepo()([RAW], frozenAt(3));
     expect(result.blocking).toHaveLength(0);
     expect(result.frozen).toBe(1);
     expect(result.reduced).toBe(2);
   });
 
-  test("(e) an invalid baseline blocks the whole repo group plus a baseline-file violation", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "invalid",
-          file: "/baselines/money-horse.json",
-          reason: "kaputt",
-        },
-      }),
-    });
+  test("(e) an invalid baseline blocks the repo group plus a baseline-file violation", () => {
+    const result = moneyRepo()([RAW], invalidLoad);
     expect(result.blocking).toHaveLength(2);
-    expect(result.blocking[0]?.file).toBe("/baselines/money-horse.json");
+    expect(result.blocking[0]?.file).toBe(BASELINE_FILE);
     expect(result.blocking[0]?.message).toContain("kaputt");
     expect(result.blocking[1]?.message).toBe("raw fetch");
   });
 
   test("(f) an unlocatable finding stays blocking", () => {
     const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
+      guardName: GUARD,
       violations: [{ file: "<scan>", line: 0, message: "misconfigured" }],
       roots: [],
       cwd: "/irrelevant",
@@ -344,66 +232,23 @@ describe("applySecurityBaseline", () => {
     expect(result.blocking[0]?.message).toBe("misconfigured");
   });
 
-  test("(g) a neverFrozen finding is always blocking, even when the baseline covers it", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "placeholder reason", neverFrozen: true }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 100 } },
-          hardFail: [],
-        },
-      }),
-    });
+  test("(g) a neverFrozen finding blocks even when the baseline covers it", () => {
+    const result = moneyRepo()([PLACEHOLDER], frozenAt(100));
     expect(result.blocking).toHaveLength(1);
     expect(result.blocking[0]?.message).toBe("placeholder reason");
     expect(result.frozen).toBe(0);
   });
 
-  test("(h) a neverFrozen finding is not counted toward another finding's per-file baseline", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [
-        { file, line: 1, message: "placeholder reason", neverFrozen: true },
-        { file, line: 2, message: "raw fetch" },
-      ],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 1 } },
-          hardFail: [],
-        },
-      }),
-    });
+  test("(h) a neverFrozen finding is not counted toward the per-file baseline", () => {
+    const result = moneyRepo()([PLACEHOLDER, RAW], frozenAt(1));
     expect(result.blocking).toHaveLength(1);
     expect(result.blocking[0]?.message).toBe("placeholder reason");
     expect(result.frozen).toBe(1);
   });
 
-  test("(i) a guard listed in hardFail blocks every finding of that guard, even one a normal baseline would freeze", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const load: (repo: string) => SecurityBaselineLoad = () => ({
-      kind: "ok",
-      findings: {},
-      hardFail: ["Direct-Fetch Guard"],
-    });
-    const result = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-    });
+  test("(i) a guard listed in hardFail blocks every finding of that guard", () => {
+    const load = () => ({ kind: "ok" as const, findings: {}, hardFail: [GUARD] });
+    const result = moneyRepo()([RAW], load);
     expect(result.blocking).toHaveLength(1);
     expect(result.blocking[0]?.message).toBe(
       "raw fetch (security baseline money-horse: Direct-Fetch Guard finished migrating — no baseline tolerance)",
@@ -413,282 +258,114 @@ describe("applySecurityBaseline", () => {
 });
 
 describe("applySecurityBaseline strict mode", () => {
-  test("baseline 3, current 1: strict blocks with the stale-baseline message; non-strict does not", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const load = loadFrom({
-      "money-horse": {
-        kind: "ok",
-        findings: { "Direct-Fetch Guard": { "src/a.ts": 3 } },
-        hardFail: [],
-      },
-    });
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-      strict: true,
-    });
+  test("baseline 3, current 1: strict blocks as stale; non-strict does not", () => {
+    const apply = moneyRepo();
+    const strict = apply([RAW], frozenAt(3), true);
     expect(strict.blocking).toHaveLength(1);
     expect(strict.blocking[0]?.message).toBe(
       "Security baseline stale: money-horse/src/a.ts allows 3, found 1 — run `--write-security-baseline` and commit, otherwise the headroom covers new findings.",
     );
-
-    const lax = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-    });
-    expect(lax.blocking).toHaveLength(0);
+    expect(apply([RAW], frozenAt(3)).blocking).toHaveLength(0);
   });
 
-  test("a baseline entry for a file with no current findings, repo entirely without violations: strict reports it stale; non-strict does not", () => {
-    const root = tmpRoot("money-horse");
-    const load = loadFrom({
-      "money-horse": {
-        kind: "ok",
-        findings: { "Direct-Fetch Guard": { "src/x.ts": 2 } },
-        hardFail: [],
-      },
-    });
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-      strict: true,
-    });
+  test("an entry for a repo without any violation: stale in strict only", () => {
+    const apply = moneyRepo();
+    const strict = apply([], frozenAt(2, "src/x.ts"), true);
     expect(strict.blocking).toHaveLength(1);
     expect(strict.blocking[0]?.message).toContain("allows 2, found 0");
-
-    const lax = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-    });
-    expect(lax.blocking).toHaveLength(0);
+    expect(apply([], frozenAt(2, "src/x.ts")).blocking).toHaveLength(0);
   });
 
   test("current equals baseline: strict blocking stays empty, frozen unaffected", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 1 } },
-          hardFail: [],
-        },
-      }),
-      strict: true,
-    });
+    const strict = moneyRepo()([RAW], frozenAt(1), true);
     expect(strict.blocking).toHaveLength(0);
     expect(strict.frozen).toBe(1);
   });
 
-  test("growth beyond the baseline: strict blocks the original violations, no extra stale finding", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [
-        { file, line: 1, message: "raw fetch A" },
-        { file, line: 2, message: "raw fetch B" },
-      ],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Direct-Fetch Guard": { "src/a.ts": 1 } },
-          hardFail: [],
-        },
-      }),
-      strict: true,
-    });
+  test("growth beyond the baseline: strict blocks the violations, no extra stale finding", () => {
+    const strict = moneyRepo()([RAW_A, RAW_B], frozenAt(1), true);
     expect(strict.blocking).toHaveLength(2);
     expect(strict.blocking.every((v) => !v.message.includes("Security baseline stale"))).toBe(true);
   });
 
-  test("invalid baseline, repo without violations: strict reports one baseline-file finding; non-strict none", () => {
-    const root = tmpRoot("money-horse");
-    const load = loadFrom({
-      "money-horse": { kind: "invalid", file: "/baselines/money-horse.json", reason: "kaputt" },
-    });
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-      strict: true,
-    });
+  test("invalid baseline without violations: one baseline-file finding in strict only", () => {
+    const apply = moneyRepo();
+    const strict = apply([], invalidLoad, true);
     expect(strict.blocking).toHaveLength(1);
-    expect(strict.blocking[0]?.file).toBe("/baselines/money-horse.json");
-
-    const lax = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [],
-      roots: [root],
-      cwd: "/irrelevant",
-      load,
-    });
-    expect(lax.blocking).toHaveLength(0);
+    expect(strict.blocking[0]?.file).toBe(BASELINE_FILE);
+    expect(apply([], invalidLoad).blocking).toHaveLength(0);
   });
 
-  test("invalid baseline, repo with violations: strict does not report the baseline-file finding twice", () => {
-    const root = tmpRoot("money-horse");
-    const file = writeRealFile(root.absPath, "src/a.ts");
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [{ file, line: 1, message: "raw fetch" }],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "invalid",
-          file: "/baselines/money-horse.json",
-          reason: "kaputt",
-        },
-      }),
-      strict: true,
-    });
-    expect(strict.blocking).toHaveLength(2);
+  test("invalid baseline with violations: the baseline-file finding is not reported twice", () => {
+    expect(moneyRepo()([RAW], invalidLoad, true).blocking).toHaveLength(2);
   });
 
-  test("a baseline entry under a different guard's name is irrelevant, even with a higher count", () => {
-    const root = tmpRoot("money-horse");
-    const strict = applySecurityBaseline({
-      guardName: "Direct-Fetch Guard",
-      violations: [],
-      roots: [root],
-      cwd: "/irrelevant",
-      load: loadFrom({
-        "money-horse": {
-          kind: "ok",
-          findings: { "Other Guard": { "src/a.ts": 5 } },
-          hardFail: [],
-        },
-      }),
-      strict: true,
-    });
+  test("an entry under a different guard's name is irrelevant, even with a higher count", () => {
+    const strict = moneyRepo()([], frozenAt(5, "src/a.ts", "Other Guard"), true);
     expect(strict.blocking).toHaveLength(0);
   });
 });
 
 describe("buildSecurityBaseline", () => {
+  const hit = (file: string, line = 1) => ({ file, line, message: "m" });
+  // One money-horse file hit once by each of two guards.
+  function twoGuards(hardFail: string[]) {
+    const money = tmpRoot("money-horse");
+    const fileA = writeRealFile(money.absPath, "src/a.ts");
+    const results = [GUARD, "Other Guard"].map((guardName) => ({
+      guardName,
+      violations: [hit(fileA)],
+    }));
+    return buildSecurityBaseline("money-horse", results, [money], "/irrelevant", hardFail);
+  }
+
   test("counts only the given repo's violations, sorted per file, with a total", () => {
     const money = tmpRoot("money-horse");
     const solon = tmpRoot("solon");
     const fileB = writeRealFile(money.absPath, "src/b.ts");
     const fileA = writeRealFile(money.absPath, "src/a.ts");
     const fileOther = writeRealFile(solon.absPath, "src/x.ts");
+    const violations = [hit(fileB), hit(fileB, 2), hit(fileA), hit(fileOther)];
     const baseline = buildSecurityBaseline(
       "money-horse",
-      [
-        {
-          guardName: "Direct-Fetch Guard",
-          violations: [
-            { file: fileB, line: 1, message: "m" },
-            { file: fileB, line: 2, message: "m" },
-            { file: fileA, line: 1, message: "m" },
-            { file: fileOther, line: 1, message: "m" },
-          ],
-        },
-      ],
+      [{ guardName: GUARD, violations }],
       [money, solon],
       "/irrelevant",
     );
     expect(baseline.repo).toBe("money-horse");
     expect(baseline.total).toBe(3);
-    expect(baseline.findings).toEqual({
-      "Direct-Fetch Guard": { "src/a.ts": 1, "src/b.ts": 2 },
-    });
-    expect(Object.keys(baseline.findings["Direct-Fetch Guard"] ?? {})).toEqual([
-      "src/a.ts",
-      "src/b.ts",
-    ]);
+    expect(baseline.findings).toEqual({ [GUARD]: { "src/a.ts": 1, "src/b.ts": 2 } });
+    expect(Object.keys(baseline.findings[GUARD] ?? {})).toEqual(["src/a.ts", "src/b.ts"]);
   });
 
   test("skips neverFrozen violations", () => {
     const money = tmpRoot("money-horse");
     const fileA = writeRealFile(money.absPath, "src/a.ts");
+    const violations = [
+      { file: fileA, line: 1, message: "concrete finding" },
+      { file: fileA, line: 2, message: "placeholder reason", neverFrozen: true },
+    ];
     const baseline = buildSecurityBaseline(
       "money-horse",
-      [
-        {
-          guardName: "Tenant-Escalation Guard",
-          violations: [
-            { file: fileA, line: 1, message: "concrete finding" },
-            { file: fileA, line: 2, message: "placeholder reason", neverFrozen: true },
-          ],
-        },
-      ],
+      [{ guardName: "Tenant-Escalation Guard", violations }],
       [money],
       "/irrelevant",
     );
     expect(baseline.total).toBe(1);
-    expect(baseline.findings).toEqual({
-      "Tenant-Escalation Guard": { "src/a.ts": 1 },
-    });
+    expect(baseline.findings).toEqual({ "Tenant-Escalation Guard": { "src/a.ts": 1 } });
   });
 
-  test("hardFail guards' findings are not frozen into the baseline, and the field is carried over sorted", () => {
-    const money = tmpRoot("money-horse");
-    const fileA = writeRealFile(money.absPath, "src/a.ts");
-    const baseline = buildSecurityBaseline(
-      "money-horse",
-      [
-        {
-          guardName: "Direct-Fetch Guard",
-          violations: [{ file: fileA, line: 1, message: "m" }],
-        },
-        {
-          guardName: "Other Guard",
-          violations: [{ file: fileA, line: 1, message: "m" }],
-        },
-      ],
-      [money],
-      "/irrelevant",
-      ["Other Guard", "Direct-Fetch Guard"],
-    );
+  test("hardFail guards' findings are not frozen, and the field is carried over sorted", () => {
+    const baseline = twoGuards(["Other Guard", GUARD]);
     expect(baseline.total).toBe(0);
     expect(baseline.findings).toEqual({});
-    expect(baseline.hardFail).toEqual(["Direct-Fetch Guard", "Other Guard"]);
+    expect(baseline.hardFail).toEqual([GUARD, "Other Guard"]);
   });
 
-  test("a non-hardFail guard's findings still freeze even when the repo has other hardFail guards", () => {
-    const money = tmpRoot("money-horse");
-    const fileA = writeRealFile(money.absPath, "src/a.ts");
-    const baseline = buildSecurityBaseline(
-      "money-horse",
-      [
-        {
-          guardName: "Direct-Fetch Guard",
-          violations: [{ file: fileA, line: 1, message: "m" }],
-        },
-        {
-          guardName: "Other Guard",
-          violations: [{ file: fileA, line: 1, message: "m" }],
-        },
-      ],
-      [money],
-      "/irrelevant",
-      ["Direct-Fetch Guard"],
-    );
+  test("a non-hardFail guard still freezes when the repo has other hardFail guards", () => {
+    const baseline = twoGuards([GUARD]);
     expect(baseline.total).toBe(1);
     expect(baseline.findings).toEqual({ "Other Guard": { "src/a.ts": 1 } });
-    expect(baseline.hardFail).toEqual(["Direct-Fetch Guard"]);
+    expect(baseline.hardFail).toEqual([GUARD]);
   });
 });
