@@ -1,366 +1,374 @@
-// Full-stack integration test for cap-counter. Drives the increment
-// + get + enforceCap path through the dispatcher + real DB.
-//
-// **Test-Probe-Pattern:** a tiny one-off feature with a write-handler
-// that calls enforceCap → returns the result-state so the test can
-// assert. Mirrors the mail-foundation / file-foundation integration
-// test pattern.
-
 import { beforeEach, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createEntityExecutor,
   defineFeature,
+  type HandlerContext,
+  type SessionUser,
   type WriteHandlerDef,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { rollingCapAggregateId } from "../aggregate-id.ts";
-import { CapCounterHandlers, ROLLING_INCREMENTED_EVENT_QN } from "../constants.ts";
 import {
-  CapExceededError,
+  burst,
+  colleagueOf,
+  probeWriteHandler,
+  rolesOf,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import * as z from "zod";
+import { CAP_COUNTER_LIST_SCREEN_ID } from "../constants.ts";
+// Through the barrel: these are the functions an app calls.
+import {
+  bookCapUsage,
+  CapCounterHandlers,
+  CapCounterQueries,
+  capCounterAggregateId,
+  createCapCounterFeature,
   currentCalendarMonthStartIso,
   enforceCap,
   enforceCapAndMaybeNotify,
   enforceRollingCap,
   enforceRollingCapAndMaybeNotify,
+  markCapSoftWarned,
+  ROLLING_INCREMENTED_EVENT_QN,
+  releaseCapUsage,
+  rollingCapAggregateId,
   type SoftHitNotifier,
-} from "../enforce-cap.ts";
-import { capCounterEntity } from "../entity.ts";
-import { createCapCounterFeature } from "../feature.ts";
-import { fetchCounterRow } from "./read-counter.ts";
+} from "../index.ts";
+import { capStackForSuite, operator, PERIOD } from "./cap-stage.ts";
 
-// --- Test-Probe-Feature: drives enforceCap from inside a real handler ---
+const profile = z.enum(["burstable", "storage", "hardSlot", "egress"]);
+const limits = { capName: z.string(), limit: z.number(), profile };
+const calendar = z.object({ ...limits, periodStartIso: z.string() });
+const rolling = z.object({ ...limits, windowDays: z.number() });
 
-type ProbeCtx = Parameters<WriteHandlerDef["handler"]>[1];
+const notified: Array<Parameters<SoftHitNotifier>[0]> = [];
+const notify: SoftHitNotifier = (info) => {
+  notified.push(info);
+};
 
-const profileSchema = z.enum(["burstable", "storage", "hardSlot", "egress"]);
-const calendarSchema = z.object({
-  capName: z.string(),
-  periodStartIso: z.string(),
-  limit: z.number(),
-  profile: profileSchema,
+const enforceFeature = defineFeature("enforce", (r) => {
+  r.writeHandler(probeWriteHandler("calendar", calendar, enforceCap));
+  r.writeHandler(probeWriteHandler("rolling", rolling, enforceRollingCap));
+  r.writeHandler(
+    probeWriteHandler("calendar-notify", calendar, (ctx, cap) =>
+      enforceCapAndMaybeNotify(ctx, { ...cap, notify }),
+    ),
+  );
+  r.writeHandler(
+    probeWriteHandler("rolling-notify", rolling, (ctx, cap) =>
+      enforceRollingCapAndMaybeNotify(ctx, { ...cap, notify }),
+    ),
+  );
 });
-const rollingSchema = z.object({
-  capName: z.string(),
-  windowDays: z.number(),
-  limit: z.number(),
-  profile: profileSchema,
-});
 
-// Direct WriteHandlerDef: the defineWriteHandler factory's type inference clashes with the
-// cross-package HandlerContext generic in this file. Same runtime contract.
-function probe(
+const booking = z.object({
+  capName: z.string(),
+  amount: z.number().optional(),
+  outsideTransaction: z.boolean().optional(),
+});
+/** Returns the booking's own result, so a lost version race surfaces as an HTTP error. */
+function bookingHandler(
   name: string,
-  schema: WriteHandlerDef["schema"],
-  run: (ctx: ProbeCtx, payload: unknown) => Promise<object>,
+  run: (
+    ctx: HandlerContext,
+    cap: z.infer<typeof booking> & { periodStartIso: string },
+  ) => ReturnType<WriteHandlerDef["handler"]>,
 ): WriteHandlerDef {
   return {
     name,
-    schema,
-    access: { roles: ["TenantAdmin", "SystemAdmin"] },
-    handler: async (event, ctx) => {
-      try {
-        const result = await run(ctx, event.payload);
-        return { isSuccess: true as const, data: { ok: true, ...result } };
-      } catch (e) {
-        if (e instanceof CapExceededError) {
-          return {
-            isSuccess: true as const,
-            data: { ok: false, code: e.code, currentValue: e.currentValue, limit: e.limit },
-          };
-        }
-        throw e;
-      }
-    },
+    schema: booking,
+    access: { roles: ["TenantAdmin"] },
+    handler: (event, ctx) => run(ctx, { ...booking.parse(event.payload), periodStartIso: PERIOD }),
   };
 }
 
-// Captures real notifier firings behind a real dispatched mark-soft-warned write.
-const recordedNotifications: Array<Parameters<SoftHitNotifier>[0]> = [];
-const recordingNotifier: SoftHitNotifier = (info) => {
-  recordedNotifications.push(info);
-};
-
-const ENFORCE_PROBE_QN = "cap-test:write:enforce";
-const ENFORCE_ROLLING_PROBE_QN = "cap-test:write:enforce-rolling";
-const ENFORCE_NOTIFY_PROBE_QN = "cap-test:write:enforce-and-notify";
-const ENFORCE_ROLLING_NOTIFY_PROBE_QN = "cap-test:write:enforce-rolling-and-notify";
-
-const enforceProbeFeature = defineFeature("cap-test", (r) => {
-  r.writeHandler(
-    probe("enforce", calendarSchema, (ctx, payload) =>
-      enforceCap(ctx, payload as Parameters<typeof enforceCap>[1]),
-    ),
+const openTransactionsDuringExternalCall: number[] = [];
+// Stands in for a minutes-long provider call: the point is what the handler holds while it runs.
+const externalCallThenBook = bookingHandler("external-call", async (ctx, cap) => {
+  const rows = await asRawClient(stack.db).unsafe<{ count: number }>(
+    `SELECT count(*)::int AS count FROM pg_stat_activity
+     WHERE datname = current_database() AND state = 'idle in transaction'
+       AND pid <> pg_backend_pid()`,
   );
-  r.writeHandler(
-    probe("enforce-rolling", rollingSchema, (ctx, payload) =>
-      enforceRollingCap(ctx, payload as Parameters<typeof enforceRollingCap>[1]),
-    ),
-  );
-  r.writeHandler(
-    probe("enforce-and-notify", calendarSchema, (ctx, payload) =>
-      enforceCapAndMaybeNotify(ctx, {
-        ...(payload as Omit<Parameters<typeof enforceCapAndMaybeNotify>[1], "notify">),
-        notify: recordingNotifier,
-      }),
-    ),
-  );
-  r.writeHandler(
-    probe("enforce-rolling-and-notify", rollingSchema, (ctx, payload) =>
-      enforceRollingCapAndMaybeNotify(ctx, {
-        ...(payload as Omit<Parameters<typeof enforceRollingCapAndMaybeNotify>[1], "notify">),
-        notify: recordingNotifier,
-      }),
-    ),
-  );
+  openTransactionsDuringExternalCall.push(rows[0]?.count ?? 0);
+  const outsideTransaction = ctx.db.outsideTransaction !== undefined;
+  return bookCapUsage(ctx, { ...cap, outsideTransaction });
 });
 
-// --- Setup ---
-const stack = setupTestStackForSuite(() => ({
-  features: [createCapCounterFeature(), enforceProbeFeature],
-}));
-const PERIOD = "2026-05-01T00:00:00Z";
-const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
-
-beforeEach(async () => {
-  recordedNotifications.length = 0;
-  await resetTestTables(stack.db, [capCounterTable, eventsTable]);
-});
-
-const sysadmin = TestUsers.systemAdmin;
-
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
+const bookingFeature = defineFeature("booking", (r) => {
+  r.writeHandler(bookingHandler("book", bookCapUsage));
+  r.writeHandler(bookingHandler("release", releaseCapUsage));
+  r.writeHandler(bookingHandler("soft-warn", markCapSoftWarned));
+  r.writeHandler(
+    bookingHandler("book-then-throw", async (ctx, cap) => {
+      await bookCapUsage(ctx, cap);
+      throw new Error("boom-after-booking");
+    }),
+  );
+  r.writeHandler(externalCallThenBook);
+  r.writeHandler({
+    ...externalCallThenBook,
+    name: "external-call-per-command",
+    transaction: "perCommand",
   });
-}
+});
 
-type Admin = ReturnType<typeof adminFor>;
+const { stack, counter, counterRow } = capStackForSuite(() => ({
+  features: [enforceFeature, bookingFeature],
+}));
 
-async function increment(user: Admin, capName: string, amount: number, periodStartIso = PERIOD) {
-  await stack.http.writeOk(CapCounterHandlers.increment, { capName, amount, periodStartIso }, user);
-}
+beforeEach(() => {
+  notified.length = 0;
+  openTransactionsDuringExternalCall.length = 0;
+});
 
-async function incrementRolling(user: Admin, capName: string, ...amounts: number[]) {
+const increment = (user: SessionUser, capName: string, amount: number, periodStartIso = PERIOD) =>
+  stack.http.writeOk(CapCounterHandlers.increment, { capName, amount, periodStartIso }, user);
+async function incrementRolling(user: SessionUser, capName: string, ...amounts: number[]) {
   for (const amount of amounts) {
     await stack.http.writeOk(CapCounterHandlers.incrementRolling, { capName, amount }, user);
   }
 }
 
-function readCounter(user: Admin, capName: string, periodStartIso = PERIOD) {
-  return fetchCounterRow(stack, user, capName, periodStartIso);
+/** The state enforceCap returned, or the details of its refusal. */
+async function enforce(handler: string, user: SessionUser, cap: object) {
+  const response = await stack.http.write(`enforce:write:${handler}`, cap, user);
+  const body: { data?: object; error?: { code: string; details: object } } = await response.json();
+  return { status: response.status, code: body.error?.code, ...body.error?.details, ...body.data };
 }
+// Burstable: soft at 1100, hard at 1200.
+const CALENDAR = {
+  capName: "mails",
+  periodStartIso: PERIOD,
+  limit: 1000,
+  profile: "burstable",
+};
+// Burstable: soft at 11000, hard at 12000.
+const ROLLING = { capName: "ai-tokens", windowDays: 7, limit: 10_000, profile: "burstable" };
 
-/** Calendar probes run against limit 1000 / burstable: soft at 1100, hard at 1200. */
-function enforce(qn: string, user: Admin, capName: string, periodStartIso = PERIOD) {
-  return stack.http.writeOk<Record<string, unknown>>(
-    qn,
-    { capName, periodStartIso, limit: 1000, profile: "burstable" },
-    user,
-  );
-}
-
-/** Rolling probes default to 7 days, limit 10000 / burstable: soft at 11000, hard at 12000. */
-function enforceRolling(
-  qn: string,
-  user: Admin,
-  capName: string,
-  overrides: { windowDays?: number; limit?: number; profile?: string } = {},
-) {
-  return stack.http.writeOk<Record<string, unknown>>(
-    qn,
-    { capName, windowDays: 7, limit: 10000, profile: "burstable", ...overrides },
-    user,
-  );
-}
-
-describe("scenario 1: increment + read", () => {
-  test("first increment creates the counter row with value=amount", async () => {
-    await increment(sysadmin, "cap-1-mails", 1);
-
-    const row = await readCounter(sysadmin, "cap-1-mails");
-    expect(row).not.toBeNull();
-    expect(row!["value"]).toBe(1);
-    expect(row!["capName"]).toBe("cap-1-mails");
+describe("calendar counter", () => {
+  test("the first increment creates the row with value = amount", async () => {
+    const user = operator();
+    await increment(user, "mails", 1);
+    expect(await counterRow(user, "mails")).toMatchObject({ capName: "mails", value: 1 });
   });
-
-  test("subsequent increments add to the existing value", async () => {
-    await increment(sysadmin, "cap-1-tokens", 100);
-    await increment(sysadmin, "cap-1-tokens", 50);
-    await increment(sysadmin, "cap-1-tokens", 25);
-
-    expect((await readCounter(sysadmin, "cap-1-tokens"))!["value"]).toBe(175);
+  test("later increments add up", async () => {
+    const user = operator();
+    for (const amount of [100, 50, 25]) await increment(user, "tokens", amount);
+    expect(await counter(user, "tokens")).toBe(175);
   });
-
-  test("get-counter returns null when no increment happened in this period", async () => {
-    expect(await readCounter(sysadmin, "cap-1-never-touched")).toBeNull();
+  test("get-counter returns null without an increment in this period", async () => {
+    expect(await counterRow(operator(), "never-touched")).toBeNull();
   });
-});
-
-describe("scenario 2: enforceCap through dispatcher", () => {
-  test.each<[string, number, number, Record<string, unknown>]>([
-    ["under-soft → ok", 601, 100, { ok: true, state: "ok", value: 100 }],
-    ["at soft (1100) → soft-hit, crossed", 602, 1100, { state: "soft-hit", crossed: true }],
-    [
-      "at hard (1200) → cap_exceeded",
-      603,
-      1200,
-      { ok: false, code: "cap_exceeded", currentValue: 1200, limit: 1000 },
-    ],
-  ])("%s", async (_name, tenant, amount, expected) => {
-    const admin = adminFor(tenant);
-    await increment(admin, "cap-2-mails", amount);
-    expect(await enforce(ENFORCE_PROBE_QN, admin, "cap-2-mails")).toMatchObject(expected);
+  test("two tenants count apart", async () => {
+    const [first, second] = [operator(), operator()];
+    await increment(first, "mails", 500);
+    await increment(second, "mails", 50);
+    expect([await counter(first, "mails"), await counter(second, "mails")]).toEqual([500, 50]);
   });
-});
-
-describe("scenario 3: tenant isolation", () => {
-  test("tenant A's counter doesn't bleed into tenant B's read", async () => {
-    const adminA = adminFor(701);
-    const adminB = adminFor(702);
-    await increment(adminA, "iso-test", 500);
-    await increment(adminB, "iso-test", 50);
-
-    expect((await readCounter(adminA, "iso-test"))!["value"]).toBe(500);
-    expect((await readCounter(adminB, "iso-test"))!["value"]).toBe(50);
+  test("a new periodStart is a separate counter", async () => {
+    const user = operator();
+    const [april, may] = ["2026-04-01T00:00:00Z", "2026-05-01T00:00:00Z"];
+    await increment(user, "mails", 800, april);
+    await increment(user, "mails", 200, may);
+    expect([await counter(user, "mails", april), await counter(user, "mails", may)]).toEqual([
+      800, 200,
+    ]);
   });
-});
-
-describe("scenario 4: period transition", () => {
-  test("new periodStart creates a separate counter aggregate", async () => {
-    const admin = adminFor(801);
-    const monthA = "2026-04-01T00:00:00Z";
-    const monthB = "2026-05-01T00:00:00Z";
-    await increment(admin, "monthly-mails", 800, monthA);
-    await increment(admin, "monthly-mails", 200, monthB);
-
-    expect((await readCounter(admin, "monthly-mails", monthA))!["value"]).toBe(800);
-    expect((await readCounter(admin, "monthly-mails", monthB))!["value"]).toBe(200);
-  });
-
-  test("currentCalendarMonthStartIso returns a usable period-key", () => {
+  test("currentCalendarMonthStartIso returns a usable period key", () => {
     expect(currentCalendarMonthStartIso()).toMatch(/^\d{4}-\d{2}-01T00:00:00/);
   });
 });
 
-// incrementRolling appends an event; enforceRollingCap sums the events inside the window.
-describe("scenario 5: rolling-window through dispatcher", () => {
-  test("incrementRolling appends an event without creating a projection row", async () => {
-    const admin = adminFor(901);
-    await incrementRolling(admin, "ai-tokens-7d", 1500);
+const REFUSED = { status: 429, code: "cap_exceeded" };
 
-    const events = await selectMany(stack.db, eventsTable, {
-      aggregateId: rollingCapAggregateId(admin.tenantId, "ai-tokens-7d"),
-    });
-    expect(events.map((e) => e["type"])).toEqual([ROLLING_INCREMENTED_EVENT_QN]);
-    expect(events[0]?.["payload"]).toMatchObject({ capName: "ai-tokens-7d", amount: 1500 });
-    // Drift pin: the rolling path must not touch the calendar counter.
-    expect(await readCounter(admin, "ai-tokens-7d")).toBeNull();
+describe("enforceCap", () => {
+  test.each<[string, number, object]>([
+    ["under soft", 100, { status: 200, state: "ok", value: 100 }],
+    ["at soft (1100)", 1100, { status: 200, state: "soft-hit", crossed: true }],
+    ["at hard (1200)", 1200, { ...REFUSED, currentValue: 1200, limit: 1000 }],
+  ])("%s", async (_name, amount, expected) => {
+    const user = operator();
+    await increment(user, "mails", amount);
+    expect(await enforce("calendar", user, CALENDAR)).toMatchObject(expected);
   });
 
-  // The rolling counter has no projection row, so `crossed` is always false.
-  test.each<[string, number, number[], Record<string, unknown>]>([
-    ["sums several events", 902, [1000, 2500, 500], { ok: true, state: "ok", value: 4000 }],
-    [
-      "at soft (11000) → soft-hit, crossed=false",
-      903,
-      [6000, 5000],
-      { state: "soft-hit", value: 11000, crossed: false },
-    ],
-    [
-      "at hard (12000) → cap_exceeded",
-      904,
-      [6000, 6000],
-      { ok: false, code: "cap_exceeded", currentValue: 12000 },
-    ],
-  ])("%s", async (_name, tenant, amounts, expected) => {
-    const admin = adminFor(tenant);
-    await incrementRolling(admin, "ai-tokens-7d", ...amounts);
-    const result = await enforceRolling(ENFORCE_ROLLING_PROBE_QN, admin, "ai-tokens-7d");
-    expect(result).toMatchObject(expected);
-  });
-
-  test("the stream is isolated per capName: a different cap does not count", async () => {
-    const admin = adminFor(905);
-    await incrementRolling(admin, "ai-tokens-7d", 9999);
-    await incrementRolling(admin, "egress-bytes-24h", 100);
-
-    const result = await enforceRolling(ENFORCE_ROLLING_PROBE_QN, admin, "egress-bytes-24h", {
-      windowDays: 1,
-      limit: 1000,
-      profile: "egress",
-    });
-    expect(result).toMatchObject({ state: "ok", value: 100 });
-  });
-
-  test("the stream is tenant-isolated: tenant A's increments do not leak to tenant B", async () => {
-    const adminA = adminFor(906);
-    const adminB = adminFor(907);
-    await incrementRolling(adminA, "rolling-iso", 5000);
-    await incrementRolling(adminB, "rolling-iso", 100);
-
-    const resultB = await enforceRolling(ENFORCE_ROLLING_PROBE_QN, adminB, "rolling-iso");
-    expect(resultB).toMatchObject({ state: "ok", value: 100 });
-  });
-});
-
-// The first soft-hit sets `lastSoftWarnedAt` through `mark-soft-warned`, so the second call in the
-// same period returns crossed=false and does not notify.
-describe("scenario 6: notification-wiring (calendar)", () => {
-  const NOTIFY_PERIOD = "2026-06-01T00:00:00Z";
-
-  test("soft-hit crossing → notifier fires once and the DB flag stops the second", async () => {
-    const admin = adminFor(1001);
-    await increment(admin, "cap-notify-mails", 1100, NOTIFY_PERIOD);
-    const call = () => enforce(ENFORCE_NOTIFY_PROBE_QN, admin, "cap-notify-mails", NOTIFY_PERIOD);
-
+  // The first soft hit sets lastSoftWarnedAt, so the second call in the period stays silent.
+  test("a soft hit notifies once, the database flag stops the second", async () => {
+    const user = operator();
+    await increment(user, "mails", 1100);
+    const call = () => enforce("calendar-notify", user, CALENDAR);
     expect(await call()).toMatchObject({ state: "soft-hit", crossed: true });
-    expect(recordedNotifications).toHaveLength(1);
-    expect(recordedNotifications[0]).toMatchObject({
-      capName: "cap-notify-mails",
-      value: 1100,
-      limit: 1000,
-    });
+    expect(notified).toMatchObject([{ capName: "mails", value: 1100, limit: 1000 }]);
     expect(await call()).toMatchObject({ state: "soft-hit", crossed: false });
-    expect(recordedNotifications).toHaveLength(1); // unchanged
+    expect(notified).toHaveLength(1);
   });
-
-  test("two parallel bookings crossing the soft threshold notify exactly once", async () => {
-    const admin = adminFor(1004);
-    await increment(admin, "cap-notify-parallel", 1100, NOTIFY_PERIOD);
-    const call = () =>
-      enforce(ENFORCE_NOTIFY_PROBE_QN, admin, "cap-notify-parallel", NOTIFY_PERIOD);
-
-    await Promise.all([call(), call()]);
-
-    expect(recordedNotifications).toHaveLength(1);
+  test("two parallel calls over the soft threshold notify once", async () => {
+    const user = operator();
+    await increment(user, "mails", 1100);
+    const { statuses } = await burst(stack, 2, () =>
+      stack.http.write("enforce:write:calendar-notify", CALENDAR, user),
+    );
+    expect(statuses).toEqual({ 200: 2 });
+    expect(notified).toHaveLength(1);
   });
-
-  test.each<[string, number, string, number, Record<string, unknown>]>([
-    ["ok range", 1002, "cap-notify-quiet", 100, { state: "ok" }],
-    ["hard-hit (throws first)", 1003, "cap-notify-hard", 1200, { ok: false, code: "cap_exceeded" }],
-  ])("%s → notifier does not fire", async (_name, tenant, capName, amount, expected) => {
-    const admin = adminFor(tenant);
-    await increment(admin, capName, amount);
-    expect(await enforce(ENFORCE_NOTIFY_PROBE_QN, admin, capName)).toMatchObject(expected);
-    expect(recordedNotifications).toHaveLength(0);
+  test.each<[string, number, object]>([
+    ["in the ok range", 100, { status: 200, state: "ok" }],
+    ["at the hard cap, which throws first", 1200, REFUSED],
+  ])("no notification %s", async (_name, amount, expected) => {
+    const user = operator();
+    await increment(user, "mails", amount);
+    expect(await enforce("calendar-notify", user, CALENDAR)).toMatchObject(expected);
+    expect(notified).toEqual([]);
   });
 });
 
-describe("scenario 7: notification-wiring (rolling, no dedup)", () => {
-  test("rolling soft-hit fires the notifier on EVERY call: no lastSoftWarnedAt", async () => {
-    const admin = adminFor(1101);
-    await incrementRolling(admin, "cap-notify-rolling", 6000, 5000);
-    const call = () => enforceRolling(ENFORCE_ROLLING_NOTIFY_PROBE_QN, admin, "cap-notify-rolling");
+// incrementRolling appends an event; enforceRollingCap sums the events inside the window.
+describe("rolling window", () => {
+  test("incrementRolling appends an event and leaves the calendar counter alone", async () => {
+    const user = operator();
+    await incrementRolling(user, "ai-tokens", 1500);
+    const aggregateId = rollingCapAggregateId(user.tenantId, "ai-tokens");
+    expect(await selectMany(stack.db, eventsTable, { aggregateId })).toMatchObject([
+      { type: ROLLING_INCREMENTED_EVENT_QN, payload: { capName: "ai-tokens", amount: 1500 } },
+    ]);
+    expect(await counterRow(user, "ai-tokens")).toBeNull();
+  });
 
-    expect(await call()).toMatchObject({ ok: true });
-    expect(await call()).toMatchObject({ ok: true });
-    // Drift pin: deduplicating this needs somewhere to store the flag first.
-    expect(recordedNotifications).toHaveLength(2);
+  // Without a projection row there is no flag, so `crossed` is always false.
+  test.each<[string, number[], object]>([
+    ["sums several events", [1000, 2500, 500], { status: 200, state: "ok", value: 4000 }],
+    ["at soft (11000)", [6000, 5000], { state: "soft-hit", value: 11_000, crossed: false }],
+    ["at hard (12000)", [6000, 6000], { ...REFUSED, currentValue: 12_000 }],
+  ])("%s", async (_name, amounts, expected) => {
+    const user = operator();
+    await incrementRolling(user, "ai-tokens", ...amounts);
+    expect(await enforce("rolling", user, ROLLING)).toMatchObject(expected);
+  });
+  test("another cap of the tenant does not count", async () => {
+    const user = operator();
+    await incrementRolling(user, "ai-tokens", 9999);
+    await incrementRolling(user, "egress-bytes", 100);
+    const egress = { capName: "egress-bytes", windowDays: 1, limit: 1000, profile: "egress" };
+    expect(await enforce("rolling", user, egress)).toMatchObject({ state: "ok", value: 100 });
+  });
+  test("another tenant's increments do not count", async () => {
+    const [first, second] = [operator(), operator()];
+    await incrementRolling(first, "ai-tokens", 5000);
+    await incrementRolling(second, "ai-tokens", 100);
+    expect(await enforce("rolling", second, ROLLING)).toMatchObject({ state: "ok", value: 100 });
+  });
+  // Drift pin: deduplicating this needs somewhere to store the flag first.
+  test("a soft hit notifies on every call", async () => {
+    const user = operator();
+    await incrementRolling(user, "ai-tokens", 6000, 5000);
+    for (const _call of [1, 2]) {
+      expect(await enforce("rolling-notify", user, ROLLING)).toMatchObject({ status: 200 });
+    }
+    expect(notified).toHaveLength(2);
+  });
+});
+
+describe("cap list access", () => {
+  const systemAdmin = () => userOfNewTenant(["SystemAdmin"]);
+
+  test("screen and list query are SystemAdmin-only", () => {
+    const query = stack.registry.getQueryHandler(CapCounterQueries.list);
+    expect(rolesOf(query?.access)).toEqual(["SystemAdmin"]);
+    expect(createCapCounterFeature().screens[CAP_COUNTER_LIST_SCREEN_ID]).toMatchObject({
+      access: { roles: ["SystemAdmin"] },
+    });
+  });
+  test("a SystemAdmin can list counters", async () => {
+    const list = await stack.http.queryOk<object>(CapCounterQueries.list, {}, systemAdmin());
+    expect(list).toMatchObject({ rows: expect.any(Array) });
+  });
+  test("a SystemAdmin of a third tenant sees the rows of both tenants", async () => {
+    const [first, second] = [systemAdmin(), systemAdmin()];
+    await increment(first, "cross-tenant", 11);
+    await increment(second, "cross-tenant", 22);
+    const { rows } = await stack.http.queryOk<{ rows: { tenantId: string; value: number }[] }>(
+      CapCounterQueries.list,
+      { filter: { field: "capName", op: "eq", value: "cross-tenant" } },
+      systemAdmin(),
+    );
+    expect(new Map(rows.map((row) => [row.tenantId, row.value]))).toEqual(
+      new Map([
+        [String(first.tenantId), 11],
+        [String(second.tenantId), 22],
+      ]),
+    );
+  });
+  test.each<[string, number[]]>([
+    ["without counters", []],
+    ["with a counter of its own", [11]],
+  ])("a TenantAdmin %s gets 403", async (_name, amounts) => {
+    const seeder = systemAdmin();
+    for (const amount of amounts) await increment(seeder, "own", amount);
+    const response = await stack.http.query(CapCounterQueries.list, {}, colleagueOf(seeder));
+    expect(response.status).toBe(403);
+  });
+});
+
+// Plain TenantAdmins: booking must not dispatch the SystemAdmin-only increment handler.
+describe("booking from inside a handler", () => {
+  const PARALLEL = 6;
+  const book = (user: SessionUser, handler: string, cap: object = {}) =>
+    stack.http.write(`booking:write:${handler}`, { capName: "usage", ...cap }, user);
+
+  test.each([
+    ["gives a booked amount back", 5, 2, 3],
+    ["never drops the counter below 0", 2, 9, 0],
+  ])("releaseCapUsage %s", async (_name, booked, released, left) => {
+    const user = userOfNewTenant();
+    expect((await book(user, "book", { amount: booked })).status).toBe(200);
+    expect((await book(user, "release", { amount: released })).status).toBe(200);
+    expect(await counter(user, "usage")).toBe(left);
+  });
+
+  // Outside the transaction a request holds two connections, so PARALLEL stays below the pool max.
+  test.each([
+    ["inside", false],
+    ["outside", true],
+  ])("parallel bookings %s the transaction all count", async (_name, outsideTransaction) => {
+    const user = userOfNewTenant();
+    // The first round races on the create, the second on the update.
+    for (const total of [PARALLEL, PARALLEL * 2]) {
+      const { statuses } = await burst(stack, PARALLEL, () =>
+        book(user, "book", { outsideTransaction }),
+      );
+      expect(statuses).toEqual({ 200: PARALLEL });
+      expect(await counter(user, "usage")).toBe(total);
+    }
+  });
+  test("a booking outside the transaction survives the handler's rollback", async () => {
+    const user = userOfNewTenant();
+    const response = await book(user, "book-then-throw", { outsideTransaction: true });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(await counter(user, "usage")).toBe(1);
+  });
+
+  test("parallel soft-warn marks all succeed and write one event", async () => {
+    const seeder = operator();
+    const user = colleagueOf(seeder);
+    await increment(seeder, "usage", 1);
+    expect((await counterRow(user, "usage"))?.lastSoftWarnedAt).toBeNull();
+    const { statuses } = await burst(stack, PARALLEL, () => book(user, "soft-warn"));
+    expect(statuses).toEqual({ 200: PARALLEL });
+    expect((await counterRow(user, "usage"))?.lastSoftWarnedAt).toEqual(expect.any(String));
+    // Losers of the version race see the flag on retry: one create plus the winning mark.
+    const aggregateId = capCounterAggregateId(user.tenantId, "usage", PERIOD);
+    expect(await selectMany(stack.db, eventsTable, { aggregateId })).toHaveLength(2);
+  });
+
+  test("perCommand holds no transaction during an external call and still books", async () => {
+    const user = userOfNewTenant();
+    expect((await book(user, "external-call-per-command")).status).toBe(200);
+    expect(openTransactionsDuringExternalCall).toEqual([0]);
+    expect(await counter(user, "usage")).toBe(1);
+  });
+  test("control: a regular handler holds its transaction during the same call", async () => {
+    expect((await book(userOfNewTenant(), "external-call")).status).toBe(200);
+    expect(openTransactionsDuringExternalCall[0]).toBeGreaterThanOrEqual(1);
   });
 });

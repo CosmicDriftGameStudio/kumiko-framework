@@ -9,6 +9,7 @@ import {
   captureScreenshot,
   E2E_TIMEOUT_MS,
   expect,
+  loginViaApi,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { Page } from "@playwright/test";
@@ -28,8 +29,7 @@ test.use({ locale: "de-DE", viewport: DESKTOP });
 test.describe.configure({ mode: "serial" });
 
 async function signIn(page: Page, email: string, password: string): Promise<void> {
-  const res = await page.request.post("/api/auth/login", { data: { email, password } });
-  expect(res.ok()).toBe(true);
+  await loginViaApi(page.request, { email, password });
 }
 
 // The seed's mail story belongs to the Seeblick administration, not to the admin's first one.

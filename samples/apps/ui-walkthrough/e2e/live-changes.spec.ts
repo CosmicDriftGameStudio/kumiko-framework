@@ -8,6 +8,7 @@ import {
   CSRF_COOKIE_NAME,
   captureScreenshot,
   expect,
+  loginViaApi,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { Browser, Page } from "@playwright/test";
@@ -62,10 +63,7 @@ async function withClerk(
   const context = await browser.newContext({ baseURL: baseURL ?? "" });
   const created: string[] = [];
   try {
-    const login = await context.request.post("/api/auth/login", {
-      data: { email: LIVE_CLERK.email, password: LIVE_PASSWORD },
-    });
-    expect(login.ok(), await login.text()).toBe(true);
+    await loginViaApi(context.request, { email: LIVE_CLERK.email, password: LIVE_PASSWORD });
     const csrf = (await context.cookies()).find(
       (cookie) => cookie.name === CSRF_COOKIE_NAME,
     )?.value;

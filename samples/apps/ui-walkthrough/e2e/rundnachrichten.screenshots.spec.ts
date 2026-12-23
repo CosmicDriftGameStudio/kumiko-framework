@@ -8,6 +8,7 @@ import {
   captureScreenshot,
   E2E_TIMEOUT_MS,
   expect,
+  loginViaApi,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { Page } from "@playwright/test";
@@ -29,8 +30,7 @@ const AUTHOR = { email: PLATFORM_ADMIN_EMAIL, password: PLATFORM_ADMIN_PASSWORD 
 const SECOND = { email: SECOND_OPERATOR_EMAIL, password: SECOND_OPERATOR_PASSWORD } as const;
 
 async function signIn(page: Page, who: { email: string; password: string }): Promise<void> {
-  const res = await page.request.post("/api/auth/login", { data: who });
-  expect(res.ok(), `${res.status()} ${await res.text()}`).toBe(true);
+  await loginViaApi(page.request, who);
 }
 
 async function shot(page: Page, name: string, withPhone = false): Promise<void> {

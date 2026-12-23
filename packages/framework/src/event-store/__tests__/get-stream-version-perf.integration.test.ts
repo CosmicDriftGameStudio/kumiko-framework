@@ -9,58 +9,33 @@
 // Not a strict SLA test — the threshold is generous enough to survive CI
 // noise but tight enough that an index-miss regression would fail loudly.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
+import { describe, expect, test } from "bun:test";
 import { runInNewTransaction } from "../../db/query.ts";
-import type { TenantId } from "../../engine/types/index.ts";
-import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { generateId as uuid } from "../../utils/index.ts";
-import { append, getStreamVersion } from "../index.ts";
+import { getStreamVersion } from "../index.ts";
+import { eventStoreStage, tenantA } from "./event-store-stage.ts";
 
-let testDb: BunTestDb;
-const tenantId: TenantId = uuid();
-const userId = uuid();
-
-beforeAll(async () => {
-  await ensureTemporalPolyfill();
-  testDb = await createTestDb();
-});
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-async function seedStream(aggregateId: string, count: number): Promise<void> {
-  // One transaction: per-append commits made the seed slow and flaky under
-  // load. appendMany takes only one event per aggregate, so it cannot build a stream.
-  await runInNewTransaction(testDb.db, async (tx) => {
-    for (let version = 0; version < count; version++) {
-      await append(tx, {
-        aggregateId,
-        aggregateType: "perfAgg",
-        tenantId,
-        expectedVersion: version,
-        type: "perfAgg.created",
-        payload: { seq: version },
-        metadata: { userId },
-      });
-    }
-  });
-}
+const stage = eventStoreStage();
 
 describe("event-store: getStreamVersion perf on hot streams", () => {
   test("2000-event stream: MAX(version) stays under 30ms per call (indexed)", async () => {
     const aggregateId = uuid();
-    await seedStream(aggregateId, 2000);
+    // One transaction: per-append commits made the seed slow and flaky under
+    // load. appendMany takes only one event per aggregate, so it cannot build a stream.
+    await runInNewTransaction(stage.db, async (db) => {
+      for (let seq = 0; seq < 2000; seq++) {
+        await stage.add(aggregateId, seq, "perfAgg.created", { payload: { seq }, db });
+      }
+    });
 
     // Warm up — first query parses + plans.
-    await getStreamVersion(testDb.db, aggregateId, tenantId);
+    await getStreamVersion(stage.db, aggregateId, tenantA);
 
     // Median of 50 calls to smooth CI noise. Each call is one indexed MAX.
     const samples: number[] = [];
     for (let i = 0; i < 50; i++) {
       const start = performance.now();
-      const v = await getStreamVersion(testDb.db, aggregateId, tenantId);
+      const v = await getStreamVersion(stage.db, aggregateId, tenantA);
       samples.push(performance.now() - start);
       expect(v).toBe(2000);
     }
@@ -79,7 +54,7 @@ describe("event-store: getStreamVersion perf on hot streams", () => {
   test("empty stream: returns 0 without full-table scan", async () => {
     const aggregateId = uuid(); // never seeded
     const start = performance.now();
-    const v = await getStreamVersion(testDb.db, aggregateId, tenantId);
+    const v = await getStreamVersion(stage.db, aggregateId, tenantA);
     const elapsed = performance.now() - start;
 
     expect(v).toBe(0);
