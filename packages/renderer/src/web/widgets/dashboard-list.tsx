@@ -511,7 +511,7 @@ function DashboardListTableRow({
           rowToneMarker === "bar" && rowToneClass(tone),
         )}
       >
-        {columns.map(renderCell)}
+        {columns.map((column, columnIndex) => renderCell(column, columnIndex))}
         {rowLink !== undefined && (
           <td className="w-8 px-2 text-right">
             <RowLinkIcon

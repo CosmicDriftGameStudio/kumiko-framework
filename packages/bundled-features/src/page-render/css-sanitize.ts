@@ -171,14 +171,22 @@ function closingBraceIndex(css: string, open: number): number {
 function extractRules(css: string): RawRule[] {
   const rules: RawRule[] = [];
   let preludeStart = 0;
-  for (let i = 0; i < css.length; i++) {
-    if (css[i] === "}") preludeStart = i + 1; // stray close brace → reset
-    if (css[i] !== "{") continue;
-    const end = closingBraceIndex(css, i);
-    if (end === -1) break;
-    rules.push({ prelude: css.slice(preludeStart, i), block: css.slice(i + 1, end) });
-    i = end;
-    preludeStart = end + 1;
+  let position = 0;
+  while (position < css.length) {
+    const char = css[position];
+    if (char === "{") {
+      const end = closingBraceIndex(css, position);
+      if (end === -1) break;
+      rules.push({
+        prelude: css.slice(preludeStart, position),
+        block: css.slice(position + 1, end),
+      });
+      position = end + 1;
+      preludeStart = position;
+    } else {
+      position++;
+      if (char === "}") preludeStart = position; // stray close brace → reset
+    }
   }
   return rules;
 }

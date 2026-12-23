@@ -163,6 +163,7 @@ export function HeaderOverflow({
         ref={panelRef}
         id={panelId}
         role="menu"
+        tabIndex={-1}
         aria-label={t("kumiko.page-header.actions")}
         hidden={!open}
         onKeyDown={onPanelKeyDown}
@@ -193,9 +194,9 @@ export function HeaderOverflow({
         {headerActions !== undefined && (
           // Clicks bubble up from the app's own buttons (keyboard activation fires click
           // too); closing here keeps the panel from staying open behind a dialog it opened.
-          // biome-ignore lint/a11y/useKeyWithClickEvents: bubbled click from child buttons only
           // biome-ignore lint/a11y/noStaticElementInteractions: same, not an interactive target itself
           <div
+            role="presentation"
             data-kumiko-layout="header-actions"
             // Stacks direct children only; app wrappers opt in via HeaderActionGroup instead of
             // being restyled through a child selector that reaches into their markup.

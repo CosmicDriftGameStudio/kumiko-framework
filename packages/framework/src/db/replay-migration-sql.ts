@@ -131,8 +131,9 @@ function selectListColumns(
   schema: ReadonlyMap<string, MutableReplayedTable>,
   query: string,
 ): { readonly columns: Set<string>; readonly columnsUnknown: boolean } {
-  const list = query.match(/^\s*SELECT\s+(?:DISTINCT\s+)?([\s\S]*)$/i)?.[1];
-  if (!list) return { columns: new Set(), columnsUnknown: true };
+  const statement = query.trim();
+  const list = statement.replace(/^SELECT\s+(?:DISTINCT\s+)?/i, "");
+  if (list === statement) return { columns: new Set(), columnsUnknown: true };
   const fromAt = topLevelKeywordIndex(list, "FROM");
   const fromClause = fromAt === -1 ? "" : list.slice(fromAt + 4);
   const items = splitTopLevel(fromAt === -1 ? list : list.slice(0, fromAt)).map((item) =>

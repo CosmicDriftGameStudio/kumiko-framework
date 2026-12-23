@@ -406,18 +406,19 @@ async function settleWithoutRow(
   // Booking first: a lost counter race returns a result instead of throwing, so the transaction
   // commits and a tombstone written before it would turn the retry into a no-op.
   const booked = await bookCalendarDelta(txDb, user, options, options.actualAmount);
-  if (!booked.isSuccess) return booked;
-  const now = Temporal.Now.instant();
-  const tombstone: ReservationRowDraft = {
-    id,
-    capName: options.capName,
-    kind: "calendar",
-    periodStartIso: options.periodStartIso,
-    amount: options.actualAmount,
-    expiresAt: tombstoneExpiry(now),
-    settledAt: now,
-  };
-  await insertReservationRow(txDb, user, tombstone, now);
+  if (booked.isSuccess) {
+    const now = Temporal.Now.instant();
+    const tombstone: ReservationRowDraft = {
+      id,
+      capName: options.capName,
+      kind: "calendar",
+      periodStartIso: options.periodStartIso,
+      amount: options.actualAmount,
+      expiresAt: tombstoneExpiry(now),
+      settledAt: now,
+    };
+    await insertReservationRow(txDb, user, tombstone, now);
+  }
   return booked;
 }
 

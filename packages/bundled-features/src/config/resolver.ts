@@ -248,12 +248,14 @@ export function createConfigResolver(options: ConfigResolverOptions = {}): Confi
       // user > tenant > system; system rows carry SYSTEM_TENANT_ID rather than NULL.
       const specificityOf = (row: ConfigRow) =>
         (row.userId !== null ? 2 : 0) + (row.tenantId !== SYSTEM_TENANT_ID ? 1 : 0);
-      return new Map(
-        [...Map.groupBy(rows, (row) => row.key)].map(([key, candidates]) => [
-          key,
-          candidates.reduce((best, row) => (specificityOf(row) > specificityOf(best) ? row : best)),
-        ]),
-      );
+      const winners = new Map<string, ConfigRow>();
+      for (const row of rows) {
+        const best = winners.get(row.key);
+        if (best === undefined || specificityOf(row) > specificityOf(best)) {
+          winners.set(row.key, row);
+        }
+      }
+      return winners;
     },
 
     async getCascade(qualifiedKey, keyDef, tenantId, userId, db, secretsReader) {

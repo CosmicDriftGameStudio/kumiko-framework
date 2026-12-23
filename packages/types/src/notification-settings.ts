@@ -297,7 +297,13 @@ export function viewOfCell(entries: readonly CellEntry[]): CellView {
   const fixedDefaults = entries.flatMap(({ state }) =>
     state.locked && state.teamDefault !== null ? [state.teamDefault] : [],
   );
-  const floor = fixedDefaults.length === entries.length ? fixedDefaults.reduce(strongerMode) : null;
+  const floor =
+    fixedDefaults.length === entries.length
+      ? fixedDefaults.reduce<DeliveryMode>(
+          (strongest, next) => strongerMode(strongest, next),
+          "never",
+        )
+      : null;
   return { mode, floor };
 }
 

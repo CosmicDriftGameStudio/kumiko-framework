@@ -205,7 +205,7 @@ export function parsePatternChanges(input: unknown): PatternChangesParseResult {
   if (!Array.isArray(input)) {
     return { ok: false, issues: [{ path: "changes", message: "must be an array" }] };
   }
-  const outcomes = input.map(parseChange);
+  const outcomes = input.map((item, index) => parseChange(item, index));
   const issues = outcomes.flatMap((outcome) => outcome.issues);
   if (issues.length > 0) return { ok: false, issues };
   return { ok: true, changes: outcomes.flatMap((outcome) => outcome.change ?? []) };

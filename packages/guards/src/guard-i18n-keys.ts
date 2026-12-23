@@ -132,7 +132,7 @@ function extractLocaleFirstKeys(obj: ObjectLiteralExpression): KeyEntry[] {
   const keys = [...localeMaps.values()]
     .flatMap(assignmentsIn)
     .map((prop) => prop.getNameNode())
-    .filter(Node.isStringLiteral)
+    .filter((nameNode) => Node.isStringLiteral(nameNode))
     .map((nameNode) => nameNode.getLiteralText());
   return [...new Set(keys)].map((key) => ({ key, line: obj.getStartLineNumber() }));
 }

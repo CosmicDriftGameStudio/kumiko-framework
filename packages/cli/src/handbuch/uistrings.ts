@@ -209,7 +209,11 @@ function scanFiles(cwd: string, patterns: readonly string[]): string[] {
 
 export function extractYamlStrings(source: string): string[] {
   return source.split(/\r?\n/).flatMap((line) => {
-    const value = line.match(/^\s*(?:-\s+)?(?:[\w-]+:\s+)?(["']?)(.+?)\1\s*$/)?.[2];
+    const scalar = line
+      .trim()
+      .replace(/^-\s+/, "")
+      .replace(/^[\w-]+:\s+/, "");
+    const value = scalar.match(/^(["'])(.+)\1$/)?.[2] ?? scalar;
     return value && !isYamlSyntax(value) ? [value] : [];
   });
 }

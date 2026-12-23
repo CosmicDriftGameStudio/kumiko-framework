@@ -268,7 +268,10 @@ function sourceStaticDirsFromCss(cssAbsPath: string): string[] {
   if (!existsSync(cssAbsPath)) return [];
   const dir = path.dirname(cssAbsPath);
   return cssDirectives(readFileSync(cssAbsPath, "utf-8"), "source")
-    .map(({ raw }) => path.resolve(dir, raw.replace(/\*.*$/s, "").replace(/\/$/, "") || "."))
+    .map(({ raw }) => {
+      const [staticPart = ""] = raw.split("*");
+      return path.resolve(dir, staticPart.replace(/\/$/, "") || ".");
+    })
     .filter((abs) => existsSync(abs));
 }
 

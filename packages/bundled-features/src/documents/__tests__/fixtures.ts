@@ -196,7 +196,7 @@ export const hostFeature = defineFeature("doc-fixtures", (r) => {
       ),
   });
   r.writeHandler({
-    name: "archive-document",
+    name: "lease:archive-document",
     schema: z.object({ id: z.uuid() }),
     access: { roles: [SYSTEM_ROLE] },
     escapeHatch: {
@@ -216,7 +216,7 @@ export const hostFeature = defineFeature("doc-fixtures", (r) => {
     trigger: { manual: true },
     retries: 0,
     handler: async (payload, ctx) => {
-      const archived = await ctx.dispatch.write("doc-fixtures:write:archive-document", {
+      const archived = await ctx.dispatch.write("doc-fixtures:write:lease:archive-document", {
         id: z.uuid().parse(payload["id"]),
       });
       if (!archived.isSuccess) throw new Error(archived.error.message);
