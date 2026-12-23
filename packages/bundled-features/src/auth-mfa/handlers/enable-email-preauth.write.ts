@@ -8,6 +8,7 @@ import { sendMfaEmailCode } from "../email-code-mail.ts";
 import { loadMfaMailTarget, maskEmailAddress, mfaEmailEnrollCodes } from "../email-factor.ts";
 import {
   emailCodeExpired,
+  enrollmentFailure,
   invalidChallengeToken,
   invalidEmailCode,
   mfaAlreadyEnabled,
@@ -159,7 +160,7 @@ export async function confirmEmailEnrollmentPreauth(
     scopedUser,
     scopedDb,
   );
-  if (!created.isSuccess) return created;
+  if (!created.isSuccess) return enrollmentFailure(created);
 
   return completeBlockedLogin(ctx, redis, runner, seed, signInMethod);
 }

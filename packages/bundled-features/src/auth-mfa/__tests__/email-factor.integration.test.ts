@@ -98,6 +98,7 @@ const stack = setupTestStackForSuite(() => {
     authConfig: {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
+      mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
     },
   };
 });
@@ -356,8 +357,8 @@ describe("sign-in challenge", () => {
 });
 
 describe("required two-factor enrollment by mailed code", () => {
-  test("a blocked login starts e-mail enrollment anonymously through /api/write and gets the mail", async () => {
-    await seedUser("required@example.com");
+  async function blockedLogin(email: string): Promise<string> {
+    await seedUser(email);
     expectSuccess(
       await stack.dispatcher.write(
         ConfigHandlers.set,
@@ -365,21 +366,49 @@ describe("required two-factor enrollment by mailed code", () => {
         createSystemUser(TENANT_ID),
       ),
     );
-    const login = await stack.http.raw("POST", "/api/auth/login", {
-      email: "required@example.com",
-      password: PASSWORD,
-    });
+    const login = await stack.http.raw("POST", "/api/auth/login", { email, password: PASSWORD });
     const { preauthSetupToken } = (await login.json()) as { preauthSetupToken?: string };
     if (!preauthSetupToken) throw new Error("login did not return a preauth setup token");
     mailTransport.sent.length = 0;
+    return preauthSetupToken;
+  }
 
-    const res = await postAnonymousWrite(AuthMfaHandlers.enableEmailStartPreauth, {
-      preauthSetupToken,
-    });
+  const startPreauth = (preauthSetupToken: string) =>
+    postAnonymousWrite(AuthMfaHandlers.enableEmailStartPreauth, { preauthSetupToken });
+
+  test("a blocked login starts e-mail enrollment anonymously through /api/write and gets the mail", async () => {
+    const res = await startPreauth(await blockedLogin("required@example.com"));
 
     expect(res.status).toBe(200);
     expect(mailTransport.sent).toHaveLength(1);
     expect(lastMailedCode()).toMatch(/^\d{6}$/);
+  });
+
+  test("two confirms at the same time store one factor, the loser gets mfa_already_enabled, 10x", async () => {
+    for (let i = 0; i < 10; i++) {
+      const preauthSetupToken = await blockedLogin(`concurrent-${i}@example.com`);
+      const started = async () => {
+        const res = await startPreauth(preauthSetupToken);
+        const { data } = (await res.json()) as { data: { setupToken: string } };
+        return { setupToken: data.setupToken, code: lastMailedCode() };
+      };
+      const payloads = [await started(), await started()];
+
+      const answers = await Promise.all(
+        payloads.map(async (payload) => {
+          const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", payload);
+          return (await res.json()) as {
+            isSuccess?: boolean;
+            error?: { code?: string; details?: { reason?: string } };
+          };
+        }),
+      );
+
+      const losers = answers.filter((answer) => answer.isSuccess !== true);
+      expect(losers.map((answer) => answer.error?.details?.reason ?? answer.error)).toEqual([
+        "mfa_already_enabled",
+      ]);
+    }
   });
 });
 
