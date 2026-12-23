@@ -566,7 +566,7 @@ export default defineConfig({
 
   use: {
     baseURL: BASE_URL,
-    trace: process.env["CI"] ? "off" : "retain-on-failure",
+    trace: "retain-on-failure",
     screenshot: "only-on-failure",
     actionTimeout: 5_000,
     navigationTimeout: 10_000,
