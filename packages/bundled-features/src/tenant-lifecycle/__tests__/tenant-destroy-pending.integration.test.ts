@@ -29,6 +29,7 @@ import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import {
   DESTRUCTION_STAGE_MAX_PENDING_MS,
+  TENANT_DESTRUCTION_FAILED_EVENT_QN,
   TENANT_DESTRUCTION_STAGE_ABANDONED_EVENT_QN,
   TENANT_DESTRUCTION_STAGE_FAILED_EVENT_QN,
   TENANT_DESTRUCTION_STAGE_PROGRESSED_EVENT_QN,
@@ -209,5 +210,8 @@ describe("tenant-lifecycle :: pending destroy hook", () => {
 
     expect(await sweepUntilSettled(() => afterGracePeriod())).toBe("destroyFailed");
     expect(hookCalls).toBe(0);
+    expect(await externalStageEvents(TENANT_DESTRUCTION_FAILED_EVENT_QN)).toEqual([
+      { stage: EXTERNAL_STAGE, error: "gave up", failedAt: expect.any(String) },
+    ]);
   });
 });

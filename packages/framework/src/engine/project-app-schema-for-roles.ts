@@ -13,11 +13,9 @@
 // something actually changed — every helper below returns the ORIGINAL
 // reference when nothing needed stripping, so a fully-open role (no access
 // rules anywhere, or a role matching every rule) gets back the exact same
-// object graph it was given, not a structurally-equal copy. That relies on
-// object-spread's `...(cond && { key })` idiom already used throughout
-// build-app-schema.ts: spreading `false` contributes nothing, so an
-// omitted/undefined key never round-trips into an explicit `undefined`
-// (buildAppSchema's own JSON-safety check would reject that).
+// object graph it was given, not a structurally-equal copy. `patched` removes a
+// key whose projected value is `undefined`, so no explicit `undefined` reaches
+// buildAppSchema's JSON-safety check.
 //
 // The dispatcher's own `hasAccess` (./access.ts) is UNCHANGED by this file —
 // that's the default-deny handler-invocation gate, still the sole authority
