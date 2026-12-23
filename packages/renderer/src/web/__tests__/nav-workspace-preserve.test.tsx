@@ -9,144 +9,100 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { NavProvider, useNav } from "../../index.ts";
 import { useBrowserNavApi } from "../app/nav.tsx";
 
-function WorkspaceNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ hasWorkspaces: true });
-  return <NavProvider value={api}>{children}</NavProvider>;
-}
+const EDIT = { screenId: "component-edit", entityId: "c1" };
+const FORM = { screenId: "maintenance-schedule-form" };
 
 function Probe(): React.ReactElement {
   const nav = useNav();
+  const buttons = [
+    ["go-edit", () => nav.navigate(EDIT)],
+    ["go-form", () => nav.navigate(FORM)],
+    ["go-other-workspace", () => nav.navigate({ workspaceId: "visual", screenId: "tree" })],
+    ["replace-form", () => nav.replace(FORM)],
+  ] as const;
   return (
     <div>
       <span data-testid="workspace-id">{nav.route?.workspaceId ?? "(none)"}</span>
       <span data-testid="screen-id">{nav.route?.screenId ?? "(none)"}</span>
       <span data-testid="entity-id">{nav.route?.entityId ?? "(none)"}</span>
-      <span data-testid="href-edit">
-        {nav.hrefFor({ screenId: "component-edit", entityId: "c1" })}
-      </span>
-      <button
-        type="button"
-        data-testid="go-edit"
-        onClick={() => nav.navigate({ screenId: "component-edit", entityId: "c1" })}
-      >
-        edit
-      </button>
-      <button
-        type="button"
-        data-testid="go-form"
-        onClick={() => nav.navigate({ screenId: "maintenance-schedule-form" })}
-      >
-        form
-      </button>
-      <button
-        type="button"
-        data-testid="go-other-workspace"
-        onClick={() => nav.navigate({ workspaceId: "visual", screenId: "tree" })}
-      >
-        switch
-      </button>
-      <button
-        type="button"
-        data-testid="replace-form"
-        onClick={() => nav.replace({ screenId: "maintenance-schedule-form" })}
-      >
-        replace
-      </button>
+      <span data-testid="href-edit">{nav.hrefFor(EDIT)}</span>
+      {buttons.map(([testId, onClick]) => (
+        <button key={testId} type="button" data-testid={testId} onClick={onClick}>
+          {testId}
+        </button>
+      ))}
     </div>
   );
 }
 
-describe("useBrowserNavApi({ hasWorkspaces: true }) — preserves the workspace without an explicit workspaceId", () => {
+function ProbeInNav({ hasWorkspaces }: { readonly hasWorkspaces: boolean }) {
+  const api = useBrowserNavApi({ hasWorkspaces });
+  return (
+    <NavProvider value={api}>
+      <Probe />
+    </NavProvider>
+  );
+}
+
+function press(testId: string): void {
+  act(() => {
+    fireEvent.click(screen.getByTestId(testId));
+  });
+}
+
+const textOf = (testId: string) => screen.getByTestId(testId).textContent;
+
+describe("useBrowserNavApi({ hasWorkspaces: true }) — keeps the workspace if none is given", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/admin/component-list");
   });
 
-  test("navigate({ screenId, entityId }) inherits the current workspace → '/admin/component-edit/c1'", () => {
-    render(
-      <WorkspaceNav>
-        <Probe />
-      </WorkspaceNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-edit"));
-    });
+  test("navigate({ screenId, entityId }) inherits the current workspace", () => {
+    render(<ProbeInNav hasWorkspaces />);
+    press("go-edit");
     expect(window.location.pathname).toBe("/admin/component-edit/c1");
-    expect(screen.getByTestId("workspace-id").textContent).toBe("admin");
-    expect(screen.getByTestId("screen-id").textContent).toBe("component-edit");
-    expect(screen.getByTestId("entity-id").textContent).toBe("c1");
+    expect(textOf("workspace-id")).toBe("admin");
+    expect(textOf("screen-id")).toBe("component-edit");
+    expect(textOf("entity-id")).toBe("c1");
   });
 
   test("navigate({ screenId }) (Toolbar case 'Schedule maintenance') remains in the workspace", () => {
-    render(
-      <WorkspaceNav>
-        <Probe />
-      </WorkspaceNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-form"));
-    });
+    render(<ProbeInNav hasWorkspaces />);
+    press("go-form");
     expect(window.location.pathname).toBe("/admin/maintenance-schedule-form");
-    expect(screen.getByTestId("screen-id").textContent).toBe("maintenance-schedule-form");
+    expect(textOf("screen-id")).toBe("maintenance-schedule-form");
   });
 
   test("explicit workspaceId still wins (WorkspaceSwitcher case)", () => {
-    render(
-      <WorkspaceNav>
-        <Probe />
-      </WorkspaceNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-other-workspace"));
-    });
+    render(<ProbeInNav hasWorkspaces />);
+    press("go-other-workspace");
     expect(window.location.pathname).toBe("/visual/tree");
-    expect(screen.getByTestId("workspace-id").textContent).toBe("visual");
+    expect(textOf("workspace-id")).toBe("visual");
   });
 
   test("replace inherits the workspace, just like navigate", () => {
-    render(
-      <WorkspaceNav>
-        <Probe />
-      </WorkspaceNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("replace-form"));
-    });
+    render(<ProbeInNav hasWorkspaces />);
+    press("replace-form");
     expect(window.location.pathname).toBe("/admin/maintenance-schedule-form");
   });
 
-  test("hrefFor inherits the workspace — anchor links do not navigate outside the workspace", () => {
-    render(
-      <WorkspaceNav>
-        <Probe />
-      </WorkspaceNav>,
-    );
-    expect(screen.getByTestId("href-edit").textContent).toBe("/admin/component-edit/c1");
+  test("hrefFor inherits the workspace — anchor links do not leave the workspace", () => {
+    render(<ProbeInNav hasWorkspaces />);
+    expect(textOf("href-edit")).toBe("/admin/component-edit/c1");
   });
 
   test("without a current route (URL at the root), the target remains unchanged", () => {
     window.history.replaceState(null, "", "/");
-    render(
-      <WorkspaceNav>
-        <Probe />
-      </WorkspaceNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-form"));
-    });
+    render(<ProbeInNav hasWorkspaces />);
+    press("go-form");
     // No workspace to inherit — formatPath remains flat; WorkspaceShell
     // resolves the default workspace as before.
     expect(window.location.pathname).toBe("/maintenance-schedule-form");
   });
 });
-
-function FlatNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ hasWorkspaces: false });
-  return <NavProvider value={api}>{children}</NavProvider>;
-}
 
 describe("useBrowserNavApi without workspaces — injection remains disabled", () => {
   beforeEach(() => {
@@ -154,14 +110,8 @@ describe("useBrowserNavApi without workspaces — injection remains disabled", (
   });
 
   test("navigate({ screenId }) remains flat: '/maintenance-schedule-form'", () => {
-    render(
-      <FlatNav>
-        <Probe />
-      </FlatNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-form"));
-    });
+    render(<ProbeInNav hasWorkspaces={false} />);
+    press("go-form");
     expect(window.location.pathname).toBe("/maintenance-schedule-form");
   });
 });
