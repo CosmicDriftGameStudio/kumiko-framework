@@ -55,6 +55,7 @@ const admin = TestUsers.admin;
 let tdb: TenantDb;
 
 const stack = setupTestStackForSuite(() => ({
+  dbPoolMax: 10,
   features: [multiFeature],
   systemHooks: [],
 }));

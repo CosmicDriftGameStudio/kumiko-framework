@@ -16,7 +16,7 @@ let h: ReturnType<typeof makeSessionHelpers>;
 let resetBetweenTests: SessionsTestStack["resetBetweenTests"];
 
 beforeAll(async () => {
-  ({ stack, h, resetBetweenTests } = await setupSessionsTestStack());
+  ({ stack, h, resetBetweenTests } = await setupSessionsTestStack({ dbPoolMax: 10 }));
 });
 
 afterAll(async () => {

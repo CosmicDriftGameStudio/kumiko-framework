@@ -298,6 +298,7 @@ const newsletterFeature = defineFeature("newsletter", (r) => {
 // Setup
 // =============================================================================
 const stack = setupTestStackForSuite(() => ({
+  dbPoolMax: 10,
   features: [createCapCounterFeature(), newsletterFeature],
 }));
 

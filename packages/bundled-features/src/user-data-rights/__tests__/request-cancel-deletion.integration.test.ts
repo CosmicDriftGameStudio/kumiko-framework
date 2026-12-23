@@ -43,7 +43,7 @@ const aliceUser = createTestUser({
 
 const features = [createUserFeature(), ...userDataRightsFeatures()];
 
-const stack = setupTestStackForSuite(() => ({ features }));
+const stack = setupTestStackForSuite(() => ({ features, dbPoolMax: 10 }));
 
 beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);

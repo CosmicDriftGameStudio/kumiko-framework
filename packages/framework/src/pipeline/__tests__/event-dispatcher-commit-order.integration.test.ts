@@ -45,7 +45,11 @@ const feature = defineFeature("commitorder", (r) => {
 const admin = TestUsers.admin;
 let tdb: TenantDb;
 
-const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  systemHooks: [],
+  dbPoolMax: 10,
+}));
 
 beforeAll(async () => {
   tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });

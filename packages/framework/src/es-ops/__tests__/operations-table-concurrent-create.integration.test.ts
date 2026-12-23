@@ -12,7 +12,7 @@ describe("createEsOperationsTable — concurrent boot", () => {
   let testDb: TestDb;
 
   beforeAll(async () => {
-    testDb = await createTestDb();
+    testDb = await createTestDb({ poolMax: BOOTING_PROCESSES });
   });
 
   afterAll(async () => {

@@ -12,6 +12,7 @@ import { documentIngestProgressTable } from "../tables.ts";
 const admin = TestUsers.admin;
 
 const stack = setupTestStackForSuite(() => ({
+  dbPoolMax: 10,
   features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
 }));
 
