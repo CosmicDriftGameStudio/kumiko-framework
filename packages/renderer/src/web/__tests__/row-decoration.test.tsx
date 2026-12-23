@@ -7,7 +7,6 @@ import type {
 import { mergeRowDecoration, useRowDecoration } from "../../app/use-row-decoration.ts";
 import { DispatcherProvider, KumikoScreen, useQuery } from "../../index.ts";
 import {
-  act,
   createMockDispatcher,
   type MockQueryHandler,
   render,
@@ -183,16 +182,12 @@ function Harness({
   rows,
   resetKey,
   token,
-  unshownChanges = 0,
 }: {
   readonly rows: readonly HarnessRow[];
   readonly resetKey: string;
   readonly token: unknown;
-  readonly unshownChanges?: number;
 }) {
-  const decorated = useRowDecoration({ query: DECORATION_QUERY }, rows, token, resetKey, {
-    unshownChanges,
-  });
+  const decorated = useRowDecoration({ query: DECORATION_QUERY }, rows, token, resetKey);
   return <p data-testid="out">{decorated.map((row) => String(row["stage"])).join(",")}</p>;
 }
 
@@ -363,55 +358,6 @@ describe("useRowDecoration recovery", () => {
     view.rerender(tree([{ id: "b", stage: "raw" }], ["b"]));
     await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("network_error"));
     expect(screen.getByTestId("out").textContent).toBe("raw");
-  });
-});
-
-describe("useRowDecoration and records outside the list", () => {
-  const rows = [{ id: "a" }];
-  function countingTree() {
-    const server = { stage: "none down" };
-    const calls: unknown[] = [];
-    const query: MockQueryHandler = async (_type, payload) => {
-      calls.push(payload);
-      return { isSuccess: true, data: { rows: [{ id: "a", stage: server.stage }] } };
-    };
-    const dispatcher = createMockDispatcher({ query });
-    const tree = (unshownChanges: number, shown = true) => (
-      <DispatcherProvider dispatcher={dispatcher} retainedAnswers={5}>
-        {shown && (
-          <Harness rows={rows} resetKey="k1" token={rows} unshownChanges={unshownChanges} />
-        )}
-      </DispatcherProvider>
-    );
-    return { server, calls, tree };
-  }
-  const shownText = () => screen.getByTestId("out").textContent;
-
-  test("a changed record that is no row asks again, also after an unchanged answer", async () => {
-    const { server, calls, tree } = countingTree();
-    const view = render(tree(0));
-    await waitFor(() => expect(shownText()).toBe("none down"));
-
-    view.rerender(tree(1));
-    await waitFor(() => expect(calls).toHaveLength(2));
-    server.stage = "1 down";
-    view.rerender(tree(2));
-    await waitFor(() => expect(shownText()).toBe("1 down"));
-    expect(calls).toHaveLength(3);
-  });
-
-  test("a reopened list shows the kept decoration first and then the fresh one", async () => {
-    const { server, tree } = countingTree();
-    const view = render(tree(0));
-    await waitFor(() => expect(shownText()).toBe("none down"));
-
-    view.rerender(tree(0, false));
-    // The hub lets go of an entry in a microtask.
-    await act(async () => {});
-    server.stage = "1 down";
-    view.rerender(tree(0));
-    expect(shownText()).toBe("none down");
-    await waitFor(() => expect(shownText()).toBe("1 down"));
   });
 });
 

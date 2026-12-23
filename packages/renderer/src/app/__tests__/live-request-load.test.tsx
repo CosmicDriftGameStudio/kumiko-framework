@@ -288,24 +288,29 @@ function listAnswer(type: string, payload: unknown): QueryResult<unknown> {
   };
 }
 
+async function openOrderList() {
+  const load = newLoad();
+  const feed = createLiveFeed();
+  const dispatcher = countingDispatcher(load, listAnswer);
+  await act(async () => {
+    rtlRender(
+      appShell({
+        load,
+        feed,
+        dispatcher,
+        features: [listSchema],
+        routeScreenId: "shop:order-list",
+        children: <KumikoScreen schema={listSchema} qn="shop:screen:order-list" />,
+      }),
+    );
+  });
+  await advance(SETTLE_MS);
+  return { load, feed };
+}
+
 describe("live request load: one foreign update of one visible row", () => {
   test("entityList with named filter counts, counted facets, totals and row decoration", async () => {
-    const load = newLoad();
-    const feed = createLiveFeed();
-    const dispatcher = countingDispatcher(load, listAnswer);
-    await act(async () => {
-      rtlRender(
-        appShell({
-          load,
-          feed,
-          dispatcher,
-          features: [listSchema],
-          routeScreenId: "shop:order-list",
-          children: <KumikoScreen schema={listSchema} qn="shop:screen:order-list" />,
-        }),
-      );
-    });
-    await advance(SETTLE_MS);
+    const { load, feed } = await openOrderList();
     expect(requestsOf(load)).toBe(9);
     clearLoad(load);
 
@@ -316,22 +321,7 @@ describe("live request load: one foreign update of one visible row", () => {
   });
 
   test("a changed record that is no row of the list asks once for every row's decoration again", async () => {
-    const load = newLoad();
-    const feed = createLiveFeed();
-    const dispatcher = countingDispatcher(load, listAnswer);
-    await act(async () => {
-      rtlRender(
-        appShell({
-          load,
-          feed,
-          dispatcher,
-          features: [listSchema],
-          routeScreenId: "shop:order-list",
-          children: <KumikoScreen schema={listSchema} qn="shop:screen:order-list" />,
-        }),
-      );
-    });
-    await advance(SETTLE_MS);
+    const { load, feed } = await openOrderList();
     clearLoad(load);
 
     await act(async () => feed.emitUpdate(ENTITY, "elsewhere"));
