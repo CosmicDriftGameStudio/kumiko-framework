@@ -10,12 +10,17 @@ export function setupTestStackForSuite(
   beforeAll(async () => {
     running = await setupTestStack(await options());
   });
-  afterAll(() => running?.cleanup());
+  afterAll(async () => {
+    await running?.cleanup();
+    running = undefined;
+  });
   // The proxy target stays empty: every read goes to the started stack.
   return new Proxy({} as TestStack, {
     get(_target, key) {
       if (running === undefined) {
-        throw new Error("setupTestStackForSuite: the stack is read before it has started");
+        throw new Error(
+          "setupTestStackForSuite: the stack is read before it has started or after it was cleaned up",
+        );
       }
       return Reflect.get(running, key);
     },
