@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runWithBootAbortCleanups } from "../run-prod-app-config.ts";
+import { runWithBootAbortCleanups } from "../boot/boot-abort-cleanups.ts";
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve: () => void = () => undefined;

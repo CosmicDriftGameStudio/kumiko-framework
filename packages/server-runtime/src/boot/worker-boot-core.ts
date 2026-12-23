@@ -57,6 +57,7 @@ import {
   loggerFromExtraContext,
 } from "../run-prod-app-boot-context.ts";
 import type { RunWorkerAppOptions, WorkerDeps } from "../run-worker-app.ts";
+import { type RegisterBootAbortCleanup, runWithBootAbortCleanups } from "./boot-abort-cleanups.ts";
 import { resolveBootCrypto } from "./boot-crypto.ts";
 import { jobRunLoggerCallbacks } from "./job-run-logger.ts";
 import { INSTANCE_ID_ENV } from "./record-app-started-on-boot.ts";
@@ -157,23 +158,21 @@ async function assertWorkerSchemaCurrent(
   }
 }
 
-// The broker is opened before the entrypoint; a throwing entrypoint would otherwise leak its connection.
-async function createWorkerEntrypointOrCloseBroker(
-  ownedBroker: { close(): Promise<void> } | undefined,
-  args: Parameters<typeof createWorkerEntrypoint>[0],
-): Promise<WorkerEntrypoint> {
-  try {
-    return createWorkerEntrypoint(args);
-  } catch (error) {
-    await ownedBroker?.close();
-    throw error;
-  }
-}
-
 export async function bootWorkerProcess(
   options: WorkerBootCoreOptions,
   envSource: Record<string, string | undefined>,
   profile: WorkerBootProfile,
+): Promise<WorkerBootResult> {
+  return runWithBootAbortCleanups((register) =>
+    bootWorkerConnections(options, envSource, profile, register),
+  );
+}
+
+async function bootWorkerConnections(
+  options: WorkerBootCoreOptions,
+  envSource: Record<string, string | undefined>,
+  profile: WorkerBootProfile,
+  registerAbortCleanup: RegisterBootAbortCleanup,
 ): Promise<WorkerBootResult> {
   const { processName } = profile;
 
@@ -251,19 +250,15 @@ export async function bootWorkerProcess(
       channelSubscribePattern: redisNamespace.channelSubscribePattern,
     }),
   });
-  try {
-    await waitForDatabase(db, {
-      ...options.databaseWait,
-      processName,
-      deadline: databaseWaitDeadline,
-    });
-  } catch (err) {
-    await closeDb();
-    await closeOutsideTransactionDb();
-    redis.disconnect();
-    await cacheSync.close();
-    throw err;
-  }
+  registerAbortCleanup(closeDb);
+  registerAbortCleanup(closeOutsideTransactionDb);
+  registerAbortCleanup(() => redis.disconnect());
+  registerAbortCleanup(() => cacheSync.close());
+  await waitForDatabase(db, {
+    ...options.databaseWait,
+    processName,
+    deadline: databaseWaitDeadline,
+  });
 
   const resolvedEffectiveFeatures = await buildEffectiveFeaturesResolver({
     features,
@@ -274,26 +269,10 @@ export async function bootWorkerProcess(
   });
 
   if (options.migrations !== false) {
-    try {
-      await assertWorkerSchemaCurrent(db, options.migrations?.dir, processName, features, registry);
-    } catch (err) {
-      await closeDb();
-      await closeOutsideTransactionDb();
-      redis.disconnect();
-      await cacheSync.close();
-      throw err;
-    }
+    await assertWorkerSchemaCurrent(db, options.migrations?.dir, processName, features, registry);
   }
 
-  try {
-    await assertRowLevelSecurityBootState(db, rowLevelSecurity, knownTablesOf(features));
-  } catch (err) {
-    await closeDb();
-    await closeOutsideTransactionDb();
-    redis.disconnect();
-    await cacheSync.close();
-    throw err;
-  }
+  await assertRowLevelSecurityBootState(db, rowLevelSecurity, knownTablesOf(features));
 
   const idempotency = createIdempotencyGuard(redis, { ttlSeconds: 60 });
   const eventDedup = createEventDedup(redis, { ttlSeconds: 60 });
@@ -347,8 +326,9 @@ export async function bootWorkerProcess(
   };
 
   const { sseBroker, ownedRedisSseBroker } = createDefaultSseBroker(envSource);
+  if (ownedRedisSseBroker) registerAbortCleanup(() => ownedRedisSseBroker.close());
   const jobLogger = jobRunLoggerCallbacks(registry, db, sseBroker);
-  const entrypoint = await createWorkerEntrypointOrCloseBroker(ownedRedisSseBroker, {
+  const entrypoint = createWorkerEntrypoint({
     sseBroker,
     registry,
     rowLevelSecurity,

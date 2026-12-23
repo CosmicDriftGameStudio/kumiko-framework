@@ -13,6 +13,7 @@ import {
   redisClientOptionsFromEnv,
 } from "@cosmicdrift/kumiko-framework/redis";
 import { Redis } from "ioredis";
+import type { RegisterBootAbortCleanup } from "./boot/boot-abort-cleanups.ts";
 import { openDatabasePools, waitForKmsHealthy } from "./boot/shared-boot-steps.ts";
 import {
   type DatabaseWaitClock,
@@ -21,7 +22,7 @@ import {
 } from "./boot/wait-for-database.ts";
 import { waitForRedisReady } from "./boot/wait-for-redis.ts";
 import type { RunProdAppOptions } from "./run-prod-app.ts";
-import type { ProdBootConfig, RegisterBootAbortCleanup } from "./run-prod-app-config.ts";
+import type { ProdBootConfig } from "./run-prod-app-config.ts";
 
 export type ProdConnections = {
   readonly db: DbConnection;
@@ -84,6 +85,7 @@ export async function connectProdDependencies(
       channelSubscribePattern: redisNamespace.channelSubscribePattern,
     }),
   });
+  registerAbortCleanup(() => cacheSync.close());
   return { ...pools, redis, redisNamespace, cacheSync };
 }
 

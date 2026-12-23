@@ -84,6 +84,10 @@ import type {
   PageHeadSystemQuery,
 } from "@cosmicdrift/kumiko-renderer/headless/apex";
 import type { Redis } from "ioredis";
+import {
+  type RegisterBootAbortCleanup,
+  runWithBootAbortCleanups,
+} from "./boot/boot-abort-cleanups.ts";
 import { runEnvGate } from "./boot/env-gate.ts";
 import type { KeyedBootSeed } from "./boot/keyed-boot-seeds.ts";
 import { buildEffectiveFeaturesResolver } from "./boot/shared-boot-steps.ts";
@@ -110,9 +114,7 @@ import {
   composeProdFeatures,
   type ProdBootConfig,
   type ProdComposedFeatures,
-  type RegisterBootAbortCleanup,
   resolveProdBootConfig,
-  runWithBootAbortCleanups,
 } from "./run-prod-app-config.ts";
 import { assertProdSchemaCurrent, connectProdDependencies } from "./run-prod-app-connections.ts";
 import {
