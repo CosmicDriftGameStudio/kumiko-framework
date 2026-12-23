@@ -4,10 +4,6 @@
 
 import { sanitizePdfAttachmentFileName } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import {
-  FileRefTooLargeError,
-  readFileRefContent,
-} from "@cosmicdrift/kumiko-bundled-features/file-foundation";
-import {
   type DocumentPdfDraft,
   type DocumentPreview,
   type DocumentPreviewRequest,
@@ -19,51 +15,29 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import {
   addressParagraphCss,
-  collectDocumentImageVariables,
-  collectDocumentResourceKeys,
   compileDocumentBodyToHandlebars,
   createTemplateResolverApi,
   DOCUMENT_LINE_VARIABLE,
-  type DocumentRecordImage,
-  documentImageEntriesOf,
   documentLinePt,
-  effectivePdfLayout,
   flattenAddressSenderLine,
   flattenFramesForPreview,
-  isResourceImageContentType,
-  type LayoutRegions,
   PARAGRAPH_DEFAULT_LINE_HEIGHT,
   PDF_DEFAULT_FONT_SIZE_PT,
   type PdfFoldMarks,
-  type PdfLayoutMeta,
   type PdfTemplateMeta,
   prepareDocumentForPrint,
-  readLayoutRegions,
-  readPdfLayoutMeta,
-  readPdfTemplateMeta,
-  readTemplateResourceMaxBytes,
   readTopLevelFrames,
   resolveTemplateVariables,
-  resolveTrustedLayout,
-  revalidateStoredTemplateBody,
-  sanitizeDocumentHtml,
-  TemplateNotFoundError,
-  type TemplateResolverApi,
-  type TemplateResource,
-  toResourceDataUri,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import { SYSTEM_TENANT_ID, type TemplateVariables } from "@cosmicdrift/kumiko-framework/engine";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
 import {
-  collectRegionResourceKeys,
   compileDocumentSource,
   createDocumentHandlebars,
-  mergeResourceFileRefs,
   readBrandingAccentColor,
   readDocumentFormat,
   readTenantName,
-  resolveResourceFileRefs,
 } from "../renderer-mail-html/index.ts";
+import { loadLinkedImages, type RecordImages, resolveImageVariables } from "./document-pdf-images.ts";
 import {
   chromiumRegionHtml,
   flowSpacerHtml,
@@ -73,6 +47,12 @@ import {
   resolvePageMargins,
   TEXT_ALIGN_CSS_RULES,
 } from "./document-pdf-style.ts";
+import {
+  type DocumentInput,
+  type DocumentSources,
+  loadDocumentSources,
+  messageOf,
+} from "./document-pdf-template.ts";
 import { readCompanyData } from "./document-tenant-config.ts";
 
 export type DocumentPdfRequest = {
@@ -90,10 +70,6 @@ export type DocumentPdfRequest = {
 };
 
 const LINE_BREAKS = /[\r\n]+/g;
-const IMAGE_CONTENT_TYPE_PREFIX = "image/";
-const MAX_RECORD_IMAGES = 24;
-const MAX_RECORD_IMAGE_LOOKUPS = 100;
-const MAX_RECORD_IMAGES_TOTAL_BYTES = 20 * 1024 * 1024;
 const PREVIEW_PAGE_NUMBER = "1";
 const EMPTY_CHROMIUM_REGION = "<span></span>";
 const PAGE_NUMBER_HTML = '<span class="pageNumber"></span>';
@@ -132,209 +108,6 @@ export const PRINT_CSS = [
   "p,li{orphans:3;widows:3}",
 ].join("");
 
-const EMPTY_REGIONS: LayoutRegions = { header: "", signature: "", footer: "" };
-
-type PdfLayout = {
-  readonly regions: LayoutRegions;
-  readonly template: TemplateResource | null;
-};
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-async function resolvePdfTemplate(
-  tplApi: TemplateResolverApi,
-  ctx: RendererContext,
-  slug: string,
-  locale: string,
-): Promise<TemplateResource> {
-  let template: TemplateResource;
-  try {
-    const found = await tplApi.resolveTemplate({
-      tenantId: ctx.tenantId,
-      slug,
-      kind: "document-pdf",
-      locale,
-    });
-    template =
-      revalidateStoredTemplateBody(found) ??
-      (await tplApi.resolveTemplate({
-        tenantId: SYSTEM_TENANT_ID,
-        slug,
-        kind: "document-pdf",
-        locale,
-      }));
-  } catch (e) {
-    if (e instanceof TemplateNotFoundError) {
-      throw new RendererError(
-        `renderer-puppeteer-client: no document-pdf template "${slug}" for locale "${locale}"`,
-        "invalid_payload",
-      );
-    }
-    throw new RendererError(
-      `renderer-puppeteer-client: template resolution failed — ${describe(e)}`,
-      "other",
-    );
-  }
-  if (template.contentFormat !== "html") {
-    throw new RendererError(
-      `renderer-puppeteer-client: template "${slug}" has contentFormat "${template.contentFormat}", only html is supported`,
-      "invalid_payload",
-    );
-  }
-  return template;
-}
-
-async function resolvePdfLayout(
-  tplApi: TemplateResolverApi,
-  ctx: RendererContext,
-  slug: string,
-  locale: string,
-  alreadyResolved: TemplateResource | null = null,
-  working = false,
-): Promise<PdfLayout & { readonly ref: RenderedTemplateRef | null }> {
-  try {
-    const layout = await resolveTrustedLayout(
-      tplApi,
-      { tenantId: ctx.tenantId, slug, kind: "pdf-layout", locale, working },
-      alreadyResolved ?? undefined,
-    );
-    return {
-      regions: readLayoutRegions(layout.content),
-      template: layout,
-      ref: { templateId: layout.id, templateVersion: layout.version, scope: layout.scope },
-    };
-  } catch (e) {
-    // Only "no layout seeded" falls back to the layout-less default; other failures
-    // must not silently strip the letterhead from every document.
-    if (!(e instanceof TemplateNotFoundError)) {
-      throw new RendererError(
-        `renderer-puppeteer-client: layout resolution failed — ${describe(e)}`,
-        "other",
-      );
-    }
-    return { regions: EMPTY_REGIONS, template: null, ref: null };
-  }
-}
-
-async function loadResourceDataUris(
-  ctx: RendererContext,
-  fileRefIds: ReadonlyMap<string, string>,
-): Promise<ReadonlyMap<string, string>> {
-  const { filesForTenant } = ctx;
-  const dataUris = new Map<string, string>();
-  if (filesForTenant === undefined || fileRefIds.size === 0) return dataUris;
-  const maxBytes = await readTemplateResourceMaxBytes(ctx.config, ctx.registry);
-  for (const [key, fileRefId] of fileRefIds) {
-    let found: Awaited<ReturnType<typeof readFileRefContent>>;
-    try {
-      found = await readFileRefContent({
-        db: ctx.db,
-        filesForTenant,
-        fileRefId,
-        allowedTenantIds: [ctx.tenantId, SYSTEM_TENANT_ID],
-        maxBytes,
-      });
-    } catch (e) {
-      // An oversized image drops out like a missing one; the document still renders.
-      if (e instanceof FileRefTooLargeError) continue;
-      throw e;
-    }
-    if (found === null || !found.contentType.startsWith(IMAGE_CONTENT_TYPE_PREFIX)) continue;
-    dataUris.set(key, toResourceDataUri(found.contentType, found.content));
-  }
-  return dataUris;
-}
-
-type RecordImage = { readonly dataUri: string; readonly size: number };
-
-// Own tenant only (no system files): the ids come from the app's record, so a foreign or
-// unreadable id drops silently like a missing image instead of failing the document.
-async function readRecordImage(
-  ctx: RendererContext,
-  filesForTenant: NonNullable<RendererContext["filesForTenant"]>,
-  fileRefId: string,
-  maxBytes: number,
-): Promise<RecordImage | null> {
-  try {
-    const found = await readFileRefContent({
-      db: ctx.db,
-      filesForTenant,
-      fileRefId,
-      allowedTenantIds: [ctx.tenantId],
-      maxBytes,
-    });
-    if (found === null || !isResourceImageContentType(found.contentType)) return null;
-    return { dataUri: toResourceDataUri(found.contentType, found.content), size: found.size };
-  } catch (e) {
-    if (e instanceof FileRefTooLargeError) return null;
-    throw e;
-  }
-}
-
-async function loadRecordImageDataUris(
-  ctx: RendererContext,
-  variables: Readonly<Record<string, unknown>>,
-  imageVariableNames: readonly string[],
-): Promise<ReadonlyMap<string, readonly DocumentRecordImage[]>> {
-  const dataUrisByVariable = new Map<string, readonly DocumentRecordImage[]>();
-  const { filesForTenant } = ctx;
-  if (filesForTenant === undefined || imageVariableNames.length === 0) return dataUrisByVariable;
-  const maxBytes = await readTemplateResourceMaxBytes(ctx.config, ctx.registry);
-  const seenIds = new Set<string>();
-  let loadedCount = 0;
-  let loadedBytes = 0;
-  for (const name of imageVariableNames) {
-    const images: DocumentRecordImage[] = [];
-    for (const { fileRefId, caption } of documentImageEntriesOf(variables[name])) {
-      if (seenIds.has(fileRefId)) continue;
-      if (seenIds.size >= MAX_RECORD_IMAGE_LOOKUPS) break;
-      seenIds.add(fileRefId);
-      if (loadedCount >= MAX_RECORD_IMAGES || loadedBytes >= MAX_RECORD_IMAGES_TOTAL_BYTES) break;
-      const image = await readRecordImage(
-        ctx,
-        filesForTenant,
-        fileRefId,
-        Math.min(maxBytes, MAX_RECORD_IMAGES_TOTAL_BYTES - loadedBytes),
-      );
-      if (image === null) continue;
-      loadedCount += 1;
-      loadedBytes += image.size;
-      images.push({ src: image.dataUri, ...(caption !== undefined && { caption }) });
-    }
-    dataUrisByVariable.set(name, images);
-  }
-  return dataUrisByVariable;
-}
-
-function isImagesVariable(definitions: TemplateVariables, name: string): boolean {
-  return Object.hasOwn(definitions, name) && definitions[name]?.type === "images";
-}
-
-// An images variable's value is file ids, which no placeholder, title or file name pattern
-// may print; the text context carries only whether images exist, so a condition on it works.
-function imagesAsPresenceFlags(
-  variables: Readonly<Record<string, unknown>>,
-  definitions: TemplateVariables,
-  recordImages: RecordImages,
-  recordImageUris: ReadonlyMap<string, readonly DocumentRecordImage[]>,
-): Record<string, unknown> {
-  const hasImages = (name: string): boolean => {
-    if (recordImages === "placeholder") return true;
-    const resolved = recordImageUris.get(name);
-    return resolved !== undefined
-      ? resolved.length > 0
-      : documentImageEntriesOf(variables[name]).length > 0;
-  };
-  return Object.fromEntries(
-    Object.entries(variables).map(([name, value]) => [
-      name,
-      isImagesVariable(definitions, name) ? hasImages(name) : value,
-    ]),
-  );
-}
-
 type Hbs = ReturnType<typeof createDocumentHandlebars>;
 
 function renderRegion(
@@ -346,22 +119,6 @@ function renderRegion(
   if (region.trim() === "") return "";
   const source = compileDocumentBodyToHandlebars(region, {}, { resourceSrc });
   return prepareDocumentForPrint(compileDocumentSource(hbs, source)(context));
-}
-
-function renderChromiumRegion(args: {
-  readonly regionHtml: string;
-  readonly position: "header" | "footer";
-  readonly margins: PageMarginsMm;
-  readonly layoutMeta: PdfLayoutMeta;
-}): string {
-  if (args.regionHtml.trim() === "") return EMPTY_CHROMIUM_REGION;
-  return chromiumRegionHtml({
-    regionHtml: args.regionHtml,
-    position: args.position,
-    marginLeftMm: args.margins.left,
-    marginRightMm: args.margins.right,
-    layoutMeta: args.layoutMeta,
-  });
 }
 
 function frameDocument(args: {
@@ -387,29 +144,9 @@ function resolveOptions(meta: PdfTemplateMeta | null, margins: PageMarginsMm): P
   };
 }
 
-type DocumentInput = {
-  readonly slug: string;
-  readonly locale: string;
-  readonly variables: Readonly<Record<string, unknown>>;
-  readonly draft?: DocumentPdfDraft;
-  readonly working?: boolean;
-  readonly postal?: boolean;
-  /** Whose row the draft edits: a SystemAdmin edits the system row, everyone else the tenant's own. */
-  readonly draftScope?: "system" | "tenant";
-};
-
 type PageMarkers = "chromium" | "preview";
 
-// Only the server render path resolves the record's images. Preview and draft paths take
-// variables a TenantAdmin can choose, so they must not read files by those ids.
-type RecordImages = "resolve" | "placeholder";
-
-export type AssembledDocument = {
-  readonly template: TemplateResource;
-  readonly layout: PdfLayout & { readonly ref: RenderedTemplateRef | null };
-  readonly layoutSlug: string;
-  readonly meta: PdfTemplateMeta | null;
-  readonly layoutMeta: PdfLayoutMeta;
+export type AssembledDocument = DocumentSources & {
   readonly bodyHtml: string;
   readonly signatureHtml: string;
   readonly headerHtml: string;
@@ -419,119 +156,16 @@ export type AssembledDocument = {
   readonly missingResourceKeys: readonly string[];
 };
 
-// The draft comes from a caller outside the write pipeline, so it passes the document
-// sanitizer and the meta check again instead of being trusted as already gated.
-// Images come from the caller's own row of this slug and locale whatever its status: a
-// tenant that only saved a draft has no active row, yet its draft already links the logo.
-function applyPdfDraft(
-  stored: TemplateResource | null,
-  own: TemplateResource | null,
-  draft: DocumentPdfDraft,
-  slug: string,
-  locale: string,
-): TemplateResource {
-  const sanitized = sanitizeDocumentHtml(draft.content);
-  if (!sanitized.ok) {
-    throw new RendererError(
-      `renderer-puppeteer-client: draft of "${slug}" violates the document rules (${sanitized.violations.map((v) => v.code).join(", ")})`,
-      "invalid_payload",
-    );
-  }
-  const base: TemplateResource = stored ??
-    own ?? {
-      id: "",
-      version: 0,
-      tenantId: "",
-      slug,
-      kind: "document-pdf",
-      locale,
-      title: null,
-      folder: null,
-      content: "",
-      contentFormat: "html",
-      variableSchema: {},
-      linkedResources: {},
-      meta: null,
-      scope: "tenant",
-      parentTemplateId: null,
-      status: "draft",
-      modifiedAt: null,
-    };
-  return {
-    ...base,
-    linkedResources: { ...(own ?? stored ?? base).linkedResources },
-    scope: (own ?? base).scope,
-    content: sanitized.html,
-    contentFormat: "html",
-    meta: draft.meta,
-    variableSchema: { ...(draft.variableSchema ?? base.variableSchema) },
-  };
-}
-
-async function findStoredPdfTemplate(
-  tplApi: TemplateResolverApi,
-  ctx: RendererContext,
-  slug: string,
-  locale: string,
-): Promise<TemplateResource | null> {
-  try {
-    return await resolvePdfTemplate(tplApi, ctx, slug, locale);
-  } catch (e) {
-    if (e instanceof RendererError && e.code === "invalid_payload") return null;
-    throw e;
-  }
-}
-
-async function findOwnPdfTemplate(
-  tplApi: TemplateResolverApi,
-  ctx: RendererContext,
-  slug: string,
-  locale: string,
-  scope: "system" | "tenant",
-): Promise<TemplateResource | null> {
-  return tplApi.findExact({
-    tenantId: ctx.tenantId,
-    slug,
-    kind: "document-pdf",
-    locale,
-    ...(scope === "system" && { scope }),
-  });
-}
-
-function layoutMetaOf(meta: unknown, postal: boolean | undefined): PdfLayoutMeta {
-  const layoutMeta = readPdfLayoutMeta(meta);
-  return postal === true ? { ...layoutMeta, postal: true } : layoutMeta;
-}
-
 async function assembleDocument(
   input: DocumentInput,
   ctx: RendererContext,
   markers: PageMarkers,
   recordImages: RecordImages = "placeholder",
 ): Promise<AssembledDocument> {
-  const { slug, locale, variables } = input;
+  const { slug, locale } = input;
   const tplApi = createTemplateResolverApi(ctx.db, ctx.registry);
-  const template =
-    input.draft === undefined
-      ? await resolvePdfTemplate(tplApi, ctx, slug, locale)
-      : applyPdfDraft(
-          await findStoredPdfTemplate(tplApi, ctx, slug, locale),
-          await findOwnPdfTemplate(tplApi, ctx, slug, locale, input.draftScope ?? "tenant"),
-          input.draft,
-          slug,
-          locale,
-        );
-  const meta = readPdfTemplateMeta(template.meta);
-  const working = input.working ?? input.draft !== undefined;
-  const { slug: layoutSlug, resolved: resolvedLayout } = await effectivePdfLayout(
-    ctx,
-    ctx.tenantId,
-    meta?.layoutSlug,
-    locale,
-    working,
-  );
-  const layout = await resolvePdfLayout(tplApi, ctx, layoutSlug, locale, resolvedLayout, working);
-  const layoutMeta = layoutMetaOf(layout.template?.meta ?? null, input.postal);
+  const sources = await loadDocumentSources(tplApi, ctx, input);
+  const { template, meta, layout } = sources;
 
   try {
     const [format, tenantName, accentColor, companyData] = await Promise.all([
@@ -541,23 +175,15 @@ async function assembleDocument(
       readCompanyData(ctx),
     ]);
     const hbs = createDocumentHandlebars(format);
-    const variableDefinitions = resolveTemplateVariables(
-      ctx.registry,
-      slug,
-      template.variableSchema,
-    );
-    const recordImageUris =
-      recordImages === "resolve"
-        ? await loadRecordImageDataUris(
-            ctx,
-            variables,
-            collectDocumentImageVariables(template.content).filter((name) =>
-              isImagesVariable(variableDefinitions, name),
-            ),
-          )
-        : new Map<string, readonly DocumentRecordImage[]>();
+    const definitions = resolveTemplateVariables(ctx.registry, slug, template.variableSchema);
+    const { recordImageUris, textVariables } = await resolveImageVariables(ctx, {
+      content: template.content,
+      variables: input.variables,
+      definitions,
+      recordImages,
+    });
     const context = {
-      ...imagesAsPresenceFlags(variables, variableDefinitions, recordImages, recordImageUris),
+      ...textVariables,
       tenantName,
       ...companyData,
       signature: "",
@@ -565,21 +191,14 @@ async function assembleDocument(
       page: "",
       pages: "",
     };
-
-    const bodyKeys = collectDocumentResourceKeys(template.content);
-    const layoutKeys = collectRegionResourceKeys(layout.regions);
-    const bodyRefs = await resolveResourceFileRefs(tplApi, ctx, template, bodyKeys);
-    const layoutRefs =
-      layout.template === null
-        ? new Map<string, string>()
-        : await resolveResourceFileRefs(tplApi, ctx, layout.template, layoutKeys);
-    const dataUris = await loadResourceDataUris(ctx, mergeResourceFileRefs(bodyRefs, layoutRefs));
-    const resourceSrc = (key: string): string | undefined => dataUris.get(key);
-    const missingResourceKeys = [...new Set([...bodyKeys, ...layoutKeys])].filter(
-      (key) => !dataUris.has(key),
+    const { resourceSrc, missingResourceKeys } = await loadLinkedImages(
+      tplApi,
+      ctx,
+      template,
+      layout,
     );
 
-    const bodySource = compileDocumentBodyToHandlebars(template.content, variableDefinitions, {
+    const bodySource = compileDocumentBodyToHandlebars(template.content, definitions, {
       resourceSrc,
       recordImagesSrc: (variable) => recordImageUris.get(variable) ?? [],
       recordImagesPlaceholder: recordImages === "placeholder",
@@ -588,10 +207,6 @@ async function assembleDocument(
     const printableBodyHtml = prepareDocumentForPrint(
       compileDocumentSource(hbs, bodySource)(context),
     );
-    const bodyHtml =
-      markers === "preview" ? flattenFramesForPreview(printableBodyHtml) : printableBodyHtml;
-    const signatureHtml = renderRegion(hbs, layout.regions.signature, context, resourceSrc);
-
     const pagedContext =
       markers === "chromium"
         ? {
@@ -600,34 +215,26 @@ async function assembleDocument(
             pages: new hbs.SafeString(TOTAL_PAGES_HTML),
           }
         : { ...context, page: PREVIEW_PAGE_NUMBER, pages: PREVIEW_PAGE_NUMBER };
-    const headerHtml = renderRegion(hbs, layout.regions.header, pagedContext, resourceSrc);
-    const footerHtml = renderRegion(hbs, layout.regions.footer, pagedContext, resourceSrc);
-
     const renderLine = (pattern: string): string =>
       compileDocumentSource(hbs, pattern, { noEscape: true })(context).replace(LINE_BREAKS, "");
-    const title = meta?.metadata?.title === undefined ? slug : renderLine(meta.metadata.title);
-    const fileName = sanitizePdfAttachmentFileName(
-      meta?.fileName === undefined ? "" : renderLine(meta.fileName),
-      slug,
-    );
     return {
-      template,
-      layout,
-      layoutSlug,
-      meta,
-      layoutMeta,
-      bodyHtml,
-      signatureHtml,
-      headerHtml,
-      footerHtml,
-      title,
-      fileName,
+      ...sources,
+      bodyHtml:
+        markers === "preview" ? flattenFramesForPreview(printableBodyHtml) : printableBodyHtml,
+      signatureHtml: renderRegion(hbs, layout.regions.signature, context, resourceSrc),
+      headerHtml: renderRegion(hbs, layout.regions.header, pagedContext, resourceSrc),
+      footerHtml: renderRegion(hbs, layout.regions.footer, pagedContext, resourceSrc),
+      title: meta?.metadata?.title === undefined ? slug : renderLine(meta.metadata.title),
+      fileName: sanitizePdfAttachmentFileName(
+        meta?.fileName === undefined ? "" : renderLine(meta.fileName),
+        slug,
+      ),
       missingResourceKeys,
     };
   } catch (e) {
     if (e instanceof RendererError) throw e;
     throw new RendererError(
-      `renderer-puppeteer-client: rendering "${slug}" failed — ${describe(e)}`,
+      `renderer-puppeteer-client: rendering "${slug}" failed — ${messageOf(e)}`,
       "other",
     );
   }
@@ -665,22 +272,23 @@ export function toPdfRequest(document: AssembledDocument, locale: string): Docum
     margins.left,
   );
   const options = resolveOptions(document.meta, { ...margins, left: firstPage.pageLeftMm });
-  const regionArgs = { margins, layoutMeta: document.layoutMeta };
+  const chromiumRegion = (position: "header" | "footer", regionHtml: string): string =>
+    regionHtml.trim() === ""
+      ? EMPTY_CHROMIUM_REGION
+      : chromiumRegionHtml({
+          regionHtml,
+          position,
+          marginLeftMm: margins.left,
+          marginRightMm: margins.right,
+          layoutMeta: document.layoutMeta,
+        });
   const printOptions = (showHeader: boolean, showFooter: boolean): PdfOptions =>
     showHeader || showFooter
       ? {
           ...options,
           displayHeaderFooter: true,
-          headerTemplate: renderChromiumRegion({
-            ...regionArgs,
-            regionHtml: showHeader ? document.headerHtml : "",
-            position: "header",
-          }),
-          footerTemplate: renderChromiumRegion({
-            ...regionArgs,
-            regionHtml: showFooter ? document.footerHtml : "",
-            position: "footer",
-          }),
+          headerTemplate: chromiumRegion("header", showHeader ? document.headerHtml : ""),
+          footerTemplate: chromiumRegion("footer", showFooter ? document.footerHtml : ""),
         }
       : { ...options, displayHeaderFooter: false };
   const isPostal = document.layoutMeta.postal === true;

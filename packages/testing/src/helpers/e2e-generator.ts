@@ -95,88 +95,68 @@ export type E2EGeneratorOptions = {
 
 // --- Stage 1: spec derivation from the registry ---
 
+type ScreenTarget = {
+  readonly screenQn: string;
+  readonly title: string;
+  readonly urlPath: string;
+};
+
 export function generateE2ESpec(
   registry: Registry,
   options: E2EGeneratorOptions = {},
 ): readonly E2ETestSpec[] {
   const tenant = options.tenantPlaceholder ?? "{tenant}";
-  const specs: E2ETestSpec[] = [];
 
-  for (const [screenQn, screen] of registry.getAllScreens()) {
-    if (screen.type === "custom") continue; // no generic assumption possible
-    // actionForm: no generic E2E spec; the author-defined handler needs
-    // author-defined test data the generator does not know.
-    if (screen.type === "actionForm") continue;
-    // secretMint: same reasoning — author-defined write handler, no generic spec.
-    if (screen.type === "secretMint") continue;
-    // configEdit: same reasoning. Values are written per field via
-    // config:write:set, so a spec without CRUD state would be worthless.
-    // Branding/SMTP/etc. are author-specific.
-    if (screen.type === "configEdit") continue;
-    // secretsEdit: dito — writes go through secrets:write:set with
-    // plaintext values the generator has no author-defined test data for.
-    if (screen.type === "secretsEdit") continue;
-    // projectionList: query-driven, author-specific projection; no generic
-    // CRUD spec derivable (like actionForm/configEdit).
-    if (screen.type === "projectionList") continue;
-    // projectionDetail: same reasoning; read-only single-row inspector, no CRUD state.
-    if (screen.type === "projectionDetail") continue;
-    // dashboard: panel-driven (stat/chart/list queries); same reasoning, no
-    // generic CRUD assumption possible.
-    if (screen.type === "dashboard") continue;
-    // timeline: lane-query driven, read-only; same reasoning as dashboard.
-    if (screen.type === "timeline") continue;
-    const { scope: feature, name: short } = parseQn(screenQn);
-    const urlPath = `/t/${tenant}/${feature}/${short}`;
-    const title = `${feature}/${short}`;
+  return [...registry.getAllScreens()].flatMap(([screenQn, screen]) => {
+    // Only the entity screens allow generic CRUD assumptions. Every other type
+    // runs author-defined queries or write handlers (config and secrets screens
+    // included) that the generator has no test data for.
+    if (screen.type !== "entityList" && screen.type !== "entityEdit") return [];
 
-    if (screen.type === "entityList") {
-      specs.push(...buildListSpecs(screen, screenQn, title, urlPath, registry));
-    } else {
-      specs.push(...buildEditSpecs(screen, screenQn, title, urlPath, registry, tenant));
-    }
-  }
-
-  return specs;
+    const { scope, name } = parseQn(screenQn);
+    const target = {
+      screenQn,
+      title: `${scope}/${name}`,
+      urlPath: buildScreenUrlPath(screenQn, tenant),
+    };
+    return screen.type === "entityList"
+      ? buildListSpecs(screen, target, registry)
+      : buildEditSpecs(screen, target, registry, tenant);
+  });
 }
 
 function buildListSpecs(
   screen: EntityListScreenDefinition,
-  screenQn: string,
-  title: string,
-  urlPath: string,
+  target: ScreenTarget,
   registry: Registry,
 ): E2ETestSpec[] {
-  const out: E2ETestSpec[] = [{ kind: "list-renders", screenQn, title, urlPath }];
+  const renders: E2ETestSpec = { kind: "list-renders", ...target };
 
   const entity = registry.getEntity(screen.entity);
-  if (!entity) return out;
+  if (!entity) return [renders];
 
   const writeHandlerQn = findCreateHandlerQn(registry, screen.entity);
-  if (!writeHandlerQn) return out;
+  if (!writeHandlerQn) return [renders];
 
   const fixture = buildEntityFixture(entity);
-  const identifyingValue = pickIdentifyingValue(fixture, screen, entity);
-  if (identifyingValue === undefined) return out;
+  const identifying = firstTextValue(listColumnNames(screen), entity, fixture);
+  if (!identifying) return [renders];
 
-  out.push({
-    kind: "list-has-fixture-row",
-    screenQn,
-    title,
-    urlPath,
-    writeHandlerQn,
-    fixture,
-    identifyingValue,
-  });
-
-  return out;
+  return [
+    renders,
+    {
+      kind: "list-has-fixture-row",
+      ...target,
+      writeHandlerQn,
+      fixture,
+      identifyingValue: identifying.value,
+    },
+  ];
 }
 
 function buildEditSpecs(
   screen: EntityEditScreenDefinition,
-  screenQn: string,
-  title: string,
-  urlPath: string,
+  target: ScreenTarget,
   registry: Registry,
   tenant: string,
 ): E2ETestSpec[] {
@@ -184,25 +164,29 @@ function buildEditSpecs(
   const entity = registry.getEntity(screen.entity);
   if (!entity) return out;
 
-  const requiredFields = collectRequiredEditFields(screen, entity);
+  const fieldNames = editFieldNames(screen);
+  const requiredFields = fieldNames.filter((field) => {
+    const def = entity.fields[field];
+    return def && "required" in def && def.required === true;
+  });
   if (requiredFields.length > 0) {
-    out.push({ kind: "edit-validates-required", screenQn, title, urlPath, requiredFields });
+    out.push({ kind: "edit-validates-required", ...target, requiredFields });
   }
 
   const fixture = buildEntityFixture(entity);
   const listScreen = findListScreenForEntity(registry, screen.entity);
   const listUrlPath = listScreen ? buildScreenUrlPath(listScreen.qn, tenant) : undefined;
 
-  const identifying = pickIdentifyingForEdit(fixture, screen, entity, listScreen?.def);
+  // The "shows up in the list" assertion needs a field that is a list column.
+  const columns = listScreen ? new Set(listColumnNames(listScreen.def)) : undefined;
+  const listedFields = fieldNames.filter((field) => !columns || columns.has(field));
+  const identifying = firstTextValue(listedFields, entity, fixture);
   if (identifying) {
-    const fills = buildEditFillOps(screen, entity, fixture);
     out.push({
       kind: "edit-save-persists",
-      screenQn,
-      title,
-      urlPath,
+      ...target,
       listUrlPath,
-      fills,
+      fills: buildEditFillOps(fieldNames, entity, fixture),
       identifyingValue: identifying.value,
       identifyingField: identifying.field,
     });
@@ -211,8 +195,8 @@ function buildEditSpecs(
   return out;
 }
 
-function buildScreenUrlPath(qn: string, tenant: string): string {
-  const { scope, name } = parseQn(qn);
+function buildScreenUrlPath(screenQn: string, tenant: string): string {
+  const { scope, name } = parseQn(screenQn);
   return `/t/${tenant}/${scope}/${name}`;
 }
 
@@ -235,116 +219,70 @@ function findListScreenForEntity(
   registry: Registry,
   entityName: string,
 ): { qn: string; def: EntityListScreenDefinition } | undefined {
-  for (const [qn, screen] of registry.getAllScreens()) {
+  for (const [screenQn, screen] of registry.getAllScreens()) {
     if (screen.type === "entityList" && screen.entity === entityName) {
-      return { qn, def: screen };
+      return { qn: screenQn, def: screen };
     }
   }
   return undefined;
 }
 
-function collectRequiredEditFields(
-  screen: EntityEditScreenDefinition,
-  entity: EntityDefinition,
-): string[] {
-  const out: string[] = [];
-  for (const section of screen.layout.sections) {
-    if (!isFieldsEditSection(section)) continue;
-    for (const rawField of sectionFieldSpecs(section)) {
-      const { field } = normalizeEditField(rawField);
-      const def = entity.fields[field];
-      if (def && "required" in def && def.required === true) {
-        out.push(field);
-      }
-    }
-  }
-  return out;
+function listColumnNames(screen: EntityListScreenDefinition): string[] {
+  return screen.columns.map((column) => normalizeListColumn(column).field);
 }
 
-function pickIdentifyingValue(
-  fixture: Readonly<Record<string, unknown>>,
-  screen: EntityListScreenDefinition,
+// Layout order, so the result mirrors what a user actually fills in.
+function editFieldNames(screen: EntityEditScreenDefinition): string[] {
+  return screen.layout.sections
+    .filter(isFieldsEditSection)
+    .flatMap((section) =>
+      sectionFieldSpecs(section).map((spec) => normalizeEditField(spec).field),
+    );
+}
+
+// A text value is the visually most reliable identification in a generic table.
+function firstTextValue(
+  fieldNames: readonly string[],
   entity: EntityDefinition,
-): string | undefined {
-  // First text column with a fixture value: the visually most reliable
-  // identification in a generic table.
-  for (const raw of screen.columns) {
-    const { field } = normalizeListColumn(raw);
+  fixture: Readonly<Record<string, unknown>>,
+): { field: string; value: string } | undefined {
+  for (const field of fieldNames) {
     if (entity.fields[field]?.type !== "text") continue;
-    const v = fixture[field];
-    if (typeof v === "string" && v.length > 0) return v;
+    const value = fixture[field];
+    if (typeof value === "string" && value.length > 0) return { field, value };
   }
   return undefined;
 }
 
 function buildEditFillOps(
-  screen: EntityEditScreenDefinition,
+  fieldNames: readonly string[],
   entity: EntityDefinition,
   fixture: Readonly<Record<string, unknown>>,
 ): EditFillOp[] {
-  // Walk the layout order so the result mirrors what a user actually fills in.
-  // The interaction kind is decided per field type; fields without a fixture
-  // value (file/image/…) are skipped.
-  const ops: EditFillOp[] = [];
-  for (const section of screen.layout.sections) {
-    if (!isFieldsEditSection(section)) continue;
-    for (const raw of sectionFieldSpecs(section)) {
-      const { field } = normalizeEditField(raw);
-      const def = entity.fields[field];
-      if (!def) continue;
-      const v = fixture[field];
-      if (v === undefined) continue;
+  return fieldNames.flatMap((field): EditFillOp[] => {
+    const value = fixture[field];
+    if (value === undefined) return [];
 
-      switch (def.type) {
-        case "boolean":
-          if (typeof v === "boolean") ops.push({ kind: "check", field, value: v });
-          break;
-        case "select":
-          if (typeof v === "string") ops.push({ kind: "select", field, value: v });
-          break;
-        case "text":
-        case "longText":
-        case "number":
-        case "date":
-        case "tz":
-          // date: a text input that accepts typed ISO values directly.
-          ops.push({ kind: "fill", field, value: String(v) });
-          break;
-        // embedded/money/timestamp/locatedTimestamp/file/image/files/images:
-        // no generic interaction. Since timestamp renders two inputs
-        // (date + time) that a single .fill() cannot drive; the test author
-        // supplies a hand override or skips it.
-        default:
-          break;
-      }
+    switch (entity.fields[field]?.type) {
+      case "boolean":
+        return typeof value === "boolean" ? [{ kind: "check", field, value }] : [];
+      case "select":
+        return typeof value === "string" ? [{ kind: "select", field, value }] : [];
+      case "text":
+      case "longText":
+      case "number":
+      case "date":
+      case "tz":
+        // date: a text input that accepts typed ISO values directly.
+        return [{ kind: "fill", field, value: String(value) }];
+      // embedded/money/timestamp/locatedTimestamp/file/image/files/images:
+      // no generic interaction. Since timestamp renders two inputs
+      // (date + time) that a single .fill() cannot drive; the test author
+      // supplies a hand override or skips it.
+      default:
+        return [];
     }
-  }
-  return ops;
-}
-
-function pickIdentifyingForEdit(
-  fixture: Readonly<Record<string, unknown>>,
-  editScreen: EntityEditScreenDefinition,
-  entity: EntityDefinition,
-  listScreen: EntityListScreenDefinition | undefined,
-): { field: string; value: string } | undefined {
-  // Prefer a field that appears as a column in the list screen; otherwise the
-  // "shows up in the list" assertion cannot be performed.
-  const columns = listScreen
-    ? new Set(listScreen.columns.map((c) => normalizeListColumn(c).field))
-    : undefined;
-
-  for (const section of editScreen.layout.sections) {
-    if (!isFieldsEditSection(section)) continue;
-    for (const rawField of sectionFieldSpecs(section)) {
-      const { field } = normalizeEditField(rawField);
-      if (entity.fields[field]?.type !== "text") continue;
-      if (columns && !columns.has(field)) continue;
-      const v = fixture[field];
-      if (typeof v === "string" && v.length > 0) return { field, value: v };
-    }
-  }
-  return undefined;
+  });
 }
 
 // --- Stage 2: Zod fixture ---
@@ -467,32 +405,36 @@ function fieldToFixture(name: string, field: FieldDefinition): unknown {
     case "locatedTimestamp":
       return { at: "2026-01-01T00:00:00", tz: "Europe/Berlin" };
     case "embedded": {
-      const sub: Record<string, unknown> = {};
-      for (const [subName, subDef] of Object.entries(field.schema)) {
-        sub[subName] =
-          subDef.type === "text"
-            ? `e2e ${subName}`
-            : subDef.type === "number" || subDef.type === "decimal"
-              ? 1
-              : subDef.type === "money"
-                ? 100
-                : subDef.type === "boolean"
-                  ? true
-                  : "2026-01-01";
-      }
+      const sub = Object.fromEntries(
+        Object.entries(field.schema).map(([subName, subDef]) => [
+          subName,
+          embeddedSubFixture(subName, subDef.type),
+        ]),
+      );
       return field.multiple === true ? [sub] : sub;
     }
     case "jsonb":
       return field.emptyValue === "array" ? [] : {};
-    case "file":
-    case "image":
-    case "files":
-    case "images":
-      // File-upload fixtures are not generic yet: Playwright would have to supply
-      // file contents, and the write API already expects uploaded fileRef UUIDs.
-      // Can be added once a sample settles the paths.
-      return undefined;
+    // File-upload fixtures (file/image/files/images) are not generic yet:
+    // Playwright would have to supply file contents, and the write API already
+    // expects uploaded fileRef UUIDs. Can be added once a sample settles the paths.
     default:
       return undefined;
+  }
+}
+
+function embeddedSubFixture(name: string, type: string): unknown {
+  switch (type) {
+    case "text":
+      return `e2e ${name}`;
+    case "number":
+    case "decimal":
+      return 1;
+    case "money":
+      return 100;
+    case "boolean":
+      return true;
+    default:
+      return "2026-01-01";
   }
 }

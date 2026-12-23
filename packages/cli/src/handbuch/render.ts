@@ -2,25 +2,23 @@ import { existsSync } from "node:fs";
 import { escapeHtmlAttr, raw } from "@cosmicdrift/kumiko-renderer/headless";
 import { Marked } from "marked";
 import { type BuildInfo, buildInfoLines } from "./buildinfo";
-import { chromeFor } from "./chrome";
-import { splitStepSections } from "./flows";
 import {
   type Chapter,
   chapterTitle,
   hasMatrix,
-  inlineImageDest,
-  isLocalImageRef,
   isTextMissing,
   type LocaleText,
   type MatrixShots,
   type Model,
   missingImagesOf,
-  resolveImagePath,
   staleTermsOf,
   VIEWPORT_WIDTH,
   VIEWPORTS,
   type Viewport,
-} from "./model";
+} from "./chapters";
+import { chromeFor } from "./chrome";
+import { splitStepSections } from "./flows";
+import { inlineImageDest, isLocalImageRef, resolveImagePath } from "./model";
 import { PAGE_SCRIPT, PAGE_STYLES } from "./page-assets";
 
 export type ImageJob = { src: string; width: number; quality: number };

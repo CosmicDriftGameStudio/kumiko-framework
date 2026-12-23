@@ -65,11 +65,36 @@ function collectFileEntities(registry: Registry): readonly FileEntity[] {
   return found;
 }
 
+export type DeleteFileBytes = (storageKey: string) => Promise<readonly string[]>;
+
+// What to do when a tenant has files to delete but no storage: fail closed (the files would
+// leak while the erasure reads as done) or skip with a warning, for callers whose erasure must
+// not be blocked forever by a misconfigured store.
+export type MissingStoragePolicy =
+  | { readonly mode: "fail" }
+  | { readonly mode: "skip"; readonly warn: (tenantId: TenantId) => void };
+
+type PurgeFilesArgs = {
+  readonly registry: Registry;
+  readonly db: DbRunner;
+  readonly subject: SubjectId;
+  readonly subjectKey: string;
+  // Tenant owning the row of a record subject; a record subject without it purges nothing.
+  readonly recordTenantId?: TenantId;
+  readonly resolveDeleteBytes: (tenantId: TenantId) => Promise<DeleteFileBytes | undefined>;
+  readonly missingStorage: MissingStoragePolicy;
+};
+
+// One erasure run; resolveDeleteBytes is asked at most once per tenant here.
+type Sweep = PurgeFilesArgs & {
+  readonly fileEntities: readonly FileEntity[];
+  readonly fileHolders: readonly SingleFileHolder[];
+};
+
 // Candidate rows only; the exact per-field subject is verified with resolveSubjectForField,
 // the same resolver that encrypted the field.
 function candidateWheres(
-  subject: SubjectId,
-  recordTenantId: TenantId | undefined,
+  { subject, recordTenantId }: Sweep,
   { entityName, entity, fileFields }: FileEntity,
 ): readonly WhereObject[] {
   if (subject.kind === "record") {
@@ -151,15 +176,6 @@ const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-export type DeleteFileBytes = (storageKey: string) => Promise<readonly string[]>;
-
-// What to do when a tenant has files to delete but no storage: fail closed (the files would
-// leak while the erasure reads as done) or skip with a warning, for callers whose erasure must
-// not be blocked forever by a misconfigured store.
-export type MissingStoragePolicy =
-  | { readonly mode: "fail" }
-  | { readonly mode: "skip"; readonly warn: (tenantId: TenantId) => void };
-
 async function deleteBytesFailingClosed(
   deleteBytes: DeleteFileBytes,
   storageKey: string,
@@ -172,144 +188,155 @@ async function deleteBytesFailingClosed(
   }
 }
 
-// Forgetting a subject erases keys; the files behind a personal file field are not ciphertext,
-// so they need their own purge (bytes, derivatives, fileRef rows). The entity row stays:
-// forgetting is crypto-shredding, not deletion. Tenant subjects are covered by
-// files-tenant-data on tenant destroy. The storage is resolved per owning tenant because a
-// subject's rows can live in any tenant.
-export async function purgeFilesReachingSubject(args: {
-  readonly registry: Registry;
-  readonly db: DbRunner;
-  readonly subject: SubjectId;
-  readonly subjectKey: string;
-  // Tenant owning the row of a record subject; a record subject without it purges nothing.
-  readonly recordTenantId?: TenantId;
-  readonly resolveDeleteBytes: (tenantId: TenantId) => Promise<DeleteFileBytes | undefined>;
-  readonly missingStorage: MissingStoragePolicy;
-}): Promise<void> {
-  const { registry, db, subject, subjectKey, recordTenantId, resolveDeleteBytes, missingStorage } =
-    args;
-  // skip: tenant subjects are covered by files-tenant-data on tenant destroy
-  if (subject.kind === "tenant") return;
+// The writes of one owning tenant: fileRefs are forgotten through the executor, as the system.
+function systemWriterFor(db: DbRunner, tenantId: TenantId) {
+  const user = createSystemUser(tenantId);
+  const tdb = createTenantDb({
+    db,
+    tenantId,
+    mode: "system",
+    reason: "subject erasure purges file refs in every tenant that holds them",
+  });
+  const forgetFileRef = async (fileRefId: string): Promise<boolean> =>
+    (await fileRefExecutor.forget({ id: fileRefId }, user, tdb)).isSuccess;
+  return { user, tdb, forgetFileRef };
+}
 
-  const fileHolders: readonly SingleFileHolder[] = collectSingleFileHolders(registry);
-  const storageByTenant = new Map<TenantId, Promise<DeleteFileBytes | undefined>>();
+// Returns the failure a purge outcome stands for; a tolerated missing storage only warns.
+function sweepFailureOf(
+  { missingStorage }: Sweep,
+  tenantId: TenantId,
+  outcome: FileRefPurgeOutcome,
+  entityName: string,
+): FileSweepError | undefined {
+  if (outcome === "purged") return undefined;
+  if (outcome === "missing_file_storage" && missingStorage.mode === "skip") {
+    missingStorage.warn(tenantId);
+    return undefined;
+  }
+  return new FileSweepError(outcome, entityName);
+}
+
+// Rows of the same subject are all erased, so they must not keep the file alive for each
+// other; only rows the sweep reaches (candidate wheres) are actually erased.
+function erasedBySameSweep(sweep: Sweep, tenantId: TenantId): HolderPredicate {
+  return (holder, holderRow) => {
+    const holderEntity = sweep.fileEntities.findLast((fe) => fe.entityName === holder.entityType);
+    return (
+      holderEntity !== undefined &&
+      rowMatchesCandidateWhere(holderRow, candidateWheres(sweep, holderEntity)) &&
+      fieldsResolvingToSubject(holderEntity, holderRow, tenantId, sweep.subjectKey).includes(
+        holder.fieldName,
+      )
+    );
+  };
+}
+
+async function purgeSubjectRow(
+  sweep: Sweep,
+  fileEntity: FileEntity,
+  tenantId: TenantId,
+  row: Record<string, unknown>,
+  fieldNames: readonly string[],
+): Promise<FileRefPurgeOutcome> {
+  const { db, registry } = sweep;
+  const deleteBytes = await sweep.resolveDeleteBytes(tenantId);
+  const { user, tdb, forgetFileRef } = systemWriterFor(db, tenantId);
+  return purgeRowFileRefs({
+    db,
+    tenantId,
+    entityName: fileEntity.entityName,
+    entity: fileEntity.entity,
+    table: fileEntity.table,
+    fileHolders: sweep.fileHolders,
+    row,
+    fieldNames,
+    isHolderPurgedAlongside: erasedBySameSweep(sweep, tenantId),
+    deleteBytes: deleteBytes ? (key) => deleteBytesFailingClosed(deleteBytes, key) : undefined,
+    fileRefForget: forgetFileRef,
+    fileRefRebind: async (fileRefId, from, to) => {
+      try {
+        const rebound = await rebindFileRef(
+          { db: tdb, registry, user },
+          { fileRefId, from, to },
+        );
+        return rebound === "rebound";
+      } catch (error) {
+        log.warn(
+          `tenant=${tenantId} rebind of fileRef=${fileRefId} to ${to.entityType}/${to.entityId}.${to.fieldName} failed, row skipped: ${String(error)}`,
+        );
+        return false;
+      }
+    },
+  });
+}
+
+// Every record row holding a file of the subject. A failed row does not stop the others; the
+// first failure is returned.
+async function purgeRecordFilesOfSubject(sweep: Sweep): Promise<FileSweepError | undefined> {
   let firstFailure: FileSweepError | undefined;
-
-  const fileEntities = collectFileEntities(registry);
-  const fileEntityByName = new Map(fileEntities.map((fe) => [fe.entityName, fe]));
-  for (const fileEntity of fileEntities) {
+  for (const fileEntity of sweep.fileEntities) {
     const seenRowIds = new Set<string>();
-    for (const where of candidateWheres(subject, recordTenantId, fileEntity)) {
-      for await (const row of candidateRowsPaged(db, fileEntity.table, where)) {
+    for (const where of candidateWheres(sweep, fileEntity)) {
+      for await (const row of candidateRowsPaged(sweep.db, fileEntity.table, where)) {
         const rowId = String(row["id"]);
         const tenantId = parseTenantId(row["tenantId"]);
         // skip: a row without a tenant cannot own tenant-scoped file refs
         if (seenRowIds.has(rowId) || tenantId === null) continue;
         seenRowIds.add(rowId);
 
-        const fieldNames = fieldsResolvingToSubject(fileEntity, row, tenantId, subjectKey);
+        const fieldNames = fieldsResolvingToSubject(fileEntity, row, tenantId, sweep.subjectKey);
         // skip: none of the row's file fields belongs to this subject
         if (fieldNames.length === 0) continue;
 
-        let storagePromise = storageByTenant.get(tenantId);
-        if (storagePromise === undefined) {
-          storagePromise = resolveDeleteBytes(tenantId);
-          storageByTenant.set(tenantId, storagePromise);
-        }
-        const deleteBytes = await storagePromise;
-        const systemUser = createSystemUser(tenantId);
-        const tdb = createTenantDb({
-          db,
-          tenantId,
-          mode: "system",
-          reason: "subject erasure purges file refs in every tenant that holds them",
-        });
-
-        const outcome = await purgeRowFileRefs({
-          db,
-          tenantId,
-          entityName: fileEntity.entityName,
-          entity: fileEntity.entity,
-          table: fileEntity.table,
-          fileHolders,
-          row,
-          fieldNames,
-          // Rows of the same subject are all erased, so they must not keep the file alive for each
-          // other; only rows the sweep reaches (candidate wheres) are actually erased.
-          isHolderPurgedAlongside: (holder, holderRow) => {
-            const holderEntity = fileEntityByName.get(holder.entityType);
-            return (
-              holderEntity !== undefined &&
-              rowMatchesCandidateWhere(
-                holderRow,
-                candidateWheres(subject, recordTenantId, holderEntity),
-              ) &&
-              fieldsResolvingToSubject(holderEntity, holderRow, tenantId, subjectKey).includes(
-                holder.fieldName,
-              )
-            );
-          },
-          deleteBytes: deleteBytes
-            ? (key) => deleteBytesFailingClosed(deleteBytes, key)
-            : undefined,
-          fileRefForget: async (fileRefId) =>
-            (await fileRefExecutor.forget({ id: fileRefId }, systemUser, tdb)).isSuccess,
-          fileRefRebind: async (fileRefId, from, to) => {
-            try {
-              return (
-                (await rebindFileRef(
-                  { db: tdb, registry: registry, user: systemUser },
-                  { fileRefId, from, to },
-                )) === "rebound"
-              );
-            } catch (error) {
-              log.warn(
-                `tenant=${tenantId} rebind of fileRef=${fileRefId} to ${to.entityType}/${to.entityId}.${to.fieldName} failed, row skipped: ${String(error)}`,
-              );
-              return false;
-            }
-          },
-        });
-        if (outcome === "missing_file_storage" && missingStorage.mode === "skip") {
-          missingStorage.warn(tenantId);
-        } else if (outcome !== "purged") {
-          firstFailure ??= new FileSweepError(outcome, fileEntity.entityName);
-        }
+        const outcome = await purgeSubjectRow(sweep, fileEntity, tenantId, row, fieldNames);
+        // Not inline after ??=, which would skip the missing-storage warning once a row failed.
+        const failure = sweepFailureOf(sweep, tenantId, outcome, fileEntity.entityName);
+        firstFailure ??= failure;
       }
     }
   }
+  return firstFailure;
+}
+
+// Forgetting a subject erases keys; the files behind a personal file field are not ciphertext,
+// so they need their own purge (bytes, derivatives, fileRef rows). The entity row stays:
+// forgetting is crypto-shredding, not deletion. Tenant subjects are covered by
+// files-tenant-data on tenant destroy. The storage is resolved per owning tenant because a
+// subject's rows can live in any tenant.
+export async function purgeFilesReachingSubject(args: PurgeFilesArgs): Promise<void> {
+  // skip: tenant subjects are covered by files-tenant-data on tenant destroy
+  if (args.subject.kind === "tenant") return;
+
+  const storageByTenant = new Map<TenantId, Promise<DeleteFileBytes | undefined>>();
+  const sweep: Sweep = {
+    ...args,
+    fileHolders: collectSingleFileHolders(args.registry),
+    fileEntities: collectFileEntities(args.registry),
+    resolveDeleteBytes: (tenantId) =>
+      storageByTenant.getOrInsertComputed(tenantId, () => args.resolveDeleteBytes(tenantId)),
+  };
+
+  const recordFailure = await purgeRecordFilesOfSubject(sweep);
   // Runs even after an entity-sweep failure: one failed row must not leave the pending uploads.
-  const pendingFailure = await purgePendingUploadsOfUser({
-    db,
-    registry,
-    subject,
-    fileFieldKeys: pendingFieldKeys(fileEntities, registry),
-    fileHolders,
-    storageByTenant,
-    resolveDeleteBytes,
-    missingStorage,
-  });
-  firstFailure ??= pendingFailure;
-  if (firstFailure) throw firstFailure;
+  const pendingFailure = await purgePendingUploadsOfUser(sweep);
+  const failure = recordFailure ?? pendingFailure;
+  if (failure) throw failure;
 }
 
 const pendingFieldKey = (entityType: unknown, fieldName: unknown) =>
   `${entityType}\u0000${fieldName}`;
 
 // A pending upload of an actionForm files field is keyed by the screen QN, like an entity's by its name.
-function pendingFieldKeys(
-  fileEntities: readonly FileEntity[],
-  registry: Registry,
-): ReadonlySet<string> {
-  const keys = new Set<string>();
-  for (const { screenQn, fieldName } of listActionFormFileFields(registry)) {
-    keys.add(pendingFieldKey(screenQn, fieldName));
-  }
-  for (const { entityName, fileFields } of fileEntities) {
-    for (const fieldName of fileFields) keys.add(pendingFieldKey(entityName, fieldName));
-  }
-  return keys;
+function pendingFieldKeys({ fileEntities, registry }: Sweep): ReadonlySet<string> {
+  return new Set([
+    ...listActionFormFileFields(registry).map(({ screenQn, fieldName }) =>
+      pendingFieldKey(screenQn, fieldName),
+    ),
+    ...fileEntities.flatMap(({ entityName, fileFields }) =>
+      fileFields.map((fieldName) => pendingFieldKey(entityName, fieldName)),
+    ),
+  ]);
 }
 
 async function isFileRefHeldByRecord(
@@ -333,17 +360,8 @@ async function isFileRefHeldByRecord(
 // field count as pending uploads: config saves (a tenant logo) and server-made files never
 // bind and must outlive the uploader. A legacy unbound ref a record's single file column still
 // names is not pending but in use and stays with that record.
-async function purgePendingUploadsOfUser(args: {
-  readonly db: DbRunner;
-  readonly registry: Registry;
-  readonly subject: SubjectId;
-  readonly fileFieldKeys: ReadonlySet<string>;
-  readonly fileHolders: readonly SingleFileHolder[];
-  readonly storageByTenant: Map<TenantId, Promise<DeleteFileBytes | undefined>>;
-  readonly resolveDeleteBytes: (tenantId: TenantId) => Promise<DeleteFileBytes | undefined>;
-  readonly missingStorage: MissingStoragePolicy;
-}): Promise<FileSweepError | undefined> {
-  const { db, registry, subject, fileFieldKeys } = args;
+async function purgePendingUploadsOfUser(sweep: Sweep): Promise<FileSweepError | undefined> {
+  const { db, registry, subject } = sweep;
   // skip: only a user uploads files without binding them to a record
   if (subject.kind !== "user") return undefined;
   // skip: the system user is not a person; its server-made files are not pending uploads
@@ -354,26 +372,23 @@ async function purgePendingUploadsOfUser(args: {
     insertedById: subject.userId,
     entityId: null,
   });
+  const fileFieldKeys = pendingFieldKeys(sweep);
   let firstFailure: FileSweepError | undefined;
   for (const fileRef of pending) {
     // skip: not uploaded for a registered entity file field (config, server-made, unknown origin)
     if (!fileFieldKeys.has(pendingFieldKey(fileRef["entityType"], fileRef["fieldName"]))) continue;
-    firstFailure ??= await purgePendingFileRef(args, fileRef);
+    // Not `??= await`: that would stop purging the user's other uploads after the first failure.
+    const failure = await purgePendingFileRef(sweep, fileRef);
+    firstFailure ??= failure;
   }
   return firstFailure;
 }
 
 async function purgePendingFileRef(
-  args: {
-    readonly db: DbRunner;
-    readonly fileHolders: readonly SingleFileHolder[];
-    readonly storageByTenant: Map<TenantId, Promise<DeleteFileBytes | undefined>>;
-    readonly resolveDeleteBytes: (tenantId: TenantId) => Promise<DeleteFileBytes | undefined>;
-    readonly missingStorage: MissingStoragePolicy;
-  },
+  sweep: Sweep,
   fileRef: Record<string, unknown>,
 ): Promise<FileSweepError | undefined> {
-  const { db, fileHolders, storageByTenant, resolveDeleteBytes, missingStorage } = args;
+  const { db, fileHolders } = sweep;
   const tenantId = parseTenantId(fileRef["tenantId"]);
   const fileRefId = String(fileRef["id"]);
   const storageKey = fileRef["storageKey"];
@@ -382,33 +397,13 @@ async function purgePendingFileRef(
   // skip: a record still uses this file
   if (await isFileRefHeldByRecord(db, fileHolders, tenantId, fileRefId)) return undefined;
 
-  let storagePromise = storageByTenant.get(tenantId);
-  if (storagePromise === undefined) {
-    storagePromise = resolveDeleteBytes(tenantId);
-    storageByTenant.set(tenantId, storagePromise);
-  }
-  const deleteBytes = await storagePromise;
-  if (deleteBytes === undefined) {
-    if (missingStorage.mode === "skip") {
-      missingStorage.warn(tenantId);
-      return undefined;
-    }
-    return new FileSweepError("missing_file_storage", FILE_REF_ENTITY_NAME);
-  }
+  const fail = (outcome: FileRefPurgeOutcome) =>
+    sweepFailureOf(sweep, tenantId, outcome, FILE_REF_ENTITY_NAME);
+  const deleteBytes = await sweep.resolveDeleteBytes(tenantId);
+  if (deleteBytes === undefined) return fail("missing_file_storage");
   if ((await deleteBytesFailingClosed(deleteBytes, storageKey)).length > 0) {
-    return new FileSweepError("file_delete_failed", FILE_REF_ENTITY_NAME);
+    return fail("file_delete_failed");
   }
-  const forgotten = await fileRefExecutor.forget(
-    { id: fileRefId },
-    createSystemUser(tenantId),
-    createTenantDb({
-      db,
-      tenantId,
-      mode: "system",
-      reason: "subject erasure purges file refs in every tenant that holds them",
-    }),
-  );
-  return forgotten.isSuccess
-    ? undefined
-    : new FileSweepError("file_delete_failed", FILE_REF_ENTITY_NAME);
+  const forgotten = await systemWriterFor(db, tenantId).forgetFileRef(fileRefId);
+  return forgotten ? undefined : fail("file_delete_failed");
 }

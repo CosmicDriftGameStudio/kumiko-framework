@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { MatrixShots, Step } from "./model";
+import type { MatrixShots, Step } from "./chapters";
 
 const FLOW_FILE = /^(.+?)--([a-z]{2})--(desktop|tablet|mobile)--[^.]+\.png$/;
 const STEP_NUMBER_PREFIX = /^\d+[a-z]?-/;

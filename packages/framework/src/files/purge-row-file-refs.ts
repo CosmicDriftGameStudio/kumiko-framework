@@ -31,6 +31,30 @@ export type HolderPredicate = (holder: FileRefOwner, holderRow: Record<string, u
 
 export type FileRefPurgeOutcome = "purged" | "missing_file_storage" | "file_delete_failed";
 
+type PurgeRowFileRefsArgs = {
+  readonly db: DbRunner;
+  readonly tenantId: TenantId;
+  readonly entityName: string;
+  readonly entity: EntityDefinition;
+  readonly table: EntityTable;
+  readonly fileHolders: readonly SingleFileHolder[];
+  readonly row: Record<string, unknown>;
+  readonly fieldNames?: readonly string[];
+  readonly isHolderPurgedAlongside?: HolderPredicate;
+  /** Returns the keys whose delete failed; undefined = no storage reachable. */
+  readonly deleteBytes: ((storageKey: string) => Promise<readonly string[]>) | undefined;
+  readonly fileRefForget: (fileRefId: string) => Promise<boolean>;
+  /** Moves a shared fileRef off the purged row onto the holder that stays; false = not moved. */
+  readonly fileRefRebind: (
+    fileRefId: string,
+    from: FileRefOwner,
+    to: FileRefOwner,
+  ) => Promise<boolean>;
+  readonly onBytesDeleteFailed?: (failedKeys: readonly string[]) => void;
+};
+
+type RebindMove = { id: string; from: FileRefOwner; to: FileRefOwner };
+
 const NO_FILE_FIELDS: FileFieldPlan = { singleFields: [], multiFields: [] };
 
 // Same set as boot-validator/entity-handler.ts FILE_FIELD_TYPES plus embedded fields with file
@@ -117,14 +141,9 @@ function isFileRefBoundElsewhere(
   const fieldName = fileRef["fieldName"];
   if (typeof entityType === "string" && entityType !== entityName) return true;
   if (typeof entityId === "string" && entityId !== rowId) return true;
-  if (
-    fieldNames !== undefined &&
-    typeof fieldName === "string" &&
-    !fieldNames.includes(fieldName)
-  ) {
-    return true;
-  }
-  return false;
+  return (
+    fieldNames !== undefined && typeof fieldName === "string" && !fieldNames.includes(fieldName)
+  );
 }
 
 // A single-field fileRef-id can be shared by more than one row, in the SAME
@@ -133,29 +152,24 @@ function isFileRefBoundElsewhere(
 // A soft-deleted row still holds the file (a restore needs the bytes); a live holder
 // anywhere is preferred so the rebind points at a visible row.
 async function findOtherHolder(
-  db: DbRunner,
-  holders: readonly SingleFileHolder[],
-  ownTable: EntityTable,
-  tenantId: TenantId,
-  rowId: string,
+  args: PurgeRowFileRefsArgs,
   fileRefId: string,
-  fieldNames: readonly string[] | undefined,
-  isHolderPurgedAlongside: HolderPredicate | undefined,
 ): Promise<FileRefOwner | undefined> {
+  const { fieldNames } = args;
+  const rowId = String(args.row["id"]);
   let softDeletedHolder: FileRefOwner | undefined;
-  for (const holder of holders) {
+  for (const holder of args.fileHolders) {
     for (const field of holder.singleFields) {
       const where: WhereObject = { [field]: fileRefId };
-      if (holder.table === ownTable) {
+      if (holder.table === args.table) {
         const fieldIsPurged = fieldNames === undefined || fieldNames.includes(field);
         where["id"] = fieldIsPurged ? { ne: rowId } : rowId;
       }
-      if (holder.tableHasTenantId) where["tenantId"] = tenantId;
-      const found = await firstSurvivingHolder(db, holder, field, where, isHolderPurgedAlongside);
+      if (holder.tableHasTenantId) where["tenantId"] = args.tenantId;
+      const found = await firstSurvivingHolder(args, holder, field, where);
       if (found === undefined) continue;
-      const owner = { entityType: holder.entityName, entityId: found.id, fieldName: field };
-      if (!found.softDeleted) return owner;
-      softDeletedHolder ??= owner;
+      if (!found.softDeleted) return found.owner;
+      softDeletedHolder ??= found.owner;
     }
   }
   return softDeletedHolder;
@@ -185,12 +199,11 @@ function holderPageWhere(
 // One query per page, live rows before soft-deleted ones. Paged by id because rows the
 // predicate skips (purged in the same sweep) must not hide a surviving holder behind them.
 async function firstSurvivingHolder(
-  db: DbRunner,
+  { db, isHolderPurgedAlongside }: PurgeRowFileRefsArgs,
   holder: SingleFileHolder,
   field: string,
   where: WhereObject,
-  isHolderPurgedAlongside: HolderPredicate | undefined,
-): Promise<{ readonly id: string; readonly softDeleted: boolean } | undefined> {
+): Promise<{ readonly owner: FileRefOwner; readonly softDeleted: boolean } | undefined> {
   const { hidesSoftDeleted } = holder;
   let cursor: HolderCursor | undefined;
   for (;;) {
@@ -200,10 +213,10 @@ async function firstSurvivingHolder(
       orderBy: hidesSoftDeleted ? LIVE_FIRST_ORDER : { col: "id" },
     });
     for (const candidate of page) {
-      const id = String(candidate["id"]);
-      const owner = { entityType: holder.entityName, entityId: id, fieldName: field };
+      const entityId = String(candidate["id"]);
+      const owner = { entityType: holder.entityName, entityId, fieldName: field };
       if (isHolderPurgedAlongside?.(owner, candidate) !== true) {
-        return { id, softDeleted: hidesSoftDeleted && candidate["isDeleted"] === true };
+        return { owner, softDeleted: hidesSoftDeleted && candidate["isDeleted"] === true };
       }
     }
     const last = page[page.length - 1];
@@ -227,27 +240,7 @@ function isBoundToRow(fileRef: Record<string, unknown>, entityName: string, rowI
 // run's delete is idempotent) rather than a gone fileRef whose bytes leak forever.
 // The entity row itself is the caller's business. `fieldNames` narrows the purge
 // to those fields; without it every file-field of the entity is purged.
-export async function purgeRowFileRefs(args: {
-  readonly db: DbRunner;
-  readonly tenantId: TenantId;
-  readonly entityName: string;
-  readonly entity: EntityDefinition;
-  readonly table: EntityTable;
-  readonly fileHolders: readonly SingleFileHolder[];
-  readonly row: Record<string, unknown>;
-  readonly fieldNames?: readonly string[];
-  readonly isHolderPurgedAlongside?: HolderPredicate;
-  /** Returns the keys whose delete failed; undefined = no storage reachable. */
-  readonly deleteBytes: ((storageKey: string) => Promise<readonly string[]>) | undefined;
-  readonly fileRefForget: (fileRefId: string) => Promise<boolean>;
-  /** Moves a shared fileRef off the purged row onto the holder that stays; false = not moved. */
-  readonly fileRefRebind: (
-    fileRefId: string,
-    from: FileRefOwner,
-    to: FileRefOwner,
-  ) => Promise<boolean>;
-  readonly onBytesDeleteFailed?: (failedKeys: readonly string[]) => void;
-}): Promise<FileRefPurgeOutcome> {
+export async function purgeRowFileRefs(args: PurgeRowFileRefsArgs): Promise<FileRefPurgeOutcome> {
   const rowId = String(args.row["id"]);
   const plan = planFileFields(args.entity.fields, args.fieldNames);
   const fileRefIds = await collectFileRefIds(
@@ -268,16 +261,7 @@ export async function purgeRowFileRefs(args: {
   const toRebind: RebindMove[] = [];
   for (const fileRef of fileRefRows) {
     if (isFileRefBoundElsewhere(fileRef, args.entityName, rowId, args.fieldNames)) continue;
-    const holder = await findOtherHolder(
-      args.db,
-      args.fileHolders,
-      args.table,
-      args.tenantId,
-      rowId,
-      String(fileRef["id"]),
-      args.fieldNames,
-      args.isHolderPurgedAlongside,
-    );
+    const holder = await findOtherHolder(args, String(fileRef["id"]));
     if (holder === undefined) {
       toDelete.push(fileRef);
       continue;
@@ -293,8 +277,6 @@ export async function purgeRowFileRefs(args: {
   if (!args.deleteBytes) return "missing_file_storage";
   return await deleteFileRefsBytesFirst(toDelete, args.deleteBytes, args);
 }
-
-type RebindMove = { id: string; from: FileRefOwner; to: FileRefOwner };
 
 // The purged row's binding would hide the file from the holder that stays (owner-row read
 // gates). Several holders: the first by id, so repeated runs pick the same one.

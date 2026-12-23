@@ -1,8 +1,5 @@
-export {
-  createFormController,
-  isCurrencyOnlyMoney,
-  snapshotWithPayloadPatch,
-} from "./form-controller.ts";
+export { createFormController } from "./form-controller.ts";
+export { isCurrencyOnlyMoney, snapshotWithPayloadPatch } from "./form-values.ts";
 export type {
   AdoptServerValuesResult,
   FieldConditionPredicate,

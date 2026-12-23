@@ -8,6 +8,7 @@ import {
   type RowIdOf,
   rowIdSet,
 } from "../hooks/infinite-rows.ts";
+import { NOTHING_WAITING, type WaitingChanges } from "../hooks/row-comparison.ts";
 import type { ListAggregates } from "../hooks/use-list-aggregates.ts";
 import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
 import { useOwnChangesShown } from "../hooks/use-own-changes-shown.ts";
@@ -16,12 +17,7 @@ import type { DataTableProps } from "../primitives.tsx";
 import type { ReferenceLink } from "./list-reference-links.ts";
 import { refetchAfterWrite } from "./row-actions.ts";
 import { type PagedRows, pageSizeOptionsFor } from "./screen-shared.tsx";
-import {
-  type ChangedRowPatch,
-  NOTHING_WAITING,
-  useChangedRowPatch,
-  type WaitingChanges,
-} from "./use-changed-row-patch.ts";
+import { type ChangedRowPatch, useChangedRowPatch } from "./use-changed-row-patch.ts";
 import { useRowDecoration } from "./use-row-decoration.ts";
 
 type Row = Readonly<Record<string, unknown>>;

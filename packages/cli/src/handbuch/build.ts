@@ -3,8 +3,9 @@ import { dirname, join, resolve } from "node:path";
 import { escapeHtmlAttr } from "@cosmicdrift/kumiko-renderer/headless";
 import { writeStaticHtmlPages } from "@cosmicdrift/kumiko-server-runtime";
 import { collectBuildInfo, type WallClock } from "./buildinfo";
+import type { Model } from "./chapters";
 import type { HandbuchConfig } from "./config";
-import { buildModel, type Model } from "./model";
+import { buildModel } from "./model";
 import { createImagePlan, type ImagePlan, renderPage } from "./render";
 
 const CONVERSION_BATCH = 8;

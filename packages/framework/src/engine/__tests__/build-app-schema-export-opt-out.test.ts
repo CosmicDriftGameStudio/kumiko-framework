@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildAppSchema, findNonJsonSafePath } from "../build-app-schema.ts";
+import { findNonJsonSafePath } from "../app-schema-json-safety.ts";
+import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import { listScreen, stubQuery, textEntity } from "./boot-fixtures.ts";
