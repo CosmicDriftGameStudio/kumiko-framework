@@ -2,8 +2,8 @@ import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { declaredNamedFilterIds, resolveDashboardScreenTarget } from "./dashboard-screen-target.ts";
 import { validateNavigateParams } from "./dashboard-stat-navigate.ts";
-import { resolveScreenTargetQn } from "./screens-actions.ts";
 import { DASHBOARD_RULES } from "./screens-dashboard-rules.ts";
+import { resolveScreenTargetQn } from "./screens-nav-targets.ts";
 
 export type DashboardPanelLinkTarget = {
   readonly screen: string;

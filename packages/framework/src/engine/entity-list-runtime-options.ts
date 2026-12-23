@@ -14,7 +14,7 @@ import { buildEntityTable } from "../db/table-builder.ts";
 import { extractTableInfo } from "../db/table-info.ts";
 import type { TenantDb } from "../db/tenant-db.ts";
 import { hasAccess } from "./access.ts";
-import { IMPLICIT_PROJECTION_SUFFIX } from "./registry-state.ts";
+import { IMPLICIT_PROJECTION_SUFFIX } from "./registry-implicit-projections.ts";
 import type { HandlerContext, Registry, SessionUser } from "./types/index.ts";
 
 // The rules only change with the registry, so they are collected once, not per request.

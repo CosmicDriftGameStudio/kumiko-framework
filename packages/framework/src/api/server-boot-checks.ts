@@ -1,5 +1,5 @@
 import { declaredRateLimitOptions } from "@cosmicdrift/kumiko-types/handlers";
-import { IP_BUCKETED_RATE_LIMIT_PER } from "../engine/boot-validator/entity-handler.ts";
+import { IP_BUCKETED_RATE_LIMIT_PER } from "../engine/boot-validator/entity-handler-rate-limit.ts";
 import { EXT_FILE_PROVIDER, EXT_PRINCIPAL_STATUS } from "../engine/extension-names.ts";
 import type { AppContext, Registry } from "../engine/types/index.ts";
 import { holdsFileRefs } from "../files/file-field-slots.ts";

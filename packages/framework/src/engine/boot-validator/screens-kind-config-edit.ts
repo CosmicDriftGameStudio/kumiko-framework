@@ -16,10 +16,9 @@ import { rejectFieldActions } from "./screens-field-actions.ts";
 import {
   isWriteOnlyField,
   validateConfigEditSecretField,
-  validateFieldsXorGroups,
   validateFormSelectOptions,
-  validateWizardLayout,
-} from "./screens-forms.ts";
+} from "./screens-forms-fields.ts";
+import { validateFieldsXorGroups, validateWizardLayout } from "./screens-forms-layout.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   assertExtensionSectionHasComponent,
@@ -28,18 +27,16 @@ import {
   rejectProjectionDetailOnlySection,
   type ScreenValidationContext,
 } from "./screens-kind-shared.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
 
 function validateConfigEditFields(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"configEdit">,
   screen: ConfigEditScreenDefinition,
   fieldNames: ReadonlySet<string>,
 ): void {
   if (fieldNames.size === 0) {
     throw bootRuleError(SCREEN_KIND_RULES.configEditFieldsEmpty, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (configEdit) has empty fields map — ` +
-        `declare at least one field.`,
+      message: `${site.where} has empty fields map — ` + `declare at least one field.`,
     });
   }
   for (const [fname, fdef] of Object.entries(screen.fields)) {
@@ -47,30 +44,31 @@ function validateConfigEditFields(
     if (typeof fieldType !== "string" || fieldType.length === 0) {
       throw bootRuleError(SCREEN_KIND_RULES.configEditFieldTypeMissing, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (configEdit) field "${fname}" has no ` +
+          `${site.where} field "${fname}" has no ` +
           `\`type\` set. Each field must declare a type (e.g. "text", "number", "select").`,
       });
     }
-    validateFormSelectOptions(featureName, screenId, "configEdit", fname, fdef, fieldNames);
+    validateFormSelectOptions(site, "configEdit", fname, fdef, fieldNames);
   }
 }
 
 function validateConfigEditFieldsSection(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"configEdit">,
   fieldNames: ReadonlySet<string>,
   section: Exclude<EditSectionSpec, EditExtensionSection>,
 ): void {
-  rejectProjectionDetailOnlySection(featureName, screenId, "configEdit", section);
-  validateFieldsXorGroups(`[Feature ${featureName}] Screen "${screenId}" (configEdit)`, section);
+  rejectProjectionDetailOnlySection(site, section);
+  validateFieldsXorGroups(site.where, section);
   for (const fieldSpec of sectionFieldSpecs(section)) {
     const normalized = normalizeEditField(fieldSpec);
-    rejectFieldActions(featureName, screenId, "configEdit", normalized);
+    rejectFieldActions(site, "configEdit", normalized);
     if (!fieldNames.has(normalized.field)) {
       throw bootRuleError(SCREEN_KIND_RULES.configEditLayoutUnknownField, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (configEdit) layout references unknown ` +
-          `field "${normalized.field}". Known fields: ${[...fieldNames].sort(compareByCodepoint).join(", ")}`,
+          `${site.where} layout references unknown ` +
+          `field "${normalized.field}". Known fields: ${[...fieldNames]
+            .sort(compareByCodepoint)
+            .join(", ")}`,
       });
     }
   }
@@ -78,16 +76,15 @@ function validateConfigEditFieldsSection(
 
 function validateConfigKeyMapping(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"configEdit">,
   screen: ConfigEditScreenDefinition,
   fname: string,
 ): void {
-  const featureName = ctx.feature.name;
   const qualified = screen.configKeys[fname];
   if (qualified === undefined) {
     throw bootRuleError(SCREEN_KIND_RULES.configEditFieldWithoutConfigKey, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (configEdit) field "${fname}" has ` +
+        `${site.where} field "${fname}" has ` +
         `no entry in the configKeys map. Every declared field needs a mapping to a ` +
         `qualified config key (\`<feature>:config:<short>\`). Add one to configKeys.`,
     });
@@ -96,7 +93,7 @@ function validateConfigKeyMapping(
   if (configKeyDef === undefined) {
     throw bootRuleError(SCREEN_KIND_RULES.configEditConfigKeyUnknown, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (configEdit) field "${fname}" → ` +
+        `${site.where} field "${fname}" → ` +
         `Config key "${qualified}" is not declared in any feature registry. Typo? ` +
         `Expected format: "<feature>:config:<short>". Known keys: ${
           [...ctx.configKeyDefsByQn.keys()].sort(compareByCodepoint).join(", ") || "(none)"
@@ -106,7 +103,7 @@ function validateConfigKeyMapping(
   if (isWriteOnlyField(screen.fields[fname]) && !isEncryptedAtRest(configKeyDef)) {
     throw bootRuleError(SCREEN_KIND_RULES.configEditWriteOnlyNotEncrypted, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (configEdit) field "${fname}" declares writeOnly ` +
+        `${site.where} field "${fname}" declares writeOnly ` +
         `but config key "${qualified}" is not encrypted at rest — writeOnly on a configEdit field ` +
         `only hides a stored secret (declare the key with encrypted: true or backing: "secrets").`,
     });
@@ -132,10 +129,10 @@ function layoutFieldNames(screen: ConfigEditScreenDefinition): ReadonlySet<strin
 
 function validateConfigEditActions(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"configEdit">,
   screen: ConfigEditScreenDefinition,
 ): void {
-  const where = `[Feature ${ctx.feature.name}] Screen "${screenId}" (configEdit) action`;
+  const where = `${site.where} action`;
   const inLayout = layoutFieldNames(screen);
   const seen = new Set<string>();
   for (const action of screen.actions ?? []) {
@@ -166,26 +163,26 @@ function validateConfigEditActions(
 // every qualified config key is registered and its scope matches the key.
 export function validateConfigEditScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"configEdit">,
   screen: ConfigEditScreenDefinition,
 ): void {
   const featureName = ctx.feature.name;
   const fieldNames = new Set(Object.keys(screen.fields));
-  validateConfigEditFields(featureName, screenId, screen, fieldNames);
-  rejectEmptySections(featureName, screenId, "configEdit", screen.layout.sections.length);
-  rejectProjectionDetailOnlyCardsOptions(featureName, screenId, "configEdit", screen.layout);
+  validateConfigEditFields(site, screen, fieldNames);
+  rejectEmptySections(site, screen.layout.sections.length);
+  rejectProjectionDetailOnlyCardsOptions(site, screen.layout);
   for (const section of screen.layout.sections) {
     if (isExtensionEditSection(section)) {
-      assertExtensionSectionHasComponent(featureName, screenId, "configEdit", section);
+      assertExtensionSectionHasComponent(site, section);
     } else {
-      validateConfigEditFieldsSection(featureName, screenId, fieldNames, section);
+      validateConfigEditFieldsSection(site, fieldNames, section);
     }
   }
-  validateWizardLayout(featureName, screenId, "configEdit", screen.layout, ctx.featureMap);
+  validateWizardLayout(ctx, site, screen.layout);
   for (const fname of Object.keys(screen.secretKeys ?? {})) {
     if (!fieldNames.has(fname)) {
       throw bootRuleError(SCREEN_KIND_RULES.configEditSecretKeyUnknownField, {
-        message: `[Feature ${featureName}] Screen "${screenId}" (configEdit) secretKeys names unknown field "${fname}".`,
+        message: `${site.where} secretKeys names unknown field "${fname}".`,
       });
     }
   }
@@ -195,8 +192,8 @@ export function validateConfigEditScreen(
     if (secretQn !== undefined) {
       validateConfigEditSecretField(featureName, screen, fname, secretQn, ctx.featureMap);
     } else {
-      validateConfigKeyMapping(ctx, screenId, screen, fname);
+      validateConfigKeyMapping(ctx, site, screen, fname);
     }
   }
-  validateConfigEditActions(ctx, screenId, screen);
+  validateConfigEditActions(ctx, site, screen);
 }

@@ -84,7 +84,9 @@ export function validateRelatedListSectionOptions(
     rejectOption(
       where,
       label,
-      `${option} "${field}" is not one of the section's columns (${[...columnFields].join(", ")}). Add it to columns or name another field.`,
+      `${option} "${field}" is not one of the section's columns (${[...columnFields].join(
+        ", ",
+      )}). Add it to columns or name another field.`,
     );
   }
 }

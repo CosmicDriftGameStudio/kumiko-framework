@@ -21,37 +21,33 @@ import { validateListBulkActions } from "./list-bulk-actions.ts";
 import { validateListRowGuidance } from "./list-row-guidance.ts";
 import { validateListTableOptions } from "./list-table-options.ts";
 import { validateListToolbarOptions } from "./list-toolbar-options.ts";
-import {
-  acceptsRowDecorationField,
-  type RowDecorationFields,
-  resolveRowDecorationFields,
-} from "./row-decoration.ts";
+import { acceptsRowDecorationField, resolveRowDecorationFields } from "./row-decoration.ts";
 import {
   validateActionFieldRefs,
   validateBulkFormVisibleFieldRefs,
 } from "./screens-action-field-refs.ts";
 import {
   assertWriteHandlerRegistered,
-  resolveRowActionNavigateTarget,
-  resolveScreenTargetQn,
   validateActionIntent,
   validateAtMostOneRowClick,
   validateDrawerTargetAction,
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
-import { validateDashboardPanelVisibleWhen } from "./screens-dashboard.ts";
 import { validateDashboardPanelLink } from "./screens-dashboard-links.ts";
+import { validateDashboardPanelVisibleWhen } from "./screens-dashboard-panel-options.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   buildUnknownFieldMessage,
-  listActionContext,
   rejectEmptyColumns,
   rejectNonArrayInFilter,
   resolveScreenEntity,
   type ScreenValidationContext,
   validateListColumnRendering,
 } from "./screens-kind-shared.ts";
-import { validateListActionTargets, validateRelatedListSection } from "./screens-lists.ts";
+import { listActionSite, validateListActionTargets } from "./screens-list-actions.ts";
+import { resolveScreenTargetQn, type ScreenSite, screenSite } from "./screens-nav-targets.ts";
+import { resolveRowActionNavigateTarget } from "./screens-navigate-target.ts";
+import { validateRelatedListSection } from "./screens-related-list.ts";
 
 type EntityListFields = {
   readonly entityDef: EntityDefinition;
@@ -59,14 +55,17 @@ type EntityListFields = {
   readonly columnFieldNames: ReadonlySet<string>;
   readonly derivedFieldNames: ReadonlySet<string>;
   readonly rowMeta: ReadonlySet<string>;
+  readonly entityName: string;
+  readonly decoration: ReturnType<typeof resolveRowDecorationFields>;
 };
 
 function resolveEntityListFields(
   ctx: ScreenValidationContext,
-  screenId: string,
-  entityName: string,
+  site: ScreenSite<"entityList">,
+  screen: EntityListScreenDefinition,
 ): EntityListFields {
-  const entityDef = resolveScreenEntity(ctx, screenId, entityName);
+  const entityName = screen.entity;
+  const entityDef = resolveScreenEntity(ctx, site, entityName);
   const fieldNames = new Set(Object.keys(entityDef.fields));
   // List columns and a row action's visible.field may name a read-time derived
   // field (not a stored column). It stays out of `fieldNames`, so filtering,
@@ -75,18 +74,26 @@ function resolveEntityListFields(
   const derivedFieldNames = new Set(Object.keys(entityDef.derivedFields ?? {}));
   const columnFieldNames = new Set([...fieldNames, ...derivedFieldNames]);
   const rowMeta = rowMetaFieldNames(entityDef.softDelete ?? false);
-  return { entityDef, fieldNames, columnFieldNames, derivedFieldNames, rowMeta };
+  const decoration = resolveRowDecorationFields(ctx.featureMap.values(), screen.rowDecoration);
+  return {
+    entityDef,
+    fieldNames,
+    columnFieldNames,
+    derivedFieldNames,
+    rowMeta,
+    entityName,
+    decoration,
+  };
 }
 
 function validateEntityListColumns(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
-  decoration: RowDecorationFields | undefined,
 ): void {
-  const featureName = ctx.feature.name;
-  rejectEmptyColumns(featureName, screenId, "entityList", screen.columns.length);
+  const { decoration } = fields;
+  rejectEmptyColumns(site, screen.columns.length);
   for (const col of screen.columns) {
     const normalized = normalizeListColumn(col);
     // A row-meta column (id/tenantId/version/insertedAt/modifiedAt/...) is a
@@ -110,21 +117,19 @@ function validateEntityListColumns(
     ) {
       throw bootRuleError(SCREEN_KIND_RULES.unknownFieldReference, {
         message: buildUnknownFieldMessage(
-          featureName,
-          screenId,
+          site,
           normalized.field,
           screen.entity,
           fields.columnFieldNames,
         ),
       });
     }
-    validateListColumnRendering(ctx, screenId, "entityList", normalized, fields.entityDef);
+    validateListColumnRendering(ctx, site, normalized, fields.entityDef);
   }
 }
 
 function validateEntityListDefaultSort(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   defaultSort: NonNullable<EntityListScreenDefinition["defaultSort"]>,
   fields: EntityListFields,
 ): void {
@@ -135,8 +140,10 @@ function validateEntityListDefaultSort(
   if (!fields.fieldNames.has(sortField) && !sortsOnDerived) {
     throw bootRuleError(SCREEN_KIND_RULES.defaultSortUnknownField, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) defaultSort references unknown ` +
-        `field "${sortField}". Known fields: ${[...fields.fieldNames].sort(compareByCodepoint).join(", ")}`,
+        `${site.where} defaultSort references unknown ` +
+        `field "${sortField}". Known fields: ${[...fields.fieldNames]
+          .sort(compareByCodepoint)
+          .join(", ")}`,
     });
   }
   // `sortable: true` is required so the UI never sorts on a column that has
@@ -153,7 +160,7 @@ function validateEntityListDefaultSort(
   if (!isSortable) {
     throw bootRuleError(ENTITY_LIST_RULES.defaultSortNotSortable, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) defaultSort.field "${sortField}" ` +
+        `${site.where} defaultSort.field "${sortField}" ` +
         `is not sortable. Set sortable: true on the field definition or pick another field.`,
     });
   }
@@ -168,8 +175,7 @@ function validateEntityListDefaultSort(
 //      fails at boot instead of causing surprising runtime behavior.
 // Additionally, "in" requires a readonly array.
 function validateEntityListFilter(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   filter: NonNullable<EntityListScreenDefinition["filter"]>,
   fields: EntityListFields,
 ): void {
@@ -177,14 +183,16 @@ function validateEntityListFilter(
   if (!fields.fieldNames.has(filterField)) {
     throw bootRuleError(SCREEN_KIND_RULES.filterUnknownField, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) filter references unknown ` +
-        `field "${filterField}". Known fields: ${[...fields.fieldNames].sort(compareByCodepoint).join(", ")}`,
+        `${site.where} filter references unknown ` +
+        `field "${filterField}". Known fields: ${[...fields.fieldNames]
+          .sort(compareByCodepoint)
+          .join(", ")}`,
     });
   }
   if (!isListFilterAllowed(fields.entityDef, filterField, filter)) {
     throw bootRuleError(SCREEN_KIND_RULES.filterFieldNotAllowed, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) filter references field ` +
+        `${site.where} filter references field ` +
         `"${filterField}" which is encrypted, personal or secret, so the list handler rejects ` +
         `this filter at runtime. Only op "eq" works on a personal field with find: "exact" or ` +
         `"fuzzy"; otherwise drop the filter or filter on another field.`,
@@ -194,7 +202,7 @@ function validateEntityListFilter(
   if (fieldDef !== undefined && !isFieldFilterable(fieldDef)) {
     throw bootRuleError(SCREEN_KIND_RULES.filterFieldNotFilterable, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) filter references field ` +
+        `${site.where} filter references field ` +
         `"${filterField}" which is not filterable. Set filterable: true on the field ` +
         `definition or pick another field.`,
     });
@@ -204,13 +212,13 @@ function validateEntityListFilter(
     if (!allowedOps.includes(filter.op)) {
       throw bootRuleError(SCREEN_KIND_RULES.filterOpNotAllowed, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (entityList) filter.op ` +
+          `${site.where} filter.op ` +
           `"${filter.op}" is not allowed on field "${filterField}" ` +
           `(type "${fieldDef.type}"). Allowed ops: ${allowedOps.join(", ") || "(none)"}.`,
       });
     }
   }
-  rejectNonArrayInFilter(featureName, screenId, "entityList", filter);
+  rejectNonArrayInFilter(site, filter);
 }
 
 // The renderer's default-entityId fallback (row["id"]) only fires for a
@@ -221,11 +229,11 @@ function validateEntityListFilter(
 // an id for them (explicit entityId, else row["id"]), regardless of which
 // feature the resolved detailFor screen belongs to.
 function rejectCrossFeatureEditTargetWithoutEntityId(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   action: Extract<RowAction, { readonly kind: "navigate" }>,
   target: ReturnType<typeof resolveRowActionNavigateTarget>,
 ): void {
+  const { featureName } = site;
   if (
     action.screen !== undefined &&
     target !== undefined &&
@@ -235,7 +243,7 @@ function rejectCrossFeatureEditTargetWithoutEntityId(
   ) {
     throw bootRuleError(SCREEN_KIND_RULES.crossFeatureEditNeedsEntityId, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) rowAction "${action.id}" ` +
+        `${site.where} rowAction "${action.id}" ` +
         `navigates cross-feature to entityEdit screen "${action.screen}" (feature ` +
         `"${target.featureName}") without an explicit entityId field — the renderer's ` +
         `same-feature row["id"] fallback does not apply across features. Set entityId to ` +
@@ -249,39 +257,29 @@ function rejectCrossFeatureEditTargetWithoutEntityId(
 // "Screen not found" or a 404.
 function validateEntityListRowAction(
   ctx: ScreenValidationContext,
-  screenId: string,
-  screen: EntityListScreenDefinition,
+  site: ScreenSite<"entityList">,
   fields: EntityListFields,
-  decoration: RowDecorationFields | undefined,
   action: ListRowAction,
 ): void {
-  const featureName = ctx.feature.name;
+  const { decoration, entityName } = fields;
   validateListActionTargets(
-    listActionContext(
-      ctx,
-      screenId,
-      "entityList",
-      screen.entity,
-      `Screen "${screenId}" (entityList)`,
-    ),
-    "rowAction",
+    ctx,
+    listActionSite(site, entityName, `Screen "${site.screenId}" (entityList)`),
     action,
-    (navigateAction, target) =>
-      rejectCrossFeatureEditTargetWithoutEntityId(featureName, screenId, navigateAction, target),
+    {
+      actionLabel: "rowAction",
+      onNavigateTarget: (navigateAction, target) =>
+        rejectCrossFeatureEditTargetWithoutEntityId(site, navigateAction, target),
+    },
   );
   // skip: an undeclared decoration outputSchema leaves the action's field names unpinnable
   if (decoration?.kind === "opaque") return;
   validateActionFieldRefs(
-    featureName,
-    screenId,
-    "rowAction",
-    action.id,
-    action,
+    site,
+    { actionKind: "rowAction", actionId: action.id, action },
     decoration === undefined
-      ? fields.fieldNames
-      : new Set([...fields.fieldNames, ...decoration.names]),
-    fields.rowMeta,
-    fields.derivedFieldNames,
+      ? fields
+      : { ...fields, fieldNames: new Set([...fields.fieldNames, ...decoration.names]) },
   );
 }
 
@@ -289,18 +287,19 @@ function validateEntityListRowAction(
 // unregistered writeHandler QNs fail at boot instead of on the first click.
 function validateEntityListToolbarAction(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   fields: EntityListFields,
   action: ToolbarAction,
 ): void {
+  const { screenId } = site;
   const featureName = ctx.feature.name;
   validateDashboardPanelVisibleWhen(
-    `[Feature ${featureName}] Screen "${screenId}" (entityList) toolbarAction "${action.id}"`,
+    `${site.where} toolbarAction "${action.id}"`,
     action.visibleWhen,
   );
   if (typeof action.disabled === "object") {
     validateDashboardPanelVisibleWhen(
-      `[Feature ${featureName}] Screen "${screenId}" (entityList) toolbarAction "${action.id}" disabled`,
+      `${site.where} toolbarAction "${action.id}" disabled`,
       action.disabled,
     );
   }
@@ -309,32 +308,15 @@ function validateEntityListToolbarAction(
     if (!ctx.allScreenQns.has(candidateQn) && !ctx.navTargetShortIds.has(action.screen)) {
       throw bootRuleError(SCREEN_ACTION_RULES.navigateTargetUnresolved, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (entityList) toolbarAction "${action.id}" ` +
+          `${site.where} toolbarAction "${action.id}" ` +
           `navigate-target "${action.screen}" does not resolve to a registered screen in any feature. Use "<feature>:screen:<id>" of an existing screen.`,
       });
     }
     if (action.tab !== undefined) {
-      resolveRowActionNavigateTarget(
-        featureName,
-        screenId,
-        "entityList",
-        "toolbarAction",
-        action,
-        ctx.allScreenQns,
-        ctx.navTargetShortIds,
-        ctx.screensByShortId,
-        ctx.detailForScreens,
-      );
+      resolveRowActionNavigateTarget(ctx, site, "toolbarAction", action);
     }
   } else if (action.kind === "drawer") {
-    validateDrawerTargetAction(
-      featureName,
-      screenId,
-      "entityList",
-      "toolbarAction",
-      action,
-      ctx.feature.screens,
-    );
+    validateDrawerTargetAction(ctx, site, "toolbarAction", action);
   } else if (action.kind === "writeHandler") {
     assertWriteHandlerRegistered(
       featureName,
@@ -344,67 +326,44 @@ function validateEntityListToolbarAction(
     );
   }
   validateActionFieldRefs(
-    featureName,
-    screenId,
-    "toolbarAction",
-    action.id,
-    action,
-    fields.fieldNames,
-    fields.rowMeta,
+    site,
+    { actionKind: "toolbarAction", actionId: action.id, action },
+    { fieldNames: fields.fieldNames, rowMeta: fields.rowMeta },
   );
 }
 
 function validateBulkFormVisibleRefs(
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
-  featureName: string,
 ): void {
   for (const bulk of screen.bulkActions ?? []) {
     if (!("screen" in bulk) || bulk.visible === undefined) continue;
-    validateBulkFormVisibleFieldRefs(
-      featureName,
-      screenId,
-      bulk.id,
-      bulk.visible,
-      fields.fieldNames,
-      fields.rowMeta,
-      fields.derivedFieldNames,
-    );
+    validateBulkFormVisibleFieldRefs(site, { id: bulk.id, visible: bulk.visible }, fields);
   }
 }
 
 function validateEntityListExpandableRow(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   expandableRow: NonNullable<EntityListScreenDefinition["expandableRow"]>,
   fields: EntityListFields,
 ): void {
-  validateRelatedListSection({
-    featureName: ctx.feature.name,
-    featureMap: ctx.featureMap,
-    screenId,
-    screenType: "entityList expandableRow",
-    where: `Screen "${screenId}" (entityList) expandableRow "${expandableRow.title}"`,
-    section: expandableRow,
-    screens: ctx.feature.screens,
-    allWriteHandlerQns: ctx.allWriteHandlerQns,
-    allScreenQns: ctx.allScreenQns,
-    navTargetShortIds: ctx.navTargetShortIds,
-    screensByShortId: ctx.screensByShortId,
-    detailForScreens: ctx.detailForScreens,
-  });
+  validateRelatedListSection(
+    ctx,
+    listActionSite(
+      screenSite(ctx.feature.name, site.screenId, "entityList expandableRow"),
+      undefined,
+      `Screen "${site.screenId}" (entityList) expandableRow "${expandableRow.title}"`,
+    ),
+    expandableRow,
+  );
   // Toolbar actions of the expansion evaluate against the host row.
   for (const action of expandableRow.toolbarActions ?? []) {
     validateActionFieldRefs(
-      ctx.feature.name,
-      screenId,
-      "toolbarAction",
-      action.id,
-      action,
-      fields.fieldNames,
-      fields.rowMeta,
-      fields.derivedFieldNames,
+      site,
+      { actionKind: "toolbarAction", actionId: action.id, action },
+      fields,
     );
   }
 }
@@ -425,7 +384,7 @@ function validateToolbarOptions(where: string, screen: EntityListScreenDefinitio
 
 function validateTrashOption(
   ctx: ScreenValidationContext,
-  where: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   entityDef: EntityDefinition,
 ): void {
@@ -433,7 +392,7 @@ function validateTrashOption(
   if (entityDef.softDelete !== true) {
     throw bootRuleError(SCREEN_ACTION_RULES.trashWithoutSoftDelete, {
       message:
-        `${where} sets trash but entity "${screen.entity}" has no softDelete — there is nothing to ` +
+        `${site.where} sets trash but entity "${screen.entity}" has no softDelete — there is nothing to ` +
         `list or restore. Set softDelete: true on the entity (it brings the restore verb) or remove trash.`,
     });
   }
@@ -441,34 +400,27 @@ function validateTrashOption(
   if (!ctx.allWriteHandlerQns.has(restoreQn)) {
     throw bootRuleError(SCREEN_ACTION_RULES.trashWithoutRestoreHandler, {
       message:
-        `${where} sets trash but the restore write handler "${restoreQn}" is not registered. ` +
+        `${site.where} sets trash but the restore write handler "${restoreQn}" is not registered. ` +
         `Register it with r.writeHandler(defineEntityWriteHandler("${screen.entity}:restore", ...)) ` +
         `or declare the entity via r.crud(...).`,
     });
   }
 }
 
-type EntityListDecoration = ReturnType<typeof resolveRowDecorationFields>;
-
 function validateEntityListPaging(
-  ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
-  where: string,
 ): void {
-  const featureName = ctx.feature.name;
   // Validate pagination, sorting, and search at boot so authoring errors
   // fail before runtime debugging of empty or incorrectly sorted lists.
   if (screen.pageSize !== undefined && screen.pageSize <= 0) {
     throw bootRuleError(SCREEN_KIND_RULES.pageSizeInvalid, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) has pageSize=${screen.pageSize} — ` +
-        `must be a positive integer.`,
+      message: `${site.where} has pageSize=${screen.pageSize} — ` + `must be a positive integer.`,
     });
   }
   validateListTableOptions(
-    where,
+    site.where,
     screen.table,
     screen.columns,
     true,
@@ -476,15 +428,15 @@ function validateEntityListPaging(
       .filter(([, facet]) => facet !== false)
       .map(([field]) => field),
   );
-  validateEntityListAggregateOptions(where, screen, fields.entityDef);
+  validateEntityListAggregateOptions(site.where, screen, fields.entityDef);
   if (screen.defaultSort !== undefined) {
-    validateEntityListDefaultSort(featureName, screenId, screen.defaultSort, fields);
+    validateEntityListDefaultSort(site, screen.defaultSort, fields);
   }
 }
 
 function validateEntityListCreateScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
 ): void {
   if (
@@ -493,85 +445,75 @@ function validateEntityListCreateScreen(
   ) {
     throw bootRuleError(SCREEN_KIND_RULES.createScreenUnresolved, {
       message:
-        `[Feature ${ctx.feature.name}] Screen "${screenId}" (entityList) createScreen ` +
+        `${site.where} createScreen ` +
         `"${screen.createScreen}" does not resolve to a registered screen in this feature. ` +
-        `Known screens in this feature: ${Object.keys(ctx.feature.screens).sort(compareByCodepoint).join(", ") || "(none)"}.`,
+        `Known screens in this feature: ${
+          Object.keys(ctx.feature.screens).sort(compareByCodepoint).join(", ") || "(none)"
+        }.`,
     });
   }
 }
 
 function validateEntityListPresentation(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
-  where: string,
 ): void {
-  validateToolbarOptions(where, screen);
-  validateCardRoleColumns(where, screen.columns);
+  validateToolbarOptions(site.where, screen);
+  validateCardRoleColumns(site.where, screen.columns);
   for (const action of [...(screen.rowActions ?? []), ...(screen.toolbarActions ?? [])]) {
-    validateActionIntent(where, action);
+    validateActionIntent(site.where, action);
   }
-  validateTrashOption(ctx, where, screen, fields.entityDef);
+  validateTrashOption(ctx, site, screen, fields.entityDef);
   if (screen.filter !== undefined) {
-    validateEntityListFilter(ctx.feature.name, screenId, screen.filter, fields);
+    validateEntityListFilter(site, screen.filter, fields);
   }
 }
 
 function validateEntityListActions(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
-  decoration: EntityListDecoration,
 ): void {
   const featureName = ctx.feature.name;
   if (screen.rowActions !== undefined) {
     for (const action of screen.rowActions) {
-      validateEntityListRowAction(ctx, screenId, screen, fields, decoration, action);
+      validateEntityListRowAction(ctx, site, fields, action);
     }
-    validateAtMostOneRowClick(featureName, screenId, "entityList", screen.rowActions);
+    validateAtMostOneRowClick(site, screen.rowActions);
   }
-  validateListBulkActions(
-    `[Feature ${featureName}] Screen "${screenId}" (entityList)`,
-    screen.bulkActions,
-    screen.rowActions,
-    featureName,
-    ctx,
-    ctx.featureMap,
-  );
+  validateListBulkActions(ctx, site.where, screen);
   validateDashboardPanelLink(
-    `[Feature ${featureName}] Screen "${screenId}" (entityList) notice link`,
+    `${site.where} notice link`,
     screen.notice?.link,
     featureName,
     ctx.featureMap,
   );
-  validateBulkFormVisibleRefs(screenId, screen, fields, featureName);
+  validateBulkFormVisibleRefs(site, screen, fields);
   for (const action of screen.toolbarActions ?? []) {
-    validateEntityListToolbarAction(ctx, screenId, fields, action);
+    validateEntityListToolbarAction(ctx, site, fields, action);
   }
   if (screen.expandableRow !== undefined) {
-    validateEntityListExpandableRow(ctx, screenId, screen.expandableRow, fields);
+    validateEntityListExpandableRow(ctx, site, screen.expandableRow, fields);
   }
 }
 
 export function validateEntityListScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
 ): void {
-  const featureName = ctx.feature.name;
-  const fields = resolveEntityListFields(ctx, screenId, screen.entity);
-  const decoration = resolveRowDecorationFields(ctx.featureMap.values(), screen.rowDecoration);
-  validateEntityListColumns(ctx, screenId, screen, fields, decoration);
-  validateListRowGuidance(featureName, screenId, "entityList", screen, {
+  const fields = resolveEntityListFields(ctx, site, screen);
+  validateEntityListColumns(ctx, site, screen, fields);
+  validateListRowGuidance(site, screen, {
     entityName: screen.entity,
     fieldNames: new Set([...fields.columnFieldNames, ...LIST_ROW_META_COLUMN_NAMES]),
-    rowDecorationFields: decoration,
+    rowDecorationFields: fields.decoration,
   });
-  const where = `[Feature ${featureName}] Screen "${screenId}" (entityList)`;
-  validateEntityListPaging(ctx, screenId, screen, fields, where);
-  validateEntityListCreateScreen(ctx, screenId, screen);
-  validateEntityListPresentation(ctx, screenId, screen, fields, where);
-  validateEntityListActions(ctx, screenId, screen, fields, decoration);
+  validateEntityListPaging(site, screen, fields);
+  validateEntityListCreateScreen(ctx, site, screen);
+  validateEntityListPresentation(ctx, site, screen, fields);
+  validateEntityListActions(ctx, site, screen, fields);
 }

@@ -3,7 +3,7 @@ import type {
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
 import type { FeatureDefinition } from "../types/index.ts";
-import { resolveScreenTargetQn } from "./screens-actions.ts";
+import { resolveScreenTargetQn } from "./screens-nav-targets.ts";
 
 export type ListTarget = {
   readonly feature: FeatureDefinition;

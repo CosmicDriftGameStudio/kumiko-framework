@@ -31,6 +31,7 @@ import { detailGuidanceFieldRefs, listGuidanceFieldRefs } from "./query-output-g
 import { QUERY_RULES } from "./query-rules.ts";
 import { validateActionFieldRefs } from "./screens.ts";
 import { DASHBOARD_RULES } from "./screens-dashboard-rules.ts";
+import { type ScreenSite, screenSite } from "./screens-nav-targets.ts";
 import { getZodArrayFieldElementShape, getZodObjectShape, getZodRowShape } from "./zod-shape.ts";
 
 // Query handlers can now declare `outputSchema` (the Zod shape of
@@ -171,15 +172,13 @@ function checkProjectionListOutputColumns(
 }
 
 function checkEditLayoutOutputColumns(
+  site: ScreenSite,
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screenType: string,
   layout: EditLayout,
 ): void {
   for (const section of layout.sections) {
     if (section.kind !== "relatedList") continue;
-    const where = `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}"`;
+    const where = `${site.where} relatedList section "${section.title}"`;
     const rowShape = resolveListRowShape(queryHandlers, section.query, where);
     for (const column of section.columns) {
       checkColumnField(rowShape, column, where, section.query);
@@ -328,7 +327,11 @@ function checkProjectionDetailOutputFields(
     checkRecordField(field, option);
   }
   checkDetailSectionFields(recordShape, prefix, screen);
-  checkRecordActionFieldRefs(recordShape, featureName, screenId, screen);
+  checkRecordActionFieldRefs(
+    recordShape,
+    screenSite(featureName, screenId, "projectionDetail"),
+    screen,
+  );
 }
 
 // relatedList toolbarActions and field actions evaluate against the ENCLOSING
@@ -336,8 +339,7 @@ function checkProjectionDetailOutputFields(
 // screen's outputSchema shape instead of an entity's field map.
 function checkRecordActionFieldRefs(
   recordShape: ShapeLookup | undefined,
-  featureName: string,
-  screenId: string,
+  site: ScreenSite,
   screen: ProjectionDetailScreenDefinition,
 ): void {
   // skip: no introspectable outputSchema, same additive policy as the rest of this module.
@@ -347,13 +349,9 @@ function checkRecordActionFieldRefs(
     if (section.kind !== "relatedList") continue;
     for (const action of section.toolbarActions ?? []) {
       validateActionFieldRefs(
-        featureName,
-        screenId,
-        "toolbarAction",
-        action.id,
-        action,
-        fieldNames,
-        new Set(),
+        site,
+        { actionKind: "toolbarAction", actionId: action.id, action },
+        { fieldNames, rowMeta: new Set() },
       );
     }
   }
@@ -363,13 +361,9 @@ function checkRecordActionFieldRefs(
       const { field, actions } = normalizeEditField(spec);
       for (const action of actions ?? []) {
         validateActionFieldRefs(
-          featureName,
-          screenId,
-          "fieldAction",
-          `${field}.${action.id}`,
-          action,
-          fieldNames,
-          new Set(),
+          site,
+          { actionKind: "fieldAction", actionId: `${field}.${action.id}`, action },
+          { fieldNames, rowMeta: new Set() },
         );
       }
     }
@@ -664,10 +658,8 @@ function checkScreenOutputColumns(
   } else if (screen.type === "projectionDetail") {
     checkProjectionDetailOutputFields(queryHandlers, featureName, screenId, screen);
     checkEditLayoutOutputColumns(
+      screenSite(featureName, screenId, "projectionDetail"),
       queryHandlers,
-      featureName,
-      screenId,
-      "projectionDetail",
       screen.layout,
     );
   } else if (
@@ -676,7 +668,11 @@ function checkScreenOutputColumns(
     screen.type === "configEdit" ||
     screen.type === "secretMint"
   ) {
-    checkEditLayoutOutputColumns(queryHandlers, featureName, screenId, screen.type, screen.layout);
+    checkEditLayoutOutputColumns(
+      screenSite(featureName, screenId, screen.type),
+      queryHandlers,
+      screen.layout,
+    );
     if (screen.type === "actionForm") {
       checkSummaryLoadFields(queryHandlers, featureName, screenId, screen);
       checkPreviewOutputFields(queryHandlers, featureName, screenId, screen);

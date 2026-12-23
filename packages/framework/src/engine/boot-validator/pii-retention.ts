@@ -10,7 +10,7 @@ import {
   PII_DIRECT_NAME_HINTS,
   PII_USER_OWNED_NAME_HINTS,
   PII_USER_REFERENCE_NAME_HINTS,
-} from "./entity-handler.ts";
+} from "./entity-pii-name-hints.ts";
 import { PII_RULES } from "./pii-retention-rules.ts";
 
 // Framework-managed timestamp fields may be used as retention.reference

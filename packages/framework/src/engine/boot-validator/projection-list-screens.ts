@@ -169,8 +169,9 @@ function validateProjectionListNamedFilterCountAcceptance(
   if (missing.length === 0) return;
   throw bootRuleError(NAMED_FILTER_RULES.projectionQueryAcceptsCount, {
     message:
-      `${prefix}: namedFilterFacet.${screen.namedFilterFacet.showCounts === true ? "showCounts" : "hideEmpty"} needs query "${screen.query}" to accept ${missing.map((key) => `"${key}"`).join(" and ")} in its Zod schema ` +
-      `- add them or drop showCounts and hideEmpty.`,
+      `${prefix}: namedFilterFacet.${screen.namedFilterFacet.showCounts === true ? "showCounts" : "hideEmpty"} needs query "${screen.query}" to accept ${missing
+        .map((key) => `"${key}"`)
+        .join(" and ")} in its Zod schema ` + `- add them or drop showCounts and hideEmpty.`,
   });
 }
 
@@ -381,10 +382,10 @@ function validateRelatedListCount(
 function validateRelatedListParentFilter(
   prefix: string,
   section: EditRelatedListSection,
-  schema: QueryHandlerDef["schema"] | undefined,
   handler: QueryHandlerDef | undefined,
   featureMap: ReadonlyMap<string, FeatureDefinition>,
 ): void {
+  const schema = handler?.schema;
   // skip: no parentFilter declared — nothing to reject.
   if (section.parentFilter === undefined) return;
   if (section.parentParam !== undefined) {
@@ -410,7 +411,9 @@ function validateRelatedListParentFilter(
     throw bootRuleError(LIST_QUERY_RULES.parentFilterFieldUnknown, {
       message:
         `${prefix}: parentFilter.field "${section.parentFilter.field}" is not a declared field on the ` +
-        `entity behind query "${section.query}". Known fields: ${Object.keys(entity.fields).sort(compareByCodepoint).join(", ")}.`,
+        `entity behind query "${section.query}". Known fields: ${Object.keys(entity.fields)
+          .sort(compareByCodepoint)
+          .join(", ")}.`,
     });
   }
 }
@@ -430,7 +433,7 @@ export function validateRelatedListSectionQueries(features: readonly FeatureDefi
     const schema = handler?.schema;
     validateRelatedListSearchable(prefix, section, schema);
     validateRelatedListFacets(prefix, section, schema);
-    validateRelatedListParentFilter(prefix, section, schema, handler, featureMap);
+    validateRelatedListParentFilter(prefix, section, handler, featureMap);
     validateListTableAggregateQuery({ prefix, ...section, handler, featureMap });
   };
   for (const feature of features) {

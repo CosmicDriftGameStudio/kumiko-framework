@@ -3,16 +3,16 @@ import { bootRuleError } from "./boot-rule.ts";
 import { validateInlineFormScreen, validateSecretMintConfirm } from "./screens-forms.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import type { ScreenValidationContext } from "./screens-kind-shared.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
 
 function validateSecretMintRevealFields(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"secretMint">,
   screen: SecretMintScreenDefinition,
 ): void {
   if (screen.reveal.fields.length === 0) {
     throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldsEmpty, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (secretMint) has an empty reveal.fields ` +
+        `${site.where} has an empty reveal.fields ` +
         `list — declare at least one field to reveal.`,
     });
   }
@@ -21,14 +21,14 @@ function validateSecretMintRevealFields(
     if (typeof revealField.field !== "string" || revealField.field.trim() === "") {
       throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldNameEmpty, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (secretMint) has a reveal.fields entry ` +
+          `${site.where} has a reveal.fields entry ` +
           `with an empty or non-string "field". Set field to a non-empty string.`,
       });
     }
     if (revealFieldNames.has(revealField.field)) {
       throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldDuplicate, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (secretMint) reveal.fields has a ` +
+          `${site.where} reveal.fields has a ` +
           `duplicate field "${revealField.field}" — each revealed field must be unique.`,
       });
     }
@@ -36,7 +36,7 @@ function validateSecretMintRevealFields(
     if (typeof revealField.label !== "string" || revealField.label.trim() === "") {
       throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldLabelEmpty, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (secretMint) reveal.fields entry ` +
+          `${site.where} reveal.fields entry ` +
           `"${revealField.field}" has an empty or non-string "label". Set label to a non-empty string.`,
       });
     }
@@ -45,18 +45,10 @@ function validateSecretMintRevealFields(
 
 export function validateSecretMintScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"secretMint">,
   screen: SecretMintScreenDefinition,
 ): void {
-  validateInlineFormScreen(
-    ctx.feature,
-    screenId,
-    screen,
-    "secretMint",
-    ctx.allWriteHandlerQns,
-    ctx,
-    ctx.featureMap,
-  );
-  validateSecretMintRevealFields(ctx.feature.name, screenId, screen);
-  validateSecretMintConfirm(ctx.feature, screenId, screen, ctx.allWriteHandlerQns);
+  validateInlineFormScreen(ctx, site, screen);
+  validateSecretMintRevealFields(site, screen);
+  validateSecretMintConfirm(ctx, site, screen);
 }

@@ -57,9 +57,8 @@ type RebindMove = { id: string; from: FileRefOwner; to: FileRefOwner };
 
 const NO_FILE_FIELDS: FileFieldPlan = { singleFields: [], multiFields: [] };
 
-// Same set as boot-validator/entity-handler.ts FILE_FIELD_TYPES plus embedded fields with file
-// sub-fields; the single/multi split matters here because only plural fields resolve through
-// file_refs, bound under the top-level field name.
+// Same fields as holdsFileRefs (file-field-slots.ts); the single/multi split matters here because
+// only plural fields resolve through file_refs, bound under the top-level field name.
 export function planFileFields(
   fields: EntityFields,
   fieldNames?: readonly string[],

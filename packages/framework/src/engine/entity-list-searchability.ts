@@ -3,7 +3,7 @@ import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import { ENTITY_CONVENTION_QUERY_BRAND } from "@cosmicdrift/kumiko-types/handlers";
 import { parseQn } from "./qualified-name.ts";
 
-// Mirrors buildSearchableSortableCaches (registry-validate.ts): a `search`
+// Mirrors buildSearchableSortableCaches (registry-lookup-caches.ts): a `search`
 // payload only matches text fields, embedded sub-fields and references that
 // opted in with `searchable: true`.
 export function hasSearchableTextField(entity: EntityDefinition): boolean {

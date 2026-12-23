@@ -2,8 +2,8 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { conditionFields } from "../screen-helpers.ts";
 import type { EditFieldSpec } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
-import { isSensitiveOrPasswordField } from "./screens-actions.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
+import { isSensitiveOrPasswordField } from "./screens-prefill.ts";
 
 // `{ field }` affixes and fillAction params read live form values, so every
 // name must be a field of the same form — a typo would otherwise render no
@@ -25,7 +25,11 @@ function assertAssistFieldRefs(
 ): void {
   if (fieldSpec.valueChips !== undefined && !formFieldNames.has(fieldSpec.valueChips.from)) {
     throw bootRuleError(FORM_FIELD_RULES.valueChipsUnknownField, {
-      message: `${where} valueChips.from "${fieldSpec.valueChips.from}" is not a field of this form. Known fields: ${[...formFieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
+      message: `${where} valueChips.from "${fieldSpec.valueChips.from}" is not a field of this form. Known fields: ${[
+        ...formFieldNames,
+      ]
+        .sort((a, b) => a.localeCompare(b))
+        .join(", ")}`,
     });
   }
   for (const contextField of fieldSpec.aiAssist?.contextFields ?? []) {
@@ -108,12 +112,16 @@ function validateAssistTargets(
   }
   if (valueChips !== undefined && !VALUE_CHIPS_FIELD_TYPES.includes(fieldDef.type)) {
     throw bootRuleError(FORM_FIELD_RULES.valueChipsFieldType, {
-      message: `${where} valueChips needs a ${VALUE_CHIPS_FIELD_TYPES.join(", ")} field, not "${fieldDef.type}".`,
+      message: `${where} valueChips needs a ${VALUE_CHIPS_FIELD_TYPES.join(
+        ", ",
+      )} field, not "${fieldDef.type}".`,
     });
   }
   if (fieldSpec.emptyLabel !== undefined && !EMPTY_LABEL_FIELD_TYPES.includes(fieldDef.type)) {
     throw bootRuleError(FORM_FIELD_RULES.emptyLabelFieldType, {
-      message: `${where} emptyLabel needs a ${EMPTY_LABEL_FIELD_TYPES.join(" or ")} field, not "${fieldDef.type}".`,
+      message: `${where} emptyLabel needs a ${EMPTY_LABEL_FIELD_TYPES.join(
+        " or ",
+      )} field, not "${fieldDef.type}".`,
     });
   }
   if (aiAssist === undefined) return;
@@ -171,8 +179,9 @@ export function validateFillActionTarget(
   if (!FILL_ACTION_FIELD_TYPES.includes(fieldDef.type)) {
     throw bootRuleError(FORM_FIELD_RULES.fillActionFieldType, {
       message:
-        `${where} fillAction needs a ${FILL_ACTION_FIELD_TYPES.join(", ")} field, not "${fieldDef.type}". ` +
-        `Remove fillAction or use a fitting field type.`,
+        `${where} fillAction needs a ${FILL_ACTION_FIELD_TYPES.join(
+          ", ",
+        )} field, not "${fieldDef.type}". ` + `Remove fillAction or use a fitting field type.`,
     });
   }
   if (isSensitiveOrPasswordField(fieldDef)) {

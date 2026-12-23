@@ -15,14 +15,11 @@ import {
 import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
 import { LIST_BULK_ACTION_RULES } from "./list-bulk-actions-rules.ts";
-import {
-  findNavTargetEntry,
-  isSensitiveOrPasswordField,
-  type NavigateTargetLookups,
-  renderedEditFieldNames,
-  validateActionIntent,
-} from "./screens-actions.ts";
+import { validateActionIntent } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
+import type { ScreenValidationContext } from "./screens-kind-shared.ts";
+import { findNavTargetEntry, type NavigateTargetLookups } from "./screens-nav-targets.ts";
+import { isSensitiveOrPasswordField, renderedEditFieldNames } from "./screens-prefill.ts";
 
 function validateBulkActionTarget(
   bulk: string,
@@ -333,13 +330,14 @@ function rejectUnknownBulkKeys(
 
 /** `where` is the full message prefix, e.g. `[Feature x] Screen "y" (entityList)`. */
 export function validateListBulkActions(
+  ctx: ScreenValidationContext,
   where: string,
-  bulkActions: unknown,
-  rowActions: readonly ListRowAction[] | undefined,
-  featureName: string,
-  lookups: NavigateTargetLookups,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
+  list: {
+    readonly bulkActions?: unknown;
+    readonly rowActions?: readonly ListRowAction[] | undefined;
+  },
 ): void {
+  const { bulkActions, rowActions } = list;
   // skip: no bulk actions declared
   if (bulkActions === undefined) return;
   if (!Array.isArray(bulkActions) || bulkActions.length === 0) {
@@ -369,7 +367,7 @@ export function validateListBulkActions(
     validateActionIntent(`${where} bulk`, { id, intent: entry["intent"] });
     if (entry["kind"] === "download") {
       rejectUnknownBulkKeys(bulk, entry, LIST_BULK_DOWNLOAD_ACTION_KEYS);
-      validateBulkDownloadTarget(bulk, entry, featureMap);
+      validateBulkDownloadTarget(bulk, entry, ctx.featureMap);
       continue;
     }
     const opensForm = Object.hasOwn(entry, "screen");
@@ -384,9 +382,9 @@ export function validateListBulkActions(
       opensForm ? LIST_BULK_FORM_ACTION_KEYS : LIST_BULK_ACTION_KEYS,
     );
     if (opensForm) {
-      const { screenId, form } = resolveBulkFormScreen(bulk, entry, featureName, lookups);
+      const { screenId, form } = resolveBulkFormScreen(bulk, entry, ctx.feature.name, ctx);
       const idsField = validateBulkIdsField(bulk, entry, screenId, form);
-      validateBulkIdsBounded(bulk, idsField, form, featureMap);
+      validateBulkIdsBounded(bulk, idsField, form, ctx.featureMap);
       validateBulkFormVisible(bulk, entry);
     } else {
       validateBulkActionTarget(bulk, entry["rowAction"], rowActions ?? []);

@@ -1,0 +1,141 @@
+// Which declared actions of a screen write params into another screen's URL or drawer form.
+
+import type {
+  EditRelatedListSection,
+  MetricNavigate,
+  ProjectionDetailScreenDefinition,
+  RowFieldExtractor,
+  ScreenDefinition,
+} from "../types/screen.ts";
+
+export type NavigateParamsSource = {
+  readonly screen?: string;
+  readonly entity?: string;
+  readonly entityId?: string;
+  readonly params: RowFieldExtractor;
+  readonly sourceScreenEntity: string | undefined;
+  readonly sourceLabel: string;
+  /** Drawer keys are already validated by validateDrawerTargetAction. */
+  readonly viaDrawer: boolean;
+};
+
+type NavigateActionLike = {
+  readonly kind?: string;
+  readonly screen?: string;
+  readonly entity?: string;
+  readonly entityId?: string;
+  readonly params?: RowFieldExtractor;
+};
+type ScopedNavigateAction = {
+  readonly action: NavigateActionLike;
+  readonly sourceScreenEntity: string | undefined;
+  /** Used when the action itself declares no `params` — the field a
+   *  relatedList toolbarAction's parent id lands under at runtime
+   *  (RelatedListSection's `navigatePrefill`, related-list-section.tsx).
+   *  The parent id arrives via the URL, so it is attacker-controllable: write
+   *  handlers must validate parent references server-side (tenant-scoped
+   *  lookup), never trust the prefilled value. */
+  readonly implicitParams?: RowFieldExtractor;
+};
+
+function isNavigateKind(action: NavigateActionLike): boolean {
+  return action.kind === undefined || action.kind === "navigate";
+}
+// A drawer action hands its `params` to the drawer's actionForm exactly like a navigate does.
+function isDrawerKind(action: NavigateActionLike): boolean {
+  return action.kind === "drawer";
+}
+function scopeActions(
+  actions: readonly NavigateActionLike[] | undefined,
+  sourceScreenEntity: string | undefined,
+  implicitParams?: RowFieldExtractor,
+): ScopedNavigateAction[] {
+  return (actions ?? []).map((action) => ({ action, sourceScreenEntity, implicitParams }));
+}
+// Same key the renderer falls back to when a relatedList toolbarAction has no
+// `params` of its own: `parentFilter.field`, else `parentParam`, else "id".
+function relatedListParentParamField(section: EditRelatedListSection): string {
+  return section.parentFilter?.field ?? section.parentParam ?? "id";
+}
+function subtitlePartNavigates(screen: ProjectionDetailScreenDefinition): MetricNavigate[] {
+  const subtitle = screen.header?.subtitle;
+  if (typeof subtitle === "string" || subtitle === undefined) return [];
+  return subtitle.flatMap((part) =>
+    typeof part === "string" || part.navigate === undefined ? [] : [part.navigate],
+  );
+}
+function projectionDetailNavigateActions(
+  screen: ProjectionDetailScreenDefinition,
+): ScopedNavigateAction[] {
+  return [
+    ...scopeActions(screen.actions, screen.detailFor),
+    ...scopeActions(screen.steps?.actions, screen.detailFor),
+    ...scopeActions(screen.banner?.actions, screen.detailFor),
+    ...screen.layout.sections.flatMap((section) =>
+      section.kind !== "relatedList"
+        ? []
+        : [
+            ...scopeActions(section.rowActions, undefined),
+            ...scopeActions(section.toolbarActions, undefined, {
+              pick: [relatedListParentParamField(section)],
+            }),
+          ],
+    ),
+    ...(screen.metrics ?? []).flatMap((metric) =>
+      metric.navigate === undefined ? [] : scopeActions([metric.navigate], undefined),
+    ),
+    ...subtitlePartNavigates(screen).flatMap((navigate) => scopeActions([navigate], undefined)),
+  ];
+}
+
+function navigateActionsOf(screen: ScreenDefinition): ScopedNavigateAction[] {
+  switch (screen.type) {
+    case "entityList":
+      return [
+        ...scopeActions(screen.rowActions, screen.entity),
+        ...(screen.expandableRow === undefined
+          ? []
+          : [
+              ...scopeActions(screen.expandableRow.rowActions, undefined),
+              ...scopeActions(screen.expandableRow.toolbarActions, undefined, {
+                pick: [relatedListParentParamField(screen.expandableRow)],
+              }),
+            ]),
+      ];
+    case "projectionList":
+      return scopeActions(screen.rowActions, undefined);
+    case "entityEdit":
+      return scopeActions(screen.actions, screen.entity);
+    case "projectionDetail":
+      return projectionDetailNavigateActions(screen);
+    default:
+      return [];
+  }
+}
+
+// Every declarative navigate that writes params into the target's URL —
+// the same sources validateScreens pairs with validateRowActionNavigateParams,
+// plus projectionDetail metrics (runMetricNavigate), which reuse that shape —
+// plus a relatedList toolbarAction with no `params` of its own, which still
+// writes its implicit parent-id param at runtime (see `implicitParams`).
+export function navigateParamsSources(
+  screen: ScreenDefinition,
+  sourceLabel: string,
+): NavigateParamsSource[] {
+  return navigateActionsOf(screen).flatMap(({ action, sourceScreenEntity, implicitParams }) => {
+    if (!isNavigateKind(action) && !isDrawerKind(action)) return [];
+    const params = action.params ?? implicitParams;
+    if (params === undefined) return [];
+    return [
+      {
+        ...(action.screen !== undefined && { screen: action.screen }),
+        ...(action.entity !== undefined && { entity: action.entity }),
+        ...(action.entityId !== undefined && { entityId: action.entityId }),
+        params,
+        sourceScreenEntity,
+        sourceLabel,
+        viaDrawer: isDrawerKind(action),
+      },
+    ];
+  });
+}
