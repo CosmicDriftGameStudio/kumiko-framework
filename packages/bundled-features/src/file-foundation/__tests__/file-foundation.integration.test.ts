@@ -22,13 +22,10 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { buildEnvConfigOverrides } from "../../config/app-overrides.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import {
-  buildEnvConfigOverrides,
-  type ConfigResolver,
-  createConfigResolver,
-} from "../../config/resolver.ts";
+import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createFileProviderS3Feature, S3_SECRET_ACCESS_KEY } from "../../file-provider-s3/index.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BunTestDb, createTestDb } from "../../__tests__/query/bun-test-db.ts";
 import { asRawClient } from "../../query.ts";
-import { ensureIdempotencyKeyIndex } from "../event-store.ts";
+import { ensureIdempotencyKeyIndex } from "../event-store-indexes.ts";
 
 let testDb: BunTestDb;
 

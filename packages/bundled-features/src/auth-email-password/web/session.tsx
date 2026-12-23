@@ -2,7 +2,7 @@
 // user (profile + active tenant assignment + memberships), responds to
 // login/logout/tenant switching, and refreshes the data automatically.
 //
-// Context + useReducer is used instead of, for example, Zustand because
+// Context + useState is used instead of, for example, Zustand because
 // the state is small (a handful of fields and a few transitions), avoiding
 // another dependency in the browser bundle. Consumers live under
 // `<SessionProvider>`; the `useSession()` hook provides the state
@@ -27,7 +27,10 @@ import { NOTIFICATION_TENANT_PARAM } from "@cosmicdrift/kumiko-types/in-app-noti
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   createContext,
+  type Dispatch,
   type ReactNode,
+  type RefObject,
+  type SetStateAction,
   useCallback,
   useContext,
   useEffect,
@@ -129,16 +132,7 @@ export const UNAUTHENTICATED: SessionState = {
   inputKeptOnSessionEnd: false,
 };
 
-const INITIAL: SessionState = {
-  status: "loading",
-  user: null,
-  activeTenantId: null,
-  tenants: [],
-  roles: [],
-  bootstrapFailure: null,
-  signedOutReason: null,
-  inputKeptOnSessionEnd: false,
-};
+const INITIAL: SessionState = { ...UNAUTHENTICATED, status: "loading" };
 
 // kumiko_auth is HttpOnly; kumiko_csrf is set together with it at login.
 export function hasLikelyAuthSession(cookieSource?: string): boolean {
@@ -158,8 +152,7 @@ export function computeActiveRoles(
   const membership =
     activeTenantId !== null ? tenants.find((t) => t.tenantId === activeTenantId) : undefined;
   const membershipRoles = membership?.roles ?? [];
-  // Set-Dedupe spiegelt server-side merge (auth-routes.ts switch-tenant +
-  // login.write.ts).
+  // Same deduplicated merge as the server (switch-tenant, login.write.ts).
   return Array.from(new Set([...user.globalRoles, ...membershipRoles]));
 }
 
@@ -197,14 +190,12 @@ async function refresh(): Promise<SessionState> {
 
 // Non-AuthRequestError throws (offline, DNS, CORS) have no status, so httpStatus stays null.
 function toBootstrapFailure(err: unknown): SessionBootstrapFailure {
-  if (err instanceof AuthRequestError) {
-    return {
-      httpStatus: err.status,
-      retryAfterSeconds: err.retryAfterSeconds ?? null,
-      failedAtEpochMs: Date.now(),
-    };
-  }
-  return { httpStatus: null, retryAfterSeconds: null, failedAtEpochMs: Date.now() };
+  const refusal = err instanceof AuthRequestError ? err : undefined;
+  return {
+    httpStatus: refusal?.status ?? null,
+    retryAfterSeconds: refusal?.retryAfterSeconds ?? null,
+    failedAtEpochMs: Date.now(),
+  };
 }
 
 // After a login that answers a kept session or a sign-in confirmation the app stays where it is:
@@ -302,17 +293,11 @@ function askAboutLinkedTenant(state: SessionState): SessionState {
   return state;
 }
 
-export function SessionProvider({
-  children,
-  postLogoutUrl,
-}: {
-  readonly children: ReactNode;
-  /** Logout navigates here instead of reloading. Validated by makeSessionAuthGate. */
-  readonly postLogoutUrl?: string;
-}): ReactNode {
-  const [state, setState] = useState<SessionState>(INITIAL);
-  // Identity whose session ended while its app stayed mounted behind the login.
-  const keptIdentityRef = useRef<SessionIdentity | null>(null);
+// The confirmation window a refused write waits for, and what its outcome does to the open page.
+function useSignInConfirmation(
+  setState: Dispatch<SetStateAction<SessionState>>,
+  latestStateRef: RefObject<SessionState>,
+) {
   // Answers the refused write that waits for the confirmation window.
   const settleConfirmationRef = useRef<((confirmed: boolean) => void) | null>(null);
   // Identity the mounted page belongs to once a confirmation was opened. Outlives the window: a
@@ -321,16 +306,17 @@ export function SessionProvider({
   // A sign-in in the window replaced the cookie, but the new session could not be read. Kept apart
   // from the error text, which the next attempt clears.
   const unreadSessionRef = useRef(false);
-  const latestStateRef = useRef(state);
-  latestStateRef.current = state;
 
-  const endSignInConfirmation = useCallback((confirmed: boolean) => {
-    const settle = settleConfirmationRef.current;
-    if (settle === null) return;
-    settleConfirmationRef.current = null;
-    setState((prev) => ({ ...prev, confirmingSignIn: false }));
-    settle(confirmed);
-  }, []);
+  const endSignInConfirmation = useCallback(
+    (confirmed: boolean) => {
+      const settle = settleConfirmationRef.current;
+      if (settle === null) return;
+      settleConfirmationRef.current = null;
+      setState((prev) => ({ ...prev, confirmingSignIn: false }));
+      settle(confirmed);
+    },
+    [setState],
+  );
 
   const refreshOpenPage = useCallback(
     async (identity: SessionIdentity) => {
@@ -351,10 +337,163 @@ export function SessionProvider({
         return;
       }
       // The cookie belongs to another identity than the page, or nobody can tell any more.
-      if (typeof window !== "undefined") window.location.reload();
+      reloadPage();
     },
-    [endSignInConfirmation],
+    [endSignInConfirmation, setState],
   );
+
+  const confirmSignIn = useCallback(
+    (signInMethod: string | undefined): Promise<boolean> => {
+      const current = latestStateRef.current;
+      // Without an address the confirmation could not tell which account to ask for.
+      if (current.status !== "authenticated" || current.user?.email === undefined) {
+        return Promise.resolve(false);
+      }
+      confirmedPageIdentityRef.current = identityOf(current);
+      unreadSessionRef.current = false;
+      setState((prev) => ({
+        ...prev,
+        confirmingSignIn: true,
+        confirmSignInFailed: false,
+        confirmSignInMethod: isOneOf(SIGN_IN_METHODS, signInMethod) ? signInMethod : undefined,
+      }));
+      return new Promise<boolean>((resolve) => {
+        settleConfirmationRef.current = resolve;
+      });
+    },
+    [latestStateRef, setState],
+  );
+
+  const cancelSignInConfirmation = useCallback(() => {
+    endSignInConfirmation(false);
+    // The cookie may belong to another tenant than the one on screen.
+    if (unreadSessionRef.current) reloadPage();
+  }, [endSignInConfirmation]);
+
+  return {
+    settleConfirmationRef,
+    confirmedPageIdentityRef,
+    endSignInConfirmation,
+    refreshOpenPage,
+    confirmSignIn,
+    cancelSignInConfirmation,
+  };
+}
+
+function reloadPage(): void {
+  if (typeof window !== "undefined") window.location.reload();
+}
+
+async function signOutAndLeave(
+  postLogoutUrl: string | undefined,
+  setState: Dispatch<SetStateAction<SessionState>>,
+): Promise<void> {
+  await logoutApi();
+  setActiveTenant(null);
+  // The reload below would hide the identity change from the list-state boot.
+  clearRememberedListState();
+  clearNavCollapseState();
+  if (typeof window === "undefined") {
+    setState(UNAUTHENTICATED);
+    return;
+  }
+  // State stays untouched in the browser: flipping to unauthenticated would let an
+  // AuthGate with loginUrl race this single navigation to its own redirect. The
+  // reload also resets the React tree, live caches and EventSource.
+  if (postLogoutUrl !== undefined) {
+    window.location.assign(postLogoutUrl);
+  } else {
+    window.location.reload();
+  }
+}
+
+async function switchTenantAndReload(tenantId: string): Promise<void> {
+  try {
+    await switchSessionTo(tenantId);
+  } catch (error) {
+    if (!(error instanceof SecondFactorPendingError)) throw error;
+    askToSwitchOnLoad(tenantId, window.location.href);
+    return;
+  }
+  // Tenant switching rotates the JWT + cookies. The React tree contains
+  // tenant-bound caches (queries, live events), so a simple reload is
+  // consistent with the logout path and avoids partial state transitions.
+  reloadPage();
+}
+
+// The tenant switch rotates the cookies, so the target is loaded by the reload itself; a
+// navigate after switchTenant would be lost. Input that would be lost stops the switch before
+// anything changes on the server, because declining the browser's leave prompt afterwards would
+// leave the page in the old tenant while the cookies already belong to the new one.
+function useNotificationTenantSwitch(activeTenantId: string | null): NotificationTenantSwitch {
+  return useMemo<NotificationTenantSwitch>(
+    () => ({
+      activeTenantId,
+      switchTo: async (tenantId, targetHref) => {
+        if (hasUnsavedInput()) return "unsaved-input";
+        try {
+          await switchSessionTo(tenantId);
+        } catch (error) {
+          if (!(error instanceof SecondFactorPendingError)) throw error;
+          askToSwitchOnLoad(tenantId, targetHref);
+          return "switched";
+        }
+        if (typeof window !== "undefined") window.location.assign(targetHref);
+        return "switched";
+      },
+    }),
+    [activeTenantId],
+  );
+}
+
+// Keyed on the primitives, not the profile object: every refresh (tenant switch, session bootstrap
+// retry) builds a new profile object, and a new CurrentUser reference would re-seed a create form
+// and drop typed input.
+function useCurrentUserValue(
+  profile: CurrentUserProfile | null,
+  tenantId: string | null,
+): CurrentUser | undefined {
+  const userId = profile?.id;
+  const userEmail = profile?.email;
+  const userDisplayName = profile?.displayName;
+  const userTimeZone = profile?.effectiveTimeZone;
+  const activeTenantId = tenantId ?? undefined;
+  return useMemo<CurrentUser | undefined>(
+    () =>
+      userId === undefined || userEmail === undefined || userDisplayName === undefined
+        ? undefined
+        : {
+            id: userId,
+            email: userEmail,
+            displayName: userDisplayName,
+            ...(userTimeZone !== undefined && { timeZone: userTimeZone }),
+            ...(activeTenantId !== undefined && { tenantId: activeTenantId }),
+          },
+    [userId, userEmail, userDisplayName, userTimeZone, activeTenantId],
+  );
+}
+
+export function SessionProvider({
+  children,
+  postLogoutUrl,
+}: {
+  readonly children: ReactNode;
+  /** Logout navigates here instead of reloading. Validated by makeSessionAuthGate. */
+  readonly postLogoutUrl?: string;
+}): ReactNode {
+  const [state, setState] = useState<SessionState>(INITIAL);
+  // Identity whose session ended while its app stayed mounted behind the login.
+  const keptIdentityRef = useRef<SessionIdentity | null>(null);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const {
+    settleConfirmationRef,
+    confirmedPageIdentityRef,
+    endSignInConfirmation,
+    refreshOpenPage,
+    confirmSignIn,
+    cancelSignInConfirmation,
+  } = useSignInConfirmation(setState, latestStateRef);
 
   // Never rejects, so bootstrap can't strand the UI on "loading" forever.
   const doRefresh = useCallback(async () => {
@@ -391,7 +530,7 @@ export function SessionProvider({
     } catch (err) {
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
-  }, [refreshOpenPage]);
+  }, [refreshOpenPage, confirmedPageIdentityRef]);
 
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
@@ -399,33 +538,6 @@ export function SessionProvider({
     // A public page reached without a page load belongs to no tenant.
     return () => setActiveTenant(null);
   }, [doRefresh]);
-
-  const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {
-    const current = latestStateRef.current;
-    // Without an address the confirmation could not tell which account to ask for.
-    if (current.status !== "authenticated" || current.user?.email === undefined) {
-      return Promise.resolve(false);
-    }
-    confirmedPageIdentityRef.current = identityOf(current);
-    unreadSessionRef.current = false;
-    setState((prev) => ({
-      ...prev,
-      confirmingSignIn: true,
-      confirmSignInFailed: false,
-      confirmSignInMethod: isOneOf(SIGN_IN_METHODS, signInMethod) ? signInMethod : undefined,
-    }));
-    return new Promise<boolean>((resolve) => {
-      settleConfirmationRef.current = resolve;
-    });
-  }, []);
-
-  const cancelSignInConfirmation = useCallback(() => {
-    endSignInConfirmation(false);
-    // The cookie may belong to another tenant than the one on screen.
-    if (unreadSessionRef.current && typeof window !== "undefined") {
-      window.location.reload();
-    }
-  }, [endSignInConfirmation]);
 
   const sessionEndedSignal = useSessionEndedSignal();
   // Only an authenticated session can "end": an anonymous 401 on a public
@@ -449,7 +561,7 @@ export function SessionProvider({
         };
       });
     });
-  }, [sessionEndedSignal, endSignInConfirmation]);
+  }, [sessionEndedSignal, endSignInConfirmation, confirmedPageIdentityRef]);
 
   const login = useCallback<SessionApi["login"]>(
     async (req) => {
@@ -462,67 +574,13 @@ export function SessionProvider({
       }
       return res;
     },
-    [doRefresh],
+    [doRefresh, settleConfirmationRef],
   );
-
-  const logout = useCallback<SessionApi["logout"]>(async () => {
-    await logoutApi();
-    setActiveTenant(null);
-    // The reload below would hide the identity change from the list-state boot.
-    clearRememberedListState();
-    clearNavCollapseState();
-    if (typeof window === "undefined") {
-      setState(UNAUTHENTICATED);
-      return;
-    }
-    // State stays untouched in the browser: flipping to unauthenticated would let an
-    // AuthGate with loginUrl race this single navigation to its own redirect. The
-    // reload also resets the React tree, live caches and EventSource.
-    if (postLogoutUrl !== undefined) {
-      window.location.assign(postLogoutUrl);
-    } else {
-      window.location.reload();
-    }
-  }, [postLogoutUrl]);
-
-  const switchTenant = useCallback<SessionApi["switchTenant"]>(async (tenantId) => {
-    try {
-      await switchSessionTo(tenantId);
-    } catch (error) {
-      if (!(error instanceof SecondFactorPendingError)) throw error;
-      askToSwitchOnLoad(tenantId, window.location.href);
-      return;
-    }
-    // Tenant switching rotates the JWT + cookies. The React tree contains
-    // tenant-bound caches (queries, live events), so a simple reload is
-    // consistent with the logout path and avoids partial state transitions.
-    if (typeof window !== "undefined") {
-      window.location.reload();
-    }
-  }, []);
-
-  // The tenant switch rotates the cookies, so the target is loaded by the reload itself; a
-  // navigate after switchTenant would be lost. Input that would be lost stops the switch before
-  // anything changes on the server, because declining the browser's leave prompt afterwards would
-  // leave the page in the old tenant while the cookies already belong to the new one.
-  const notificationTenantSwitch = useMemo<NotificationTenantSwitch>(
-    () => ({
-      activeTenantId: state.activeTenantId,
-      switchTo: async (tenantId, targetHref) => {
-        if (hasUnsavedInput()) return "unsaved-input";
-        try {
-          await switchSessionTo(tenantId);
-        } catch (error) {
-          if (!(error instanceof SecondFactorPendingError)) throw error;
-          askToSwitchOnLoad(tenantId, targetHref);
-          return "switched";
-        }
-        if (typeof window !== "undefined") window.location.assign(targetHref);
-        return "switched";
-      },
-    }),
-    [state.activeTenantId],
+  const logout = useCallback<SessionApi["logout"]>(
+    () => signOutAndLeave(postLogoutUrl, setState),
+    [postLogoutUrl],
   );
+  const notificationTenantSwitch = useNotificationTenantSwitch(state.activeTenantId);
 
   const switchToLinkedTenant = useCallback(async () => {
     const { linkedTenantId } = latestStateRef.current;
@@ -530,7 +588,7 @@ export function SessionProvider({
     const outcome = await switchSessionTo(linkedTenantId);
     // After a sign-in the page asks again, so the address keeps the link then.
     if (outcome === "switched") removeLinkedTenantFromAddress();
-    if (typeof window !== "undefined") window.location.reload();
+    reloadPage();
   }, []);
 
   const stayInActiveTenant = useCallback(() => {
@@ -549,35 +607,14 @@ export function SessionProvider({
     ...state,
     login,
     logout,
-    switchTenant,
+    switchTenant: switchTenantAndReload,
     refresh: doRefresh,
     cancelSignInConfirmation,
     confirmSignIn,
     switchToLinkedTenant,
     stayInActiveTenant,
   };
-  // Keyed on the primitives, not the profile object: every refresh (tenant
-  // switch, session bootstrap retry) builds a new profile object, and a new
-  // CurrentUser reference would re-seed a create form and drop typed input.
-  const profile = state.user;
-  const userId = profile?.id;
-  const userEmail = profile?.email;
-  const userDisplayName = profile?.displayName;
-  const userTimeZone = profile?.effectiveTimeZone;
-  const activeTenantId = state.activeTenantId ?? undefined;
-  const currentUser = useMemo<CurrentUser | undefined>(
-    () =>
-      userId === undefined || userEmail === undefined || userDisplayName === undefined
-        ? undefined
-        : {
-            id: userId,
-            email: userEmail,
-            displayName: userDisplayName,
-            ...(userTimeZone !== undefined && { timeZone: userTimeZone }),
-            ...(activeTenantId !== undefined && { tenantId: activeTenantId }),
-          },
-    [userId, userEmail, userDisplayName, userTimeZone, activeTenantId],
-  );
+  const currentUser = useCurrentUserValue(state.user, state.activeTenantId);
   return (
     <SessionContext.Provider value={api}>
       <NotificationTenantSwitchContext.Provider value={notificationTenantSwitch}>

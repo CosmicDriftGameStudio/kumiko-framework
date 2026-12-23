@@ -10,68 +10,58 @@ import { validateListToolbarOptions } from "./list-toolbar-options.ts";
 import {
   assertWriteHandlerRegistered,
   isRowClickAction,
-  resolveRowActionNavigateTarget,
   validateActionIntent,
   validateAtMostOneRowClick,
   validateDrawerTargetAction,
 } from "./screens-actions.ts";
-import { validateDashboardPanelVisibleWhen } from "./screens-dashboard.ts";
 import { validateDashboardPanelLink } from "./screens-dashboard-links.ts";
+import { validateDashboardPanelVisibleWhen } from "./screens-dashboard-panel-options.ts";
 import {
-  listActionContext,
   rejectEmptyColumns,
   rejectMissingQuery,
   rejectNonArrayInFilter,
   type ScreenValidationContext,
   validateListColumnRendering,
 } from "./screens-kind-shared.ts";
-import { validateListActionTargets, validateListFacets } from "./screens-lists.ts";
+import { listActionSite, validateListActionTargets } from "./screens-list-actions.ts";
+import { validateListFacets } from "./screens-list-facets.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
+import { resolveRowActionNavigateTarget } from "./screens-navigate-target.ts";
 
 function validateProjectionListRowActions(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"projectionList">,
   rowActions: NonNullable<ProjectionListScreenDefinition["rowActions"]>,
 ): void {
-  const listContext = listActionContext(
-    ctx,
-    screenId,
-    "projectionList",
-    undefined,
-    `Screen "${screenId}" (projectionList)`,
-  );
+  const { screenId } = site;
+  const listSite = listActionSite(site, undefined, `Screen "${screenId}" (projectionList)`);
   for (const action of rowActions) {
-    validateListActionTargets(listContext, "rowAction", action);
+    validateListActionTargets(ctx, listSite, action, { actionLabel: "rowAction" });
   }
-  validateAtMostOneRowClick(ctx.feature.name, screenId, "projectionList", rowActions);
+  validateAtMostOneRowClick(site, rowActions);
 }
 
 // Plain navigate toolbarActions (no tab) have no boot check yet.
 function validateProjectionListToolbarActions(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"projectionList">,
   toolbarActions: NonNullable<ProjectionListScreenDefinition["toolbarActions"]>,
 ): void {
+  const { screenId } = site;
   const featureName = ctx.feature.name;
   for (const action of toolbarActions) {
     validateDashboardPanelVisibleWhen(
-      `[Feature ${featureName}] Screen "${screenId}" (projectionList) toolbarAction "${action.id}"`,
+      `${site.where} toolbarAction "${action.id}"`,
       action.visibleWhen,
     );
     if (typeof action.disabled === "object") {
       validateDashboardPanelVisibleWhen(
-        `[Feature ${featureName}] Screen "${screenId}" (projectionList) toolbarAction "${action.id}" disabled`,
+        `${site.where} toolbarAction "${action.id}" disabled`,
         action.disabled,
       );
     }
     if (action.kind === "drawer") {
-      validateDrawerTargetAction(
-        featureName,
-        screenId,
-        "projectionList",
-        "toolbarAction",
-        action,
-        ctx.feature.screens,
-      );
+      validateDrawerTargetAction(ctx, site, "toolbarAction", action);
     } else if (action.kind === "writeHandler") {
       assertWriteHandlerRegistered(
         featureName,
@@ -81,17 +71,7 @@ function validateProjectionListToolbarActions(
       );
     }
     if (action.kind === "navigate" && action.tab !== undefined) {
-      resolveRowActionNavigateTarget(
-        featureName,
-        screenId,
-        "projectionList",
-        "toolbarAction",
-        action,
-        ctx.allScreenQns,
-        ctx.navTargetShortIds,
-        ctx.screensByShortId,
-        ctx.detailForScreens,
-      );
+      resolveRowActionNavigateTarget(ctx, site, "toolbarAction", action);
     }
   }
 }
@@ -120,70 +100,50 @@ function validateProjectionListRowLink(
 // projection rows at render time).
 export function validateProjectionListScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"projectionList">,
   screen: ProjectionListScreenDefinition,
 ): void {
   const featureName = ctx.feature.name;
-  rejectMissingQuery(featureName, screenId, "projectionList", screen.query);
-  rejectEmptyColumns(featureName, screenId, "projectionList", screen.columns.length);
+  rejectMissingQuery(site, screen.query);
+  rejectEmptyColumns(site, screen.columns.length);
   for (const col of screen.columns) {
-    validateListColumnRendering(ctx, screenId, "projectionList", normalizeListColumn(col));
+    validateListColumnRendering(ctx, site, normalizeListColumn(col));
   }
-  validateCardRoleColumns(
-    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-    screen.columns,
-  );
+  validateCardRoleColumns(site.where, screen.columns);
   for (const action of [...(screen.rowActions ?? []), ...(screen.toolbarActions ?? [])]) {
-    validateActionIntent(`[Feature ${featureName}] Screen "${screenId}" (projectionList)`, action);
+    validateActionIntent(site.where, action);
   }
-  validateListRowGuidance(featureName, screenId, "projectionList", screen);
-  validateProjectionListRowLink(
-    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-    screen,
-  );
+  validateListRowGuidance(site, screen);
+  validateProjectionListRowLink(site.where, screen);
   validateListTableOptions(
-    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
+    site.where,
     screen.table,
     screen.columns,
     true,
     screen.facets?.map((facet) => facet.field),
   );
-  validateListToolbarOptions(
-    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-    screen,
-  );
+  validateListToolbarOptions(site.where, screen);
   // Screen filter: field existence can't be checked without an entity (columns
   // aren't a complete field inventory of the underlying query), so only the
   // structure is pinned: "in" requires an array.
   if (screen.filter !== undefined) {
-    rejectNonArrayInFilter(featureName, screenId, "projectionList", screen.filter);
+    rejectNonArrayInFilter(site, screen.filter);
   }
   if (screen.facets !== undefined) {
-    validateListFacets(
-      `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-      screen.facets,
-      screen.columns,
-      featureName,
-      ctx.featureMap,
-      false,
-    );
+    const { columns } = screen;
+    const { featureMap } = ctx;
+    const list = { prefix: site.where, columns, featureName, featureMap, hasRecord: false };
+    validateListFacets(list, screen.facets);
   }
   if (screen.rowActions !== undefined) {
-    validateProjectionListRowActions(ctx, screenId, screen.rowActions);
+    validateProjectionListRowActions(ctx, site, screen.rowActions);
   }
-  validateListBulkActions(
-    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-    screen.bulkActions,
-    screen.rowActions,
-    featureName,
-    ctx,
-    ctx.featureMap,
-  );
+  validateListBulkActions(ctx, site.where, screen);
   if (screen.toolbarActions !== undefined) {
-    validateProjectionListToolbarActions(ctx, screenId, screen.toolbarActions);
+    validateProjectionListToolbarActions(ctx, site, screen.toolbarActions);
   }
   validateDashboardPanelLink(
-    `[Feature ${featureName}] Screen "${screenId}" (projectionList) notice link`,
+    `${site.where} notice link`,
     screen.notice?.link,
     featureName,
     ctx.featureMap,

@@ -33,23 +33,22 @@
 // roadmap C-Notes for the canonical-comment-attach Pattern that would
 // preserve prefixed `// kumiko-comment:` markers across roundtrips.
 
+import { type SourceFile, SyntaxKind } from "ts-morph";
+import { isBlankOrComment, updatePattern } from "./patch-header-update.ts";
 import {
-  type CallExpression,
-  type Node,
-  type ObjectLiteralExpression,
-  type SourceFile,
-  SyntaxKind,
-} from "ts-morph";
-import { readPropertyKey } from "./extractors/shared.ts";
-import { callMatchesId } from "./pattern-id-matchers.ts";
+  describeId,
+  findCallForId,
+  findSetupCallback,
+  lineEnd,
+  lineStart,
+} from "./patch-locate.ts";
 import type {
   FeaturePattern,
-  FeaturePatternKind,
   QueryHandlerPattern,
   StreamHandlerPattern,
   WriteHandlerPattern,
 } from "./patterns.ts";
-import { indent, PATTERN_INDENT, renderPattern, renderValue } from "./render.ts";
+import { indent, PATTERN_INDENT, renderPattern } from "./render.ts";
 
 // =============================================================================
 // PatternId — natural-key per pattern kind
@@ -212,12 +211,11 @@ export function addPattern(sourceFile: SourceFile, pattern: FeaturePattern): voi
   // is a Block; its last child is the close-brace, so the safe insertion
   // point is the position of the close-brace (insertText pushes it down).
   const closeBracePos = body.getEnd() - 1; // `}`
-  const lastStatement = lastNonTriviaChild(body);
   // If the body has at least one statement, prefix with a blank line so
   // every pattern is visually separated. For an empty setup callback,
   // skip the leading newline so the first statement isn't preceded by a
   // gratuitous blank line.
-  const needsLeadingBlank = lastStatement !== undefined;
+  const needsLeadingBlank = body.isKind(SyntaxKind.Block) && body.getStatements().length > 0;
   const text = needsLeadingBlank ? `\n${rendered}\n` : `${rendered}\n`;
   sourceFile.insertText(closeBracePos, text);
 }
@@ -269,8 +267,8 @@ export function replacePattern(
  * newline. Comments belonging to the pattern are unaffected only when
  * they live BEFORE the call as line-leading trivia — those leading
  * comments are kept (they may belong to surrounding code, the patcher
- * can't disambiguate without semantic markers). Inline comments on the
- * same line as the call are removed with the call.
+ * can't disambiguate without semantic markers). A `//` comment behind the
+ * call is removed with it; other code on the line stays.
  */
 export function removePattern(sourceFile: SourceFile, id: PatternId): void {
   const call = findCallForId(sourceFile, id);
@@ -287,431 +285,20 @@ export function removePattern(sourceFile: SourceFile, id: PatternId): void {
   const startPos = lineStart(sourceFile, target.getStart());
   const endPos = lineEnd(sourceFile, target.getEnd());
 
+  const text = sourceFile.getFullText();
+  const sharesLine =
+    text.slice(startPos, target.getStart()).trim() !== "" ||
+    !isBlankOrComment(text.slice(target.getEnd(), endPos));
+  if (sharesLine) {
+    const gapLength = text.slice(target.getEnd(), endPos).search(/[^ \t]|$/);
+    sourceFile.replaceText([target.getStart(), target.getEnd() + gapLength], "");
+    return;
+  }
+
   // Collapse a preceding blank line if there is one (avoids a double
   // blank line between the now-adjacent statements).
   const collapseStart = collapsePrecedingBlankLine(sourceFile, startPos);
   sourceFile.replaceText([collapseStart, endPos + 1], "");
-}
-
-// =============================================================================
-// Update — patch a subset of a handler pattern's header fields in place
-// =============================================================================
-
-const WRITE_HANDLER_HEADER_KEY_FLAGS: Readonly<Record<WriteHandlerHeaderKey, true>> = {
-  access: true,
-  description: true,
-  agent: true,
-  rateLimit: true,
-  additionalRateLimits: true,
-  unsafeSkipTransitionGuard: true,
-  escapeHatch: true,
-};
-const QUERY_HANDLER_HEADER_KEY_FLAGS: Readonly<Record<QueryHandlerHeaderKey, true>> = {
-  access: true,
-  description: true,
-  agent: true,
-  rateLimit: true,
-  additionalRateLimits: true,
-  escapeHatch: true,
-};
-const STREAM_HANDLER_HEADER_KEY_FLAGS: Readonly<Record<StreamHandlerHeaderKey, true>> = {
-  access: true,
-  rateLimit: true,
-  escapeHatch: true,
-};
-
-const HEADER_KEY_FLAGS_BY_HANDLER_KIND: Readonly<
-  Record<"writeHandler" | "queryHandler" | "streamHandler", Readonly<Record<string, true>>>
-> = {
-  writeHandler: WRITE_HANDLER_HEADER_KEY_FLAGS,
-  queryHandler: QUERY_HANDLER_HEADER_KEY_FLAGS,
-  streamHandler: STREAM_HANDLER_HEADER_KEY_FLAGS,
-};
-
-type TextEdit = { readonly start: number; readonly end: number; readonly text: string };
-
-function lastProperty(obj: ObjectLiteralExpression): Node | undefined {
-  return obj.getProperties().at(-1);
-}
-
-// ts-morph's getProperty(name) keeps the quotes of string-literal keys, so `"description": x` would never match `description`.
-function findPropertyByKey(obj: ObjectLiteralExpression, key: string): Node | undefined {
-  return obj.getProperties().find((prop) => {
-    const assign = prop.asKind(SyntaxKind.PropertyAssignment);
-    if (assign) return readPropertyKey(assign) === key;
-    return prop.asKind(SyntaxKind.ShorthandPropertyAssignment)?.getName() === key;
-  });
-}
-
-// Replaces the value of an already-present key; undefined when the key is missing.
-function buildInPlaceSetEdit(
-  obj: ObjectLiteralExpression,
-  key: string,
-  value: unknown,
-): TextEdit | undefined {
-  const sourceFile = obj.getSourceFile();
-  const existing = findPropertyByKey(obj, key);
-  const assign = existing?.asKind(SyntaxKind.PropertyAssignment);
-  if (assign) {
-    const init = assign.getInitializer();
-    if (init) {
-      // Column of the *property*, not the initializer — the initializer's
-      // further-right column would misalign a multi-line rendered value.
-      const col = sourceFile.getLineAndColumnAtPos(assign.getStart()).column;
-      return { start: init.getStart(), end: init.getEnd(), text: renderValue(value, col - 1) };
-    }
-  }
-  const shorthand = existing?.asKind(SyntaxKind.ShorthandPropertyAssignment);
-  if (shorthand) {
-    const col = sourceFile.getLineAndColumnAtPos(shorthand.getStart()).column;
-    return {
-      start: shorthand.getStart(),
-      end: shorthand.getEnd(),
-      text: `${key}: ${renderValue(value, col - 1)}`,
-    };
-  }
-  return undefined;
-}
-
-// All missing keys go into ONE edit: separate edits would share the same
-// anchor position and depend on apply order and trailing-comma luck.
-function buildAppendEdit(
-  obj: ObjectLiteralExpression,
-  entries: readonly (readonly [string, unknown])[],
-): TextEdit {
-  const sourceFile = obj.getSourceFile();
-  const last = lastProperty(obj);
-  const fullText = sourceFile.getFullText();
-  const isSingleLineLiteral = !obj.getText().includes("\n");
-
-  if (!last) {
-    // Empty literal — insert right after the opening brace.
-    const openBrace = obj.getFirstChildByKindOrThrow(SyntaxKind.OpenBraceToken);
-    const joined = entries.map(([key, value]) => `${key}: ${renderValue(value, 0)}`).join(", ");
-    return { start: openBrace.getEnd(), end: openBrace.getEnd(), text: ` ${joined} ` };
-  }
-
-  if (isSingleLineLiteral) {
-    let pos = last.getEnd();
-    const hasComma = fullText[pos] === ",";
-    if (hasComma) pos++;
-    const joined = entries.map(([key, value]) => `${key}: ${renderValue(value, 0)}`).join(", ");
-    return { start: pos, end: pos, text: `${hasComma ? "" : ","} ${joined}` };
-  }
-
-  const col = sourceFile.getLineAndColumnAtPos(last.getStart()).column;
-  const indentStr = " ".repeat(col - 1);
-  const valueEnd = last.getEnd();
-  const hasComma = fullText[valueEnd] === ",";
-  const contentStart = hasComma ? valueEnd + 1 : valueEnd;
-  const lineEndPos = lineEnd(sourceFile, contentStart);
-  // Rest of the line after the value/comma — normally empty, or a trailing comment.
-  const restOfLine = fullText.slice(contentStart, lineEndPos);
-  const restIsBlankOrComment = restOfLine.trim().length === 0 || restOfLine.trim().startsWith("//");
-  if (!restIsBlankOrComment) {
-    // Last property shares its line with other content (e.g. `});`) —
-    // appending here would land after it. Narrower than replace; bail.
-    throw new Error(
-      "updatePattern: cannot append a header field — the handler literal's last property shares a line with other code; use replace",
-    );
-  }
-  const appended = entries
-    .map(([key, value]) => `\n${indentStr}${key}: ${renderValue(value, col - 1)},`)
-    .join("");
-  // Reconstruct the comma here (not inserted after the value) so it lands
-  // right after the value, never inside a trailing `//` comment.
-  return { start: valueEnd, end: lineEndPos, text: `,${restOfLine}${appended}` };
-}
-
-// Whole-line delete: property was alone on its line (with its indentation
-// and trailing newline) — used when nothing else shares that line.
-function buildWholeLineUnsetEdit(
-  sourceFile: SourceFile,
-  lineStartPos: number,
-  afterPos: number,
-): TextEdit {
-  const text = sourceFile.getFullText();
-  let end = afterPos;
-  while (end < text.length && text[end] !== "\n") end++;
-  if (end < text.length) end++;
-  return { start: lineStartPos, end, text: "" };
-}
-
-// Inline delete: property shares its line with other content — remove only
-// the property plus its trailing comma+space, or (last on the line, no
-// trailing comma) the preceding comma+space.
-function buildInlineUnsetEdit(
-  text: string,
-  propStart: number,
-  afterPos: number,
-  hasTrailingComma: boolean,
-): TextEdit {
-  let start = propStart;
-  let end = afterPos;
-  if (hasTrailingComma && text[end] === " ") end++;
-  if (!hasTrailingComma) {
-    let precedingStart = propStart;
-    while (precedingStart > 0 && text[precedingStart - 1] === " ") precedingStart--;
-    if (text[precedingStart - 1] === ",") start = precedingStart - 1;
-  }
-  return { start, end, text: "" };
-}
-
-function buildUnsetEdit(obj: ObjectLiteralExpression, key: string): TextEdit | undefined {
-  const prop = findPropertyByKey(obj, key);
-  if (!prop) return undefined; // no-op: nothing to remove, unset is idempotent
-  const sourceFile = obj.getSourceFile();
-  const text = sourceFile.getFullText();
-
-  const propStart = prop.getStart();
-  const lineStartPos = lineStart(sourceFile, propStart);
-  const beforeOnLine = text.slice(lineStartPos, propStart);
-
-  let afterPos = prop.getEnd();
-  const hasTrailingComma = text[afterPos] === ",";
-  if (hasTrailingComma) afterPos++;
-  let probe = afterPos;
-  while (probe < text.length && (text[probe] === " " || text[probe] === "\t")) probe++;
-  const restOfLine = text.slice(probe, lineEnd(sourceFile, probe));
-
-  // Whole-line delete only when the property is alone on its line — else
-  // this would eat sibling properties or the enclosing call's `});`.
-  const aloneOnLine =
-    beforeOnLine.trim().length === 0 &&
-    (restOfLine.trim().length === 0 || restOfLine.trim().startsWith("//"));
-  if (aloneOnLine) return buildWholeLineUnsetEdit(sourceFile, lineStartPos, afterPos);
-  return buildInlineUnsetEdit(text, propStart, afterPos, hasTrailingComma);
-}
-
-function resolveUpdatableHandlerLiteral(
-  sourceFile: SourceFile,
-  change: HandlerHeaderUpdate,
-): ObjectLiteralExpression {
-  const call = findCallForId(sourceFile, change.id);
-  if (!call) {
-    throw new Error(`updatePattern: no call found for ${describeId(change.id)}`);
-  }
-
-  const args = call.getArguments();
-  if (args.length !== 1) {
-    throw new Error(
-      `updatePattern: ${describeId(change.id)} uses the positional call form; update requires the object form; use replace`,
-    );
-  }
-  const arg0 = args[0];
-  if (!arg0) {
-    throw new Error(`updatePattern: no call found for ${describeId(change.id)}`);
-  }
-  const obj = arg0.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!obj) {
-    throw new Error(
-      `updatePattern: ${describeId(change.id)} is not an inline object literal; use replace`,
-    );
-  }
-
-  if (obj.getProperties().some((prop) => prop.isKind(SyntaxKind.SpreadAssignment))) {
-    throw new Error(
-      "updatePattern: cannot update a handler literal containing a spread; use replace",
-    );
-  }
-  return obj;
-}
-
-/**
- * Apply a `HandlerHeaderUpdate` to the header fields named in `set`/`unset`
- * only, via targeted text edits — `schemaSource`, `handlerBody`, comments,
- * and every unnamed field stay byte-identical (narrower than replacePattern).
- */
-export function updatePattern(sourceFile: SourceFile, change: HandlerHeaderUpdate): void {
-  const obj = resolveUpdatableHandlerLiteral(sourceFile, change);
-
-  const headerFlags = HEADER_KEY_FLAGS_BY_HANDLER_KIND[change.id.kind];
-  const setEntries: [string, unknown][] = Object.entries(change.set).filter(
-    ([, v]) => v !== undefined,
-  );
-  for (const [key] of setEntries) {
-    if (!Object.hasOwn(headerFlags, key)) {
-      throw new Error(`updatePattern: "${key}" is not a header field of ${change.id.kind}`);
-    }
-  }
-  // Widen to `string`: this is a runtime boundary, re-check even though the
-  // static type already excludes "access" from `unset`.
-  const unsetKeyList: readonly string[] = change.unset ?? [];
-  const setKeySet = new Set(setEntries.map(([key]) => key));
-  for (const key of unsetKeyList) {
-    if (!Object.hasOwn(headerFlags, key)) {
-      throw new Error(`updatePattern: "${key}" is not a header field of ${change.id.kind}`);
-    }
-    if (key === "access") {
-      throw new Error("updatePattern: access is required and cannot be unset");
-    }
-    if (setKeySet.has(key)) {
-      throw new Error(`updatePattern: "${key}" is in both set and unset`);
-    }
-  }
-
-  // Dedupe: two identical `unset` entries would otherwise produce two
-  // overlapping deletes, the second eating text past the first's shrink.
-  const unsetKeys = new Set<string>(unsetKeyList);
-  const originalText = sourceFile.getFullText();
-  try {
-    // Unsets run first and the set edits are built against the re-parsed
-    // result: an append anchor and an inline unset can otherwise share the
-    // same comma and overlap.
-    applyEditsDescending(
-      sourceFile,
-      [...unsetKeys]
-        .map((key) => buildUnsetEdit(obj, key))
-        .filter((edit): edit is TextEdit => edit !== undefined),
-    );
-    const settable = unsetKeys.size > 0 ? resolveUpdatableHandlerLiteral(sourceFile, change) : obj;
-
-    const inPlaceEdits: TextEdit[] = [];
-    const missingEntries: (readonly [string, unknown])[] = [];
-    for (const [key, value] of setEntries) {
-      const edit = buildInPlaceSetEdit(settable, key, value);
-      if (edit) inPlaceEdits.push(edit);
-      else missingEntries.push([key, value]);
-    }
-    applyEditsDescending(sourceFile, [
-      ...inPlaceEdits,
-      ...(missingEntries.length > 0 ? [buildAppendEdit(settable, missingEntries)] : []),
-    ]);
-  } catch (error) {
-    sourceFile.replaceWithText(originalText);
-    throw error;
-  }
-}
-
-// Apply from the highest offset down so an earlier edit's positions,
-// captured against the pre-edit text, stay valid.
-function applyEditsDescending(sourceFile: SourceFile, edits: readonly TextEdit[]): void {
-  const sorted = edits.slice().sort((a, b) => b.start - a.start);
-  for (let i = 1; i < sorted.length; i++) {
-    const previous = sorted[i - 1];
-    const current = sorted[i];
-    if (previous && current && current.end > previous.start) {
-      throw new Error("updatePattern: internal error, text edits overlap");
-    }
-  }
-  for (const edit of sorted) sourceFile.replaceText([edit.start, edit.end], edit.text);
-}
-
-// =============================================================================
-// Lookup
-// =============================================================================
-
-function findSetupCallback(
-  sourceFile: SourceFile,
-): { call: CallExpression; body: Node } | undefined {
-  for (const stmt of sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression)) {
-    if (stmt.getExpression().getText() !== "defineFeature") continue;
-    const setupArg = stmt.getArguments()[1];
-    if (!setupArg) continue;
-    const arrow = setupArg.asKind(SyntaxKind.ArrowFunction);
-    if (!arrow) continue;
-    return { call: stmt, body: arrow.getBody() };
-  }
-  return undefined;
-}
-
-/**
- * Singleton kinds: a feature has at most one of each. The Boot-Validator
- * rejects features that declare two `r.requires(...)` etc. — the patcher
- * asserts the same invariant so a corrupt source file produces an
- * explicit error here, not a silent first-match win.
- *
- * Exported so the pattern-library tests + downstream consumers
- * (Designer, AI-Builder) share one source-of-truth — duplicating this
- * set would let the library's `singleton: true` flags drift silently
- * from the patcher's enforcement.
- */
-export const SINGLETON_KINDS: ReadonlySet<PatternId["kind"]> = new Set([
-  "requires",
-  "optionalRequires",
-  "readsConfig",
-  "systemScope",
-  "toggleable",
-  "describe",
-  "uiHints",
-  "config",
-  "translations",
-  "authClaims",
-  // Tree-Actions slot — at-most-one per feature, mirrors the registrar's
-  // only-once-guard in define-feature.ts.
-  "treeActions",
-]);
-
-/**
- * Return the CallExpression in the setup callback whose call shape
- * matches the given id. Reads the call arguments structurally — same
- * paths the parser walks, no re-parsing through extractors.ts (would
- * be redundant work).
- *
- * For singleton kinds (requires, toggleable, etc.) the patcher
- * additionally asserts that the file contains AT MOST one matching
- * call. Two calls of the same singleton kind would let the first-match
- * silently win; we'd rather throw so Designer/AI surfacing the corrupt
- * feature can fix it explicitly.
- */
-// The pattern kind `useExtension` is stored by Studio, so it keeps its name while the verb is applyExtension.
-function registrarMethodOf(kind: PatternId["kind"]): string {
-  return kind === "useExtension" ? "applyExtension" : kind;
-}
-
-function findCallForId(sourceFile: SourceFile, id: PatternId): CallExpression | undefined {
-  const setup = findSetupCallback(sourceFile);
-  if (!setup) return undefined;
-  const registrarParam = setup.call
-    .getArguments()[1]
-    ?.asKind(SyntaxKind.ArrowFunction)
-    ?.getParameters()[0]
-    ?.getName();
-  if (!registrarParam) return undefined;
-
-  const matches: CallExpression[] = [];
-  for (const call of setup.body.getDescendantsOfKind(SyntaxKind.CallExpression)) {
-    const propAccess = call.getExpression().asKind(SyntaxKind.PropertyAccessExpression);
-    if (!propAccess) continue;
-    if (propAccess.getExpression().getText() !== registrarParam) continue;
-    if (propAccess.getName() !== registrarMethodOf(id.kind)) continue;
-    if (callMatchesId(call, id)) matches.push(call);
-  }
-
-  if (SINGLETON_KINDS.has(id.kind) && matches.length > 1) {
-    throw new Error(
-      `findCallForId: ${id.kind} is a singleton but ${matches.length} calls were found — feature file is corrupt`,
-    );
-  }
-  return matches[0];
-}
-
-// =============================================================================
-// Format helpers — line boundaries / blank-line collapse
-// (indent / PATTERN_INDENT live in render.ts and are imported above.)
-// =============================================================================
-
-function lastNonTriviaChild(body: Node): Node | undefined {
-  // Block nodes have child[0] = `{`, last = `}`. Find the last
-  // SyntaxList element that's an actual statement — that signals
-  // whether the body is empty for blank-line decisions.
-  if (!body.isKind(SyntaxKind.Block)) return undefined;
-  const statements = body.getStatements();
-  return statements[statements.length - 1];
-}
-
-function lineStart(sourceFile: SourceFile, pos: number): number {
-  const text = sourceFile.getFullText();
-  let i = pos;
-  while (i > 0 && text[i - 1] !== "\n") i--;
-  return i;
-}
-
-function lineEnd(sourceFile: SourceFile, pos: number): number {
-  const text = sourceFile.getFullText();
-  let i = pos;
-  while (i < text.length && text[i] !== "\n") i++;
-  return i;
 }
 
 function collapsePrecedingBlankLine(sourceFile: SourceFile, startPos: number): number {
@@ -722,21 +309,11 @@ function collapsePrecedingBlankLine(sourceFile: SourceFile, startPos: number): n
   const i = startPos - 1; // \n at end of previous line
   if (text[i] !== "\n") return startPos;
   let j = i - 1;
-  while (j >= 0 && text[j] !== "\n" && (text[j] === " " || text[j] === "\t")) j--;
+  while (j >= 0 && (text[j] === " " || text[j] === "\t")) j--;
   if (j < 0 || text[j] === "\n") {
     // Found an empty (whitespace-only) preceding line — include its
     // newline in the deletion span.
     return j + 1;
   }
   return startPos;
-}
-
-// Used only in error messages — stringifies kind + identifying fields
-// in a `kind(field=value, ...)` shape for at-a-glance debugging.
-function describeId(id: PatternId): string {
-  const fields = Object.entries(id as Readonly<Record<string, unknown>>)
-    .filter(([key]) => key !== "kind")
-    .map(([key, value]) => `${key}=${String(value)}`)
-    .join(", ");
-  return `${id.kind as FeaturePatternKind}(${fields})`;
 }

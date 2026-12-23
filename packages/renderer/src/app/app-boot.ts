@@ -44,10 +44,7 @@ export function qualifyNavProviderKey(feature: string, id: string): string {
 }
 
 // Nav-provider map: a navProvider attaches dynamic children to a specific
-// r.nav({provider:true}) node by QN. Local nav IDs are qualified with the
-// feature name as in r.nav; already qualified QNs (for cross-feature use,
-// e.g. when the app registers navigation for a bundled feature) pass through
-// unchanged.
+// r.nav({provider:true}) node by QN (see qualifyNavProviderKey).
 //
 // Schema-derived providers (r.contentCollection) run first and hold the weaker
 // claim on a QN — an explicitly registered navProvider overrides them without
@@ -105,14 +102,13 @@ function firstNavReachableScreenQn(
   // config settings-hub generator emits the bare short id. Index both
   // forms so nav-reachability doesn't depend on which convention a given
   // feature happens to use.
-  const navScreenQns = new Set<string>();
-  for (const f of features) {
-    for (const n of f.navs ?? []) {
-      if (n.screen === undefined) continue;
-      navScreenQns.add(n.screen);
-      navScreenQns.add(qualifyScreenId(f.featureName, n.screen));
-    }
-  }
+  const navScreenQns = new Set(
+    features.flatMap((f) =>
+      (f.navs ?? []).flatMap(({ screen }) =>
+        screen === undefined ? [] : [screen, qualifyScreenId(f.featureName, screen)],
+      ),
+    ),
+  );
   for (const feature of features) {
     const screen = feature.screens.find(
       (s) => acceptsScreen(s) && navScreenQns.has(qualifyScreenId(feature.featureName, s.id)),

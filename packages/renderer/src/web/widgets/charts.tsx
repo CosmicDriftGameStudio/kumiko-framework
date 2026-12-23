@@ -23,6 +23,7 @@ import {
 } from "./chart-data.ts";
 import { MarkerLegend, MarkerPins } from "./chart-markers.tsx";
 import { ChartLegend, evenYTickValues, YAxisLabel, YTicks } from "./chart-parts.tsx";
+import { evenlySpaced, linearYTicks, niceYTicks } from "./chart-scale.ts";
 import { STATUS_TONE_TEXT, type StatusTone } from "./status-badge.tsx";
 
 // Inline SVG charts without a chart dependency. Colors come exclusively from the
@@ -39,6 +40,10 @@ const TONE_VAR: Record<StatusTone, string> = {
   critical: "var(--color-status-critical)",
   muted: "var(--color-muted-foreground)",
 };
+
+// Dense has no tick rect, so without a minimum height level 0 would render nothing and lose its tooltip.
+const DENSE_STATUS_BARS = { chartHeight: 12, tickHeight: 0, barWidth: 3, minBarHeight: 1 };
+const FULL_STATUS_BARS = { chartHeight: 36, tickHeight: 1, barWidth: 1, minBarHeight: 0 };
 
 export type StatusBarEntry = {
   /** Stable key (z.B. ISO-Datum). */
@@ -76,21 +81,22 @@ export function StatusBarChart({
   const gradPrefix = useId();
   if (entries.length === 0) return <div className={dense ? "h-3" : "h-9"} aria-hidden />;
 
-  const chartHeight = dense ? 12 : 36;
-  const tickHeight = dense ? 0 : 1;
-  const barWidth = dense ? 3 : 1;
+  const { chartHeight, tickHeight, barWidth, minBarHeight } = dense
+    ? DENSE_STATUS_BARS
+    : FULL_STATUS_BARS;
   const barGap = 1;
   const lastIdx = entries.length - 1;
   const totalWidth = entries.length * (barWidth + barGap);
+
+  const svgSize = dense
+    ? { width: totalWidth, height: chartHeight, className: "block" }
+    : { preserveAspectRatio: "none", className: "block h-9 w-full" };
 
   return (
     <div data-testid={testId}>
       <svg
         viewBox={`0 0 ${totalWidth} ${chartHeight}`}
-        preserveAspectRatio={dense ? undefined : "none"}
-        width={dense ? totalWidth : undefined}
-        height={dense ? chartHeight : undefined}
-        className={dense ? "block" : "block h-9 w-full"}
+        {...svgSize}
         role="img"
         aria-label={ariaLabel}
       >
@@ -98,12 +104,14 @@ export function StatusBarChart({
         {entries.map((entry, idx) => {
           const x = idx * (barWidth + barGap);
           const level = Math.max(0, Math.min(1, entry.level));
-          // Dense has no tick rect, so level 0 would otherwise render nothing and lose its tooltip.
-          const barHeight = Math.max((chartHeight - tickHeight) * level, dense ? 1 : 0);
+          const barHeight = Math.max((chartHeight - tickHeight) * level, minBarHeight);
           const barY = chartHeight - barHeight;
           const isLast = highlightLast && idx === lastIdx;
           const color = TONE_VAR[entry.tone];
           const gradId = `${gradPrefix}-${idx}`;
+          const barFill = dense
+            ? { fill: color, fillOpacity: isLast ? 1 : 0.75 }
+            : { fill: `url(#${gradId})` };
           return (
             <g key={entry.key}>
               {!dense && (
@@ -124,14 +132,7 @@ export function StatusBarChart({
                   fillOpacity={0.06}
                 />
               )}
-              <rect
-                x={x}
-                y={barY}
-                width={barWidth}
-                height={barHeight}
-                fill={dense ? color : `url(#${gradId})`}
-                fillOpacity={dense ? (isLast ? 1 : 0.75) : undefined}
-              >
+              <rect x={x} y={barY} width={barWidth} height={barHeight} {...barFill}>
                 {entry.label !== undefined && <title>{entry.label}</title>}
               </rect>
               {!dense && (
@@ -209,25 +210,28 @@ export type TimeseriesXAxis = {
 );
 
 const DEFAULT_TIMESERIES_HEIGHT_CLASS = "h-16";
-const MIN_AXIS_TICKS = 2;
-const MAX_AXIS_TICKS = 20;
-
-function clampTickCount(requested: number): number {
-  return Math.min(
-    MAX_AXIS_TICKS,
-    Math.max(MIN_AXIS_TICKS, Math.floor(requested) || MIN_AXIS_TICKS),
-  );
-}
-
-function evenlySpaced(count: number): readonly number[] {
-  const n = clampTickCount(count);
-  return Array.from({ length: n }, (_, i) => i / (n - 1));
-}
+const TIMESERIES_VIEW_WIDTH = 300;
+const TIMESERIES_VIEW_HEIGHT = 64;
 
 function yTickPosition(index: number, count: number): string {
   if (index === 0) return "-translate-y-full";
   if (index === count - 1) return "";
   return "-translate-y-1/2";
+}
+
+function percentFromTop(viewY: number): string {
+  return `${(viewY / TIMESERIES_VIEW_HEIGHT) * 100}%`;
+}
+
+function horizontalLineProps(y: number) {
+  return {
+    x1: 0,
+    x2: TIMESERIES_VIEW_WIDTH,
+    y1: y,
+    y2: y,
+    strokeWidth: 1,
+    vectorEffect: "non-scaling-stroke" as const,
+  };
 }
 
 export type TimeseriesReferenceLine = {
@@ -306,16 +310,16 @@ export function TimeseriesChart({
 }): ReactNode {
   const gradientId = useId();
   const descId = useId();
-  const chartWidth = 300;
-  const chartHeight = 64;
   const isNarrow = useIsViewportBelow(
     typeof height === "object"
       ? (height.narrowBelowPx ?? NARROW_VIEWPORT_BREAKPOINT_PX)
       : NARROW_VIEWPORT_BREAKPOINT_PX,
   );
   const heightPx = typeof height === "object" ? (isNarrow ? height.narrow : height.wide) : height;
-  const heightClass = heightPx === undefined ? DEFAULT_TIMESERIES_HEIGHT_CLASS : undefined;
-  const heightStyle = heightPx === undefined ? undefined : { height: heightPx };
+  const plotHeight =
+    heightPx === undefined
+      ? { className: DEFAULT_TIMESERIES_HEIGHT_CLASS, style: undefined }
+      : { className: undefined, style: { height: heightPx } };
 
   const lineSet = lines !== undefined && lines.length > 0 ? lines : undefined;
   const values = (lineSet === undefined ? points : lineSet.flatMap((line) => line.points))
@@ -326,9 +330,9 @@ export function TimeseriesChart({
       <div
         className={cn(
           "flex items-center justify-center text-[13px] text-muted-foreground",
-          heightClass,
+          plotHeight.className,
         )}
-        style={heightStyle}
+        style={plotHeight.style}
       >
         {emptyContent}
       </div>
@@ -338,53 +342,50 @@ export function TimeseriesChart({
   const drawableLines = (referenceLines ?? []).filter(
     (line) => Number.isFinite(line.value) && line.value >= 0,
   );
-  const singleValue = values.length === 1 ? values[0] : undefined;
-  // A lone value at the top edge would sit on the clip boundary; doubling the
-  // scale centres it.
-  const dataMax =
-    yMax ??
-    Math.max(
-      ...values.map((value) => (singleValue === undefined ? value : value * 2)),
-      ...drawableLines.map((line) => line.value),
-      1,
-    ) *
-      (1 + yHeadroom);
-  const yTicks =
-    yAxis === undefined
-      ? []
-      : yMax === undefined
-        ? niceYTicks(
-            dataMax,
-            yAxis.ticks,
-            values.every(Number.isInteger) &&
-              drawableLines.every((line) => Number.isInteger(line.value)),
-          )
-        : linearYTicks(yMax, yAxis.ticks);
-  const maxValue = yTicks.length > 0 ? (yTicks[yTicks.length - 1] ?? dataMax) : dataMax;
-  const yOf = (value: number) => chartHeight - (value / maxValue) * chartHeight;
+  const { yTicks, maxValue } = timeseriesYScale(
+    values,
+    drawableLines.map((line) => line.value),
+    { yAxis, yMax, yHeadroom },
+  );
+  const yOf = (value: number) =>
+    TIMESERIES_VIEW_HEIGHT - (value / maxValue) * TIMESERIES_VIEW_HEIGHT;
   const span = Math.max(1, windowEndMs - windowStartMs);
   const xOf = (atMs: number) =>
-    Math.max(0, Math.min(1, (atMs - windowStartMs) / span)) * chartWidth;
-  const chartPoints = points.map((p) => ({
-    x: xOf(p.atMs),
-    y: p.value === null ? chartHeight : yOf(p.value),
-  }));
-  const linePath = smoothPath(chartPoints);
-  const firstPoint = chartPoints[0];
-  const lastPoint = chartPoints[chartPoints.length - 1];
-  const areaPath =
-    firstPoint && lastPoint
-      ? `${linePath} L ${lastPoint.x.toFixed(1)} ${chartHeight} L ${firstPoint.x.toFixed(1)} ${chartHeight} Z`
-      : "";
+    Math.max(0, Math.min(1, (atMs - windowStartMs) / span)) * TIMESERIES_VIEW_WIDTH;
   const color = TONE_VAR[tone];
   const hasReferenceLines = drawableLines.length > 0;
 
+  const renderSeries = (): ReactNode => {
+    if (lineSet !== undefined) {
+      return lineSet.map((line) => (
+        <TimeseriesLinePath key={line.key} line={line} xOf={xOf} yOf={yOf} />
+      ));
+    }
+    const singleValue = values.length === 1 ? values[0] : undefined;
+    if (singleValue !== undefined) {
+      return (
+        <circle
+          data-testid="timeseries-single-point"
+          cx={TIMESERIES_VIEW_WIDTH / 2}
+          cy={clampDotY(yOf(singleValue), TIMESERIES_VIEW_HEIGHT)}
+          r={SINGLE_POINT_RADIUS}
+          fill={color}
+        />
+      );
+    }
+    const chartPoints = points.map((p) => ({
+      x: xOf(p.atMs),
+      y: p.value === null ? TIMESERIES_VIEW_HEIGHT : yOf(p.value),
+    }));
+    return <TimeseriesArea points={chartPoints} color={color} gradientId={gradientId} />;
+  };
+
   const svg = (
     <svg
-      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+      viewBox={`0 0 ${TIMESERIES_VIEW_WIDTH} ${TIMESERIES_VIEW_HEIGHT}`}
       preserveAspectRatio="none"
-      className={cn("block w-full", heightClass)}
-      style={heightStyle}
+      className={cn("block w-full", plotHeight.className)}
+      style={plotHeight.style}
       role="img"
       aria-label={ariaLabel}
       aria-describedby={hasReferenceLines ? descId : undefined}
@@ -401,52 +402,18 @@ export function TimeseriesChart({
         <line
           key={`grid-${tick}`}
           data-grid-line=""
-          x1={0}
-          x2={chartWidth}
-          y1={yOf(tick)}
-          y2={yOf(tick)}
+          {...horizontalLineProps(yOf(tick))}
           stroke="var(--color-border)"
-          strokeWidth={1}
-          vectorEffect="non-scaling-stroke"
         />
       ))}
-      {lineSet !== undefined ? (
-        lineSet.map((line) => (
-          <TimeseriesLinePath key={line.key} line={line} xOf={xOf} yOf={yOf} width={chartWidth} />
-        ))
-      ) : singleValue === undefined ? (
-        <>
-          <path d={areaPath} fill={`url(#${gradientId})`} stroke="none" />
-          <path
-            d={linePath}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.5}
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        </>
-      ) : (
-        <circle
-          data-testid="timeseries-single-point"
-          cx={chartWidth / 2}
-          cy={clampDotY(yOf(singleValue), chartHeight)}
-          r={SINGLE_POINT_RADIUS}
-          fill={color}
-        />
-      )}
+      {renderSeries()}
       {drawableLines.map((line) => (
         <line
           key={`${line.value}:${line.label}`}
           data-reference-line=""
-          x1={0}
-          x2={chartWidth}
-          y1={yOf(line.value)}
-          y2={yOf(line.value)}
+          {...horizontalLineProps(yOf(line.value))}
           stroke={TONE_VAR[line.tone ?? "muted"]}
-          strokeWidth={1}
           strokeDasharray="4 3"
-          vectorEffect="non-scaling-stroke"
         />
       ))}
     </svg>
@@ -457,59 +424,17 @@ export function TimeseriesChart({
       {hasReferenceLines ? (
         <div className="relative">
           {svg}
-          {drawableLines
-            .filter((line) => line.label !== "")
-            .map((line) => (
-              <span
-                key={`${line.value}:${line.label}`}
-                data-reference-label=""
-                aria-hidden="true"
-                className={cn(
-                  "absolute rounded bg-background px-1 text-[11px]",
-                  line.labelAlign === "start" ? "left-0" : "right-0",
-                  // A line near the top would push its label above the chart box.
-                  yOf(line.value) >= chartHeight / 4 && "-translate-y-full",
-                  STATUS_TONE_TEXT[line.tone ?? "muted"],
-                )}
-                style={{ top: `${(yOf(line.value) / chartHeight) * 100}%` }}
-              >
-                {line.label}
-              </span>
-            ))}
+          <TimeseriesReferenceLabels lines={drawableLines} yOf={yOf} />
         </div>
       ) : (
         svg
       )}
-      {xAxis !== undefined && "at" in xAxis ? (
-        <div className="relative mt-1 h-4 text-[11px] text-muted-foreground">
-          {xAxis.at.map((atMs) => (
-            <span
-              key={atMs}
-              data-x-label=""
-              className="absolute -translate-x-1/2 whitespace-nowrap"
-              style={{ left: `${((atMs - windowStartMs) / span) * 100}%` }}
-            >
-              {xAxis.format(atMs)}
-            </span>
-          ))}
-        </div>
-      ) : xAxis !== undefined ? (
-        <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-          {evenlySpaced(xAxis.ticks).map((fraction) => (
-            <span key={fraction} data-x-label="">
-              {xAxis.format(windowStartMs + fraction * (windowEndMs - windowStartMs))}
-            </span>
-          ))}
-        </div>
-      ) : (
-        axisLabels !== undefined && (
-          <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-            <span>{axisLabels.start}</span>
-            {axisLabels.mid !== undefined && <span>{axisLabels.mid}</span>}
-            <span>{axisLabels.end}</span>
-          </div>
-        )
-      )}
+      <TimeseriesXAxisRow
+        xAxis={xAxis}
+        axisLabels={axisLabels}
+        windowStartMs={windowStartMs}
+        windowEndMs={windowEndMs}
+      />
     </>
   );
 
@@ -521,37 +446,13 @@ export function TimeseriesChart({
         <>
           {yAxis.label !== undefined && <YAxisLabel>{yAxis.label}</YAxisLabel>}
           <div className={cn("flex gap-1.5", yAxis.unit !== undefined && "pt-4")}>
-            <div
-              aria-hidden="true"
-              className={cn(
-                "relative w-12 shrink-0 text-right text-[11px] text-muted-foreground",
-                heightClass,
-              )}
-              style={heightStyle}
-            >
-              {yAxis.unit !== undefined && (
-                <span
-                  data-testid={testId === undefined ? undefined : `${testId}-y-unit`}
-                  data-y-unit=""
-                  className="absolute right-0 bottom-full mb-1 whitespace-nowrap leading-none"
-                >
-                  {yAxis.unit}
-                </span>
-              )}
-              {yTicks.map((tick, index) => (
-                <span
-                  key={tick}
-                  data-y-label=""
-                  className={cn(
-                    "absolute right-0 whitespace-nowrap leading-none",
-                    yTickPosition(index, yTicks.length),
-                  )}
-                  style={{ top: `${(yOf(tick) / chartHeight) * 100}%` }}
-                >
-                  {(yAxis.format ?? String)(tick)}
-                </span>
-              ))}
-            </div>
+            <TimeseriesYGutter
+              yAxis={yAxis}
+              ticks={yTicks}
+              yOf={yOf}
+              plotHeight={plotHeight}
+              testId={testId}
+            />
             <div className="min-w-0 flex-1">{plot}</div>
           </div>
         </>
@@ -582,23 +483,73 @@ export function TimeseriesChart({
   );
 }
 
+type TimeseriesProps = Parameters<typeof TimeseriesChart>[0];
+
+// A lone value at the top edge would sit on the clip boundary; doubling the
+// scale centres it.
+function timeseriesYScale(
+  values: readonly number[],
+  referenceValues: readonly number[],
+  { yAxis, yMax, yHeadroom }: Pick<TimeseriesProps, "yAxis" | "yMax"> & { yHeadroom: number },
+): { readonly yTicks: readonly number[]; readonly maxValue: number } {
+  const scaled = values.length === 1 ? values.map((value) => value * 2) : values;
+  const dataMax = yMax ?? Math.max(...scaled, ...referenceValues, 1) * (1 + yHeadroom);
+  if (yAxis === undefined) return { yTicks: [], maxValue: dataMax };
+  const wholeNumbers = [...values, ...referenceValues].every(Number.isInteger);
+  const yTicks =
+    yMax === undefined
+      ? niceYTicks(dataMax, yAxis.ticks, wholeNumbers)
+      : linearYTicks(yMax, yAxis.ticks);
+  return { yTicks, maxValue: yTicks[yTicks.length - 1] ?? dataMax };
+}
+
+function TimeseriesArea({
+  points,
+  color,
+  gradientId,
+}: {
+  readonly points: Parameters<typeof smoothPath>[0];
+  readonly color: string;
+  readonly gradientId: string;
+}): ReactNode {
+  const linePath = smoothPath(points);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const areaPath =
+    first && last
+      ? `${linePath} L ${last.x.toFixed(1)} ${TIMESERIES_VIEW_HEIGHT} L ${first.x.toFixed(1)} ${TIMESERIES_VIEW_HEIGHT} Z`
+      : "";
+  return (
+    <>
+      <path d={areaPath} fill={`url(#${gradientId})`} stroke="none" />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </>
+  );
+}
+
 function TimeseriesLinePath({
   line,
   xOf,
   yOf,
-  width,
 }: {
   readonly line: TimeseriesLine;
   readonly xOf: (atMs: number) => number;
   readonly yOf: (value: number) => number;
-  readonly width: number;
 }): ReactNode {
   const drawn = line.points.flatMap((p) =>
     p.value === null ? [] : [{ x: xOf(p.atMs), y: yOf(p.value) }],
   );
   const only = drawn.length === 1 ? drawn[0] : undefined;
   if (only !== undefined) {
-    return <circle cx={width / 2} cy={only.y} r={SINGLE_POINT_RADIUS} fill={line.color} />;
+    const cx = TIMESERIES_VIEW_WIDTH / 2;
+    return <circle cx={cx} cy={only.y} r={SINGLE_POINT_RADIUS} fill={line.color} />;
   }
   return (
     <path
@@ -609,6 +560,128 @@ function TimeseriesLinePath({
       strokeLinejoin="round"
       vectorEffect="non-scaling-stroke"
     />
+  );
+}
+
+function TimeseriesReferenceLabels({
+  lines,
+  yOf,
+}: {
+  readonly lines: readonly TimeseriesReferenceLine[];
+  readonly yOf: (value: number) => number;
+}): ReactNode {
+  return lines
+    .filter((line) => line.label !== "")
+    .map((line) => (
+      <span
+        key={`${line.value}:${line.label}`}
+        data-reference-label=""
+        aria-hidden="true"
+        className={cn(
+          "absolute rounded bg-background px-1 text-[11px]",
+          line.labelAlign === "start" ? "left-0" : "right-0",
+          // A line near the top would push its label above the chart box.
+          yOf(line.value) >= TIMESERIES_VIEW_HEIGHT / 4 && "-translate-y-full",
+          STATUS_TONE_TEXT[line.tone ?? "muted"],
+        )}
+        style={{ top: percentFromTop(yOf(line.value)) }}
+      >
+        {line.label}
+      </span>
+    ));
+}
+
+/** `xAxis` wins over `axisLabels`. */
+function TimeseriesXAxisRow({
+  xAxis,
+  axisLabels,
+  windowStartMs,
+  windowEndMs,
+}: Pick<TimeseriesProps, "xAxis" | "axisLabels" | "windowStartMs" | "windowEndMs">): ReactNode {
+  const spreadRow = "mt-1 flex justify-between text-[11px] text-muted-foreground";
+  if (xAxis === undefined) {
+    if (axisLabels === undefined) return null;
+    return (
+      <div className={spreadRow}>
+        <span>{axisLabels.start}</span>
+        {axisLabels.mid !== undefined && <span>{axisLabels.mid}</span>}
+        <span>{axisLabels.end}</span>
+      </div>
+    );
+  }
+  if ("at" in xAxis) {
+    const span = Math.max(1, windowEndMs - windowStartMs);
+    return (
+      <div className="relative mt-1 h-4 text-[11px] text-muted-foreground">
+        {xAxis.at.map((atMs) => (
+          <span
+            key={atMs}
+            data-x-label=""
+            className="absolute -translate-x-1/2 whitespace-nowrap"
+            style={{ left: `${((atMs - windowStartMs) / span) * 100}%` }}
+          >
+            {xAxis.format(atMs)}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={spreadRow}>
+      {evenlySpaced(xAxis.ticks).map((fraction) => (
+        <span key={fraction} data-x-label="">
+          {xAxis.format(windowStartMs + fraction * (windowEndMs - windowStartMs))}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TimeseriesYGutter({
+  yAxis,
+  ticks,
+  yOf,
+  plotHeight,
+  testId,
+}: {
+  readonly yAxis: TimeseriesYAxis;
+  readonly ticks: readonly number[];
+  readonly yOf: (value: number) => number;
+  readonly plotHeight: { readonly className?: string; readonly style?: { height: number } };
+  readonly testId: string | undefined;
+}): ReactNode {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "relative w-12 shrink-0 text-right text-[11px] text-muted-foreground",
+        plotHeight.className,
+      )}
+      style={plotHeight.style}
+    >
+      {yAxis.unit !== undefined && (
+        <span
+          data-testid={testId === undefined ? undefined : `${testId}-y-unit`}
+          data-y-unit=""
+          className="absolute right-0 bottom-full mb-1 whitespace-nowrap leading-none"
+        >
+          {yAxis.unit}
+        </span>
+      )}
+      {ticks.map((tick, index) => (
+        <span
+          key={tick}
+          data-y-label=""
+          className={cn(
+            "absolute right-0 whitespace-nowrap leading-none",
+            yTickPosition(index, ticks.length),
+          )}
+          style={{ top: percentFromTop(yOf(tick)) }}
+        >
+          {(yAxis.format ?? String)(tick)}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -625,27 +698,15 @@ export type SegmentBarRow = {
   }[];
 };
 
-// Whole-number data gets whole-number ticks only, so a maximum of 1 reads 0 and 1 instead of 0, 0.5, 1.
-function niceYTicks(max: number, tickCount: number, wholeNumbers = false): readonly number[] {
-  const requested = clampTickCount(tickCount);
-  const step = wholeNumbers
-    ? Math.max(1, niceCeil(max / (requested - 1)))
-    : niceCeil(max / (requested - 1));
-  const count = wholeNumbers
-    ? Math.max(2, Math.min(requested, Math.ceil(max / step - 1e-9) + 1))
-    : requested;
-  // toPrecision strips float noise such as 3 * 0.2 = 0.6000000000000001 from labels and keys.
-  return Array.from({ length: count }, (_, i) => Number((i * step).toPrecision(12)));
-}
-
-// An explicit yMax is the top tick as given; rounding it up to a nice step would move the scale the app pinned.
-function linearYTicks(max: number, tickCount: number): readonly number[] {
-  const count = clampTickCount(tickCount);
-  return Array.from({ length: count }, (_, i) => Number(((i * max) / (count - 1)).toPrecision(12)));
-}
-
 const BAR_LABEL_TARGET = 8;
 const BAR_Y_TICK_COUNT = 3;
+
+function lastBucketIsToday(times: readonly number[], windowEndMs: number): boolean {
+  const lastAtMs = times[times.length - 1] ?? 0;
+  const prevAtMs = times[times.length - 2];
+  const stepMs = prevAtMs !== undefined ? lastAtMs - prevAtMs : DAY_MS;
+  return stepMs >= DAY_MS - HOUR_MS && windowEndMs - lastAtMs <= stepMs;
+}
 
 function barYAxisOf(totals: readonly number[]): {
   readonly yTickValues: readonly number[];
@@ -715,11 +776,7 @@ export function StackedBarChart({
   const totals = times.map((atMs) => series.reduce((sum, s) => sum + valueAt(s, atMs), 0));
   const { yTickValues, max } = barYAxisOf(totals);
   const lastIdx = times.length - 1;
-  const lastAtMs = times[lastIdx] ?? 0;
-  const prevAtMs = times[lastIdx - 1];
-  const stepMs = prevAtMs !== undefined ? lastAtMs - prevAtMs : DAY_MS;
-  const lastIsToday =
-    lastBucketLabel === "today" && stepMs >= DAY_MS - HOUR_MS && windowEndMs - lastAtMs <= stepMs;
+  const lastIsToday = lastBucketLabel === "today" && lastBucketIsToday(times, windowEndMs);
   const labelEvery = labelEveryBucket ? 1 : Math.max(1, Math.ceil(times.length / BAR_LABEL_TARGET));
   // Headroom so the value above the tallest bar stays inside the plot.
   const plotTopPadding = valueLabels ? "pt-4" : "pt-0";
@@ -836,22 +893,21 @@ export function SegmentBarChart({
   const maxTotal = Math.max(1, ...rows.map(rowTotal));
 
   const segmentTotals = new Map<string, { label: string; total: number }>();
-  for (const row of rows) {
-    for (const seg of row.segments) {
-      const known = segmentTotals.get(seg.key);
-      segmentTotals.set(seg.key, {
-        label: known?.label ?? seg.label,
-        total: (known?.total ?? 0) + seg.value,
-      });
-    }
+  for (const seg of rows.flatMap((row) => row.segments)) {
+    const known = segmentTotals.get(seg.key);
+    segmentTotals.set(seg.key, {
+      label: known?.label ?? seg.label,
+      total: (known?.total ?? 0) + seg.value,
+    });
   }
   const legendKeys = [...segmentTotals.keys()];
+  const isRowLayout = layout === "rows";
 
   return (
     <div data-testid={testId} role="img" aria-label={ariaLabel} className="flex flex-col gap-3">
       <ul
         className={
-          layout === "rows"
+          isRowLayout
             ? "grid grid-cols-[fit-content(40%)_minmax(0,1fr)_auto] gap-x-3 gap-y-3"
             : "flex flex-col gap-3"
         }
@@ -862,12 +918,12 @@ export function SegmentBarChart({
             data-testid={`chart-row-${row.key}`}
             data-layout={layout}
             className={
-              layout === "rows"
+              isRowLayout
                 ? "col-span-3 grid grid-cols-subgrid items-center gap-3"
                 : "flex flex-col gap-1"
             }
           >
-            {layout === "rows" ? (
+            {isRowLayout ? (
               <span className="truncate text-sm">{row.label}</span>
             ) : (
               <div className="flex items-baseline justify-between gap-2 text-sm">
@@ -888,7 +944,7 @@ export function SegmentBarChart({
                 />
               ))}
             </div>
-            {layout === "rows" && (
+            {isRowLayout && (
               <span className="text-right text-sm tabular-nums text-muted-foreground">
                 {formatValue(row.value)}
               </span>

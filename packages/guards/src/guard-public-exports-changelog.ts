@@ -22,21 +22,38 @@
 // has ONE changelog (src/changes.json); packages/bundled-features has one PER
 // FEATURE (src/<feature>/changes.json, feature = first export-key segment).
 
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { Project } from "ts-morph";
 import { cliFlagsError, type GuardViolation, reportResults } from "./_lib/guard-kit";
+import {
+  BASELINE_FILE,
+  BASELINE_FORMAT_VERSION,
+  type BaselinePayload,
+  type ExportsByKey,
+  type PackageExportsMap,
+  readBaseBaseline,
+  readBaselineFile,
+} from "./_lib/public-exports-baseline";
+import {
+  changesetFeatureFor,
+  isCoveredByChangelog,
+  isCoveredByPendingChangeset,
+  loadPendingBreakingChanges,
+  owningChangelogPath,
+  type PackageName,
+  type PendingBreakingChanges,
+  pendingFeaturesFor,
+  readChangelogEntries,
+} from "./_lib/public-exports-coverage";
 import { frameworkTsConfigPath, resolveRepoRoots } from "./_lib/roots";
 
 export const PUBLIC_EXPORTS_CHANGELOG_FLAGS: readonly string[] = [
   "--write-baseline",
   "--no-baseline",
 ];
-
-export type PackageName = "framework" | "bundled-features";
 
 const PACKAGE_DIRS: Record<PackageName, string> = {
   framework: "packages/framework",
@@ -57,31 +74,12 @@ const OUT_OF_SCOPE_PACKAGES = [
 ] as const;
 
 const BASE_FLAG_PREFIX = "--base=";
-const BASELINE_FILE = ".kumiko-public-exports-baseline.json";
 const REFREEZE_COMMAND = "bun packages/guards/src/cli.ts public-exports-changelog --write-baseline";
-const BASELINE_FORMAT_VERSION = 1;
-
-export type ExportsByKey = Readonly<Record<string, readonly string[]>>;
-export type PackageExportsMap = Readonly<Record<string, ExportsByKey>>;
-
-type BaselinePayload = {
-  readonly format: number;
-  readonly generated: string;
-  readonly asOfVersion: string;
-  readonly packages: PackageExportsMap;
-};
 
 export type MissingExport = {
   readonly pkg: string;
   readonly key: string;
   readonly names: readonly string[];
-};
-
-export type ChangelogEntryShape = {
-  readonly type: string;
-  readonly version: string;
-  readonly title?: string;
-  readonly detail?: string;
 };
 
 export type UncoveredFinding = {
@@ -99,59 +97,7 @@ export type PackageScan = {
   readonly exportsMap: ExportsByKey;
 };
 
-// ── JSON narrowing ───────────────────────────────────────────────────────
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((v) => typeof v === "string");
-}
-
-function isExportsByKey(value: unknown): value is ExportsByKey {
-  return isRecord(value) && Object.values(value).every(isStringArray);
-}
-
-function isPackageExportsMap(value: unknown): value is PackageExportsMap {
-  return isRecord(value) && Object.values(value).every(isExportsByKey);
-}
-
-type BaselineParse =
-  | { readonly kind: "ok"; readonly baseline: BaselinePayload }
-  | { readonly kind: "unreadable"; readonly detail: string }
-  | { readonly kind: "format-drift"; readonly detail: string };
-
-function parseBaseline(raw: unknown): BaselineParse {
-  if (!isRecord(raw)) return { kind: "format-drift", detail: "not a JSON object" };
-  const { format, generated, asOfVersion, packages } = raw;
-  if (format !== BASELINE_FORMAT_VERSION) {
-    return {
-      kind: "format-drift",
-      detail: `expected format=${BASELINE_FORMAT_VERSION}, got ${String(format ?? "<missing>")}`,
-    };
-  }
-  if (
-    typeof generated !== "string" ||
-    typeof asOfVersion !== "string" ||
-    !isPackageExportsMap(packages)
-  ) {
-    return { kind: "format-drift", detail: "generated/asOfVersion/packages malformed" };
-  }
-  return { kind: "ok", baseline: { format, generated, asOfVersion, packages } };
-}
-
-function readBaselineFile(baselinePath: string): BaselineParse {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(baselinePath, "utf-8"));
-  } catch (e) {
-    return { kind: "unreadable", detail: e instanceof Error ? e.message : String(e) };
-  }
-  return parseBaseline(raw);
-}
-
-// ── 1. Export names per entry file ──────────────────────────────────────
+// ── Export names per entry file ──────────────────────────────────────
 
 // Barrel files re-export via `export * from "./x"`: real module resolution
 // (no skipFileDependencyResolution) is required to see through those,
@@ -162,116 +108,26 @@ export function exportNamesForEntry(project: Project, absEntryPath: string): str
   return [...sourceFile.getExportedDeclarations().keys()].sort(compareByCodepoint);
 }
 
-// ── 2. Diff logic (pure) ─────────────────────────────────────────────────
+// ── Diff logic (pure) ────────────────────────────────────────────────────
 
 export function diffExports(
   baseline: PackageExportsMap,
   current: PackageExportsMap,
 ): MissingExport[] {
-  const result: MissingExport[] = [];
-  for (const [pkg, keys] of Object.entries(baseline)) {
-    for (const [key, baselineNames] of Object.entries(keys)) {
+  return Object.entries(baseline).flatMap(([pkg, keys]) =>
+    Object.entries(keys).flatMap(([key, baselineNames]) => {
       const currentNames = current[pkg]?.[key] ?? [];
-      const missing = baselineNames.filter((n) => !currentNames.includes(n));
-      if (missing.length > 0) result.push({ pkg, key, names: missing });
-    }
-  }
-  return result;
-}
-
-// ── 3. Owning changelog + coverage check (pure) ─────────────────────────
-
-function featureNameForBundledKey(key: string): string {
-  const stripped = key.startsWith("./") ? key.slice(2) : key;
-  return stripped.split("/")[0] ?? stripped;
-}
-
-export function owningChangelogPath(pkg: PackageName, key: string): string {
-  if (pkg === "framework") return "packages/framework/src/changes.json";
-  const feature = featureNameForBundledKey(key);
-  return `packages/bundled-features/src/${feature}/changes.json`;
-}
-
-// Feature name as written in a changeset's kumiko-changes block.
-function changesetFeatureFor(pkg: PackageName, key: string): string {
-  return pkg === "framework" ? "framework" : featureNameForBundledKey(key);
-}
-
-// Same semver precedence as the framework's compareVersions, without importing
-// the framework: guards must stay installable on their own.
-export function compareVersionsLocal(a: string, b: string): number {
-  return Bun.semver.order(a, b);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-// Identifier boundaries, not substrings: `getUserById` must not cover a dropped `getUser`.
-export function mentionsExportName(text: string, name: string): boolean {
-  return new RegExp(`(?<![A-Za-z0-9_$])${escapeRegExp(name)}(?![A-Za-z0-9_$])`).test(text);
-}
-
-function everyNameMentioned(texts: readonly string[], names: readonly string[]): boolean {
-  return names.every((name) => texts.some((text) => mentionsExportName(text, name)));
-}
-
-export function isCoveredByChangelog(
-  entries: readonly ChangelogEntryShape[],
-  asOfVersion: string,
-  exportNames: readonly string[] = [],
-): boolean {
-  // >= not >: package.json only bumps at release, so the entry `kumiko changes
-  // add` writes in the removing PR carries the SAME version as asOfVersion.
-  // With exportNames, every dropped export must be named by some qualifying
-  // entry, so a single breaking entry cannot blanket-cover unrelated drops.
-  const qualifying = entries.filter(
-    (e) => e.type === "breaking" && compareVersionsLocal(e.version, asOfVersion) >= 0,
+      const names = baselineNames.filter((n) => !currentNames.includes(n));
+      return names.length > 0 ? [{ pkg, key, names }] : [];
+    }),
   );
-  if (qualifying.length === 0) return false;
-  return everyNameMentioned(
-    qualifying.map((e) => `${e.title ?? ""} ${e.detail ?? ""}`),
-    exportNames,
-  );
-}
-
-function toChangelogEntry(e: unknown): ChangelogEntryShape[] {
-  if (!isRecord(e)) return [];
-  const { type, version, title, detail } = e;
-  if (typeof type !== "string" || typeof version !== "string") return [];
-  return [
-    {
-      type,
-      version,
-      ...(typeof title === "string" ? { title } : {}),
-      ...(typeof detail === "string" ? { detail } : {}),
-    },
-  ];
-}
-
-function readChangelogEntries(absChangelogPath: string): ChangelogEntryShape[] {
-  if (!existsSync(absChangelogPath)) return [];
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(absChangelogPath, "utf-8"));
-  } catch (e) {
-    console.error(
-      `  ${absChangelogPath}: changelog unreadable (${e instanceof Error ? e.message : String(e)}); its entries cannot cover a dropped export until the JSON is fixed.`,
-    );
-    return [];
-  }
-  return Array.isArray(raw) ? raw.flatMap(toChangelogEntry) : [];
 }
 
 // ── Package scan (fs + ts-morph) ─────────────────────────────────────────
 
 function entryRelPathForExportValue(value: unknown): string | null {
-  if (typeof value === "string") return value.endsWith(".ts") ? value : null;
-  if (isRecord(value)) {
-    const def = value["default"];
-    return typeof def === "string" && def.endsWith(".ts") ? def : null;
-  }
-  return null;
+  const entry = isPlainObject(value) ? value["default"] : value;
+  return typeof entry === "string" && entry.endsWith(".ts") ? entry : null;
 }
 
 function scanPackage(cwd: string, project: Project, pkg: PackageName): PackageScan | null {
@@ -290,41 +146,36 @@ function scanPackage(cwd: string, project: Project, pkg: PackageName): PackageSc
     );
     return null;
   }
-  const manifest = isRecord(pkgJson) ? pkgJson : {};
+  const manifest = isPlainObject(pkgJson) ? pkgJson : {};
   const version = typeof manifest["version"] === "string" ? manifest["version"] : "0.0.0";
   const exportsField = manifest["exports"];
-  const exportsObj = isRecord(exportsField) ? exportsField : {};
+  const exportsObj = isPlainObject(exportsField) ? exportsField : {};
 
-  const exportsMap: Record<string, string[]> = {};
-  for (const [key, value] of Object.entries(exportsObj)) {
-    const entryRel = entryRelPathForExportValue(value);
-    if (!entryRel) continue;
-    exportsMap[key] = exportNamesForEntry(project, resolve(pkgDir, entryRel));
-  }
+  const exportsMap = Object.fromEntries(
+    Object.entries(exportsObj).flatMap(([key, value]) => {
+      const entryRel = entryRelPathForExportValue(value);
+      if (!entryRel) return [];
+      return [[key, exportNamesForEntry(project, resolve(pkgDir, entryRel))] as const];
+    }),
+  );
   return { pkg, version, exportsMap };
 }
 
 function scanAllPackages(cwd: string, project: Project): PackageScan[] {
-  const scans: PackageScan[] = [];
-  for (const pkg of Object.keys(PACKAGE_DIRS)) {
-    if (!isPackageName(pkg)) continue;
-    const scan = scanPackage(cwd, project, pkg);
-    if (scan) scans.push(scan);
-  }
-  return scans;
+  return Object.keys(PACKAGE_DIRS)
+    .filter(isPackageName)
+    .flatMap((pkg) => scanPackage(cwd, project, pkg) ?? []);
 }
 
 function toPackageExportsMap(scans: readonly PackageScan[]): PackageExportsMap {
-  const out: Record<string, ExportsByKey> = {};
-  for (const scan of scans) out[scan.pkg] = scan.exportsMap;
-  return out;
+  return Object.fromEntries(scans.map((scan) => [scan.pkg, scan.exportsMap]));
 }
 
 function logOutOfScopeNotice(): void {
   console.log(`  Out of scope (no changes.json home yet): ${OUT_OF_SCOPE_PACKAGES.join(", ")}`);
 }
 
-// ── 4. Guard main logic (testable, separate from the CLI) ───────────────
+// ── Guard main logic (testable, separate from the CLI) ──────────────────
 
 export type EvaluateMode = "check" | "no-baseline";
 
@@ -334,29 +185,23 @@ export type EvaluateResult = {
   readonly findings: readonly UncoveredFinding[];
 };
 
-function buildFinding(missing: MissingExport, version: string): UncoveredFinding {
-  if (!isPackageName(missing.pkg)) {
+function buildFinding(missing: MissingExport, scans: readonly PackageScan[]): UncoveredFinding {
+  const { pkg, key, names } = missing;
+  if (!isPackageName(pkg)) {
     throw new Error(
-      `baseline package key not in scope: ${missing.pkg}. Remove the key from the baseline or re-freeze it with --write-baseline.`,
+      `baseline package key not in scope: ${pkg}. Remove the key from the baseline or re-freeze it with --write-baseline.`,
     );
   }
-  const pkg = missing.pkg;
-  const changelogPath = owningChangelogPath(pkg, missing.key);
-  const title = `${missing.names.join(", ")} removed/renamed from ${missing.pkg}${missing.key}`;
+  const version = scans.find((s) => s.pkg === pkg)?.version ?? "0.0.0";
+  const title = `${names.join(", ")} removed/renamed from ${pkg}${key}`;
   const snippet = JSON.stringify(
     { version, type: "breaking", title, detail: "TODO", migration: "TODO" },
     null,
     2,
   );
-  const cliHint = `add a breaking kumiko-changes block (feature: ${changesetFeatureFor(pkg, missing.key)}) that names ${missing.names.join(", ")} to a .changeset/*.md, then run ${REFREEZE_COMMAND}`;
-  return {
-    pkg: missing.pkg,
-    key: missing.key,
-    names: missing.names,
-    changelogPath,
-    snippet,
-    cliHint,
-  };
+  const cliHint = `add a breaking kumiko-changes block (feature: ${changesetFeatureFor(pkg, key)}) that names ${names.join(", ")} to a .changeset/*.md, then run ${REFREEZE_COMMAND}`;
+  const changelogPath = owningChangelogPath(pkg, key);
+  return { pkg, key, names, changelogPath, snippet, cliHint };
 }
 
 function frameworkBaselinePath(cwd: string): string | undefined {
@@ -376,33 +221,27 @@ function vacuousFinding(): UncoveredFinding {
   };
 }
 
+// A package absent from this checkout must read as "not applicable", not as "every export of it
+// vanished", so only the sections of packages scanned this run are compared.
+function droppedFromScanned(
+  baseline: BaselinePayload,
+  scans: readonly PackageScan[],
+): MissingExport[] {
+  const scanned = new Set<string>(scans.map((s) => s.pkg));
+  const sections = Object.entries(baseline.packages).filter(([pkg]) => scanned.has(pkg));
+  return diffExports(Object.fromEntries(sections), toPackageExportsMap(scans));
+}
+
 function findingsAgainstBaseline(
   baseline: BaselinePayload,
   scans: readonly PackageScan[],
 ): UncoveredFinding[] {
-  // Only compare packages actually scanned this run: a package absent from
-  // this checkout must read as "not applicable", not as "every export of it
-  // vanished".
-  const scannedPkgNames = new Set(scans.map((s) => s.pkg));
-  const baselineForScanned: Record<string, ExportsByKey> = {};
-  for (const [pkg, keys] of Object.entries(baseline.packages)) {
-    if (!isPackageName(pkg)) {
-      console.error(
-        `  Baseline contains unknown package key "${pkg}", ignored (only framework|bundled-features). Remove the key from the baseline or re-freeze it with --write-baseline.`,
-      );
-      continue;
-    }
-    if (scannedPkgNames.has(pkg)) baselineForScanned[pkg] = keys;
+  for (const pkg of Object.keys(baseline.packages).filter((key) => !isPackageName(key))) {
+    console.error(
+      `  Baseline contains unknown package key "${pkg}", ignored (only framework|bundled-features). Remove the key from the baseline or re-freeze it with --write-baseline.`,
+    );
   }
-
-  const missing = diffExports(baselineForScanned, toPackageExportsMap(scans));
-  const versionByPkg = new Map(scans.map((s) => [s.pkg, s.version] as const));
-  const findings: UncoveredFinding[] = [];
-  for (const m of missing) {
-    if (!isPackageName(m.pkg)) continue;
-    findings.push(buildFinding(m, versionByPkg.get(m.pkg) ?? "0.0.0"));
-  }
-  return findings;
+  return droppedFromScanned(baseline, scans).map((m) => buildFinding(m, scans));
 }
 
 export function evaluatePublicExportsChangelog(args: {
@@ -463,155 +302,6 @@ function findingIdentity(f: UncoveredFinding): string {
   return `${f.pkg}|${f.key}|${f.names.join(",")}`;
 }
 
-// ── Baseline of the merge-base ───────────────────────────────────────────
-
-export type BaseBaselineRead =
-  | { readonly kind: "absent" }
-  | { readonly kind: "ok"; readonly baseline: BaselinePayload }
-  | { readonly kind: "error"; readonly detail: string };
-
-function git(args: readonly string[], cwd: string): { ok: true; out: string } | { ok: false } {
-  const res = spawnSync("git", args, { cwd, encoding: "utf-8" });
-  return res.status === 0 ? { ok: true, out: res.stdout } : { ok: false };
-}
-
-export function readBaseBaseline(cwd: string, baseRef: string): BaseBaselineRead {
-  if (baseRef === "" || baseRef.startsWith("-")) {
-    return {
-      kind: "error",
-      detail: `--base must be a ref name such as origin/main (got "${baseRef}"); an empty value or a leading "-" would be read as a git option.`,
-    };
-  }
-  const mergeBase = git(["merge-base", baseRef, "HEAD"], cwd);
-  if (!mergeBase.ok) {
-    return {
-      kind: "error",
-      detail: `git merge-base ${baseRef} HEAD failed — is ${baseRef} known locally? On shallow checkouts fetch the full history or the ref.`,
-    };
-  }
-  const commit = mergeBase.out.trim();
-  const listed = git(["ls-tree", "--name-only", commit, "--", BASELINE_FILE], cwd);
-  if (!listed.ok) return { kind: "error", detail: `git ls-tree ${commit} failed.` };
-  if (listed.out.trim() === "") return { kind: "absent" };
-  const shown = git(["show", `${commit}:./${BASELINE_FILE}`], cwd);
-  if (!shown.ok) return { kind: "error", detail: `git show ${commit}:${BASELINE_FILE} failed.` };
-  let raw: unknown;
-  try {
-    raw = JSON.parse(shown.out);
-  } catch (e) {
-    console.error(
-      `  Baseline on ${baseRef} unreadable (${e instanceof Error ? e.message : String(e)}); nothing to ratchet against.`,
-    );
-    return { kind: "absent" };
-  }
-  const parsed = parseBaseline(raw);
-  if (parsed.kind !== "ok") {
-    console.error(
-      `  Baseline on ${baseRef} is ${parsed.kind} (${parsed.detail}); nothing to ratchet against.`,
-    );
-    return { kind: "absent" };
-  }
-  return { kind: "ok", baseline: parsed.baseline };
-}
-
-// ── Open changesets ───────────────────────────────────────────────────────
-
-type ChangesetParser = (markdown: string, source: string) => readonly unknown[];
-
-function isChangesetParser(value: unknown): value is ChangesetParser {
-  return typeof value === "function";
-}
-
-// The guards package does not depend on the framework package, but this guard
-// only ever runs inside the framework repo, so the parser is loaded from there.
-export async function loadChangesetParser(frameworkRootAbsPath: string): Promise<ChangesetParser> {
-  const parserPath = join(
-    frameworkRootAbsPath,
-    "packages/framework/src/engine/changeset-changes.ts",
-  );
-  if (!existsSync(parserPath))
-    throw new Error(
-      `changeset parser not found: ${parserPath}. Run the guard from a complete kumiko-framework checkout.`,
-    );
-  const loaded: unknown = await import(pathToFileURL(parserPath).href);
-  const parse = isRecord(loaded) ? loaded["parseChangesetChanges"] : undefined;
-  if (!isChangesetParser(parse)) {
-    throw new Error(
-      `${parserPath} does not export parseChangesetChanges as a function. Export it from that file.`,
-    );
-  }
-  return parse;
-}
-
-// Feature name → the text (title, detail, migration) of each of its open
-// breaking changeset blocks.
-export type PendingBreakingChanges = ReadonlyMap<string, readonly string[]>;
-
-function textField(record: Record<string, unknown>, key: string): string {
-  const value = record[key];
-  return typeof value === "string" ? value : "";
-}
-
-function breakingChangeOf(change: unknown): { feature: string; text: string } | undefined {
-  if (!isRecord(change) || change["type"] !== "breaking") return undefined;
-  const feature = change["feature"];
-  if (typeof feature !== "string") return undefined;
-  const text = ["title", "detail", "migration"].map((key) => textField(change, key)).join(" ");
-  return { feature, text };
-}
-
-export function pendingBreakingChangesIn(
-  changesetDir: string,
-  parse: ChangesetParser,
-): PendingBreakingChanges {
-  const textsByFeature = new Map<string, string[]>();
-  if (!existsSync(changesetDir)) return textsByFeature;
-  for (const name of readdirSync(changesetDir).filter((n) => n.endsWith(".md"))) {
-    const source = join(changesetDir, name);
-    for (const change of parse(readFileSync(source, "utf-8"), source)) {
-      const breaking = breakingChangeOf(change);
-      if (breaking === undefined) continue;
-      const texts = textsByFeature.get(breaking.feature) ?? [];
-      texts.push(breaking.text);
-      textsByFeature.set(breaking.feature, texts);
-    }
-  }
-  return textsByFeature;
-}
-
-export async function loadPendingBreakingChanges(
-  frameworkRootAbsPath: string,
-): Promise<PendingBreakingChanges> {
-  const parse = await loadChangesetParser(frameworkRootAbsPath);
-  return pendingBreakingChangesIn(join(frameworkRootAbsPath, ".changeset"), parse);
-}
-
-// A feature-wide breaking block must not cover unrelated drops: every dropped
-// export has to be named by some block of the feature.
-export function isCoveredByPendingChangeset(
-  pending: PendingBreakingChanges,
-  feature: string,
-  droppedNames: readonly string[],
-): boolean {
-  const texts = pending.get(feature) ?? [];
-  return texts.length > 0 && everyNameMentioned(texts, droppedNames);
-}
-
-// A removed feature folder has no changes.json the release fold could write to,
-// so its dropped exports are named by the breaking block of whichever feature
-// took them over; every name must still be mentioned by one block.
-export function pendingFeaturesFor(
-  cwd: string,
-  pkg: PackageName,
-  key: string,
-  pending: PendingBreakingChanges,
-): readonly string[] {
-  const feature = changesetFeatureFor(pkg, key);
-  if (pkg === "framework") return [feature];
-  if (existsSync(join(cwd, "packages/bundled-features/src", feature))) return [feature];
-  return [...pending.keys()];
-}
-
 // ── Write baseline ────────────────────────────────────────────────────────
 
 // An absent, unreadable or format-drifted old baseline means "nothing frozen
@@ -631,29 +321,17 @@ function uncoveredDrops(
   oldBaseline: BaselinePayload,
   pendingBreakingChanges: PendingBreakingChanges,
 ): UncoveredFinding[] {
-  const scannedPkgNames = new Set(scans.map((s) => s.pkg));
-  const oldBaselineForScanned: Record<string, ExportsByKey> = {};
-  for (const [pkg, keys] of Object.entries(oldBaseline.packages)) {
-    if (isPackageName(pkg) && scannedPkgNames.has(pkg)) oldBaselineForScanned[pkg] = keys;
-  }
-  const missing = diffExports(oldBaselineForScanned, toPackageExportsMap(scans));
-  const versionByPkg = new Map(scans.map((s) => [s.pkg, s.version] as const));
-  const uncovered: UncoveredFinding[] = [];
-  for (const m of missing) {
-    if (!isPackageName(m.pkg)) continue;
-    const coveringFeatures = pendingFeaturesFor(cwd, m.pkg, m.key, pendingBreakingChanges);
-    if (
-      coveringFeatures.some((feature) =>
-        isCoveredByPendingChangeset(pendingBreakingChanges, feature, m.names),
-      )
-    ) {
-      continue;
-    }
-    const entries = readChangelogEntries(join(cwd, owningChangelogPath(m.pkg, m.key)));
-    if (isCoveredByChangelog(entries, oldBaseline.asOfVersion, m.names)) continue;
-    uncovered.push(buildFinding(m, versionByPkg.get(m.pkg) ?? "0.0.0"));
-  }
-  return uncovered;
+  return droppedFromScanned(oldBaseline, scans)
+    .filter((m) => {
+      if (!isPackageName(m.pkg)) return false;
+      const coveredByChangeset = pendingFeaturesFor(cwd, m.pkg, m.key, pendingBreakingChanges).some(
+        (feature) => isCoveredByPendingChangeset(pendingBreakingChanges, feature, m.names),
+      );
+      if (coveredByChangeset) return false;
+      const entries = readChangelogEntries(join(cwd, owningChangelogPath(m.pkg, m.key)));
+      return !isCoveredByChangelog(entries, oldBaseline.asOfVersion, m.names);
+    })
+    .map((m) => buildFinding(m, scans));
 }
 
 export function writeBaseline(
@@ -687,13 +365,11 @@ export function writeBaseline(
   // A package absent from THIS run's scans keeps its old baseline section
   // verbatim, otherwise a partial-checkout refreeze would silently drop its
   // entire coverage.
-  const packages: Record<string, ExportsByKey> = { ...toPackageExportsMap(scans) };
-  if (oldBaseline) {
-    const scannedPkgNames = new Set(scans.map((s) => s.pkg));
-    for (const [pkg, keys] of Object.entries(oldBaseline.packages)) {
-      if (isPackageName(pkg) && !scannedPkgNames.has(pkg)) packages[pkg] = keys;
-    }
-  }
+  const scannedPkgNames = new Set<string>(scans.map((s) => s.pkg));
+  const keptSections = Object.entries(oldBaseline?.packages ?? {}).filter(
+    ([pkg]) => isPackageName(pkg) && !scannedPkgNames.has(pkg),
+  );
+  const packages = { ...toPackageExportsMap(scans), ...Object.fromEntries(keptSections) };
   const payload: BaselinePayload = {
     format: BASELINE_FORMAT_VERSION,
     generated: Temporal.Now.instant().toString().slice(0, 10),
@@ -734,12 +410,8 @@ function report(result: EvaluateResult): void {
   const violations = findingsToViolations(result.findings);
   if (violations.length === 0) {
     console.log("  No uncovered missing exports.");
-  } else {
-    reportViolations(violations);
+    return;
   }
-}
-
-function reportViolations(violations: readonly GuardViolation[]): void {
   reportResults([
     {
       name: "public-exports-changelog",
@@ -749,6 +421,20 @@ function reportViolations(violations: readonly GuardViolation[]): void {
       hint: `Add a breaking kumiko-changes block that names the dropped export to a .changeset/*.md, then run ${REFREEZE_COMMAND}.`,
     },
   ]);
+}
+
+// undefined = the open changesets could not be read; the diagnosis is printed already.
+async function pendingChangesOrReport(
+  frameworkRootAbsPath: string,
+): Promise<PendingBreakingChanges | undefined> {
+  try {
+    return await loadPendingBreakingChanges(frameworkRootAbsPath);
+  } catch (e) {
+    console.error(
+      `  Cannot read open changesets: ${e instanceof Error ? e.message : String(e)}. Fix the changeset file named above.`,
+    );
+    return undefined;
+  }
 }
 
 // undefined = the ratchet inputs could not be read; the diagnosis is printed already.
@@ -766,15 +452,8 @@ async function baseRatchetFor(
     return undefined;
   }
   if (base.kind === "absent") return {};
-  try {
-    const pendingBreakingChanges = await loadPendingBreakingChanges(scanCwd);
-    return { baseBaseline: base.baseline, pendingBreakingChanges };
-  } catch (e) {
-    console.error(
-      `  Cannot read open changesets: ${e instanceof Error ? e.message : String(e)}. Fix the changeset file named above.`,
-    );
-    return undefined;
-  }
+  const pendingBreakingChanges = await pendingChangesOrReport(scanCwd);
+  return pendingBreakingChanges && { baseBaseline: base.baseline, pendingBreakingChanges };
 }
 
 export async function runPublicExportsChangelogCli(
@@ -808,15 +487,8 @@ export async function runPublicExportsChangelogCli(
   const scanCwd = frameworkRoot.absPath;
 
   if (argv.includes("--write-baseline")) {
-    let pending: PendingBreakingChanges;
-    try {
-      pending = await loadPendingBreakingChanges(scanCwd);
-    } catch (e) {
-      console.error(
-        `  Cannot read open changesets: ${e instanceof Error ? e.message : String(e)}. Fix the changeset file named above.`,
-      );
-      return 1;
-    }
+    const pending = await pendingChangesOrReport(scanCwd);
+    if (pending === undefined) return 1;
     return writeBaseline(scanCwd, project, join(scanCwd, BASELINE_FILE), pending);
   }
 

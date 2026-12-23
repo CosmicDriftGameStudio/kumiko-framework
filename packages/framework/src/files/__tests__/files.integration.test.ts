@@ -40,16 +40,12 @@ import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 import { createFilesFeature } from "../feature.ts";
 import { fileRefsTable } from "../file-ref-table.ts";
 import type { FileRoutesOptions } from "../file-routes.ts";
+import { resolveUploadMimeType, validateFile, validateFileContent } from "../file-validation.ts";
 import { createInMemoryFileProvider, type InMemoryFileProvider } from "../in-memory-provider.ts";
 import { createLocalProvider } from "../local-provider.ts";
+import { sniffMimeType } from "../mime-sniffing.ts";
 import type { FileStorageProvider, SignedUrlOptions } from "../types.ts";
-import {
-  parseMaxSize,
-  resolveUploadMimeType,
-  sniffMimeType,
-  validateFile,
-  validateFileContent,
-} from "../types.ts";
+import { parseMaxSize } from "../types.ts";
 import { fileUploadLedgerTable } from "../upload-ledger.ts";
 
 // Valid v4 format so PG accepts the query; the row just isn't there.

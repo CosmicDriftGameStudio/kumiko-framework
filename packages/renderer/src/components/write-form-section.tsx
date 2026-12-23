@@ -3,7 +3,7 @@ import * as z from "zod";
 import { type ErrorNotice, ErrorReference } from "../app/error-reference.tsx";
 import { isPresent, REQUIRED_FIELD_I18N_KEY } from "../app/form-schema.ts";
 import { dispatcherErrorText } from "../app/write-failed-error.ts";
-import { stripUntouchedEmptyStrings } from "../headless/form/form-controller.ts";
+import { stripUntouchedEmptyStrings } from "../headless/form/form-values.ts";
 import type {
   EditFieldViewModel,
   EditSectionViewModel,

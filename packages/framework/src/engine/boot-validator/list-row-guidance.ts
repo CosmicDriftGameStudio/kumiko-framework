@@ -11,6 +11,7 @@ import { listGuidanceFieldRefs } from "./query-output-guidance.ts";
 import { acceptsRowDecorationField, type RowDecorationFields } from "./row-decoration.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import { buildUnknownFieldMessage } from "./screens-kind-shared.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
 
 type RowGuidanceScreen = {
   readonly columns: readonly ListColumnSpec[];
@@ -124,7 +125,9 @@ export function validatePhotoGrid(
   ] as const) {
     if (field === undefined || columnFields.has(field)) continue;
     throw bootRuleError(LIST_ROW_GUIDANCE_RULES.photoGridFieldNotInColumns, {
-      message: `${where} photoGrid.${option} "${field}" is not one of the section's columns (${[...columnFields].join(", ")}). Add it to columns or name another field.`,
+      message: `${where} photoGrid.${option} "${field}" is not one of the section's columns (${[
+        ...columnFields,
+      ].join(", ")}). Add it to columns or name another field.`,
     });
   }
 }
@@ -217,29 +220,23 @@ function validateNamedFilterOptions(where: string, screen: RowGuidanceScreen): v
 
 type GuidanceListKind = "entityList" | "projectionList" | "dashboard" | "relatedList";
 
-function guidanceLocation(
-  featureName: string,
-  screenId: string,
-  kind: GuidanceListKind,
-  partLabel: string,
-): string {
+function guidanceLocation(site: ScreenSite<GuidanceListKind>, partLabel: string): string {
+  const { screenKind: kind, featureName, screenId } = site;
   if (kind === "dashboard") {
     return `[Feature ${featureName}] Screen "${screenId}" (dashboard) list-panel "${partLabel}"`;
   }
   if (kind === "relatedList") return `[Feature ${featureName}] ${partLabel}`;
-  return `[Feature ${featureName}] Screen "${screenId}" (${kind})`;
+  return site.where;
 }
 
 export function validateListRowGuidance(
-  featureName: string,
-  screenId: string,
-  kind: GuidanceListKind,
+  site: ScreenSite<GuidanceListKind>,
   screen: RowGuidanceScreen,
   entityFields?: EntityRowFields,
-  // dashboard: the list-panel id; relatedList: the section's full location text
   partLabel?: string,
 ): void {
-  const where = guidanceLocation(featureName, screenId, kind, partLabel ?? "");
+  const { screenKind: kind } = site;
+  const where = guidanceLocation(site, partLabel ?? "");
   if (screen.rowDecoration !== undefined && screen.rowDecoration.query.trim().length === 0) {
     throw bootRuleError(LIST_ROW_GUIDANCE_RULES.rowDecorationQueryEmpty, {
       message: `${where} sets rowDecoration.query to an empty string. Name the decoration query or remove rowDecoration.`,
@@ -267,8 +264,7 @@ export function validateListRowGuidance(
     ) {
       throw bootRuleError(SCREEN_KIND_RULES.unknownFieldReference, {
         message: buildUnknownFieldMessage(
-          featureName,
-          screenId,
+          site,
           field,
           entityFields.entityName,
           entityFields.fieldNames,

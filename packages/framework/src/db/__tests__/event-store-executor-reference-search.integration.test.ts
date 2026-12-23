@@ -71,6 +71,7 @@ const tenantMetaTable = buildEntityTable(tenantMetaEntity);
 const piiCustomerEntity = createEntity({
   name: "refSearchPiiCustomer",
   table: "read_ref_search_pii_customers",
+  softDelete: true,
   fields: {
     ownerId: requiredText(),
     name: createTextField({ required: true, personal: "self", find: "fuzzy" }),
@@ -526,6 +527,19 @@ describe("event-store-executor.list — searchable reference to an encrypted/PII
 
     expect(idsOf(res)).not.toContain(order);
     expect(res.rows).toHaveLength(0);
+  });
+
+  test("a soft-deleted target whose document is still indexed no longer matches", async () => {
+    const contact = await seedOne(piiCustomerTable, {
+      ownerId: admin.id,
+      name: "Removed Contact",
+      isDeleted: true,
+    });
+    await seedOne(piiOrderTable, { note: "unrelated", customerId: contact });
+    const adapter = await searchIndex(["note", "name"]);
+    await indexContact(adapter, contact, "Removed Contact");
+
+    expect((await searchPii("removed", adapter)).rows).toHaveLength(0);
   });
 
   test("row-level ownership on the target entity intersects the search-index candidates, same as the target's own list would", async () => {

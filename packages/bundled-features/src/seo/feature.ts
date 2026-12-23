@@ -91,54 +91,83 @@ async function readSeoConfig(
   }
 }
 
-// Merges the app callback with the optional legal-pages/managed-pages
-// sources. legal-pages routes are static (no per-tenant data) — merged
-// directly from the public LEGAL_ROUTES constant. managed-pages entries need
-// a live query (per-tenant published slugs) — merged via systemQuery, same
+type DiscoveryRequest = {
+  readonly systemQuery: SystemQueryFn;
+  readonly hostTenantId: () => Promise<TenantId | null>;
+  readonly origin: string;
+  readonly host: string;
+};
+
+async function managedPagesTenant(
+  managedPages: ManagedPagesDiscoveryOptions,
+  { host, hostTenantId }: Pick<DiscoveryRequest, "host" | "hostTenantId">,
+): Promise<TenantId | null> {
+  return managedPages.resolveApexTenant
+    ? await managedPages.resolveApexTenant(host, { hostTenantId })
+    : await hostTenantId();
+}
+
+// Needs a live query (per-tenant published slugs), merged via systemQuery, same
 // cross-feature decoupling as legal-pages' own text-content calls; a
 // failed/unreachable read degrades to "no managed-pages entries" rather than
 // failing the whole route.
-async function gatherEntries(
-  opts: SeoOptions,
-  systemQuery: SystemQueryFn,
-  hostTenantId: () => Promise<TenantId | null>,
-  origin: string,
-  host: string,
-): Promise<SitemapEntry[]> {
-  const entries: SitemapEntry[] = [...(await opts.sitemapEntries(host))];
-
-  if (opts.includeLegalPages) {
-    for (const route of LEGAL_ROUTES) {
-      entries.push({ loc: `${origin}${route.path}` });
+async function managedPagesEntries(
+  managedPages: ManagedPagesDiscoveryOptions,
+  request: DiscoveryRequest,
+): Promise<readonly SitemapEntry[]> {
+  const tenantId = await managedPagesTenant(managedPages, request);
+  if (!tenantId) return [];
+  const entries: SitemapEntry[] = [];
+  try {
+    const data = (await request.systemQuery(
+      MANAGED_PAGES_BY_TENANT_PUBLISHED_QN,
+      {},
+      tenantId,
+    )) as {
+      pages?: readonly { slug: string; title: string; updatedAt: string }[];
+    };
+    const basePath = managedPages.basePath ?? "/p";
+    for (const page of data.pages ?? []) {
+      entries.push({
+        loc: `${request.origin}${basePath}/${page.slug}`,
+        title: page.title,
+        lastmod: page.updatedAt,
+      });
     }
+  } catch (error) {
+    // A rate limit must not look like "pages removed" to a crawler.
+    if (error instanceof RateLimitError) throw error;
+    // managed-pages unreachable/not mounted — degrade to callback-only entries.
   }
-
-  if (opts.managedPages) {
-    const tenantId = opts.managedPages.resolveApexTenant
-      ? await opts.managedPages.resolveApexTenant(host, { hostTenantId })
-      : await hostTenantId();
-    if (tenantId) {
-      try {
-        const data = (await systemQuery(MANAGED_PAGES_BY_TENANT_PUBLISHED_QN, {}, tenantId)) as {
-          pages?: readonly { slug: string; title: string; updatedAt: string }[];
-        };
-        const basePath = opts.managedPages.basePath ?? "/p";
-        for (const page of data.pages ?? []) {
-          entries.push({
-            loc: `${origin}${basePath}/${page.slug}`,
-            title: page.title,
-            lastmod: page.updatedAt,
-          });
-        }
-      } catch (error) {
-        // A rate limit must not look like "pages removed" to a crawler.
-        if (error instanceof RateLimitError) throw error;
-        // managed-pages unreachable/not mounted — degrade to callback-only entries.
-      }
-    }
-  }
-
   return entries;
+}
+
+// Merges the app callback with the optional legal-pages/managed-pages sources.
+// legal-pages routes are static (no per-tenant data), so they come directly from
+// the public LEGAL_ROUTES constant.
+async function gatherEntries(opts: SeoOptions, request: DiscoveryRequest): Promise<SitemapEntry[]> {
+  const appEntries = await opts.sitemapEntries(request.host);
+  const legalEntries = opts.includeLegalPages
+    ? LEGAL_ROUTES.map((route) => ({ loc: `${request.origin}${route.path}` }))
+    : [];
+  const managedEntries = opts.managedPages
+    ? await managedPagesEntries(opts.managedPages, request)
+    : [];
+  return [...appEntries, ...legalEntries, ...managedEntries];
+}
+
+// Every discovery document differs per host, so the host is part of the ETag and of Vary.
+function discoveryResponse(
+  request: Request,
+  document: { readonly host: string; readonly body: string; readonly contentType: string },
+): Response {
+  const { host, body, contentType } = document;
+  return cachedSecurePageResponse(request, {
+    body,
+    etag: computeRevisionEtag([host, body]),
+    cache: SEO_CACHE,
+    extra: { "content-type": `${contentType}; charset=utf-8`, vary: "Host" },
+  });
 }
 
 // TLS-terminating reverse proxies (ingress-nginx et al.) forward the
@@ -197,19 +226,13 @@ export function createSeoFeature(opts: SeoOptions): FeatureDefinition {
         const { origin, host } = requestHost(c);
         let entries: SitemapEntry[];
         try {
-          entries = await gatherEntries(opts, systemQuery, hostTenantId, origin, host);
+          entries = await gatherEntries(opts, { systemQuery, hostTenantId, origin, host });
         } catch (error) {
           if (error instanceof RateLimitError) return rateLimitedTextResponse(error);
           throw error;
         }
-        const xml = buildSitemapXml(entries);
-        const etag = computeRevisionEtag([host, xml]);
-        return cachedSecurePageResponse(c.req.raw, {
-          body: xml,
-          etag,
-          cache: SEO_CACHE,
-          extra: { "content-type": "application/xml; charset=utf-8", vary: "Host" },
-        });
+        const body = buildSitemapXml(entries);
+        return discoveryResponse(c.req.raw, { host, body, contentType: "application/xml" });
       },
     });
 
@@ -220,16 +243,14 @@ export function createSeoFeature(opts: SeoOptions): FeatureDefinition {
       handler: async (c, { systemQuery, hostTenantId }) => {
         const { origin, host } = requestHost(c);
         const resolvedTenantId = opts.managedPages
-          ? opts.managedPages.resolveApexTenant
-            ? await opts.managedPages.resolveApexTenant(host, { hostTenantId })
-            : await hostTenantId()
+          ? await managedPagesTenant(opts.managedPages, { host, hostTenantId })
           : null;
         const tenantId = resolvedTenantId ?? SYSTEM_TENANT_ID;
         let entries: SitemapEntry[];
         let seoConfig: SeoConfigValues;
         try {
           [entries, seoConfig] = await Promise.all([
-            gatherEntries(opts, systemQuery, hostTenantId, origin, host),
+            gatherEntries(opts, { systemQuery, hostTenantId, origin, host }),
             readSeoConfig(systemQuery, tenantId),
           ]);
         } catch (error) {
@@ -250,13 +271,7 @@ export function createSeoFeature(opts: SeoOptions): FeatureDefinition {
           summary: seoConfig.llmsSummary,
           sections,
         });
-        const etag = computeRevisionEtag([host, text]);
-        return cachedSecurePageResponse(c.req.raw, {
-          body: text,
-          etag,
-          cache: SEO_CACHE,
-          extra: { "content-type": "text/plain; charset=utf-8", vary: "Host" },
-        });
+        return discoveryResponse(c.req.raw, { host, body: text, contentType: "text/plain" });
       },
     });
 
@@ -269,14 +284,8 @@ export function createSeoFeature(opts: SeoOptions): FeatureDefinition {
         handler: async (c) => {
           const { host } = requestHost(c);
           const policy = await robotsPolicy(host);
-          const text = buildRobotsTxt(policy);
-          const etag = computeRevisionEtag([host, text]);
-          return cachedSecurePageResponse(c.req.raw, {
-            body: text,
-            etag,
-            cache: SEO_CACHE,
-            extra: { "content-type": "text/plain; charset=utf-8", vary: "Host" },
-          });
+          const body = buildRobotsTxt(policy);
+          return discoveryResponse(c.req.raw, { host, body, contentType: "text/plain" });
         },
       });
     }
@@ -328,15 +337,15 @@ export async function runSeoBootCheck(ctx: SeoBootCheckCtx): Promise<void> {
 
   if (hasSource) {
     ctx.log?.info?.("seo boot-check: sitemap/llms.txt have at least one entry source");
-  } else {
-    const message =
-      "seo: sitemapEntries() returned no entries and neither includeLegalPages " +
-      "nor managedPages is set — sitemap.xml/llms.txt will serve an empty " +
-      "document. Wire real entries, set includeLegalPages:true, or pass managedPages.";
-
-    if (process.env["NODE_ENV"] === "production") {
-      throw new Error(`Boot-Validation failed: ${message}`);
-    }
-    ctx.log?.warn?.(message);
+    // skip: at least one entry source exists, nothing to report.
+    return;
   }
+  const message =
+    "seo: sitemapEntries() returned no entries and neither includeLegalPages " +
+    "nor managedPages is set — sitemap.xml/llms.txt will serve an empty " +
+    "document. Wire real entries, set includeLegalPages:true, or pass managedPages.";
+  if (process.env["NODE_ENV"] === "production") {
+    throw new Error(`Boot-Validation failed: ${message}`);
+  }
+  ctx.log?.warn?.(message);
 }

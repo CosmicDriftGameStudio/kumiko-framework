@@ -13,16 +13,19 @@ import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { Glob } from "bun";
 import {
-  type ExportDeclaration,
-  type Identifier,
   Node,
   type ObjectLiteralExpression,
   Project,
+  type PropertyName,
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
 import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, type GuardOutcome, runStandalone, type ScanSpec } from "./_lib/guard-kit";
+import {
+  createSyntacticResolver,
+  type VariableDeclarationResolver,
+} from "./_lib/syntactic-declaration-resolver";
 
 const ROOT = process.cwd();
 
@@ -67,112 +70,82 @@ function isI18nBundleFile(filePath: string): boolean {
   );
 }
 
-function collectUsedKeys(sf: SourceFile): UsedKey[] {
-  const keys: UsedKey[] = [];
-  for (const call of callExpressionsOf(sf)) {
-    const exprText = call.getExpression().getText();
-    if (exprText !== "t" && !/(^|\.)t$/.test(exprText)) continue;
-    const args = call.getArguments();
-    if (args.length === 0) continue;
-    const first = args[0];
-    if (
-      !first?.isKind(SyntaxKind.StringLiteral) &&
-      !first?.isKind(SyntaxKind.NoSubstitutionTemplateLiteral)
-    )
-      continue;
-    const literal = first.getLiteralText();
-    if (!literal.includes(":")) continue;
-    keys.push({
-      key: literal,
-      file: relFile(sf),
-      line: call.getStartLineNumber(),
-    });
+function stringLiteralText(node: Node | undefined): string | undefined {
+  if (
+    node?.isKind(SyntaxKind.StringLiteral) ||
+    node?.isKind(SyntaxKind.NoSubstitutionTemplateLiteral)
+  ) {
+    return node.getLiteralText();
   }
-  return keys;
+  return undefined;
+}
+
+function collectUsedKeys(sf: SourceFile): UsedKey[] {
+  return callExpressionsOf(sf).flatMap((call) => {
+    if (!/(^|\.)t$/.test(call.getExpression().getText())) return [];
+    const key = stringLiteralText(call.getArguments()[0]);
+    if (!key?.includes(":")) return [];
+    return [{ key, file: relFile(sf), line: call.getStartLineNumber() }];
+  });
 }
 
 function findEnclosingFeatureName(node: Node): string | null {
-  let cur: Node | undefined = node.getParent();
-  while (cur) {
-    if (cur.isKind(SyntaxKind.CallExpression)) {
-      const call = cur;
-      if (call.getExpression().getText() === "defineFeature") {
-        const first = call.getArguments()[0];
-        if (first?.isKind(SyntaxKind.StringLiteral)) {
-          return first.getLiteralText();
-        }
-      }
-    }
-    cur = cur.getParent();
+  for (const ancestor of node.getAncestors()) {
+    if (!ancestor.isKind(SyntaxKind.CallExpression)) continue;
+    if (ancestor.getExpression().getText() !== "defineFeature") continue;
+    const first = ancestor.getArguments()[0];
+    if (first?.isKind(SyntaxKind.StringLiteral)) return first.getLiteralText();
   }
   return null;
 }
 
 type KeyEntry = { key: string; line: number };
 
-function extractKeysFromTranslationsObject(obj: ObjectLiteralExpression): KeyEntry[] {
-  const out: KeyEntry[] = [];
-  for (const prop of obj.getProperties()) {
-    if (!prop.isKind(SyntaxKind.PropertyAssignment)) continue;
-    const nameNode = prop.getNameNode();
-    let keyName: string;
-    if (nameNode.isKind(SyntaxKind.StringLiteral)) {
-      keyName = nameNode.getLiteralText();
-    } else if (nameNode.isKind(SyntaxKind.Identifier)) {
-      keyName = nameNode.getText();
-    } else continue;
+function assignmentsIn(obj: ObjectLiteralExpression) {
+  return obj.getProperties().filter(Node.isPropertyAssignment);
+}
 
-    if (!prop.getInitializer()?.isKind(SyntaxKind.ObjectLiteralExpression)) continue;
-    out.push({ key: keyName, line: prop.getStartLineNumber() });
-  }
-  return out;
+function plainKeyName(nameNode: PropertyName): string | undefined {
+  if (Node.isStringLiteral(nameNode)) return nameNode.getLiteralText();
+  return Node.isIdentifier(nameNode) ? nameNode.getText() : undefined;
+}
+
+function extractKeysFromTranslationsObject(obj: ObjectLiteralExpression): KeyEntry[] {
+  return assignmentsIn(obj).flatMap((prop) => {
+    const key = plainKeyName(prop.getNameNode());
+    if (key === undefined) return [];
+    if (!prop.getInitializer()?.isKind(SyntaxKind.ObjectLiteralExpression)) return [];
+    return [{ key, line: prop.getStartLineNumber() }];
+  });
 }
 
 function extractLocaleFirstKeys(obj: ObjectLiteralExpression): KeyEntry[] {
-  const localeMaps = new Map<string, ObjectLiteralExpression>();
-  for (const prop of obj.getProperties()) {
-    if (!prop.isKind(SyntaxKind.PropertyAssignment)) continue;
-    const localeName = prop.getNameNode().getText();
-    const init = prop.getInitializer();
-    if (init?.isKind(SyntaxKind.ObjectLiteralExpression)) {
-      localeMaps.set(localeName, init);
-    }
-  }
+  const localeMaps = new Map(
+    assignmentsIn(obj).flatMap((prop) => {
+      const init = prop.getInitializer();
+      if (!init?.isKind(SyntaxKind.ObjectLiteralExpression)) return [];
+      return [[prop.getNameNode().getText(), init] as const];
+    }),
+  );
   if (!localeMaps.has("de") && !localeMaps.has("en")) return [];
 
-  const keySet = new Set<string>();
-  for (const map of localeMaps.values()) {
-    for (const prop of map.getProperties()) {
-      if (!prop.isKind(SyntaxKind.PropertyAssignment)) continue;
-      const nameNode = prop.getNameNode();
-      if (nameNode.isKind(SyntaxKind.StringLiteral)) {
-        keySet.add(nameNode.getLiteralText());
-      }
-    }
-  }
-
-  return [...keySet].map((key) => ({ key, line: obj.getStartLineNumber() }));
+  const keys = [...localeMaps.values()]
+    .flatMap(assignmentsIn)
+    .map((prop) => prop.getNameNode())
+    .filter((nameNode) => Node.isStringLiteral(nameNode))
+    .map((nameNode) => nameNode.getLiteralText());
+  return [...new Set(keys)].map((key) => ({ key, line: obj.getStartLineNumber() }));
 }
 
-function pushDefined(defined: DefinedKey[], fullKey: string, file: string, line: number): void {
-  defined.push({ fullKey, file, line });
-}
-
-function addDefinedEntries(
-  defined: DefinedKey[],
+function definedEntries(
   entries: KeyEntry[],
   file: string,
   featureName: string | null,
-): void {
-  for (const entry of entries) {
-    if (entry.key.includes(":")) {
-      pushDefined(defined, entry.key, file, entry.line);
-      continue;
-    }
-    if (featureName) {
-      pushDefined(defined, `${featureName}:${entry.key}`, file, entry.line);
-    }
-  }
+): DefinedKey[] {
+  return entries.flatMap(({ key, line }) => {
+    if (key.includes(":")) return [{ fullKey: key, file, line }];
+    return featureName ? [{ fullKey: `${featureName}:${key}`, file, line }] : [];
+  });
 }
 
 function objectLiteralFromInitializer(node: Node | undefined): ObjectLiteralExpression | undefined {
@@ -189,38 +162,25 @@ function objectLiteralFromInitializer(node: Node | undefined): ObjectLiteralExpr
 }
 
 function isLocaleFirstBundle(obj: ObjectLiteralExpression): boolean {
-  const props = obj.getProperties().filter((p) => p.isKind(SyntaxKind.PropertyAssignment));
-  if (props.length === 0) return false;
+  const props = assignmentsIn(obj);
   const localeRe = /^(de|en|fr|es|it|nl|pt)$/;
-  return props.every((p) => localeRe.test(p.getNameNode().getText()));
+  return props.length > 0 && props.every((p) => localeRe.test(p.getNameNode().getText()));
 }
 
 function collectBundleDefinedKeys(sf: SourceFile): DefinedKey[] {
   const filePath = sf.getFilePath();
   if (!isI18nBundleFile(filePath)) return [];
 
-  const defined: DefinedKey[] = [];
   const featureName = featureFromPath(filePath);
-
-  for (const decl of sf.getVariableDeclarations()) {
+  return sf.getVariableDeclarations().flatMap((decl) => {
     const obj = objectLiteralFromInitializer(decl.getInitializer());
-    if (!obj) continue;
-
-    if (isLocaleFirstBundle(obj)) {
-      addDefinedEntries(defined, extractLocaleFirstKeys(obj), relFile(sf), featureName);
-      continue;
-    }
-
-    const keyFirst = extractKeysFromTranslationsObject(obj);
-    if (keyFirst.length > 0) {
-      addDefinedEntries(defined, keyFirst, relFile(sf), featureName);
-    }
-  }
-
-  return defined;
+    if (!obj) return [];
+    const entries = isLocaleFirstBundle(obj)
+      ? extractLocaleFirstKeys(obj)
+      : extractKeysFromTranslationsObject(obj);
+    return definedEntries(entries, relFile(sf), featureName);
+  });
 }
-
-type VariableDeclarationResolver = (identifier: Identifier) => Node | undefined;
 
 // getDefinitionNodes() follows "go to definition" through an import alias to the real
 // declaration (possibly in another file) instead of stopping at the ImportSpecifier;
@@ -228,62 +188,44 @@ type VariableDeclarationResolver = (identifier: Identifier) => Node | undefined;
 const resolveByLanguageService: VariableDeclarationResolver = (identifier) =>
   identifier.getDefinitionNodes().find((n) => n.isKind(SyntaxKind.VariableDeclaration));
 
-// Collects the entries of one `keys:` initializer of an inline `.translations({...})` call.
-function collectInlineKeysInitializer(
-  defined: DefinedKey[],
+// The defined keys of one `keys:` initializer of an inline `.translations({...})` call.
+function inlineKeysOf(
   initializer: Node | undefined,
-  featureName: string,
-  file: string,
+  { featureName, file }: { featureName: string; file: string },
   resolveDeclaration: VariableDeclarationResolver,
-): void {
+): DefinedKey[] {
   if (initializer?.isKind(SyntaxKind.ObjectLiteralExpression)) {
-    for (const entry of extractKeysFromTranslationsObject(initializer)) {
-      pushDefined(defined, `${featureName}:${entry.key}`, file, entry.line);
-      if (entry.key.includes(":")) {
-        pushDefined(defined, entry.key, file, entry.line);
-      }
-    }
-  } else if (initializer?.isKind(SyntaxKind.Identifier)) {
-    const decl = resolveDeclaration(initializer);
-    if (decl?.isKind(SyntaxKind.VariableDeclaration)) {
-      const bundleInit = decl.getInitializer();
-      if (bundleInit?.isKind(SyntaxKind.ObjectLiteralExpression)) {
-        for (const entry of extractKeysFromTranslationsObject(bundleInit)) {
-          addDefinedEntries(defined, [entry], file, featureName);
-        }
-      }
-    }
+    return extractKeysFromTranslationsObject(initializer).flatMap(({ key, line }) => {
+      const prefixed = { fullKey: `${featureName}:${key}`, file, line };
+      return key.includes(":") ? [prefixed, { fullKey: key, file, line }] : [prefixed];
+    });
   }
+  if (!initializer?.isKind(SyntaxKind.Identifier)) return [];
+  const decl = resolveDeclaration(initializer);
+  if (!decl?.isKind(SyntaxKind.VariableDeclaration)) return [];
+  const bundleInit = decl.getInitializer();
+  if (!bundleInit?.isKind(SyntaxKind.ObjectLiteralExpression)) return [];
+  return definedEntries(extractKeysFromTranslationsObject(bundleInit), file, featureName);
 }
 
 function collectInlineTranslationsDefinedKeys(
   sf: SourceFile,
   resolveDeclaration: VariableDeclarationResolver = resolveByLanguageService,
 ): DefinedKey[] {
-  const defined: DefinedKey[] = [];
-  for (const call of callExpressionsOf(sf)) {
-    const expr = call.getExpression();
-    if (!expr.getText().endsWith(".translations")) continue;
-    const args = call.getArguments();
-    const first = args[0];
-    if (!first?.isKind(SyntaxKind.ObjectLiteralExpression)) continue;
+  return callExpressionsOf(sf).flatMap((call) => {
+    if (!call.getExpression().getText().endsWith(".translations")) return [];
+    const first = call.getArguments()[0];
+    if (!first?.isKind(SyntaxKind.ObjectLiteralExpression)) return [];
 
     const featureName = findEnclosingFeatureName(call);
-    if (!featureName) continue;
+    if (!featureName) return [];
 
-    for (const prop of first.getProperties()) {
-      if (!prop.isKind(SyntaxKind.PropertyAssignment)) continue;
-      if (prop.getNameNode().getText() !== "keys") continue;
-      collectInlineKeysInitializer(
-        defined,
-        prop.getInitializer(),
-        featureName,
-        relFile(sf),
-        resolveDeclaration,
+    return assignmentsIn(first)
+      .filter((prop) => prop.getNameNode().getText() === "keys")
+      .flatMap((prop) =>
+        inlineKeysOf(prop.getInitializer(), { featureName, file: relFile(sf) }, resolveDeclaration),
       );
-    }
-  }
-  return defined;
+  });
 }
 
 /** Framework monorepo ships English-only core bundles; locale packages opt in separately. */
@@ -302,17 +244,11 @@ const INSTALLED_FRAMEWORK_EXCLUDES = [
 // Globs stay relative to the scope dir: ts-morph's absolute globs walk from `/` when the scope lies
 // outside process.cwd(), and glob characters in the scope path itself would match sibling dirs.
 function findInstalledFrameworkSources(scopeDir: string): string[] {
-  const files: string[] = [];
   // Workspace-linked packages are symlinks into the framework checkout.
-  for (const rel of INSTALLED_FRAMEWORK_SOURCES.scanSync({
-    cwd: scopeDir,
-    onlyFiles: true,
-    followSymlinks: true,
-  })) {
-    if (INSTALLED_FRAMEWORK_EXCLUDES.some((exclude) => exclude.match(rel))) continue;
-    files.push(path.join(scopeDir, rel));
-  }
-  return files;
+  const scan = { cwd: scopeDir, onlyFiles: true, followSymlinks: true };
+  return [...INSTALLED_FRAMEWORK_SOURCES.scanSync(scan)]
+    .filter((rel) => !INSTALLED_FRAMEWORK_EXCLUDES.some((exclude) => exclude.match(rel)))
+    .map((rel) => path.join(scopeDir, rel));
 }
 
 /** Every `node_modules/@cosmicdrift` from the app root upwards: Node resolves per package, so an app's own
@@ -327,133 +263,6 @@ function findInstalledScopeDirs(root: string): string[] {
     if (parent === curr) return dirs;
     curr = parent;
   }
-}
-
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js"];
-
-function moduleFileCandidates(fromFile: string, specifier: string): string[] {
-  const base = path.resolve(path.dirname(fromFile), specifier);
-  // Compiled output imports "./x.js" while a workspace link may only carry "./x.ts".
-  const stem = base.replace(/\.(js|ts|tsx)$/, "");
-  return [
-    base,
-    ...SOURCE_EXTENSIONS.map((ext) => stem + ext),
-    ...SOURCE_EXTENSIONS.map((ext) => path.join(base, `index${ext}`)),
-  ];
-}
-
-/** Resolves `keys: <identifier>` without a TypeScript program: only the files an identifier
- *  actually points to are parsed, each on its own. Follows relative imports (named and default),
- *  local and re-exports (`export { a as b }`, `export * from`, `export default x`) at any depth;
- *  cycles end through the set of visited file/name pairs. Package-name imports and namespace
- *  imports are not followed. */
-function createSyntacticResolver(project: Project): VariableDeclarationResolver {
-  const loadModule = (fromFile: string, specifier: string): SourceFile | undefined => {
-    if (!specifier.startsWith(".")) return undefined;
-    for (const candidate of moduleFileCandidates(fromFile, specifier)) {
-      const known = project.getSourceFile(candidate);
-      if (known) return known;
-      if (!existsSync(candidate) || !SOURCE_EXTENSIONS.some((ext) => candidate.endsWith(ext))) {
-        continue;
-      }
-      return project.createSourceFile(candidate, readFileSync(candidate, "utf8"));
-    }
-    return undefined;
-  };
-
-  // Returns false when this file/name pair was already entered, which is how cycles end.
-  const markVisited = (visited: Set<string>, sf: SourceFile, name: string): boolean => {
-    const key = `${sf.getFilePath()}#${name}`;
-    if (visited.has(key)) return false;
-    visited.add(key);
-    return true;
-  };
-
-  const findDefaultExport = (sf: SourceFile, visited: Set<string>): Node | undefined => {
-    const expression = sf.getExportAssignment((a) => !a.isExportEquals())?.getExpression();
-    return expression?.isKind(SyntaxKind.Identifier)
-      ? resolveName(sf, expression.getText(), visited, undefined)
-      : undefined;
-  };
-
-  const findInExportDeclaration = (
-    sf: SourceFile,
-    exportDecl: ExportDeclaration,
-    exportedName: string,
-    visited: Set<string>,
-  ): Node | undefined => {
-    const specifier = exportDecl.getModuleSpecifierValue();
-    const target = specifier ? loadModule(sf.getFilePath(), specifier) : sf;
-    if (!target) return undefined;
-    // `export * as ns` exposes only the namespace object, which is no variable declaration.
-    if (exportDecl.getNamespaceExport()) return undefined;
-    if (exportDecl.isNamespaceExport()) {
-      // `export *` never forwards the default export.
-      return specifier && exportedName !== "default"
-        ? findExported(target, exportedName, visited)
-        : undefined;
-    }
-    for (const named of exportDecl.getNamedExports()) {
-      const exposedAs = named.getAliasNode()?.getText() ?? named.getName();
-      if (exposedAs !== exportedName) continue;
-      const found = specifier
-        ? findExported(target, named.getName(), visited)
-        : resolveName(sf, named.getName(), visited, undefined);
-      if (found) return found;
-    }
-    return undefined;
-  };
-
-  const findExported = (
-    sf: SourceFile,
-    exportedName: string,
-    visited: Set<string>,
-  ): Node | undefined => {
-    if (!markVisited(visited, sf, exportedName)) return undefined;
-    if (exportedName === "default") {
-      const found = findDefaultExport(sf, visited);
-      if (found) return found;
-    }
-    const local = sf.getVariableDeclaration(exportedName);
-    if (local?.isExported()) return local;
-    for (const exportDecl of sf.getExportDeclarations()) {
-      const found = findInExportDeclaration(sf, exportDecl, exportedName, visited);
-      if (found) return found;
-    }
-    return undefined;
-  };
-
-  // `from` is the use site: its enclosing blocks are searched before the file level and imports.
-  const resolveName = (
-    sf: SourceFile,
-    name: string,
-    visited: Set<string>,
-    from: Node | undefined,
-  ): Node | undefined => {
-    for (let scope = from?.getParent(); scope; scope = scope.getParent()) {
-      if (!Node.isStatemented(scope)) continue;
-      const declared = scope.getVariableDeclaration(name);
-      if (declared) return declared;
-    }
-    const local = sf.getVariableDeclaration(name);
-    if (local) return local;
-    for (const importDecl of sf.getImportDeclarations()) {
-      const importedAs =
-        importDecl.getDefaultImport()?.getText() === name
-          ? "default"
-          : importDecl
-              .getNamedImports()
-              .find((named) => (named.getAliasNode()?.getText() ?? named.getName()) === name)
-              ?.getName();
-      if (!importedAs) continue;
-      const target = loadModule(sf.getFilePath(), importDecl.getModuleSpecifierValue());
-      return target ? findExported(target, importedAs, visited) : undefined;
-    }
-    return undefined;
-  };
-
-  return (identifier) =>
-    resolveName(identifier.getSourceFile(), identifier.getText(), new Set(), identifier);
 }
 
 // Cheap pre-filter: only these files can define keys; everything else is never parsed.
@@ -478,10 +287,11 @@ export function collectInstalledFrameworkKeys(root: string = ROOT): Set<string> 
       const text = readFileSync(file, "utf8");
       if (!mayDefineKeys(file, text)) continue;
       const sf = project.getSourceFile(file) ?? project.createSourceFile(file, text);
-      for (const entry of collectInlineTranslationsDefinedKeys(sf, resolveDeclaration)) {
-        keys.add(entry.fullKey);
-      }
-      for (const entry of collectBundleDefinedKeys(sf)) keys.add(entry.fullKey);
+      const defined = [
+        ...collectInlineTranslationsDefinedKeys(sf, resolveDeclaration),
+        ...collectBundleDefinedKeys(sf),
+      ];
+      for (const entry of defined) keys.add(entry.fullKey);
     }
   }
   return keys;
@@ -496,19 +306,13 @@ export function checkI18nKeys(
   files: readonly SourceFile[],
   options: I18nKeysRunOptions = {},
 ): GuardOutcome {
-  const usedKeys: UsedKey[] = [];
-  const definedKeys: DefinedKey[] = [];
-
-  for (const sf of files) {
-    const filePath = sf.getFilePath();
-    if (EXCLUDE.test(filePath)) continue;
-    usedKeys.push(...collectUsedKeys(sf));
-    definedKeys.push(...collectInlineTranslationsDefinedKeys(sf));
-    definedKeys.push(...collectBundleDefinedKeys(sf));
-  }
-
+  const scanned = files.filter((sf) => !EXCLUDE.test(sf.getFilePath()));
+  const definedKeys = scanned.flatMap((sf) => [
+    ...collectInlineTranslationsDefinedKeys(sf),
+    ...collectBundleDefinedKeys(sf),
+  ]);
   const definedSet = new Set(definedKeys.map((d) => d.fullKey));
-  const undefinedInApp = usedKeys.filter((u) => !definedSet.has(u.key));
+  const undefinedInApp = scanned.flatMap(collectUsedKeys).filter((u) => !definedSet.has(u.key));
   // Scanning node_modules is slow; only pay for it when a key is unresolved.
   const installedKeys =
     undefinedInApp.length === 0

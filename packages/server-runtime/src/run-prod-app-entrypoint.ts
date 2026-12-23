@@ -24,11 +24,18 @@ import type { ProdRequestContext } from "./run-prod-app-request-context.ts";
 
 export type ProdEntrypoint = ApiEntrypoint | AllInOneEntrypoint;
 
-function collectProdExtraRoutes(
-  options: RunProdAppOptions,
-  config: ProdBootConfig,
-  composed: ProdComposedFeatures,
-): readonly ExtraRouteDefinition[] | undefined {
+export type ProdBoot = {
+  readonly options: RunProdAppOptions;
+  readonly config: ProdBootConfig;
+  readonly composed: ProdComposedFeatures;
+  readonly connections: ProdConnections;
+};
+
+function collectProdExtraRoutes({
+  options,
+  config,
+  composed,
+}: ProdBoot): readonly ExtraRouteDefinition[] | undefined {
   const bootExtraRoutes = config.bootOptionWiring.extraRoutes;
   if (!options.extraRoutes && !options.unsubscribe && bootExtraRoutes.length === 0) {
     return undefined;
@@ -37,18 +44,19 @@ function collectProdExtraRoutes(
 }
 
 export function buildProdEntrypointOptions(
-  options: RunProdAppOptions,
-  config: ProdBootConfig,
-  composed: ProdComposedFeatures,
-  connections: ProdConnections,
-  requestContext: ProdRequestContext,
-  authWiring: ProdAuthWiring,
-  effectiveFeatures: EffectiveFeaturesResolver | undefined,
+  boot: ProdBoot,
+  wiring: {
+    readonly requestContext: ProdRequestContext;
+    readonly authWiring: ProdAuthWiring;
+    readonly effectiveFeatures: EffectiveFeaturesResolver | undefined;
+  },
 ): ApiEntrypointOptions {
+  const { options, config, composed, connections } = boot;
+  const { requestContext, authWiring, effectiveFeatures } = wiring;
   const { registry, effectiveAuth } = composed;
   const { db, redis, outsideTransactionDb, cacheSync } = connections;
   const { jwtIssuer, instanceId, trustedProxyHops, resolvedRateLimit } = config;
-  const extraRoutes = collectProdExtraRoutes(options, config, composed);
+  const extraRoutes = collectProdExtraRoutes(boot);
   return {
     registry,
     context: {
@@ -94,10 +102,7 @@ export function buildProdEntrypointOptions(
 export type ProdEntrypointOptions = ReturnType<typeof buildProdEntrypointOptions>;
 
 function prodJobOptions(
-  options: RunProdAppOptions,
-  composed: ProdComposedFeatures,
-  connections: ProdConnections,
-  config: ProdBootConfig,
+  { options, config, composed, connections }: ProdBoot,
   sseBroker: SseBroker | undefined,
 ) {
   const queueNamePrefix = options.jobs?.queueNamePrefix;
@@ -123,21 +128,13 @@ function prodJobOptions(
 // The legacy eventDispatcher.disabled maps to runSingleInstance:false so
 // existing callers keep working; the explicit flag takes precedence.
 export function createProdEntrypoint(
-  options: RunProdAppOptions,
-  config: ProdBootConfig,
-  composed: ProdComposedFeatures,
-  connections: ProdConnections,
+  boot: ProdBoot,
   entrypointOptions: ProdEntrypointOptions,
 ): ProdEntrypoint {
+  const { options, config, composed } = boot;
   const runSingleInstance = options.runSingleInstance ?? options.eventDispatcher?.disabled !== true;
   const hasJobs = composed.registry.getAllJobs().size > 0;
-  const jobOptions = prodJobOptions(
-    options,
-    composed,
-    connections,
-    config,
-    entrypointOptions.sseBroker,
-  );
+  const jobOptions = prodJobOptions(boot, entrypointOptions.sseBroker);
   const dispatcherTunables =
     options.eventDispatcher?.pollIntervalMs !== undefined
       ? { pollIntervalMs: options.eventDispatcher.pollIntervalMs }
@@ -191,10 +188,7 @@ export function registerProdShutdownHooks(
 // components that need the system-write dispatcher but don't declare a
 // route.
 export async function runProdWireHook(
-  options: RunProdAppOptions,
-  config: ProdBootConfig,
-  composed: ProdComposedFeatures,
-  connections: ProdConnections,
+  { options, config, composed, connections }: ProdBoot,
   entrypoint: ProdEntrypoint,
 ): Promise<void> {
   const { wire } = options;
@@ -216,9 +210,7 @@ export async function runProdWireHook(
 
 export async function startProdBackgroundWork(
   entrypoint: ProdEntrypoint,
-  config: ProdBootConfig,
-  composed: ProdComposedFeatures,
-  connections: ProdConnections,
+  { config, composed, connections }: ProdBoot,
   extraContext: object,
 ): Promise<void> {
   const { envSource } = config;

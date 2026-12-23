@@ -180,6 +180,149 @@ function inCrossTenantTargetOf(
     runInCrossTenantTarget(crossTenant, () => apply(event, runner, ctx));
 }
 
+// One rebuild; the three counters are filled by the replay.
+type RebuildRun = {
+  readonly mspName: string;
+  readonly msp: MultiStreamProjectionDefinition;
+  readonly meta: ReturnType<typeof rebuildMetaOrThrow>;
+  readonly deps: MspRebuildDeps;
+  readonly skipApplyErrors: boolean;
+  readonly reportForeignEvent: ((eventTenantId: TenantId) => void) | undefined;
+  eventsProcessed: number;
+  lastProcessedEventId: bigint;
+  readonly skipped: SkippedApply[];
+};
+
+// Replays all subscribed events up to `horizon` into the shadow table, in keyset batches.
+// Returns the seeded gaps minus every id read here.
+async function replayEventsIntoShadow(
+  tx: DbTx,
+  run: RebuildRun,
+  { horizon, gaps }: Awaited<ReturnType<typeof selectEventIdHorizonWithMissingRanges>>,
+) {
+  const { msp, deps } = run;
+  const subscribedTypes = Object.keys(msp.apply);
+  if (subscribedTypes.length === 0) return gaps;
+
+  const eventsInfo = extractTableInfo(eventsTable);
+  const upcasters = deps.registry.getEventUpcasters();
+  const applyTx = withExecutorManagedWrites(tx);
+
+  const replayRow = async (row: MspRebuildEventRow): Promise<void> => {
+    deps.signal?.throwIfAborted();
+    const raw: StoredEvent = {
+      id: String(row.id),
+      aggregateId: row.aggregateId,
+      aggregateType: row.aggregateType,
+      tenantId: row.tenantId,
+      version: row.version,
+      type: row.type,
+      eventVersion: row.eventVersion,
+      payload: row.payload,
+      metadata: row.metadata,
+      createdAt: row.createdAt,
+      createdBy: row.createdBy,
+    };
+    const storedEvent = await upcastStoredEvent(raw, upcasters, {
+      db: tx,
+      tenantId: row.tenantId,
+    });
+    const declaredApply = msp.apply[row.type];
+    if (!declaredApply) return;
+    const applyFn = inCrossTenantTargetOf(msp, declaredApply);
+    const applyOn = async (runner: typeof applyTx): Promise<void> => {
+      const rebuildCtx = createRebuildCtx(deps.registry, runner, row.tenantId);
+      await applyFn(storedEvent, runner, rebuildCtx);
+    };
+    if (run.skipApplyErrors) {
+      // Driver-native savepoint: a throwing SQL statement would otherwise poison the rebuild tx
+      // (25P02) AND make the driver reject the whole begin() even after a caught error. Apply +
+      // ctx run on the savepoint-scoped handle.
+      try {
+        await runInSavepoint(applyTx, applyOn);
+        run.reportForeignEvent?.(row.tenantId);
+      } catch (e) {
+        // Transient KMS outage, not a property of the event: abort instead of quarantining.
+        if (isEncryptionUnavailable(e)) throw e;
+        run.skipped.push({ event: storedEvent, error: e });
+      }
+    } else {
+      await applyOn(applyTx);
+      run.reportForeignEvent?.(row.tenantId);
+    }
+    run.eventsProcessed++;
+    run.lastProcessedEventId = row.id;
+  };
+
+  let remainingGaps = gaps;
+  let afterId = 0n;
+  let batch: MspRebuildEventRow[];
+  do {
+    deps.signal?.throwIfAborted();
+    // Events past `horizon` are the live dispatcher's to deliver via `id > cursor` — bounding
+    // the replay here is what keeps the two paths from ever double-applying the same event.
+    batch = (
+      await selectEventsForMultiStreamRebuild(
+        tx,
+        subscribedTypes,
+        afterId,
+        horizon,
+        REBUILD_BATCH_SIZE,
+      )
+    ).map((raw) => coerceRow<MspRebuildEventRow>(raw, eventsInfo));
+    for (const row of batch) await replayRow(row);
+    remainingGaps = subtractSortedIdsFromRanges(
+      remainingGaps,
+      batch.map((row) => row.id),
+    );
+    afterId = batch.at(-1)?.id ?? afterId;
+  } while (batch.length === REBUILD_BATCH_SIZE);
+  return remainingGaps;
+}
+
+async function rebuildInTransaction(tx: DbTx, run: RebuildRun): Promise<void> {
+  const { mspName, meta } = run;
+  // Same as projection-rebuild: a runner that kept the server pool's statement_timeout must not
+  // cut the full scans; transaction-local.
+  await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
+  await assertRebuildableRowLevelSecurity(tx, meta);
+  await resetConsumerForMspRebuild(tx, mspName, SHARED_INSTANCE_SENTINEL);
+  await selectConsumerForUpdate(tx, mspName, SHARED_INSTANCE_SENTINEL);
+
+  const snapshot = await selectEventIdHorizonWithMissingRanges(tx);
+
+  await assertLiveColumnsMatchMeta(tx, meta, mspName);
+  await buildShadowTable(tx, meta);
+  const liveWritesBefore = await captureLiveRelationWriteCounts(tx);
+
+  const remainingGaps = await replayEventsIntoShadow(tx, run, snapshot);
+
+  await assertReplayWroteOnlyShadow(tx, liveWritesBefore, mspName);
+
+  if (run.skipped.length > 0) {
+    await recordRebuildDeadLetters(tx, mspName, run.skipped);
+  }
+  // Every id read by the replay is already carved out of `remainingGaps` — a live pass must never
+  // redeliver it. Anything surviving is capped below the written cursor: a gap at or above it is
+  // the live dispatcher's own `id > cursor` territory. No events replayed (cursor stays 0) means
+  // no gap can sit below it either.
+  const cappedGaps = capPendingGapsBelowCursor(remainingGaps, run.lastProcessedEventId);
+  const postReplayXmax = cappedGaps.length > 0 ? await selectSnapshotXmax(tx) : null;
+  const pendingGaps = mergeContiguousGapRanges(
+    postReplayXmax === null
+      ? cappedGaps
+      : cappedGaps.map((gap) => ({ ...gap, xmax: postReplayXmax })),
+  );
+  await updateConsumerRebuildCursor(
+    tx,
+    mspName,
+    SHARED_INSTANCE_SENTINEL,
+    run.lastProcessedEventId,
+    pendingGaps,
+  );
+  await swapShadowIntoLive(tx, meta.tableName);
+}
+
 async function replayMultiStreamProjectionIntoShadow(
   mspName: string,
   deps: MspRebuildDeps,
@@ -208,140 +351,24 @@ async function replayMultiStreamProjectionIntoShadow(
     (msp.errorMode?.rebuild ?? msp.errorMode?.continuous)?.skipApplyErrors === true;
 
   const startedAt = Date.now();
-  let eventsProcessed = 0;
-  let lastProcessedEventId = 0n;
-  const skipped: SkippedApply[] = [];
+  const run: RebuildRun = {
+    mspName,
+    msp,
+    meta,
+    deps,
+    skipApplyErrors,
+    reportForeignEvent,
+    eventsProcessed: 0,
+    lastProcessedEventId: 0n,
+    skipped: [],
+  };
 
   try {
     await ensureRebuildSchema(db);
     // Outside the rebuild tx, like the schema: idempotent DDL colliding
     // inside the tx would roll the whole replay back.
     if (skipApplyErrors) await createRebuildDeadLetterTable(db);
-    await db.begin(async (tx: DbTx) => {
-      // Same as projection-rebuild: a runner that kept the server pool's statement_timeout must not
-      // cut the full scans; transaction-local.
-      await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
-      await assertRebuildableRowLevelSecurity(tx, meta);
-      await resetConsumerForMspRebuild(tx, mspName, SHARED_INSTANCE_SENTINEL);
-      await selectConsumerForUpdate(tx, mspName, SHARED_INSTANCE_SENTINEL);
-
-      const { horizon, gaps: seededGaps } = await selectEventIdHorizonWithMissingRanges(tx);
-
-      await assertLiveColumnsMatchMeta(tx, meta, mspName);
-      await buildShadowTable(tx, meta);
-      const liveWritesBefore = await captureLiveRelationWriteCounts(tx);
-
-      let remainingGaps = seededGaps;
-      const subscribedTypes = Object.keys(msp.apply);
-      if (subscribedTypes.length > 0) {
-        // Events past `horizon` are the live dispatcher's to deliver via
-        // `id > cursor` — bounding the replay here is what keeps the two
-        // paths from ever double-applying the same event.
-        const eventsInfo = extractTableInfo(eventsTable);
-        const upcasters = registry.getEventUpcasters();
-        const applyTx = withExecutorManagedWrites(tx);
-        let afterId = 0n;
-        // Replays one keyset batch and carves its ids out of the seeded gaps;
-        // returns the batch size.
-        const replayNextBatch = async (): Promise<number> => {
-          deps.signal?.throwIfAborted();
-          const batch = (
-            await selectEventsForMultiStreamRebuild(
-              tx,
-              subscribedTypes,
-              afterId,
-              horizon,
-              REBUILD_BATCH_SIZE,
-            )
-          ).map((raw) => coerceRow<MspRebuildEventRow>(raw, eventsInfo));
-          const batchIds: bigint[] = [];
-          for (const row of batch) {
-            deps.signal?.throwIfAborted();
-            const raw: StoredEvent = {
-              id: String(row.id),
-              aggregateId: row.aggregateId,
-              aggregateType: row.aggregateType,
-              tenantId: row.tenantId,
-              version: row.version,
-              type: row.type,
-              eventVersion: row.eventVersion,
-              payload: row.payload,
-              metadata: row.metadata,
-              createdAt: row.createdAt,
-              createdBy: row.createdBy,
-            };
-            const storedEvent = await upcastStoredEvent(raw, upcasters, {
-              db: tx,
-              tenantId: row.tenantId,
-            });
-            batchIds.push(row.id);
-            const declaredApply = msp.apply[row.type];
-            if (!declaredApply) continue;
-            const applyFn = inCrossTenantTargetOf(msp, declaredApply);
-            if (skipApplyErrors) {
-              // Driver-native savepoint: a throwing SQL statement would
-              // otherwise poison the rebuild tx (25P02) AND make the driver
-              // reject the whole begin() even after a caught error. Apply +
-              // ctx run on the savepoint-scoped handle.
-              try {
-                await runInSavepoint(applyTx, async (sp) => {
-                  const rebuildCtx = createRebuildCtx(registry, sp, row.tenantId);
-                  await applyFn(storedEvent, sp, rebuildCtx);
-                });
-                reportForeignEvent?.(row.tenantId);
-              } catch (e) {
-                // Transient KMS outage, not a property of the event: abort instead of quarantining.
-                if (isEncryptionUnavailable(e)) {
-                  throw e;
-                }
-                skipped.push({ event: storedEvent, error: e });
-              }
-            } else {
-              const rebuildCtx = createRebuildCtx(registry, applyTx, row.tenantId);
-              await applyFn(storedEvent, applyTx, rebuildCtx);
-              reportForeignEvent?.(row.tenantId);
-            }
-            eventsProcessed++;
-            lastProcessedEventId = row.id;
-          }
-          remainingGaps = subtractSortedIdsFromRanges(remainingGaps, batchIds);
-          const lastRow = batch.at(-1);
-          if (lastRow !== undefined) afterId = lastRow.id;
-          return batch.length;
-        };
-        let batchSize: number;
-        do {
-          batchSize = await replayNextBatch();
-        } while (batchSize === REBUILD_BATCH_SIZE);
-      }
-
-      await assertReplayWroteOnlyShadow(tx, liveWritesBefore, mspName);
-
-      if (skipped.length > 0) {
-        await recordRebuildDeadLetters(tx, mspName, skipped);
-      }
-      // Every id read this replay (applied or skip-applied) was already carved
-      // out of the seeded gaps batch by batch — a live pass must never
-      // redeliver it. Anything surviving is capped below the written cursor: a gap at or
-      // above it is the live dispatcher's own `id > cursor` territory, not
-      // pending_gaps'. No events replayed (cursor stays 0) means no gap can
-      // sit below it either.
-      const cappedGaps = capPendingGapsBelowCursor(remainingGaps, lastProcessedEventId);
-      const postReplayXmax = cappedGaps.length > 0 ? await selectSnapshotXmax(tx) : null;
-      const pendingGaps = mergeContiguousGapRanges(
-        postReplayXmax === null
-          ? cappedGaps
-          : cappedGaps.map((gap) => ({ ...gap, xmax: postReplayXmax })),
-      );
-      await updateConsumerRebuildCursor(
-        tx,
-        mspName,
-        SHARED_INSTANCE_SENTINEL,
-        lastProcessedEventId,
-        pendingGaps,
-      );
-      await swapShadowIntoLive(tx, meta.tableName);
-    });
+    await db.begin((tx: DbTx) => rebuildInTransaction(tx, run));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (deps.markDeadOnFailure !== false) {
@@ -358,6 +385,7 @@ async function replayMultiStreamProjectionIntoShadow(
     throw e;
   }
 
+  const { eventsProcessed, lastProcessedEventId, skipped } = run;
   const result: RebuildResult = {
     projection: mspName,
     eventsProcessed,

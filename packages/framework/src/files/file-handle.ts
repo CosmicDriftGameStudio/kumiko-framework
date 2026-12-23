@@ -19,7 +19,8 @@ import type {
 import { derivativeListPrefix, isDerivativeSuffix, splitKey } from "../derivatives/variant-key.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import { InternalError } from "../errors/index.ts";
-import { assertSafeStorageKey, type FileStorageProvider, isOwnUploadKey } from "./types.ts";
+import { assertSafeStorageKey, isOwnUploadKey } from "./storage-keys.ts";
+import type { FileStorageProvider } from "./types.ts";
 
 export type { FileContext, FileHandle };
 

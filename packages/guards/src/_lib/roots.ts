@@ -60,17 +60,12 @@ const manifestCache = new Map<string, LoadedRepoManifest | undefined>();
 function manifestAt(dir: string): LoadedRepoManifest | undefined {
   const abs = resolve(dir);
   if (manifestCache.has(abs)) return manifestCache.get(abs);
-  const fileExists = existsSync(join(abs, REPO_MANIFEST_FILE));
+  const hasManifestFile = existsSync(join(abs, REPO_MANIFEST_FILE));
   let result: LoadedRepoManifest | undefined;
-  if (fileExists) {
+  try {
     result = loadRepoManifest(abs, { warn: warnDerivedFallbackOnce });
-  } else {
-    try {
-      result = loadRepoManifest(abs, { warn: warnDerivedFallbackOnce });
-    } catch (e) {
-      if (!(e instanceof RepoManifestError)) throw e;
-      result = undefined;
-    }
+  } catch (e) {
+    if (hasManifestFile || !(e instanceof RepoManifestError)) throw e;
   }
   manifestCache.set(abs, result);
   return result;
@@ -93,6 +88,14 @@ function git(from: string, args: readonly string[]): string | undefined {
 
 const toplevelCache = new Map<string, string | undefined>();
 
+function ancestorSpelling(cwd: string, toplevel: string): string {
+  const target = realpathSync(toplevel);
+  for (let curr = cwd; ; curr = dirname(curr)) {
+    if (existsSync(curr) && realpathSync(curr) === target) return curr;
+    if (dirname(curr) === curr) return toplevel;
+  }
+}
+
 /**
  * The git toplevel of `cwd`, spelled via `cwd`'s own ancestors: git answers
  * with the realpath (macOS `/private/var/…`), and callers compare against the
@@ -101,18 +104,8 @@ const toplevelCache = new Map<string, string | undefined>();
 function gitToplevelOf(cwd: string): string | undefined {
   if (toplevelCache.has(cwd)) return toplevelCache.get(cwd);
   const toplevel = git(cwd, ["rev-parse", "--show-toplevel"]);
-  let spelled: string | undefined;
-  if (toplevel !== undefined && existsSync(toplevel)) {
-    const target = realpathSync(toplevel);
-    spelled = toplevel;
-    for (let curr = cwd; ; curr = dirname(curr)) {
-      if (existsSync(curr) && realpathSync(curr) === target) {
-        spelled = curr;
-        break;
-      }
-      if (dirname(curr) === curr) break;
-    }
-  }
+  const spelled =
+    toplevel !== undefined && existsSync(toplevel) ? ancestorSpelling(cwd, toplevel) : undefined;
   toplevelCache.set(cwd, spelled);
   return spelled;
 }
@@ -303,34 +296,28 @@ function isRealDirectory(path: string): boolean {
   }
 }
 
+function childDirs(dir: string, segment: string): string[] {
+  if (segment === "*") {
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(dir, entry.name));
+  }
+  const candidate = join(dir, segment);
+  // lstat (not statSync) so a symlinked "src" dir is rejected, not followed.
+  return isRealDirectory(candidate) ? [candidate] : [];
+}
+
 function expandSourceRootPattern(rootAbs: string, pattern: string): string[] {
   assertExpandablePattern(pattern);
-  let current = [rootAbs];
-  for (const segment of pattern.split("/")) {
-    const next: string[] = [];
-    for (const dir of current) {
-      if (segment === "*") {
-        if (!existsSync(dir)) continue;
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          if (entry.isDirectory()) next.push(join(dir, entry.name));
-        }
-      } else {
-        const candidate = join(dir, segment);
-        // lstat (not statSync) so a symlinked "src" dir is rejected, not followed.
-        if (isRealDirectory(candidate)) next.push(candidate);
-      }
-    }
-    current = next;
-  }
-  return current;
+  return pattern
+    .split("/")
+    .reduce((dirs, segment) => dirs.flatMap((dir) => childDirs(dir, segment)), [rootAbs]);
 }
 
 export function sourceRootDirs(root: RepoRoot): string[] {
-  const out = new Set<string>();
-  for (const pattern of root.manifest.sourceRoots) {
-    for (const dir of expandSourceRootPattern(root.absPath, pattern)) {
-      out.add(dir);
-    }
-  }
-  return [...out].sort(compareByCodepoint);
+  const dirs = root.manifest.sourceRoots.flatMap((pattern) =>
+    expandSourceRootPattern(root.absPath, pattern),
+  );
+  return [...new Set(dirs)].sort(compareByCodepoint);
 }

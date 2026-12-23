@@ -9,6 +9,7 @@ import {
   fetchCurrentUser,
   fetchTenants,
   login,
+  loginWithCode,
   logout,
   requestAccountUnlock,
   requestEmailVerification,
@@ -18,6 +19,7 @@ import {
   switchTenant,
   verifyEmail,
 } from "../auth-client.ts";
+import { STATIC_NETWORK_REASON } from "../static-client.ts";
 import { installFetchMock } from "./fetch-mock.ts";
 
 const CSRF_TOKEN = "csrf-test-token";
@@ -143,6 +145,17 @@ describe("login", () => {
     answerWith(respond);
 
     expect(await login({ email: "a@b.c", password: "secret" })).toEqual(expected);
+  });
+});
+
+describe("loginWithCode", () => {
+  test("a rejected fetch resolves to a network failure", async () => {
+    answerWith(networkFailure);
+
+    expect(await loginWithCode({ requestId: "request-id-1", code: "123456" })).toMatchObject({
+      kind: "failure",
+      error: { reason: STATIC_NETWORK_REASON },
+    });
   });
 });
 

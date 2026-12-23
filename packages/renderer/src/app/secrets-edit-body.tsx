@@ -34,11 +34,96 @@ function groupSectionsByTitle(
   return [...byTitle].map(([title, fields]) => ({ title, fields }));
 }
 
+function SecretField({
+  screen,
+  fieldId,
+  row,
+  draft,
+  submitting,
+  deleting,
+  translate,
+  onChange,
+  onRequestDelete,
+}: {
+  readonly screen: SecretsEditScreenDefinition;
+  readonly fieldId: string;
+  /** The stored secret of this field; undefined while none is set. */
+  readonly row: SecretListRow | undefined;
+  readonly draft: string;
+  readonly submitting: boolean;
+  readonly deleting: boolean;
+  readonly translate: Translate;
+  readonly onChange: (value: string) => void;
+  readonly onRequestDelete: () => void;
+}): ReactNode {
+  const { Field, Input, Button, Text, Grid } = usePrimitives();
+  const hintKey = screen.fieldHints?.[fieldId];
+  const isRequired = screen.requiredFields?.includes(fieldId) ?? false;
+  return (
+    <Field
+      id={fieldId}
+      layout="row"
+      label={translate(screen.fieldLabels[fieldId] ?? fieldId)}
+      required={isRequired}
+      testId={`field-${fieldId}`}
+      status={
+        row !== undefined
+          ? {
+              tone: "ok",
+              label: translate("config.secrets.saved"),
+              testId: `secret-saved-${fieldId}`,
+            }
+          : {
+              tone: isRequired ? "bad" : "muted",
+              label: translate("config.secrets.notSet"),
+              testId: `secret-not-set-${fieldId}`,
+            }
+      }
+      {...(hintKey !== undefined && { description: translate(hintKey) })}
+      {...(row !== undefined && {
+        fieldAppendix: (
+          <Grid columns="auto">
+            <Text variant="muted" testId={`secret-preview-${fieldId}`}>
+              {row.redactedPreview !== null
+                ? translate("config.secrets.stored", { preview: row.redactedPreview })
+                : translate("config.secrets.set")}
+            </Text>
+            <Button
+              type="button"
+              variant="danger-ghost"
+              size="sm"
+              disabled={submitting || deleting}
+              onClick={onRequestDelete}
+              testId={`secret-delete-${fieldId}`}
+            >
+              {translate("config.secrets.delete")}
+            </Button>
+          </Grid>
+        ),
+      })}
+    >
+      <Input
+        kind="password"
+        id={fieldId}
+        name={fieldId}
+        value={draft}
+        onChange={onChange}
+        placeholder={translate(
+          row !== undefined ? "config.secrets.replacePlaceholder" : "config.secrets.placeholder",
+        )}
+        autoComplete="new-password"
+        disabled={submitting}
+        testId={`secret-input-${fieldId}`}
+      />
+    </Field>
+  );
+}
+
 // secrets:query:list never returns plaintext (only a redacted preview), so
 // unlike ConfigEditBody there is no server value to pre-fill a draft with —
 // every input starts at "" and stays that way unless the user types into it.
 export function SecretsEditBody({ screen, translate }: SecretsEditBodyProps): ReactNode {
-  const { Banner, Dialog, Section, Field, Input, Button, Text, Grid } = usePrimitives();
+  const { Banner, Dialog, Section, Button, Grid } = usePrimitives();
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
   const dispatcher = useDispatcher();
@@ -63,11 +148,10 @@ export function SecretsEditBody({ screen, translate }: SecretsEditBodyProps): Re
   const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const rowsByQualifiedKey = useMemo(() => {
-    const out = new Map<string, SecretListRow>();
-    for (const row of listQuery.data ?? []) out.set(row.key, row);
-    return out;
-  }, [listQuery.data]);
+  const rowsByQualifiedKey = useMemo(
+    () => new Map((listQuery.data ?? []).map((row) => [row.key, row])),
+    [listQuery.data],
+  );
 
   const setDraft = useCallback((fieldId: string, value: string) => {
     setDrafts((prev) => ({ ...prev, [fieldId]: value }));
@@ -203,71 +287,19 @@ export function SecretsEditBody({ screen, translate }: SecretsEditBodyProps): Re
               {section.fields.map((fieldId) => {
                 const qualified = screen.secretKeys[fieldId];
                 if (qualified === undefined) return null;
-                const row = rowsByQualifiedKey.get(qualified);
-                const hintKey = screen.fieldHints?.[fieldId];
-                const isRequired = screen.requiredFields?.includes(fieldId) ?? false;
                 return (
-                  <Field
+                  <SecretField
                     key={fieldId}
-                    id={fieldId}
-                    layout="row"
-                    label={effectiveTranslate(screen.fieldLabels[fieldId] ?? fieldId)}
-                    required={isRequired}
-                    testId={`field-${fieldId}`}
-                    status={
-                      row !== undefined
-                        ? {
-                            tone: "ok",
-                            label: effectiveTranslate("config.secrets.saved"),
-                            testId: `secret-saved-${fieldId}`,
-                          }
-                        : {
-                            tone: isRequired ? "bad" : "muted",
-                            label: effectiveTranslate("config.secrets.notSet"),
-                            testId: `secret-not-set-${fieldId}`,
-                          }
-                    }
-                    {...(hintKey !== undefined && { description: effectiveTranslate(hintKey) })}
-                    {...(row !== undefined && {
-                      fieldAppendix: (
-                        <Grid columns="auto">
-                          <Text variant="muted" testId={`secret-preview-${fieldId}`}>
-                            {row.redactedPreview !== null
-                              ? effectiveTranslate("config.secrets.stored", {
-                                  preview: row.redactedPreview,
-                                })
-                              : effectiveTranslate("config.secrets.set")}
-                          </Text>
-                          <Button
-                            type="button"
-                            variant="danger-ghost"
-                            size="sm"
-                            disabled={submitting || deleting}
-                            onClick={() => setPendingDeleteKey(qualified)}
-                            testId={`secret-delete-${fieldId}`}
-                          >
-                            {effectiveTranslate("config.secrets.delete")}
-                          </Button>
-                        </Grid>
-                      ),
-                    })}
-                  >
-                    <Input
-                      kind="password"
-                      id={fieldId}
-                      name={fieldId}
-                      value={drafts[fieldId] ?? ""}
-                      onChange={(v) => setDraft(fieldId, v)}
-                      placeholder={effectiveTranslate(
-                        row !== undefined
-                          ? "config.secrets.replacePlaceholder"
-                          : "config.secrets.placeholder",
-                      )}
-                      autoComplete="new-password"
-                      disabled={submitting}
-                      testId={`secret-input-${fieldId}`}
-                    />
-                  </Field>
+                    screen={screen}
+                    fieldId={fieldId}
+                    row={rowsByQualifiedKey.get(qualified)}
+                    draft={drafts[fieldId] ?? ""}
+                    submitting={submitting}
+                    deleting={deleting}
+                    translate={effectiveTranslate}
+                    onChange={(v) => setDraft(fieldId, v)}
+                    onRequestDelete={() => setPendingDeleteKey(qualified)}
+                  />
                 );
               })}
             </Grid>

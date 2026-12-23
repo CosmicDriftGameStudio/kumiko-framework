@@ -30,6 +30,23 @@ export function parseSseFrames(text: string): SseFrame[] {
     .filter((f): f is SseFrame => f !== null);
 }
 
+// Also yields a trailing block without final blank line (some runtimes).
+async function* readSseFrames(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): AsyncGenerator<SseFrame, void, undefined> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    yield* parseSseFrames(parts.join("\n\n"));
+  }
+  yield* parseSseFrames(buffer);
+}
+
 /**
  * Incremental SSE reader over a fetch body. Yields `chunk` payloads as
  * parsed JSON; swallows `ping`; returns on `done`; throws DispatcherError
@@ -40,45 +57,14 @@ export async function* iterateSseChunks<TChunk>(
   body: ReadableStream<Uint8Array>,
 ): AsyncGenerator<TChunk, void, undefined> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let sawDone = false;
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() ?? "";
-      for (const part of parts) {
-        const frame = parseSseBlock(part);
-        if (frame === null) continue;
-        if (frame.event === StreamFrame.ping) continue;
-        // skip: terminal SSE done frame — end the generator cleanly
-        if (frame.event === StreamFrame.done) {
-          sawDone = true;
-          return;
-        }
-        if (frame.event === StreamFrame.error) {
-          throw frameDataToDispatcherError(frame.data);
-        }
-        if (frame.event === StreamFrame.chunk) {
-          yield parseChunkData<TChunk>(frame.data);
-        }
-      }
+    for await (const frame of readSseFrames(reader)) {
+      // skip: terminal SSE done frame — end the generator cleanly
+      if (frame.event === StreamFrame.done) return;
+      if (frame.event === StreamFrame.error) throw frameDataToDispatcherError(frame.data);
+      if (frame.event === StreamFrame.chunk) yield parseChunkData<TChunk>(frame.data);
     }
-    // Trailing buffer without final blank line (some runtimes).
-    const frame = parseSseBlock(buffer);
-    if (frame?.event === StreamFrame.chunk) {
-      yield parseChunkData<TChunk>(frame.data);
-    } else if (frame?.event === StreamFrame.error) {
-      throw frameDataToDispatcherError(frame.data);
-    } else if (frame?.event === StreamFrame.done) {
-      sawDone = true;
-    }
-    if (!sawDone) {
-      throw buildTruncatedStreamError();
-    }
+    throw buildTruncatedStreamError();
   } finally {
     // cancel() releases the reader's lock too (safe on an already-drained
     // stream) and, unlike releaseLock() alone, tells the underlying HTTP

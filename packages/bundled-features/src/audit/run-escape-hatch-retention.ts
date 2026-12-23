@@ -150,6 +150,61 @@ async function pruneAggregates(
   return deletedCount;
 }
 
+type CutoffLookup = (tenantId: TenantId) => Promise<Temporal.Instant>;
+
+async function expiredAggregateIds(
+  page: readonly AuditEventRow[],
+  storeCutoff: Temporal.Instant,
+  cutoffOf: CutoffLookup,
+): Promise<readonly string[]> {
+  const expired: string[] = [];
+  for (const row of page) {
+    const targetTenantId = targetTenantOf(row.payload);
+    const cutoff = targetTenantId
+      ? earlierInstant(storeCutoff, await cutoffOf(targetTenantId))
+      : storeCutoff;
+    if (Temporal.Instant.compare(row.createdAt, cutoff) < 0) expired.push(row.aggregateId);
+  }
+  return expired;
+}
+
+async function pruneStoringTenant(
+  storingTenantId: TenantId,
+  scan: {
+    readonly db: DbConnection;
+    readonly registry: Registry;
+    readonly cutoffOf: CutoffLookup;
+    readonly pageSize: number;
+  },
+): Promise<number> {
+  const storeCutoff = await scan.cutoffOf(storingTenantId);
+  let deletedCount = 0;
+  // Keyset on id: pruning a page only removes rows at or below the cursor.
+  let afterId: bigint | undefined;
+  for (;;) {
+    const page = await selectMany<AuditEventRow>(
+      scan.db,
+      eventsTable,
+      {
+        aggregateType: ESCAPE_HATCH_USE_AGGREGATE_TYPE,
+        tenantId: storingTenantId,
+        createdAt: { lt: storeCutoff },
+        ...(afterId !== undefined && { id: { gt: afterId } }),
+      },
+      {
+        fields: ["id", "aggregateId", "createdAt", "payload"],
+        orderBy: { col: "id", direction: "asc" },
+        limit: scan.pageSize,
+      },
+    );
+    const expired = await expiredAggregateIds(page, storeCutoff, scan.cutoffOf);
+    deletedCount += await pruneAggregates(scan.db, scan.registry, expired);
+    const lastRow = page[page.length - 1];
+    if (lastRow === undefined || page.length < scan.pageSize) return deletedCount;
+    afterId = lastRow.id;
+  }
+}
+
 async function pruneByTenantProfiles(
   db: DbConnection,
   registry: Registry,
@@ -162,52 +217,20 @@ async function pruneByTenantProfiles(
       ? undefined
       : now.subtract({ hours: operatorRetentionDays * 24 });
   const cutoffByTenant = new Map<TenantId, Temporal.Instant>();
-  const cutoffOf = async (tenantId: TenantId): Promise<Temporal.Instant> => {
+  const cutoffOf: CutoffLookup = async (tenantId) => {
     const cached = cutoffByTenant.get(tenantId);
     if (cached) return cached;
     const cutoff = await resolveTenantCutoff(db, tenantId, now, operatorFloor);
     cutoffByTenant.set(tenantId, cutoff);
     return cutoff;
   };
+  const scan = { db, registry, cutoffOf, pageSize: scanPageSize };
 
   // The effective cutoff is never later than the storing tenant's, so only rows older than
   // that one can expire; everything younger stays in the database.
   let deletedCount = 0;
   for (const storingTenantId of await storingTenantIds(db, latestPossibleCutoff(now))) {
-    const storeCutoff = await cutoffOf(storingTenantId);
-    // Keyset on id: pruning a page only removes rows at or below the cursor.
-    let afterId: bigint | undefined;
-    for (;;) {
-      const page = await selectMany<AuditEventRow>(
-        db,
-        eventsTable,
-        {
-          aggregateType: ESCAPE_HATCH_USE_AGGREGATE_TYPE,
-          tenantId: storingTenantId,
-          createdAt: { lt: storeCutoff },
-          ...(afterId !== undefined && { id: { gt: afterId } }),
-        },
-        {
-          fields: ["id", "aggregateId", "createdAt", "payload"],
-          orderBy: { col: "id", direction: "asc" },
-          limit: scanPageSize,
-        },
-      );
-      const expiredAggregateIds: string[] = [];
-      for (const row of page) {
-        const targetTenantId = targetTenantOf(row.payload);
-        const cutoff = targetTenantId
-          ? earlierInstant(storeCutoff, await cutoffOf(targetTenantId))
-          : storeCutoff;
-        if (Temporal.Instant.compare(row.createdAt, cutoff) < 0) {
-          expiredAggregateIds.push(row.aggregateId);
-        }
-      }
-      deletedCount += await pruneAggregates(db, registry, expiredAggregateIds);
-      const lastRow = page[page.length - 1];
-      if (lastRow === undefined || page.length < scanPageSize) break;
-      afterId = lastRow.id;
-    }
+    deletedCount += await pruneStoringTenant(storingTenantId, scan);
   }
   return deletedCount;
 }

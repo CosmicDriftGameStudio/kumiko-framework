@@ -1,30 +1,20 @@
-import { bootRuleError } from "./boot-rule.ts";
-import { validateEnumOptionLabelSources } from "./enum-option-label-source.ts";
-import { SCREEN_RULES } from "./screens-rules.ts";
-// Screen validation entry point. The per-kind validators live in the
-// screens-kind-*.ts siblings and the shared sub-validators in screens-dashboard/
-// forms/lists/actions; dependencies only point one way (screens.ts ->
-// screens-kind-*.ts -> screens-kind-shared.ts -> dashboard/forms/lists -> actions),
-// so there is no same-folder require cycle.
+// Screen validation entry point; the per-kind validators live in the screens-kind-*.ts siblings.
 
 import type { ConfigKeyDefinition } from "@cosmicdrift/kumiko-types/config";
 import { qualifyEntityName } from "../qualified-name.ts";
 import type { ScreenKind, ScreenOfKind } from "../screen-kind.ts";
 import type { FeatureDefinition } from "../types/index.ts";
-
 import type {
   ActionFormScreenDefinition,
   CustomScreenDefinition,
   DashboardScreenDefinition,
   ScreenDefinition,
 } from "../types/screen.ts";
-import type { NavigateTargetLookups } from "./screens-actions.ts";
-import { validateScreenVisibleWhen } from "./screens-actions.ts";
-import {
-  validateDashboardActions,
-  validateDashboardRecordBinding,
-  validateDashboardScreen,
-} from "./screens-dashboard.ts";
+import { bootRuleError } from "./boot-rule.ts";
+import { validateEnumOptionLabelSources } from "./enum-option-label-source.ts";
+import { validateDashboardScreen } from "./screens-dashboard.ts";
+import { validateDashboardActions } from "./screens-dashboard-actions.ts";
+import { validateDashboardRecordBinding } from "./screens-dashboard-url-inputs.ts";
 import { validateInlineFormScreen } from "./screens-forms.ts";
 import { validateConfigEditScreen } from "./screens-kind-config-edit.ts";
 import { validateEntityEditScreen } from "./screens-kind-entity-edit.ts";
@@ -33,42 +23,42 @@ import { validateProjectionDetailScreen } from "./screens-kind-projection-detail
 import { validateProjectionListScreen } from "./screens-kind-projection-list.ts";
 import { validateSecretMintScreen } from "./screens-kind-secret-mint.ts";
 import {
-  listActionContext,
   rejectProjectionDetailOnlyCardsOptions,
   type ScreenValidationContext,
 } from "./screens-kind-shared.ts";
 import { validateTimelineScreen } from "./screens-kind-timeline.ts";
-import {
-  validateExplicitListScreenExists,
-  validateListActionTargets,
-  validateScreenHasNavArea,
-} from "./screens-lists.ts";
+import { listActionSite, validateListActionTargets } from "./screens-list-actions.ts";
+import { validateExplicitListScreenExists, validateScreenHasNavArea } from "./screens-nav-area.ts";
+import { type ScreenSite, screenSite } from "./screens-nav-targets.ts";
+import { SCREEN_RULES } from "./screens-rules.ts";
+import { validateScreenVisibleWhen } from "./screens-visible-when.ts";
 
 export { validateActionFieldRefs } from "./screens-action-field-refs.ts";
+export { validateActionHasIcon } from "./screens-actions.ts";
+export { validateDashboardScreenPanel } from "./screens-dashboard-embedded.ts";
+export { validateDashboardCustomPanel } from "./screens-dashboard-panels.ts";
+export { validateColumnRendererForm } from "./screens-lists.ts";
+export { resolveScreenTargetQn, validateScreenShortIdCollisions } from "./screens-nav-targets.ts";
 export {
   readsNavigateParamsAsFormPrefill,
-  resolveScreenTargetQn,
   rowFieldExtractorKeys,
-  validateActionHasIcon,
   validateDrawerPrefillKeys,
-  validateScreenShortIdCollisions,
-} from "./screens-actions.ts";
-export { validateDashboardCustomPanel, validateDashboardScreenPanel } from "./screens-dashboard.ts";
-export { validateColumnRendererForm } from "./screens-lists.ts";
+} from "./screens-prefill.ts";
 
 type ScreenKindValidators = {
   readonly [K in ScreenKind]: (
     ctx: ScreenValidationContext,
-    screenId: string,
+    site: ScreenSite<K>,
     screen: ScreenOfKind[K],
   ) => void;
 };
 
 function validateCustomScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite,
   screen: CustomScreenDefinition,
 ): void {
+  const { screenId } = site;
   if (!screen.renderer.react && !screen.renderer.native) {
     throw bootRuleError(SCREEN_RULES.customNoComponent, {
       message:
@@ -80,29 +70,21 @@ function validateCustomScreen(
 
 function validateDashboardKindScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"dashboard">,
   screen: DashboardScreenDefinition,
 ): void {
-  validateDashboardScreen(ctx.feature.name, screenId, screen, ctx.featureMap);
-  validateDashboardRecordBinding(ctx.feature.name, screenId, screen);
-  validateDashboardActions(ctx.feature.name, screenId, screen, ctx.allWriteHandlerQns, ctx);
+  validateDashboardScreen(ctx, site, screen);
+  validateDashboardRecordBinding(site, screen);
+  validateDashboardActions(ctx, site, screen);
 }
 
 function validateActionFormScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"actionForm">,
   screen: ActionFormScreenDefinition,
 ): void {
-  rejectProjectionDetailOnlyCardsOptions(ctx.feature.name, screenId, "actionForm", screen.layout);
-  validateInlineFormScreen(
-    ctx.feature,
-    screenId,
-    screen,
-    "actionForm",
-    ctx.allWriteHandlerQns,
-    ctx,
-    ctx.featureMap,
-  );
+  rejectProjectionDetailOnlyCardsOptions(site, screen.layout);
+  validateInlineFormScreen(ctx, site, screen);
 }
 
 const SCREEN_KIND_VALIDATORS: ScreenKindValidators = {
@@ -123,85 +105,50 @@ const SCREEN_KIND_VALIDATORS: ScreenKindValidators = {
 
 function validateScreenOfKind<K extends ScreenKind>(
   ctx: ScreenValidationContext,
-  screenId: string,
-  kind: K,
+  site: ScreenSite<K>,
   screen: ScreenOfKind[K],
 ): void {
-  SCREEN_KIND_VALIDATORS[kind](ctx, screenId, screen);
+  SCREEN_KIND_VALIDATORS[site.screenKind](ctx, site, screen);
 }
 
 // Only reachable by casting past ScreenDefinition; without this the table
 // lookup would surface as a TypeError instead of a boot error.
-function rejectUnknownScreenKind(
-  featureName: string,
-  screenId: string,
-  screen: ScreenDefinition,
-): void {
+function rejectUnknownScreenKind(site: ScreenSite, screen: ScreenDefinition): void {
+  const { featureName, screenId } = site;
   if (!Object.hasOwn(SCREEN_KIND_VALIDATORS, screen.type)) {
     throw bootRuleError(SCREEN_RULES.unknownType, {
-      message: `[Feature ${featureName}] Screen "${screenId}" has unknown type "${String(screen.type)}".`,
+      message: `[Feature ${featureName}] Screen "${screenId}" has unknown type "${String(
+        screen.type,
+      )}".`,
     });
   }
 }
 
-function buildScreenValidationContext(
-  feature: FeatureDefinition,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
-  allWriteHandlerQns: ReadonlySet<string>,
-  allScreenQns: ReadonlySet<string>,
-  configKeyDefsByQn: ReadonlyMap<string, ConfigKeyDefinition>,
-  screensByShortId: NavigateTargetLookups["screensByShortId"],
-  detailForScreens: NavigateTargetLookups["detailForScreens"],
-): ScreenValidationContext {
-  // navigate targets (rowAction/toolbarAction) may point cross-feature: the
-  // runtime router (create-app) resolves a bare screenId app-wide across ALL
-  // features (a declarative list in the entity's owning feature navigates to
-  // the consumer app's custom editors this way). The validator mirrors that:
-  // same feature OR any feature. redirect/cancelTarget additionally accept a
-  // fully qualified cross-feature QN (resolveScreenTargetQn); short IDs
-  // stay same-feature as before.
-  const navTargetShortIds = screenShortIdsFrom(allScreenQns);
-  return {
-    feature,
-    featureMap,
-    allWriteHandlerQns,
-    configKeyDefsByQn,
-    allScreenQns,
-    navTargetShortIds,
-    screensByShortId,
-    detailForScreens,
-  };
-}
-
 function validateListEmptyStateAction(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite,
   screen: ScreenDefinition,
 ): void {
+  const { screenId } = site;
   if (
     (screen.type === "entityList" || screen.type === "projectionList") &&
     screen.emptyState?.action !== undefined
   ) {
     validateListActionTargets(
-      listActionContext(
-        ctx,
-        screenId,
-        screen.type,
+      ctx,
+      listActionSite(
+        { ...site, screenKind: screen.type },
         undefined,
         `Screen "${screenId}" (${screen.type})`,
       ),
-      "emptyState action",
       screen.emptyState.action,
+      { actionLabel: "emptyState action" },
     );
   }
 }
 
 // Output of buildAppSchema, which overwrites it — an authored value would be a silent no-op.
-function rejectAuthoredUrlPrefillFields(
-  featureName: string,
-  screenId: string,
-  screen: ScreenDefinition,
-): void {
+function rejectAuthoredUrlPrefillFields(site: ScreenSite, screen: ScreenDefinition): void {
   if (
     (screen.type === "entityEdit" ||
       screen.type === "actionForm" ||
@@ -210,17 +157,13 @@ function rejectAuthoredUrlPrefillFields(
   ) {
     throw bootRuleError(SCREEN_RULES.urlPrefillFieldsSet, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) sets urlPrefillFields — ` +
+        `${site.where} sets urlPrefillFields — ` +
         `it is derived from navigate params by buildAppSchema; declare params on the navigating action instead.`,
     });
   }
 }
 
-function rejectSubmitPrefilledOutsideForms(
-  featureName: string,
-  screenId: string,
-  screen: ScreenDefinition,
-): void {
+function rejectSubmitPrefilledOutsideForms(site: ScreenSite, screen: ScreenDefinition): void {
   if (
     screen.type !== "actionForm" &&
     screen.type !== "secretMint" &&
@@ -229,7 +172,7 @@ function rejectSubmitPrefilledOutsideForms(
   ) {
     throw bootRuleError(SCREEN_RULES.submitPrefilledUnsupported, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) sets submitPrefilled — ` +
+        `${site.where} sets submitPrefilled — ` +
         `only actionForm and secretMint screens support it. Remove it.`,
     });
   }
@@ -237,16 +180,17 @@ function rejectSubmitPrefilledOutsideForms(
 
 function validateScreenPrelude(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite,
   screen: ScreenDefinition,
 ): void {
+  const { screenId } = site;
   const featureName = ctx.feature.name;
-  validateExplicitListScreenExists(featureName, screenId, screen, ctx.screensByShortId);
-  validateListEmptyStateAction(ctx, screenId, screen);
-  rejectAuthoredUrlPrefillFields(featureName, screenId, screen);
-  rejectSubmitPrefilledOutsideForms(featureName, screenId, screen);
-  validateScreenHasNavArea(ctx.feature, screenId, screen, ctx.featureMap);
-  validateScreenVisibleWhen(ctx.feature, screenId, screen, ctx.allScreenQns, ctx.featureMap);
+  validateExplicitListScreenExists(ctx, site, screen);
+  validateListEmptyStateAction(ctx, site, screen);
+  rejectAuthoredUrlPrefillFields(site, screen);
+  rejectSubmitPrefilledOutsideForms(site, screen);
+  validateScreenHasNavArea(ctx, site, screen);
+  validateScreenVisibleWhen(ctx, site, screen);
   validateEnumOptionLabelSources(featureName, screenId, screen, ctx.featureMap);
 }
 
@@ -265,19 +209,22 @@ export function validateScreens(
     { readonly featureName: string; readonly screen: ScreenDefinition }
   >,
 ): void {
-  const ctx = buildScreenValidationContext(
+  // Navigate targets resolve across features, so the lookups cover the whole app.
+  const ctx: ScreenValidationContext = {
     feature,
     featureMap,
     allWriteHandlerQns,
-    allScreenQns,
     configKeyDefsByQn,
+    allScreenQns,
+    navTargetShortIds: screenShortIdsFrom(allScreenQns),
     screensByShortId,
     detailForScreens,
-  );
+  };
   for (const [screenId, screen] of Object.entries(feature.screens)) {
-    rejectUnknownScreenKind(feature.name, screenId, screen);
-    validateScreenPrelude(ctx, screenId, screen);
-    validateScreenOfKind(ctx, screenId, screen.type, screen);
+    const site = screenSite<ScreenKind>(feature.name, screenId, screen.type);
+    rejectUnknownScreenKind(site, screen);
+    validateScreenPrelude(ctx, site, screen);
+    validateScreenOfKind(ctx, site, screen);
   }
 }
 
@@ -292,7 +239,7 @@ export function collectScreenQns(features: readonly FeatureDefinition[]): Set<st
 }
 
 // Extract bare screen IDs (without the `<feature>:screen:` prefix) from
-// qualified QNs for app-wide navigate-target resolution (see buildScreenValidationContext).
+// qualified QNs for app-wide navigate-target resolution.
 // This mirrors the runtime router, which matches bare IDs across features.
 export function screenShortIdsFrom(allScreenQns: ReadonlySet<string>): Set<string> {
   const marker = ":screen:";

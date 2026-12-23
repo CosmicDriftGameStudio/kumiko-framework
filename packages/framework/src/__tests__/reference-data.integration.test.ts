@@ -8,8 +8,12 @@ import { buildEntityTable } from "../db/table-builder.ts";
 import { createTenantDb } from "../db/tenant-db.ts";
 import {
   createEntity,
+  createJsonbField,
+  createLocatedTimestampField,
+  createMoneyField,
   createNumberField,
   createTextField,
+  createTimestampField,
   defineFeature,
   type ReferenceDataDef,
 } from "../engine/index.ts";
@@ -44,6 +48,25 @@ const tagEntity = createEntity({
   fields: { slug: createTextField({ ...refField, required: true }) },
   softDelete: true,
 });
+const layoutEntity = createEntity({
+  name: "layout",
+  table: "ref_layouts",
+  fields: {
+    slug: createTextField({ ...refField, required: true }),
+    settings: createJsonbField(refField),
+  },
+});
+const offerEntity = createEntity({
+  name: "offer",
+  table: "ref_offers",
+  fields: {
+    slug: createTextField({ ...refField, required: true }),
+    price: createMoneyField(),
+    pickup: createLocatedTimestampField(refField),
+    validFrom: createTimestampField(refField),
+  },
+});
+const offerTable = buildEntityTable(offerEntity);
 const tagTable = buildEntityTable(tagEntity);
 const countryTable = buildEntityTable(countryEntity);
 const statusTable = buildEntityTable(statusEntity);
@@ -52,6 +75,8 @@ const feature = defineFeature("refdata", (r) => {
   r.entity(countryEntity);
   r.entity(statusEntity);
   r.entity(tagEntity);
+  r.entity(layoutEntity);
+  r.entity(offerEntity);
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
@@ -205,6 +230,37 @@ describe("seedReferenceData", () => {
     const rows = (await readStatuses()).filter((r) => r["slug"] === "legacy");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: legacyId, label: "Newest label" });
+  });
+
+  test("writes a JSON value only when its content differs", async () => {
+    const seedLayout = (columns: number) =>
+      seed("layout", [{ slug: "main", settings: { columns, tags: ["a", "b"] } }]);
+    expect(await seedLayout(2)).toEqual({ inserted: 1, updated: 0 });
+
+    expect(await seedLayout(2)).toEqual({ inserted: 0, updated: 0 });
+    const [unchanged] = await selectMany(stack.db, buildEntityTable(layoutEntity));
+    expect(unchanged?.["version"]).toBe(1);
+
+    expect(await seedLayout(3)).toEqual({ inserted: 0, updated: 1 });
+  });
+
+  test("compares money and timestamp values by content, not by stored shape", async () => {
+    const seedOffer = (amount: number) =>
+      seed("offer", [
+        {
+          slug: "spring",
+          price: { amount, currency: "EUR" },
+          pickup: { at: "2026-04-15T09:00:00", tz: "Europe/Berlin" },
+          validFrom: "2026-04-15T11:00:00.000+02:00",
+        },
+      ]);
+    expect(await seedOffer(1000)).toEqual({ inserted: 1, updated: 0 });
+
+    expect(await seedOffer(1000)).toEqual({ inserted: 0, updated: 0 });
+    const [unchanged] = await selectMany(stack.db, offerTable);
+    expect(unchanged?.["version"]).toBe(1);
+
+    expect(await seedOffer(1200)).toEqual({ inserted: 0, updated: 1 });
   });
 
   test("skips empty data arrays", async () => {

@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { trackInFlightRequests, waitForSettledPage } from "../page-settle";
 import { type PresentIdentity, withPresentedIdentities } from "../present-identities";
-import { trackInFlightRequests, waitForSettledPage } from "../screenshots";
 import { clearRipples, moveCursor, rippleAt, showFocus } from "./cursor-overlay";
 import type { VideoTools } from "./define-video";
 import { VIDEO_FPS } from "./mux";

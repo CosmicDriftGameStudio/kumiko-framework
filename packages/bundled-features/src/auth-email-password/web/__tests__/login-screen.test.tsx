@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { login } from "../auth-client.ts";
 import { LoginScreen } from "../login-screen.tsx";
 import type { SessionApi } from "../session.tsx";
 import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
@@ -98,6 +99,28 @@ describe("LoginScreen", () => {
       await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/app/home"));
     } finally {
       window.location.replace = originalReplace;
+    }
+  });
+
+  test("an unreachable server shows an error and leaves the form usable", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(() => Promise.reject(new TypeError("Failed to fetch")), {
+      preconnect: originalFetch.preconnect,
+    });
+    try {
+      const session = makeSessionApi({
+        status: "unauthenticated",
+        user: null,
+        login: mock<SessionApi["login"]>(login),
+      });
+      renderWithProviders(<LoginScreen />, { session });
+
+      submitLogin();
+
+      await expectAlert("Login failed.");
+      expect(screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled")).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
     }
   });
 

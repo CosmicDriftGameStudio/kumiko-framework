@@ -64,6 +64,15 @@ function isWriteHandlerRegistration(call: CallExpression): boolean {
   return Node.isPropertyAccessExpression(callee) && callee.getName() === "writeHandler";
 }
 
+function writeHandlerDefinition(call: CallExpression) {
+  if (!isWriteHandlerRegistration(call)) return undefined;
+  return call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
+}
+
+function productionFiles(files: readonly SourceFile[]): SourceFile[] {
+  return files.filter((sf) => !TEST_FILE_RE.test(sf.getFilePath()));
+}
+
 type RoleHandler = { name: string; file: string; line: number };
 
 // A `schema:` property that references an outlined const (`schema:
@@ -81,38 +90,28 @@ function resolvedSchemaText(schemaProp: Node): string {
   return schemaProp.getText();
 }
 
+function roleInputHandler(call: CallExpression, file: string): RoleHandler | undefined {
+  const definition = writeHandlerDefinition(call);
+  if (!definition) return undefined;
+  const name = literalStringOf(definition.getProperty("name"));
+  const schema = definition.getProperty("schema");
+  if (!name || !schema) return undefined;
+  // `role:`/`roles:` zod field anywhere in the schema expression.
+  if (!/\broles?\s*:/.test(resolvedSchemaText(schema))) return undefined;
+  return { name, file, line: call.getStartLineNumber() };
+}
+
 export function findRoleInputHandlers(files: readonly SourceFile[]): RoleHandler[] {
-  const out: RoleHandler[] = [];
-  for (const sf of files) {
-    if (TEST_FILE_RE.test(sf.getFilePath())) continue;
-    for (const call of callExpressionsOf(sf)) {
-      if (!isWriteHandlerRegistration(call)) continue;
-      const arg = call.getArguments()[0];
-      if (!arg || arg.getKind() !== SyntaxKind.ObjectLiteralExpression) continue;
-      const obj = arg.asKindOrThrow(SyntaxKind.ObjectLiteralExpression);
-      const name = literalStringOf(obj.getProperty("name"));
-      const schema = obj.getProperty("schema");
-      if (!name || !schema) continue;
-      // `role:`/`roles:` zod field anywhere in the schema expression.
-      if (!/\broles?\s*:/.test(resolvedSchemaText(schema))) continue;
-      out.push({
-        name,
-        file: sf.getFilePath(),
-        line: call.getStartLineNumber(),
-      });
-    }
-  }
-  return out;
+  return productionFiles(files).flatMap((sf) =>
+    callExpressionsOf(sf).flatMap((call) => roleInputHandler(call, sf.getFilePath()) ?? []),
+  );
 }
 
 function reservedRoleTestTexts(files: readonly SourceFile[]): string[] {
-  const out: string[] = [];
-  for (const sf of files) {
-    if (!TEST_FILE_RE.test(sf.getFilePath())) continue;
-    const text = sf.getFullText();
-    if (RESERVED_ROLE_LITERALS.some((r) => text.includes(r))) out.push(text);
-  }
-  return out;
+  return files
+    .filter((sf) => TEST_FILE_RE.test(sf.getFilePath()))
+    .map((sf) => sf.getFullText())
+    .filter((text) => RESERVED_ROLE_LITERALS.some((role) => text.includes(role)));
 }
 
 export function findUntestedRoleHandlers(files: readonly SourceFile[]): RoleHandler[] {
@@ -174,19 +173,12 @@ function callsMembershipStrip(sf: SourceFile): boolean {
 }
 
 export function findMembershipMintsMissingStrip(files: readonly SourceFile[]): MintSite[] {
-  const out: MintSite[] = [];
-  for (const sf of files) {
-    if (TEST_FILE_RE.test(sf.getFilePath())) continue;
+  return productionFiles(files).flatMap((sf) => {
     const text = textWithoutComments(sf.getFullText());
-    if (!SESSION_MINT.test(text)) continue;
-    if (!MEMBERSHIP_SOURCE.test(text)) continue;
-    if (callsMembershipStrip(sf)) continue;
-    out.push({
-      file: sf.getFilePath(),
-      line: lineOfMatch(text, MEMBERSHIP_SOURCE),
-    });
-  }
-  return out;
+    if (!SESSION_MINT.test(text) || !MEMBERSHIP_SOURCE.test(text)) return [];
+    if (callsMembershipStrip(sf)) return [];
+    return [{ file: sf.getFilePath(), line: lineOfMatch(text, MEMBERSHIP_SOURCE) }];
+  });
 }
 
 // The two halves of the cross-tenant gate lift-restriction.write.ts uses:
@@ -219,17 +211,15 @@ function globalUserWriteMissingCheck(
   call: CallExpression,
   filePath: string,
 ): GlobalUserWrite | undefined {
-  if (!isWriteHandlerRegistration(call)) return undefined;
-  const arg = call.getArguments()[0];
-  if (!arg || arg.getKind() !== SyntaxKind.ObjectLiteralExpression) return undefined;
-  const obj = arg.asKindOrThrow(SyntaxKind.ObjectLiteralExpression);
+  const definition = writeHandlerDefinition(call);
+  if (!definition) return undefined;
   // `name` is only used for the violation message, not the security
   // check itself — a factory-built handler with a non-literal name
   // expression (`name: enable ? "enable" : "disable"`) must not skip
   // Check C just because literalStringOf() can't resolve it.
-  const name = literalStringOf(obj.getProperty("name"));
-  const schema = obj.getProperty("schema");
-  const accessProp = obj.getProperty("access");
+  const name = literalStringOf(definition.getProperty("name"));
+  const schema = definition.getProperty("schema");
+  const accessProp = definition.getProperty("access");
   // No `access` key at all = deny-all (engine/access.ts: undefined
   // returns false), so there is nothing to reach across a tenant.
   if (!schema || !accessProp) return undefined;
@@ -257,15 +247,15 @@ function globalUserWriteMissingCheck(
 export function findGlobalUserWritesMissingMembershipCheck(
   files: readonly SourceFile[],
 ): GlobalUserWrite[] {
-  const out: GlobalUserWrite[] = [];
-  for (const sf of files) {
-    if (TEST_FILE_RE.test(sf.getFilePath())) continue;
-    for (const call of callExpressionsOf(sf)) {
-      const write = globalUserWriteMissingCheck(call, sf.getFilePath());
-      if (write) out.push(write);
-    }
-  }
-  return out;
+  return productionFiles(files).flatMap((sf) =>
+    callExpressionsOf(sf).flatMap(
+      (call) => globalUserWriteMissingCheck(call, sf.getFilePath()) ?? [],
+    ),
+  );
+}
+
+function violationAt(site: { file: string; line: number }, message: string) {
+  return { file: path.relative(ROOT, site.file), line: site.line, message };
 }
 
 export const guard: AstGuard = {
@@ -274,34 +264,25 @@ export const guard: AstGuard = {
   security: true,
   hint: "Role-input handlers need an escalation test (assert a reserved role is rejected); membership-derived JWT mints must call stripForbiddenMembershipRoles or buildSessionRoles; TenantAdmin-reachable user writes through ctx.db.global or ctx.db.unsafeRaw* must check the target's membership.",
   run(files) {
-    const violations: Array<{ file: string; line: number; message: string }> = [];
-
-    for (const h of findUntestedRoleHandlers(files)) {
-      violations.push({
-        file: path.relative(ROOT, h.file),
-        line: h.line,
-        message: `role-input write handler "${h.name}" has no escalation test — add a test asserting a reserved/global role (SystemAdmin/system/all/anonymous) is rejected.`,
-      });
-    }
-
-    for (const m of findMembershipMintsMissingStrip(files)) {
-      violations.push({
-        file: path.relative(ROOT, m.file),
-        line: m.line,
-        message:
-          "JWT mint derives session roles from a membership but never calls stripForbiddenMembershipRoles or buildSessionRoles — a reserved role resurrected by a projection rebuild would reach the session. Strip the membership portion (see engine/membership-roles).",
-      });
-    }
-
-    for (const g of findGlobalUserWritesMissingMembershipCheck(files)) {
-      violations.push({
-        file: path.relative(ROOT, g.file),
-        line: g.line,
-        message: `write handler "${g.name}" reads a global user row via ctx.db.global or ctx.db.unsafeRaw* and is reachable by a tenant-scoped admin, but never checks the target's membership in the caller's tenant — a TenantAdmin from another tenant could act on this account. Gate it like lift-restriction.write.ts (denyIfTargetBeyondAdminReach, or isSystemAdminActor + tenantMembershipsTable lookup).`,
-      });
-    }
-
-    return { violations };
+    const untestedRoleHandlers = findUntestedRoleHandlers(files).map((h) =>
+      violationAt(
+        h,
+        `role-input write handler "${h.name}" has no escalation test — add a test asserting a reserved/global role (SystemAdmin/system/all/anonymous) is rejected.`,
+      ),
+    );
+    const unstrippedMints = findMembershipMintsMissingStrip(files).map((m) =>
+      violationAt(
+        m,
+        "JWT mint derives session roles from a membership but never calls stripForbiddenMembershipRoles or buildSessionRoles — a reserved role resurrected by a projection rebuild would reach the session. Strip the membership portion (see engine/membership-roles).",
+      ),
+    );
+    const uncheckedUserWrites = findGlobalUserWritesMissingMembershipCheck(files).map((g) =>
+      violationAt(
+        g,
+        `write handler "${g.name}" reads a global user row via ctx.db.global or ctx.db.unsafeRaw* and is reachable by a tenant-scoped admin, but never checks the target's membership in the caller's tenant — a TenantAdmin from another tenant could act on this account. Gate it like lift-restriction.write.ts (denyIfTargetBeyondAdminReach, or isSystemAdminActor + tenantMembershipsTable lookup).`,
+      ),
+    );
+    return { violations: [...untestedRoleHandlers, ...unstrippedMints, ...uncheckedUserWrites] };
   },
 };
 

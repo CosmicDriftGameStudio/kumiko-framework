@@ -132,7 +132,7 @@ export const STANDARD_METRIC_DEFS: readonly MetricDefinition[] = [
     labels: ["consumer", "instance_id"],
   },
   // Fires once per (consumer, instance) transition into "stuck dead" —
-  // the rearm-cooldown/rearm-budget in event-dispatcher-delivery.ts gave up
+  // the rearm-cooldown/rearm-budget in event-consumer-row.ts gave up
   // and the consumer now needs an operator (restartConsumer()) to recover.
   // Without this, "dead + auto-rearm exhausted" is only visible via a
   // getConsumerState poll — ops has no push signal that a consumer crossed

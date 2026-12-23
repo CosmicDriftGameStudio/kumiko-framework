@@ -7,7 +7,7 @@
  *
  * Detection in two phases:
  *
- *   1. **Collect ES tables.** Two sources:
+ *   1. **Collect ES tables.** Four sources:
  *      a) All `createEventStoreExecutor(<tableExpr>, <entity>, ...)` calls;
  *         `<tableExpr>` is the projection table (identifier).
  *      b) All `r.entity({ name, ...<entityDef> })` registrations: every
@@ -52,16 +52,31 @@
 import * as path from "node:path";
 import {
   type CallExpression,
-  type FileSystemHost,
   type Identifier,
   Node,
-  type ObjectLiteralExpression,
-  type Project,
   type PropertyAccessExpression,
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
 import { callExpressionsOf } from "./_lib/descendants-of-kind";
+import {
+  catalogViolations,
+  createExternalEsTables,
+  type DirectWriteViolation,
+  type ExternalEsTables,
+  writeCatalogs,
+} from "./_lib/es-table-catalog";
+import {
+  collectScopeEsTables,
+  declIdOf,
+  EXCLUDE,
+  isExcludedFromDirectWriteScan,
+  isExpressionWrapper,
+  type TableId,
+  tableIdFilePath,
+  tableIdName,
+  unwrapTableExpression,
+} from "./_lib/es-tables";
 import {
   ALL_REPO_KINDS,
   type AstGuard,
@@ -86,21 +101,6 @@ const SCAN: ScanSpec = {
     "packages/*/bin/**/*.{ts,tsx}",
   ],
 };
-
-// Files that are NOT checked. Tests + the event-store executor itself + dist, in every repo; in the
-// framework repo also the testing helpers of its packages (`packages/testing`,
-// `packages/<pkg>/src/**/testing(.ts|/)`, only imported by tests). A `testing/` folder in app code
-// is scanned, also when the app has a `packages/` layout.
-const EXCLUDE_IN_EVERY_REPO =
-  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.tsx?$|\.integration\.tsx?$|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
-const FRAMEWORK_TESTING_HELPERS = /\/packages\/(testing\/|[^/]+\/src\/(.*\/)?testing(\.ts|\/))/;
-// For callers without a repo kind (catalog and canary scans), which only need the framework superset.
-const EXCLUDE = new RegExp(`${EXCLUDE_IN_EVERY_REPO.source}|${FRAMEWORK_TESTING_HELPERS.source}`);
-
-export function isExcludedFromDirectWriteScan(filePath: string, repoKind: RepoKind): boolean {
-  if (EXCLUDE_IN_EVERY_REPO.test(filePath)) return true;
-  return repoKind === "framework" && FRAMEWORK_TESTING_HELPERS.test(filePath);
-}
 
 function repoKindOf(filePath: string, roots: readonly RepoRoot[]): RepoKind | undefined {
   let best: RepoRoot | undefined;
@@ -138,218 +138,6 @@ const FN_WRITE_HELPERS = new Map<string, "insert" | "update" | "delete">([
   ["deleteManyBatched", "delete"],
 ]);
 
-// `table as EntityTableMeta`, `(table)`, `table!`, `<T>table`, `table satisfies T` all name the same table.
-export function unwrapTableExpression(node: Node): Node {
-  let current = node;
-  while (
-    Node.isAsExpression(current) ||
-    Node.isSatisfiesExpression(current) ||
-    Node.isParenthesizedExpression(current) ||
-    Node.isNonNullExpression(current) ||
-    Node.isTypeAssertion(current)
-  ) {
-    current = current.getExpression();
-  }
-  return current;
-}
-
-// Identity of a table declaration: absolute file path + identifier name.
-// Text-only names collide across samples (currencies-global.invoiceTable vs.
-// beammycar.invoiceTable would look the same); resolving to the underlying
-// declaration disambiguates them.
-type TableId = string; // "${filePath}::${name}"
-
-function declIdOf(id: Identifier): TableId | undefined {
-  const symbol = id.getSymbol();
-  if (!symbol) return undefined;
-  // An imported identifier's own declaration is the ImportSpecifier; follow the alias
-  // chain (barrels, renames) so the ID matches the one built at the definition.
-  const resolved = symbol.isAlias() ? (symbol.getAliasedSymbol() ?? symbol) : symbol;
-  const decls = resolved.getDeclarations();
-  if (decls.length === 0) return undefined;
-  // Param-only symbols are factory pass-throughs — skip.
-  if (decls.every((d) => d.getKind() === SyntaxKind.Parameter)) return undefined;
-  const first = decls[0];
-  if (!first) return undefined;
-  const name = Node.hasName(first) ? first.getName() : id.getText();
-  return `${first.getSourceFile().getFilePath()}::${name}`;
-}
-
-// The `table` binding of `const { executor, table: fooTable } = createEntityExecutor(entity)`.
-function entityExecutorTableBinding(call: CallExpression): Identifier | undefined {
-  const declaration = call.getParentIfKind(SyntaxKind.VariableDeclaration);
-  const pattern = declaration?.getNameNode();
-  if (!pattern || !Node.isObjectBindingPattern(pattern)) return undefined;
-  const element = pattern
-    .getElements()
-    .find((el) => (el.getPropertyNameNode() ?? el.getNameNode()).getText() === "table");
-  const nameNode = element?.getNameNode();
-  return nameNode && Node.isIdentifier(nameNode) ? nameNode : undefined;
-}
-
-export function collectEsTables(files: readonly SourceFile[]): Set<TableId> {
-  const tables = new Set<TableId>();
-  for (const sf of files) {
-    const text = sf.getFullText();
-    if (!text.includes("createEventStoreExecutor") && !text.includes("createEntityExecutor")) {
-      continue;
-    }
-    for (const call of callExpressionsOf(sf)) {
-      const callee = call.getExpression().getText();
-      let id: Identifier | undefined;
-      if (callee === "createEventStoreExecutor") {
-        const firstArg = call.getArguments()[0];
-        id = firstArg && unwrapTableExpression(firstArg).asKind(SyntaxKind.Identifier);
-      } else if (callee === "createEntityExecutor") {
-        id = entityExecutorTableBinding(call);
-      }
-      if (!id) continue;
-
-      // Repo convention: projection-tables follow `<name>Table`. Secondary
-      // filter that catches factory-of-factory pass-throughs even if
-      // symbol resolution somehow succeeds on a `table` parameter.
-      if (!/^[a-z]\w*Table$/.test(id.getText())) continue;
-
-      const did = declIdOf(id);
-      if (did) tables.add(did);
-    }
-  }
-  return tables;
-}
-
-function unwrappedIdentifierDeclId(node: Node | undefined): TableId | undefined {
-  const identifier = node && unwrapTableExpression(node).asKind(SyntaxKind.Identifier);
-  return identifier ? declIdOf(identifier) : undefined;
-}
-
-// The `backingTable` override of `r.entity({ name, ...def, backingTable })`.
-function entityTableOverrideId(definition: ObjectLiteralExpression): TableId | undefined {
-  const tableProp = definition.getProperty("backingTable");
-  if (tableProp?.getKind() !== SyntaxKind.PropertyAssignment) return undefined;
-  return unwrappedIdentifierDeclId(
-    tableProp.asKindOrThrow(SyntaxKind.PropertyAssignment).getInitializer(),
-  );
-}
-
-// The entity definition spread into `r.entity({ name, ...def })`.
-function spreadEntityDefinitionId(definition: ObjectLiteralExpression): TableId | undefined {
-  for (const property of definition.getProperties()) {
-    if (property.getKind() !== SyntaxKind.SpreadAssignment) continue;
-    const spreadId = unwrappedIdentifierDeclId(
-      property.asKindOrThrow(SyntaxKind.SpreadAssignment).getExpression(),
-    );
-    if (spreadId) return spreadId;
-  }
-  return undefined;
-}
-
-type EntityRegistration = {
-  readonly entityDid: TableId | undefined;
-  readonly overrideTableDid: TableId | undefined;
-};
-
-const ENTITY_REGISTRATION_METHOD = "entity";
-const CRUD_REGISTRATION_METHOD = "crud";
-
-function entityRegistrationOf(call: CallExpression): EntityRegistration | undefined {
-  const expr = call.getExpression();
-  if (expr.getKind() !== SyntaxKind.PropertyAccessExpression) return undefined;
-  const method = expr.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getName();
-  if (method === CRUD_REGISTRATION_METHOD) {
-    return {
-      entityDid: unwrappedIdentifierDeclId(call.getArguments()[0]),
-      overrideTableDid: undefined,
-    };
-  }
-  if (method !== ENTITY_REGISTRATION_METHOD) return undefined;
-  const entityIdentifierDid = unwrappedIdentifierDeclId(call.getArguments()[0]);
-  if (entityIdentifierDid) return { entityDid: entityIdentifierDid, overrideTableDid: undefined };
-  const definition = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!definition) return undefined;
-  return {
-    entityDid: spreadEntityDefinitionId(definition),
-    overrideTableDid: entityTableOverrideId(definition),
-  };
-}
-
-// `const xTable = buildEntityTable(<entityDef>, options?)` with a rebuildable entityDef.
-function rebuildableEntityTableDeclId(
-  call: CallExpression,
-  rebuildableEntities: ReadonlySet<TableId>,
-): TableId | undefined {
-  if (call.getExpression().getText() !== "buildEntityTable") return undefined;
-  const entityDid = unwrappedIdentifierDeclId(call.getArguments()[0]);
-  if (!entityDid || !rebuildableEntities.has(entityDid)) return undefined;
-  const nameNode = call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration)?.getNameNode();
-  if (nameNode?.getKind() !== SyntaxKind.Identifier) return undefined;
-  return declIdOf(nameNode.asKindOrThrow(SyntaxKind.Identifier));
-}
-
-const ENTITY_METHOD_ACCESS = /\.\s*(?:entity|crud)\b/;
-
-// Tables registered via `r.entity({ name, ...entityDef })` as a rebuildable implicit
-// projection, linked entity→table via the shared entity-def symbol (see header), not by name string.
-export function collectEntityProjectionTables(files: readonly SourceFile[]): Set<TableId> {
-  const rebuildableEntities = new Set<TableId>();
-  const tables = new Set<TableId>();
-
-  // Pass 1: entity-def decls that r.entity makes rebuildable (+ {table} override).
-  for (const sf of files) {
-    if (!ENTITY_METHOD_ACCESS.test(sf.getFullText())) continue;
-    for (const call of callExpressionsOf(sf)) {
-      const registration = entityRegistrationOf(call);
-      if (!registration) continue;
-      if (registration.entityDid) rebuildableEntities.add(registration.entityDid);
-      if (registration.overrideTableDid) tables.add(registration.overrideTableDid);
-    }
-  }
-
-  // Pass 2: `const xTable = buildEntityTable(<entityDef>)` where entityDef
-  // is in the rebuildable set → xTable is a rebuildable entity table.
-  for (const sf of files) {
-    if (!sf.getFullText().includes("buildEntityTable")) continue;
-    for (const call of callExpressionsOf(sf)) {
-      const did = rebuildableEntityTableDeclId(call, rebuildableEntities);
-      if (did) tables.add(did);
-    }
-  }
-
-  return tables;
-}
-
-const PROJECTION_METHOD_ACCESS = /\.\s*projection\b/;
-
-// The `table` of `r.projection({ table, apply })`: an event-fed read model, so only its apply
-// (tx receiver) may write it. Shorthand `{ table }` is a name-only reference to the same symbol.
-export function collectProjectionTables(files: readonly SourceFile[]): Set<TableId> {
-  const tables = new Set<TableId>();
-  for (const sf of files) {
-    if (!PROJECTION_METHOD_ACCESS.test(sf.getFullText())) continue;
-    for (const call of callExpressionsOf(sf)) {
-      const callee = call.getExpression().asKind(SyntaxKind.PropertyAccessExpression);
-      if (callee?.getName() !== "projection") continue;
-      const definition = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-      const property = definition?.getProperty("table");
-      const identifier =
-        property?.asKind(SyntaxKind.ShorthandPropertyAssignment)?.getNameNode() ??
-        unwrapTableExpression(
-          property?.asKind(SyntaxKind.PropertyAssignment)?.getInitializer() ?? call,
-        ).asKind(SyntaxKind.Identifier);
-      const did = identifier && declIdOf(identifier);
-      if (did) tables.add(did);
-    }
-  }
-  return tables;
-}
-
-function collectScopeEsTables(files: readonly SourceFile[]): Set<TableId> {
-  return new Set<TableId>([
-    ...collectEsTables(files),
-    ...collectEntityProjectionTables(files),
-    ...collectProjectionTables(files),
-  ]);
-}
-
 type Violation = {
   file: string;
   line: number;
@@ -374,11 +162,17 @@ const PROJECTION_REGISTRATION_CALLS: ReadonlySet<string> = new Set([
   "extendEntityProjection",
 ]);
 
+// `r.projection(…)` and `projection(…)` are both called "projection".
+function calleeNameOf(call: CallExpression): string {
+  const callee = call.getExpression();
+  return Node.isPropertyAccessExpression(callee) ? callee.getName() : callee.getText();
+}
+
 function isProjectionRegistrationArgument(call: Node | undefined, argument: Node): boolean {
   if (!call || !Node.isCallExpression(call)) return false;
-  const callee = call.getExpression();
-  const name = Node.isPropertyAccessExpression(callee) ? callee.getName() : callee.getText();
-  return PROJECTION_REGISTRATION_CALLS.has(name) && call.getArguments().includes(argument);
+  return (
+    PROJECTION_REGISTRATION_CALLS.has(calleeNameOf(call)) && call.getArguments().includes(argument)
+  );
 }
 
 // `const def = { table, apply }; r.projection(def)`: the definition object is hoisted into a variable.
@@ -401,21 +195,27 @@ function isProjectionDefinition(definition: Node | undefined): boolean {
 
 function wrappedExpressionRoot(node: Node): Node {
   let current = node;
-  for (;;) {
-    const parent = current.getParent();
-    if (
-      parent &&
-      (Node.isAsExpression(parent) ||
-        Node.isSatisfiesExpression(parent) ||
-        Node.isParenthesizedExpression(parent) ||
-        Node.isNonNullExpression(parent) ||
-        Node.isTypeAssertion(parent))
-    ) {
-      current = parent;
-    } else {
-      return current;
-    }
+  let parent = current.getParent();
+  while (parent && isExpressionWrapper(parent)) {
+    current = parent;
+    parent = current.getParent();
   }
+  return current;
+}
+
+// `apply: …` on an object that is passed to a projection verb.
+function isApplyOfProjection(property: Node | undefined): boolean {
+  if (!property || !Node.isPropertyAssignment(property)) return false;
+  return property.getName() === "apply" && isProjectionDefinition(property.getParent());
+}
+
+// `defineApply(fn)`, `{ apply: fn }` or `{ apply: { [EVENT]: fn } }`.
+function isProjectionApplyCallback(fn: Node): boolean {
+  const parent = fn.getParent();
+  if (!parent) return false;
+  if (Node.isCallExpression(parent)) return parent.getExpression().getText() === "defineApply";
+  if (!Node.isPropertyAssignment(parent)) return false;
+  return isApplyOfProjection(parent) || isApplyOfProjection(parent.getParent().getParent());
 }
 
 /**
@@ -423,43 +223,13 @@ function wrappedExpressionRoot(node: Node): Node {
  * `r.projection({ apply: (event, tx) => ... })` (incl. a nested per-event apply) or `defineApply((event, tx) => ...)` — never a bare `db.transaction(...)`.
  */
 function isInsideProjectionApply(callNode: Node): boolean {
-  let cursor: Node | undefined = callNode.getParent();
-  while (cursor) {
-    const kind = cursor.getKind();
-    if (kind === SyntaxKind.ArrowFunction || kind === SyntaxKind.FunctionExpression) {
-      const parent = cursor.getParent();
-      if (!parent) return false;
-
-      // Pattern 3: defineApply(<this fn>)
-      if (parent.getKind() === SyntaxKind.CallExpression) {
-        const callExpr = parent.asKindOrThrow(SyntaxKind.CallExpression);
-        if (callExpr.getExpression().getText() === "defineApply") return true;
-        // Other call context (e.g. db.transaction(<this fn>)) → not a
-        // projection apply; keep walking up in case one is further out
-        // (rare, defensive).
-      }
-
-      // Pattern 1+2: PropertyAssignment in Object-Literal
-      if (parent.getKind() === SyntaxKind.PropertyAssignment) {
-        const propAssign = parent.asKindOrThrow(SyntaxKind.PropertyAssignment);
-        const objLit = propAssign.getParent();
-        // Direct: { apply: <this fn> }
-        if (propAssign.getName() === "apply" && isProjectionDefinition(objLit)) return true;
-        // Nested: { apply: { [EVENT]: <this fn> } }
-        if (objLit?.getKind() === SyntaxKind.ObjectLiteralExpression) {
-          const objParent = objLit.getParent();
-          if (objParent?.getKind() === SyntaxKind.PropertyAssignment) {
-            const outer = objParent.asKindOrThrow(SyntaxKind.PropertyAssignment);
-            if (outer.getName() === "apply" && isProjectionDefinition(outer.getParent())) {
-              return true;
-            }
-          }
-        }
-      }
-    }
-    cursor = cursor.getParent();
-  }
-  return false;
+  return callNode
+    .getAncestors()
+    .some(
+      (ancestor) =>
+        (Node.isArrowFunction(ancestor) || Node.isFunctionExpression(ancestor)) &&
+        isProjectionApplyCallback(ancestor),
+    );
 }
 
 // Extracts (table identifier, db/receiver expression, op) from a write
@@ -544,19 +314,17 @@ const TABLE_BUILDER_NAMES: ReadonlySet<string> = new Set([
   "deriveEntityTableMeta",
 ]);
 
+function isTableBuilderCall(call: CallExpression): boolean {
+  return TABLE_BUILDER_NAMES.has(calleeNameOf(call));
+}
+
 function isTableDeclaration(identifier: Identifier): boolean {
   const symbol = identifier.getSymbol();
   const resolved = symbol?.getAliasedSymbol() ?? symbol;
   return (resolved?.getDeclarations() ?? []).some((decl) => {
-    if (decl.getKind() !== SyntaxKind.VariableDeclaration) return false;
-    const init = decl.asKindOrThrow(SyntaxKind.VariableDeclaration).getInitializer();
-    if (init?.getKind() !== SyntaxKind.CallExpression) return false;
-    const callee = init.asKindOrThrow(SyntaxKind.CallExpression).getExpression();
-    const calleeName =
-      callee.getKind() === SyntaxKind.PropertyAccessExpression
-        ? callee.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getName()
-        : callee.getText();
-    return TABLE_BUILDER_NAMES.has(calleeName);
+    const init = decl.asKind(SyntaxKind.VariableDeclaration)?.getInitializer();
+    const builderCall = init?.asKind(SyntaxKind.CallExpression);
+    return builderCall !== undefined && isTableBuilderCall(builderCall);
   });
 }
 
@@ -566,15 +334,6 @@ function isTableWriteCall(call: CallExpression): boolean {
   return resolveWrites(call).some(
     (write) => declIdOf(write.tableArg) !== undefined && isTableDeclaration(write.tableArg),
   );
-}
-
-function isTableBuilderCall(call: CallExpression): boolean {
-  const callee = call.getExpression();
-  const calleeName =
-    callee.getKind() === SyntaxKind.PropertyAccessExpression
-      ? callee.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getName()
-      : callee.getText();
-  return TABLE_BUILDER_NAMES.has(calleeName);
 }
 
 // Table declarations count as evidence too: when write resolution breaks
@@ -593,7 +352,7 @@ function hasAnyTableWriteOrDeclaration(files: readonly SourceFile[]): boolean {
 // A TableId ends in `::<identifier text>`, so a table argument whose text is no ES table name
 // can never match; filtering on the name avoids a symbol lookup (TS program build) per call.
 function tableNamesOf(tableIds: ReadonlySet<TableId>): Set<string> {
-  return new Set([...tableIds].map((tableId) => tableId.slice(tableId.lastIndexOf("::") + 2)));
+  return new Set([...tableIds].map(tableIdName));
 }
 
 // Local names an import can give a table in this file (`import { a as b }` -> b). Syntactic,
@@ -610,228 +369,6 @@ function importedBindingNames(sf: SourceFile): Set<string> {
   return names;
 }
 
-const ES_TABLE_CATALOG_FILE = "kumiko-es-tables.json";
-
-type CatalogEntry = { readonly module: string; readonly export: string };
-
-function tableIdFilePath(tableId: TableId): string {
-  return tableId.slice(0, tableId.lastIndexOf("::"));
-}
-
-function tableIdName(tableId: TableId): string {
-  return tableId.slice(tableId.lastIndexOf("::") + 2);
-}
-
-function packageRootOf(host: FileSystemHost, filePath: string): string | undefined {
-  let dir = path.dirname(filePath);
-  while (dir !== path.dirname(dir)) {
-    if (host.fileExistsSync(path.join(dir, "package.json"))) return dir;
-    dir = path.dirname(dir);
-  }
-  return undefined;
-}
-
-// Source (`src/x.ts`, workspace link) and published (`dist/x.d.ts`) layouts must yield one key.
-function moduleOf(packageRoot: string, filePath: string): string {
-  return path
-    .relative(packageRoot, filePath)
-    .split(path.sep)
-    .join("/")
-    .replace(/^(src|dist)\//, "")
-    .replace(/\.d\.ts$|\.(ts|tsx|js)$/, "");
-}
-
-function catalogKey(module: string, exportName: string): string {
-  return `${module}::${exportName}`;
-}
-
-function isCatalogEntry(value: unknown): value is CatalogEntry {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "module" in value &&
-    "export" in value &&
-    typeof value.module === "string" &&
-    typeof value.export === "string"
-  );
-}
-
-function parseCatalog(text: string): CatalogEntry[] | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return Array.isArray(parsed) && parsed.every(isCatalogEntry) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function readCatalogKeys(host: FileSystemHost, packageRoot: string): Set<string> {
-  const catalogPath = path.join(packageRoot, ES_TABLE_CATALOG_FILE);
-  if (!host.fileExistsSync(catalogPath)) return new Set();
-  const entries = parseCatalog(host.readFileSync(catalogPath)) ?? [];
-  return new Set(entries.map((entry) => catalogKey(entry.module, entry.export)));
-}
-
-export type ExternalEsTables = { has(tableId: TableId): boolean };
-
-// A published package ships `kumiko-es-tables.json` (module + export of its ES tables), because
-// its sources are not on disk in a consumer (only dist/*.d.ts). Missing catalog: no ES tables.
-export function createExternalEsTables(project: Project): ExternalEsTables {
-  const host = project.getFileSystem();
-  const keysByPackageRoot = new Map<string, ReadonlySet<string>>();
-  return {
-    has(tableId) {
-      const filePath = tableIdFilePath(tableId);
-      const root = packageRootOf(host, filePath);
-      if (root === undefined) return false;
-      let keys = keysByPackageRoot.get(root);
-      if (!keys) {
-        keys = readCatalogKeys(host, root);
-        keysByPackageRoot.set(root, keys);
-      }
-      return keys.has(catalogKey(moduleOf(root, filePath), tableIdName(tableId)));
-    },
-  };
-}
-
-function isPublishedPackage(host: FileSystemHost, packageRoot: string): boolean {
-  try {
-    const manifest: unknown = JSON.parse(host.readFileSync(path.join(packageRoot, "package.json")));
-    return !(
-      typeof manifest === "object" &&
-      manifest !== null &&
-      "private" in manifest &&
-      manifest.private === true
-    );
-  } catch {
-    return false;
-  }
-}
-
-// `export const { executor, table: fooTable } = createEntityExecutor(...)` exports the table without a declaration of its own name.
-function isExportedVariable(sourceFile: SourceFile | undefined, name: string): boolean {
-  if (sourceFile === undefined) return false;
-  if (sourceFile.getVariableDeclaration(name)?.isExported()) return true;
-  return sourceFile.getVariableDeclarations().some((declaration) => {
-    const nameNode = declaration.getNameNode();
-    return (
-      declaration.isExported() &&
-      Node.isObjectBindingPattern(nameNode) &&
-      nameNode.getElements().some((element) => element.getName() === name)
-    );
-  });
-}
-
-// Owner side: the exported scope ES tables of every published package, grouped by package root.
-function deriveCatalogs(
-  files: readonly SourceFile[],
-  esTables: ReadonlySet<TableId>,
-): Map<string, CatalogEntry[]> {
-  const catalogs = new Map<string, CatalogEntry[]>();
-  const firstFile = files[0];
-  if (!firstFile) return catalogs;
-  const project = firstFile.getProject();
-  const host = project.getFileSystem();
-  const scopePaths = new Set<string>(files.map((file) => file.getFilePath()));
-  const publishedByRoot = new Map<string, boolean>();
-  for (const tableId of esTables) {
-    const filePath = tableIdFilePath(tableId);
-    if (!scopePaths.has(filePath) || EXCLUDE.test(filePath)) continue;
-    const name = tableIdName(tableId);
-    if (!isExportedVariable(project.getSourceFile(filePath), name)) continue;
-    const root = packageRootOf(host, filePath);
-    if (root === undefined) continue;
-    let published = publishedByRoot.get(root);
-    if (published === undefined) {
-      published = isPublishedPackage(host, root);
-      publishedByRoot.set(root, published);
-    }
-    if (!published) continue;
-    const entries = catalogs.get(root) ?? [];
-    entries.push({ module: moduleOf(root, filePath), export: name });
-    catalogs.set(root, entries);
-  }
-  for (const [root, entries] of catalogs) {
-    entries.sort(
-      (a, b) => a.module.localeCompare(b.module, "en") || a.export.localeCompare(b.export, "en"),
-    );
-    catalogs.set(root, [
-      ...new Map(entries.map((e) => [catalogKey(e.module, e.export), e])).values(),
-    ]);
-  }
-  return catalogs;
-}
-
-const REWRITE_CATALOGS_COMMAND =
-  'bunx kumiko-guards guards --write-baseline --guard="Direct-Entity-Writes Guard"';
-
-// Published packages whose catalog exists on disk although they define no ES table any more.
-function publishedRootsWithCatalog(files: readonly SourceFile[]): Set<string> {
-  const roots = new Set<string>();
-  const firstFile = files[0];
-  if (!firstFile) return roots;
-  const host = firstFile.getProject().getFileSystem();
-  const rootByDir = new Map<string, string | undefined>();
-  for (const sf of files) {
-    const dir = path.dirname(sf.getFilePath());
-    if (!rootByDir.has(dir)) rootByDir.set(dir, packageRootOf(host, dir));
-    const root = rootByDir.get(dir);
-    if (root !== undefined && host.fileExistsSync(path.join(root, ES_TABLE_CATALOG_FILE))) {
-      roots.add(root);
-    }
-  }
-  return roots;
-}
-
-function catalogViolations(
-  files: readonly SourceFile[],
-  esTables: ReadonlySet<TableId>,
-): { file: string; line: number; message: string; neverFrozen: boolean }[] {
-  const firstFile = files[0];
-  if (!firstFile) return [];
-  const host = firstFile.getProject().getFileSystem();
-  const expected = deriveCatalogs(files, esTables);
-  const roots = new Set([...expected.keys(), ...publishedRootsWithCatalog(files)]);
-  const violations: { file: string; line: number; message: string; neverFrozen: boolean }[] = [];
-  for (const root of roots) {
-    const wanted = new Set((expected.get(root) ?? []).map((e) => catalogKey(e.module, e.export)));
-    const actual = readCatalogKeys(host, root);
-    const missing = [...wanted].filter((key) => !actual.has(key));
-    const surplus = [...actual].filter((key) => !wanted.has(key));
-    if (missing.length === 0 && surplus.length === 0) continue;
-    const catalogPath = path.join(root, ES_TABLE_CATALOG_FILE);
-    const detail = [
-      missing.length > 0 ? `missing: ${missing.join(", ")}` : "",
-      surplus.length > 0 ? `surplus: ${surplus.join(", ")}` : "",
-    ]
-      .filter(Boolean)
-      .join("; ");
-    violations.push({
-      file: path.relative(ROOT, catalogPath),
-      line: 0,
-      message: `ES table catalog out of date (${detail}). Rewrite it: ${REWRITE_CATALOGS_COMMAND}`,
-      neverFrozen: true,
-    });
-  }
-  return violations;
-}
-
-function writeCatalogs(files: readonly SourceFile[], esTables: ReadonlySet<TableId>): void {
-  const firstFile = files[0];
-  if (!firstFile) throw new Error("No scanned files: refusing to rewrite ES table catalogs");
-  const host = firstFile.getProject().getFileSystem();
-  const expected = deriveCatalogs(files, esTables);
-  for (const root of publishedRootsWithCatalog(files)) {
-    if (!expected.has(root)) host.deleteSync(path.join(root, ES_TABLE_CATALOG_FILE));
-  }
-  for (const [root, entries] of expected) {
-    host.writeFileSync(
-      path.join(root, ES_TABLE_CATALOG_FILE),
-      `${JSON.stringify(entries, null, 2)}\n`,
-    );
-  }
-}
-
 const MAX_RECEIVER_TEXT_LENGTH = 60;
 
 // Function-form receivers are arbitrary expressions; keep the message on one greppable line.
@@ -839,38 +376,31 @@ function compactReceiverText(node: Node): string {
   return node.getText().replace(/\s+/g, "").slice(0, MAX_RECEIVER_TEXT_LENGTH);
 }
 
+// `ctx.db.raw` -> `ctx`: the name the TX-receiver set is checked against.
+function leftmostName(expression: Node): string {
+  let current = expression;
+  while (Node.isPropertyAccessExpression(current)) current = current.getExpression();
+  return current.getText();
+}
+
 function directWriteOf(
   call: CallExpression,
-  w: ResolvedWrite,
-  esTables: ReadonlySet<TableId>,
-  externalEsTables: ExternalEsTables,
-  candidateNames: ReadonlySet<string>,
+  write: ResolvedWrite,
+  isEsTable: (tableId: TableId) => boolean,
 ): Omit<Violation, "file"> | undefined {
-  if (!candidateNames.has(w.tableArg.getText())) return undefined;
-
-  // Walk the receiver chain down to its leftmost identifier. For `db.insert`
-  // that's `db`; for `ctx.db.raw` (function-form arg0) that's `ctx`; for
-  // `tx` that's `tx`. Checked against the TX-receiver-Set.
-  let receiver: Node = w.receiver;
-  while (receiver.getKind() === SyntaxKind.PropertyAccessExpression) {
-    receiver = receiver.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getExpression();
-  }
-  const receiverName = receiver.getText();
-
-  const did = declIdOf(w.tableArg);
-  if (!did) return undefined;
-  if (!esTables.has(did)) {
-    if (!isExternalSourcePath(tableIdFilePath(did)) || !externalEsTables.has(did)) return undefined;
-  }
+  const did = declIdOf(write.tableArg);
+  if (!did || !isEsTable(did)) return undefined;
 
   const hit = {
     line: call.getStartLineNumber(),
-    receiver: compactReceiverText(w.receiver),
-    op: w.op,
-    table: w.tableArg.getText(),
+    receiver: compactReceiverText(write.receiver),
+    op: write.op,
+    table: write.tableArg.getText(),
     snippet: call.getText().slice(0, 120),
   };
-  if (!TX_RECEIVER_NAMES.has(receiverName)) return { ...hit, kind: "non-tx-receiver" };
+  if (!TX_RECEIVER_NAMES.has(leftmostName(write.receiver))) {
+    return { ...hit, kind: "non-tx-receiver" };
+  }
   // A tx receiver is only legitimate when the write actually sits
   // inside a projection-apply callback. A sub-tx pattern like
   // `db.transaction(async (tx) => { tx.update(esTable)...})` falls
@@ -887,21 +417,35 @@ export function scanDirectWrites(
   const out: Omit<Violation, "file">[] = [];
   // Superset of every name a write may use for an ES table: definition names plus import bindings.
   const candidateNames = new Set([...tableNamesOf(esTables), ...importedBindingNames(sf)]);
+  const isEsTable = (did: TableId) =>
+    esTables.has(did) || (isExternalSourcePath(tableIdFilePath(did)) && externalEsTables.has(did));
   for (const call of callExpressionsOf(sf)) {
-    for (const w of resolveWrites(call)) {
-      const hit = directWriteOf(call, w, esTables, externalEsTables, candidateNames);
+    for (const write of resolveWrites(call)) {
+      if (!candidateNames.has(write.tableArg.getText())) continue;
+      const hit = directWriteOf(call, write, isEsTable);
       if (hit) out.push(hit);
     }
   }
   return out;
 }
 
-type DirectWriteViolation = {
-  file: string;
-  line: number;
-  message: string;
-  neverFrozen?: boolean;
-};
+function directWriteViolations(
+  files: readonly SourceFile[],
+  roots: readonly RepoRoot[],
+  esTables: ReadonlySet<TableId>,
+): DirectWriteViolation[] {
+  // Shared across files for its catalog cache; undefined only when there is nothing to scan.
+  const externalEsTables = files[0] && createExternalEsTables(files[0].getProject());
+  return files.flatMap((sf) => {
+    const file = sf.getFilePath();
+    if (isExcludedFromDirectWriteScan(file, repoKindOf(file, roots) ?? "app")) return [];
+    return scanDirectWrites(sf, esTables, externalEsTables).map((hit) => ({
+      file: path.relative(ROOT, file),
+      line: hit.line,
+      message: `[${hit.kind}] ${hit.receiver}.${hit.op}(${hit.table}) — ${hit.snippet}`,
+    }));
+  });
+}
 
 export const guard: AstGuard = {
   name: "Direct-Entity-Writes Guard",
@@ -914,49 +458,27 @@ export const guard: AstGuard = {
     // Merge all collections BEFORE the empty-set check — otherwise a repo that only uses r.entity
     // would skip every scan: the canary fires falsely and writes on entity tables go undetected.
     const esTables = collectScopeEsTables(files);
-    const firstFile = files[0];
-    const externalEsTables = firstFile
-      ? createExternalEsTables(firstFile.getProject())
-      : { has: () => false };
-
-    const writeViolations: DirectWriteViolation[] = [];
-    for (const sf of files) {
-      const file = sf.getFilePath();
-      if (isExcludedFromDirectWriteScan(file, repoKindOf(file, roots) ?? "app")) continue;
-
-      for (const hit of scanDirectWrites(sf, esTables, externalEsTables)) {
-        writeViolations.push({
-          file: path.relative(ROOT, file),
-          line: hit.line,
-          message: `[${hit.kind}] ${hit.receiver}.${hit.op}(${hit.table}) — ${hit.snippet}`,
-        });
-      }
+    const writeViolations = directWriteViolations(files, roots, esTables);
+    if (esTables.size > 0) {
+      return { violations: [...catalogViolations(files, esTables), ...writeViolations] };
     }
 
-    if (esTables.size === 0) {
-      // Writes on catalog tables of installed packages are real findings even without own ES tables.
-      if (writeViolations.length > 0) return { violations: writeViolations };
-      // An empty set means either the repo has no event store at all, or the
-      // scan lost the ES definitions while table writes are still present.
-      if (!hasAnyTableWriteOrDeclaration(files)) return { violations: [] };
-      return {
-        violations: [
-          {
-            file: "<scan>",
-            line: 0,
-            message:
-              "BLOCKED: guard found table writes or table declarations but no createEventStoreExecutor or r.entity projection tables — scan is probably misconfigured.",
-          },
-        ],
-      };
+    // Writes on catalog tables of installed packages are real findings even without own ES tables.
+    // An empty set means either the repo has no event store at all, or the
+    // scan lost the ES definitions while table writes are still present.
+    if (writeViolations.length > 0 || !hasAnyTableWriteOrDeclaration(files)) {
+      return { violations: writeViolations };
     }
-
-    const violations: DirectWriteViolation[] = [
-      ...catalogViolations(files, esTables),
-      ...writeViolations,
-    ];
-
-    return { violations };
+    return {
+      violations: [
+        {
+          file: "<scan>",
+          line: 0,
+          message:
+            "BLOCKED: guard found table writes or table declarations but no createEventStoreExecutor or r.entity projection tables — scan is probably misconfigured.",
+        },
+      ],
+    };
   },
   writeBaseline(files) {
     writeCatalogs(files, collectScopeEsTables(files));

@@ -22,6 +22,7 @@ import {
   isPlainObject,
   ok,
   type RawRefSentinel,
+  readAssignedInitializer,
   readDataLiteralNode,
   readNameLiteral,
   readNameOrRef,
@@ -55,10 +56,9 @@ export function isHookType(value: string): value is LifecycleHookType | "validat
 }
 
 export function readOptionalPhase(node: Node | undefined): HookPhase | undefined {
-  if (!node) return undefined;
-  const obj = readDataLiteralNode(node);
-  if (!isPlainObject(obj)) return undefined;
-  const phase = obj["phase"];
+  // Only `phase` is read: the object form also holds the handler function, which is no data literal.
+  const init = readAssignedInitializer(node?.asKind(SyntaxKind.ObjectLiteralExpression), "phase");
+  const phase = init && readDataLiteralNode(init);
   if (phase === "inTransaction" || phase === "afterCommit") return phase as HookPhase;
   return undefined;
 }
@@ -171,10 +171,9 @@ function readHookTarget(
 ): string | readonly string[] | { readonly allOf: string } | undefined {
   const obj = node.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj) {
-    const allOfProp = obj.getProperty("allOf")?.asKind(SyntaxKind.PropertyAssignment);
-    if (allOfProp) {
-      const initializer = allOfProp.getInitializer();
-      const entityName = initializer && readNameOrRef(initializer);
+    const allOfInit = readAssignedInitializer(obj, "allOf");
+    if (allOfInit) {
+      const entityName = readNameOrRef(allOfInit);
       return entityName ? { allOf: entityName } : undefined;
     }
   }
@@ -193,11 +192,7 @@ export function extractHook(
 
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj && args.length === 1) {
-    const typeInit = obj
-      .getProperty("type")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer()
-      ?.asKind(SyntaxKind.StringLiteral);
+    const typeInit = readAssignedInitializer(obj, "type")?.asKind(SyntaxKind.StringLiteral);
     if (!typeInit) {
       return fail(
         "hook",
@@ -213,10 +208,7 @@ export function extractHook(
         `hook type "${hookType}" is not one of the lifecycle types or "validation"`,
       );
     }
-    const targetInit = obj
-      .getProperty("target")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer();
+    const targetInit = readAssignedInitializer(obj, "target");
     if (!targetInit) {
       return fail(
         "hook",
@@ -232,10 +224,7 @@ export function extractHook(
         "target must be a string literal, an inline { name } object, or an array",
       );
     }
-    const handlerInit = obj
-      .getProperty("handler")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer();
+    const handlerInit = readAssignedInitializer(obj, "handler");
     if (!handlerInit) {
       return fail(
         "hook",

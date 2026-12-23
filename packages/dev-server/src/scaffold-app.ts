@@ -13,22 +13,13 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { APP_CONFIG_FILE } from "@cosmicdrift/kumiko-framework/config";
-import {
-  collectTableMetas,
-  generateMigration,
-  writeSnapshotJson,
-} from "@cosmicdrift/kumiko-framework/db";
-import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
-import { DEFAULT_ROW_LEVEL_SECURITY_MODE } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
-import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
 import { resolveFrameworkVersion } from "./framework-version.ts";
 import { isKebabSegment } from "./kebab.ts";
 import { PREPARE_SCRIPT, resolveManagedAppFacts, syncManagedFiles } from "./managed-files/index.ts";
 import { renderAgentsMd, renderClaudeMd, renderMountedFeatureList } from "./scaffold-agent-docs.ts";
 import {
   BLANK_ENV_EXAMPLE_ADMIN_BLOCK,
-  BLANK_STARTER_DELIVERY_FEATURE,
   blankReadmeCopy,
   type ReadmeCopy,
   renderBlankEnvSchema,
@@ -37,13 +28,17 @@ import {
   type ScaffoldStarter,
 } from "./scaffold-blank-starter.ts";
 import {
-  createDemoTasksFeature,
   renderDemoSeedFile,
   renderDemoTasksFeatureFile,
   renderDemoTasksI18n,
   renderDemoTasksIndex,
   renderDemoTasksWebIndex,
 } from "./scaffold-demo-tasks.ts";
+import {
+  effectiveScaffoldFeatures,
+  type ScaffoldFeatureEntry,
+  writeInitMigration,
+} from "./scaffold-features.ts";
 import {
   deriveTenantId,
   type ImportSpec,
@@ -54,19 +49,6 @@ import {
 } from "./scaffold-render-helpers.ts";
 
 export { SCAFFOLD_STARTERS, type ScaffoldStarter } from "./scaffold-blank-starter.ts";
-
-// Single bundled-feature entry the scaffolder mounts into run-config.ts.
-// importPath is the from-spec ("@cosmicdrift/kumiko-bundled-features/jobs"),
-// exportName the named import, callExpression the form that lands in the
-// APP_FEATURES array literal — `${exportName}()` for factory-style features.
-export type ScaffoldFeatureEntry = {
-  readonly name: string;
-  readonly importPath: string;
-  readonly exportName: string;
-  readonly callExpression: string;
-  /** Runtime args for factory-style exports that need config the codegen text can't parse back out (e.g. `{ scopes: {} }`). Omit for zero-arg factories and object-style exports. */
-  readonly callArgs?: readonly unknown[];
-};
 
 // Structural twin of `ScaffoldTestSetup` from @cosmicdrift/kumiko-testing/scaffold —
 // dev-server cannot import that package (it depends on dev-server), callers pass it in.
@@ -129,46 +111,6 @@ export type ScaffoldAppResult = {
   readonly appName: string;
 };
 
-function writeDemoTasksFiles(destination: string, files: string[]): void {
-  mkdirSync(join(destination, "src", "features", "tasks", "web"), { recursive: true });
-  write(join(destination, "src", "features", "tasks", "feature.ts"), renderDemoTasksFeatureFile());
-  files.push("src/features/tasks/feature.ts");
-  write(join(destination, "src", "features", "tasks", "i18n.ts"), renderDemoTasksI18n());
-  files.push("src/features/tasks/i18n.ts");
-  write(join(destination, "src", "features", "tasks", "index.ts"), renderDemoTasksIndex());
-  files.push("src/features/tasks/index.ts");
-  write(
-    join(destination, "src", "features", "tasks", "web", "index.ts"),
-    renderDemoTasksWebIndex(),
-  );
-  files.push("src/features/tasks/web/index.ts");
-  write(join(destination, "src", "seed.ts"), renderDemoSeedFile());
-  files.push("src/seed.ts");
-}
-
-function writeBinFiles(
-  destination: string,
-  appName: string,
-  isBlank: boolean,
-  files: string[],
-): void {
-  write(
-    join(destination, "bin", "main.ts"),
-    isBlank ? renderBlankMain(appName) : renderMain(appName),
-  );
-  files.push("bin/main.ts");
-  write(
-    join(destination, "bin", "server.ts"),
-    isBlank ? renderBlankServer(appName) : renderServer(appName),
-  );
-  files.push("bin/server.ts");
-  write(
-    join(destination, "bin", "env-schema.ts"),
-    isBlank ? renderBlankEnvSchema() : renderEnvSchema(appName),
-  );
-  files.push("bin/env-schema.ts");
-}
-
 function resolveScaffoldTarget(options: ScaffoldAppOptions): {
   destination: string;
   version: string;
@@ -200,57 +142,40 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
     ...(isBlank && { starter }),
   });
 
-  mkdirSync(join(destination, "bin"), { recursive: true });
-  mkdirSync(join(destination, "src"), { recursive: true });
-  mkdirSync(join(destination, "kumiko"), { recursive: true });
-
   const files: string[] = [];
+  const emit = (relativePath: string, content: string): void => {
+    const path = join(destination, relativePath);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    files.push(relativePath);
+  };
 
-  write(
-    join(destination, "package.json"),
-    renderPackageJson(options.name, version, testSetup, options.infraRef),
-  );
-  files.push("package.json");
-
-  write(join(destination, "kumiko.json"), renderKumikoManifest());
-  files.push("kumiko.json");
-
-  write(join(destination, ".gitignore"), SCAFFOLD_GITIGNORE);
-  files.push(".gitignore");
-
-  write(join(destination, "src", "run-config.ts"), renderRunConfig(options.features, starter));
-  files.push("src/run-config.ts");
-
-  if (!isBlank) writeDemoTasksFiles(destination, files);
-
-  write(join(destination, APP_CONFIG_FILE), renderAppConfig());
-  files.push(APP_CONFIG_FILE);
-
-  writeBinFiles(destination, options.name, isBlank, files);
-
-  write(join(destination, "src", "client.tsx"), renderClient(options.name, starter));
-  files.push("src/client.tsx");
-
-  write(join(destination, "src", "styles.css"), renderStylesCss());
-  files.push("src/styles.css");
-
-  mkdirSync(join(destination, "public"), { recursive: true });
-  write(join(destination, "public", "index.html"), renderIndexHtml(options.name));
-  files.push("public/index.html");
-
-  write(join(destination, ".env.example"), renderEnvExample(options.name, starter));
-  files.push(".env.example");
-
-  write(join(destination, "docker-compose.yml"), renderDockerCompose());
-  files.push("docker-compose.yml");
+  emit("package.json", renderPackageJson(options.name, version, testSetup, options.infraRef));
+  emit("kumiko.json", renderKumikoManifest());
+  emit(".gitignore", SCAFFOLD_GITIGNORE);
+  emit("src/run-config.ts", renderRunConfig(options.features, starter));
+  if (!isBlank) {
+    emit("src/features/tasks/feature.ts", renderDemoTasksFeatureFile());
+    emit("src/features/tasks/i18n.ts", renderDemoTasksI18n());
+    emit("src/features/tasks/index.ts", renderDemoTasksIndex());
+    emit("src/features/tasks/web/index.ts", renderDemoTasksWebIndex());
+    emit("src/seed.ts", renderDemoSeedFile());
+  }
+  emit(APP_CONFIG_FILE, renderAppConfig());
+  emit("bin/main.ts", isBlank ? renderBlankMain(options.name) : renderMain(options.name));
+  emit("bin/server.ts", isBlank ? renderBlankServer(options.name) : renderServer(options.name));
+  emit("bin/env-schema.ts", isBlank ? renderBlankEnvSchema() : renderEnvSchema(options.name));
+  emit("src/client.tsx", renderClient(options.name, starter));
+  emit("src/styles.css", renderStylesCss());
+  emit("public/index.html", renderIndexHtml(options.name));
+  emit(".env.example", renderEnvExample(options.name, starter));
+  emit("docker-compose.yml", renderDockerCompose());
 
   await writeInitMigration(destination, options.features, starter);
   files.push("kumiko/migrations/0001_init.sql", "kumiko/migrations/.snapshot.json");
 
-  for (const [rel, content] of Object.entries(testSetup?.files ?? {})) {
-    mkdirSync(dirname(join(destination, rel)), { recursive: true });
-    write(join(destination, rel), content);
-    files.push(rel);
+  for (const [relativePath, content] of Object.entries(testSetup?.files ?? {})) {
+    emit(relativePath, content);
   }
 
   const managedFacts = resolveManagedAppFacts({
@@ -260,18 +185,13 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
     // A new app becomes its own repo, also when scaffolded inside a parent checkout.
     atGitRoot: true,
   });
-  for (const action of syncManagedFiles(managedFacts, { write: true, adopt: false })) {
-    if (action.action === "create") files.push(action.path);
-  }
+  const managed = syncManagedFiles(managedFacts, { write: true, adopt: false });
+  files.push(...managed.filter((a) => a.action === "create").map((a) => a.path));
 
-  write(
-    join(destination, "README.md"),
-    `${renderReadme(options.name, options.features, starter)}${testSetup === undefined ? "" : `\n${testSetup.rulesMarkdown}`}`,
-  );
-  files.push("README.md");
-
-  write(
-    join(destination, "AGENTS.md"),
+  const testRules = testSetup === undefined ? "" : `\n${testSetup.rulesMarkdown}`;
+  emit("README.md", `${renderReadme(options.name, options.features, starter)}${testRules}`);
+  emit(
+    "AGENTS.md",
     renderAgentsMd({
       productName: options.name,
       features: options.features,
@@ -279,15 +199,9 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
       scriptNames: Object.keys(appScripts(testSetup)),
     }),
   );
-  files.push("AGENTS.md");
-  write(join(destination, "CLAUDE.md"), renderClaudeMd());
-  files.push("CLAUDE.md");
+  emit("CLAUDE.md", renderClaudeMd());
 
   return { destination, files, appName: options.name };
-}
-
-function write(path: string, content: string): void {
-  writeFileSync(path, content);
 }
 
 function appScripts(testSetup: ScaffoldTestSetup | undefined): Record<string, string> {
@@ -354,90 +268,20 @@ function sortedByName(record: Readonly<Record<string, string>>): Record<string, 
   return Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-const FOUNDATION_FEATURES: ReadonlyArray<ScaffoldFeatureEntry> = [
-  {
-    name: "secrets",
-    importPath: "@cosmicdrift/kumiko-bundled-features/secrets",
-    exportName: "createSecretsFeature",
-    callExpression: "createSecretsFeature()",
-  },
-  // sessions' `sessionStore` extension requires auth-foundation to be mounted.
-  {
-    name: "auth-foundation",
-    importPath: "@cosmicdrift/kumiko-bundled-features/auth-foundation",
-    exportName: "createAuthFoundationFeature",
-    callExpression: "createAuthFoundationFeature()",
-  },
-  {
-    name: "sessions",
-    importPath: "@cosmicdrift/kumiko-bundled-features/sessions",
-    exportName: "createSessionsFeature",
-    callExpression: "createSessionsFeature()",
-  },
-];
-
-// audit needs the user and tenant tables, so the rest of the security baseline
-// (crypto-shredding, rate-limiting, audit) only follows a mounted sessions entry.
-const SECURITY_BASELINE_FEATURE: ScaffoldFeatureEntry = {
-  name: "security-baseline",
-  importPath: "@cosmicdrift/kumiko-dev-server/compose-security-stack",
-  exportName: "composeSecurityStack",
-  callExpression: "...composeSecurityStack({ includeSessions: false })",
-  callArgs: [{ includeSessions: false }],
-};
-
-// composeFeatures({ includeBundled: true }) auto-mounts these four foundation features.
-// Listing them again in APP_FEATURES caused duplicate-registration warnings in
-// scaffolded `bun dev`; filtering also protects direct scaffoldApp() calls that
-// pass all bundled-feature entries, keeping these four out of run-config.ts.
-const COMPOSE_AUTO_MOUNTED_NAMES = new Set(["config", "user", "tenant", "auth-email-password"]);
-
-function effectiveScaffoldFeatures(
-  features: ReadonlyArray<ScaffoldFeatureEntry> | undefined,
-  starter: ScaffoldStarter,
-): ReadonlyArray<ScaffoldFeatureEntry> {
-  // Fallback decided BEFORE filtering: if the caller passed features (even
-  // if every one of them is an auto-mounted name), an all-filtered-out empty
-  // result is the correct outcome — falling back to FOUNDATION_FEATURES here
-  // would silently substitute a different feature set than the caller asked
-  // for.
-  const base = features?.length ? features : FOUNDATION_FEATURES;
-  const effective = base.filter((f) => !COMPOSE_AUTO_MOUNTED_NAMES.has(f.name));
-  const needsDelivery =
-    starter === "blank" && !effective.some((f) => f.name === BLANK_STARTER_DELIVERY_FEATURE.name);
-  return withSecurityBaseline(
-    needsDelivery ? [...effective, BLANK_STARTER_DELIVERY_FEATURE] : effective,
-  );
-}
-
-function withSecurityBaseline(
-  features: ReadonlyArray<ScaffoldFeatureEntry>,
-): ReadonlyArray<ScaffoldFeatureEntry> {
-  const sessionsIndex = features.findIndex((f) => f.name === "sessions");
-  if (sessionsIndex === -1 || features.some((f) => f.name === SECURITY_BASELINE_FEATURE.name)) {
-    return features;
-  }
-  return [
-    ...features.slice(0, sessionsIndex + 1),
-    SECURITY_BASELINE_FEATURE,
-    ...features.slice(sessionsIndex + 1),
-  ];
-}
-
 function renderRunConfig(
   features: ReadonlyArray<ScaffoldFeatureEntry> | undefined,
   starter: ScaffoldStarter,
 ): string {
   const effective = effectiveScaffoldFeatures(features, starter);
   const hasTasks = starter === "demo";
-  const grouped = new Map<string, string[]>();
-  for (const entry of effective) {
-    const existing = grouped.get(entry.importPath) ?? [];
-    if (!existing.includes(entry.exportName)) existing.push(entry.exportName);
-    grouped.set(entry.importPath, existing);
-  }
+  const featureImports = [...Map.groupBy(effective, (entry) => entry.importPath)].map(
+    ([specifier, entries]) => ({
+      specifier,
+      names: [...new Set(entries.map((entry) => entry.exportName))],
+    }),
+  );
   const imports: ImportSpec[] = [
-    ...[...grouped].map(([specifier, names]) => ({ specifier, names })),
+    ...featureImports,
     { specifier: "@cosmicdrift/kumiko-locale-de", names: ["localeDe"] },
     ...(hasTasks ? [{ specifier: "./features/tasks", names: ["tasksFeature"] }] : []),
   ];
@@ -909,59 +753,4 @@ function renderKumikoManifest(): string {
     null,
     2,
   )}\n`;
-}
-
-async function instantiateScaffoldFeatures(
-  features: ReadonlyArray<ScaffoldFeatureEntry> | undefined,
-  starter: ScaffoldStarter,
-): Promise<readonly FeatureDefinition[]> {
-  const effective = effectiveScaffoldFeatures(features, starter);
-  const instances: FeatureDefinition[] = [];
-  for (const entry of effective) {
-    const mod = (await import(entry.importPath)) as Record<string, unknown>;
-    const exp = mod[entry.exportName];
-    if (exp === undefined) {
-      throw new Error(
-        `scaffoldApp: ${entry.importPath} missing export ${entry.exportName} for ${entry.callExpression}`,
-      );
-    }
-    const looksCallable = entry.callExpression.endsWith(")");
-    if (looksCallable !== (typeof exp === "function")) {
-      throw new Error(
-        `scaffoldApp: ${entry.importPath} export ${entry.exportName} is ${
-          typeof exp === "function" ? "" : "not "
-        }callable but callExpression "${entry.callExpression}" says otherwise`,
-      );
-    }
-    if (typeof exp === "function") {
-      // A stack factory such as composeSecurityStack returns several features.
-      const made: FeatureDefinition | readonly FeatureDefinition[] = exp(...(entry.callArgs ?? []));
-      instances.push(...(Array.isArray(made) ? made : [made]));
-    } else {
-      instances.push(exp as FeatureDefinition);
-    }
-  }
-  if (starter === "demo") instances.push(createDemoTasksFeature());
-  return instances;
-}
-
-async function writeInitMigration(
-  destination: string,
-  features: ReadonlyArray<ScaffoldFeatureEntry> | undefined,
-  starter: ScaffoldStarter,
-): Promise<void> {
-  const instances = await instantiateScaffoldFeatures(features, starter);
-  const composed = composeFeatures(instances, { includeBundled: true });
-  const metas = collectTableMetas(composed);
-  const result = generateMigration({
-    metas,
-    rowLevelSecurity: DEFAULT_ROW_LEVEL_SECURITY_MODE,
-    prevSnapshot: null,
-    name: "init",
-    sequenceNumber: 1,
-  });
-  const migrationsDir = join(destination, "kumiko", "migrations");
-  mkdirSync(migrationsDir, { recursive: true });
-  writeFileSync(join(migrationsDir, result.filename), result.sqlContent);
-  writeSnapshotJson(join(migrationsDir, ".snapshot.json"), result.snapshot);
 }

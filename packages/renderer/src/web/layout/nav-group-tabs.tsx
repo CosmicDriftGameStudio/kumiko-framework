@@ -8,12 +8,8 @@ import { resolveNavigation } from "../../headless/index.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
 import { lastSegment, toAppSchema, useNav, useTranslation } from "../../index.ts";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.tsx";
-import {
-  buildNavRegistrySliceForApp,
-  buildScreenAccessMap,
-  navLabel,
-  nodeShowsScreen,
-} from "./nav-tree.tsx";
+import { buildNavRegistrySliceForApp, buildScreenAccessMap, nodeShowsScreen } from "./nav-tree.tsx";
+import { navLabel } from "./nav-tree-actions.tsx";
 
 export type NavGroupTab = { readonly screenId: string; readonly label: string };
 

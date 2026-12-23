@@ -91,7 +91,7 @@ export function createSearchEventConsumer(
   return {
     name: SEARCH_CONSUMER_NAME,
     // ponytail: counts attempts instead of spacing them out; 1200 at the default poll interval give a
-    // starting Meilisearch about two minutes. Time-based dead-lettering in event-dispatcher-delivery.ts
+    // starting Meilisearch about two minutes. Time-based dead-lettering in event-consumer-row.ts
     // is the way up if that is not enough.
     errorPolicy: { maxAttempts: 1200 },
     handler: async (event, ctx) => {

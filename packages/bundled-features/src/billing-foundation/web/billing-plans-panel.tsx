@@ -7,137 +7,20 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { toInstant, type WriteResult } from "@cosmicdrift/kumiko-renderer/headless";
-import {
-  formatMoney,
-  PlanCard,
-  type PlanCardActionSlot,
-  PlanGrid,
-} from "@cosmicdrift/kumiko-renderer/web";
+import { formatMoney } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useState } from "react";
-import type { BillingPlansResult, BillingPlanView } from "../types.ts";
-import { BillingContactPlan } from "./billing-contact-plan.tsx";
+import type { BillingPlansResult } from "../types.ts";
+import { BillingPlanGrid, canManageSubscription } from "./billing-plan-grid.tsx";
 import { CancelContractDialog } from "./cancel-contract-dialog.tsx";
 import { CheckoutConsentDialog, type CheckoutConsentPayload } from "./checkout-consent-dialog.tsx";
 import {
-  BillingPlanActions,
   SubscriptionFoundationHandlers,
   SubscriptionFoundationQueries,
   SubscriptionStatuses,
 } from "./constants.ts";
 import { resolveConsentLocale } from "./consumer-protection/consent-locale.ts";
-import { localizedParams } from "./localized-params.ts";
-import { cheapestPrice, intervalKey, pricesDiffer, renewalKey, tierPrices } from "./plan-price.ts";
+import { pricesDiffer, renewalKey, tierPrices } from "./plan-price.ts";
 import { PlanSwitchConfirmDialog } from "./plan-switch-confirm-dialog.tsx";
-
-type UseTranslation = ReturnType<typeof useTranslation>;
-
-/** Which action the plan "would" offer if it weren't blocked — mirrors
- *  plan-catalog.ts's own decision tree, since `unavailable` collapses both
- *  "would checkout" and "would switch" into one action and the disabled CTA
- *  still needs the right label. */
-function impliedAction(
-  plan: BillingPlanView,
-  subscription: BillingPlansResult["subscription"],
-): "checkout" | "switch" {
-  return subscription !== null && !subscription.terminal && plan.tier !== subscription.tier
-    ? "switch"
-    : "checkout";
-}
-
-/** Shared manage/reactivate secondaryAction for a current-tier card — used
- *  by both a catalog plan's own card (`isCurrent`) and the synthetic
- *  out-of-catalog current-tier card, so the two don't duplicate the
- *  cancelAt-aware label choice. */
-function manageOrReactivateAction(
-  canManage: boolean,
-  subscription: BillingPlansResult["subscription"],
-  t: UseTranslation,
-  onManage: () => Promise<void>,
-  redirecting: boolean,
-): PlanCardActionSlot | undefined {
-  if (!canManage) return undefined;
-  return {
-    label: t(
-      subscription?.cancelAt != null
-        ? "billing-foundation.plans.reactivate"
-        : "billing-foundation.plans.manage",
-    ),
-    onClick: () => {
-      void onManage();
-    },
-    disabled: redirecting,
-  };
-}
-
-/** `!canPurchase` hides every CTA outright (see `purchaseNotAllowed`) — distinct
- *  from the `unavailable` action's disabled CTA, which still shows a button
- *  (for example, when a plan's price failed to load), so this check runs
- *  before the general unavailable fallback. */
-
-function planCta(
-  plan: BillingPlanView,
-  result: BillingPlansResult,
-  t: UseTranslation,
-  onAction: (tier: string, kind: "checkout" | "switch") => Promise<void>,
-  redirecting: boolean,
-): PlanCardActionSlot | undefined {
-  if (plan.action === BillingPlanActions.current) return undefined;
-  if (plan.action === BillingPlanActions.paymentPending) return undefined;
-  if (!result.canPurchase) return undefined;
-
-  const kind =
-    plan.action === BillingPlanActions.switch ? "switch" : impliedAction(plan, result.subscription);
-  const label = t(
-    kind === "switch" ? "billing-foundation.plans.switch" : "billing-foundation.plans.choose",
-    {
-      plan: t(plan.labelKey),
-    },
-  );
-  if (plan.action === BillingPlanActions.unavailable) {
-    return { label, onClick: () => {}, disabled: true };
-  }
-  return {
-    label,
-    onClick: () => {
-      void onAction(plan.tier, kind);
-    },
-    disabled: redirecting,
-  };
-}
-
-// Billing off means "no price to show", not "price failed to load" —
-// undefined drops the price row entirely, distinct from the `null`
-// price-unavailable state resolvePlanPrices returns for a genuine
-// provider lookup failure.
-function planPriceProp({
-  shownPrice,
-  isFromPrice,
-  hidden,
-  priceNoteKey,
-  t,
-  locale,
-}: {
-  readonly shownPrice: BillingPlanView["price"];
-  readonly isFromPrice: boolean;
-  readonly hidden: boolean;
-  readonly priceNoteKey: string | undefined;
-  readonly t: UseTranslation;
-  readonly locale: string;
-}) {
-  if (hidden) return undefined;
-  if (shownPrice === null) return null;
-  const key = intervalKey(shownPrice);
-  return {
-    amount: formatMoney(shownPrice.unitAmount, shownPrice.currency, { locale }),
-    ...(isFromPrice && { prefix: t("billing-foundation.plans.priceFrom") }),
-    ...(priceNoteKey !== undefined && { note: t(priceNoteKey) }),
-    ...(key !== undefined && {
-      period: t(key, {
-        count: new Intl.NumberFormat(locale).format(shownPrice.intervalCount ?? 1),
-      }),
-    }),
-  };
-}
 
 type NoticeError = NonNullable<ReturnType<typeof useQuery>["error"]>;
 
@@ -145,15 +28,13 @@ function BillingPlansNotices({
   result,
   mutationError,
   switchRequested,
-  locale,
-  t,
 }: {
   readonly result: BillingPlansResult;
   readonly mutationError: NoticeError | null;
   readonly switchRequested: boolean;
-  readonly locale: string;
-  readonly t: UseTranslation;
 }): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
   const { Banner } = usePrimitives();
   const { subscription } = result;
   return (
@@ -202,11 +83,8 @@ function BillingPlansNotices({
   );
 }
 
-export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
-  const t = useTranslation();
-  const locale = useLocale().locale();
-  const { Banner, Button } = usePrimitives();
-  const query = useQuery<BillingPlansResult | null>(SubscriptionFoundationQueries.billingPlans, {});
+// Mutations and dialog state behind every button of the panel.
+function usePlanOrdering(data: BillingPlansResult | null | undefined) {
   const checkoutMutation = useMutation<{ readonly url: string }>(
     SubscriptionFoundationHandlers.startPlanCheckout,
   );
@@ -224,16 +102,26 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
   // `mutation.pending` alone drops before `window.location.assign` completes.
   const [redirecting, setRedirecting] = useState(false);
   const [consentTier, setConsentTier] = useState<string | null>(null);
-  const [cancelOpen, setCancelOpen] = useState(false);
   const [chosenProvider, setChosenProvider] = useState<string | null>(null);
   const [switchTier, setSwitchTier] = useState<string | null>(null);
-  const [switchRequested, setSwitchRequested] = useState(false);
 
   // Only present when the tenant can choose (several offered providers) or
   // the single offered provider has a note; absent means the server decides.
-  const providers = query.data?.providers;
+  const providers = data?.providers;
   const activeProvider = providers?.find((p) => p.name === chosenProvider) ?? providers?.[0];
   const providerArg = activeProvider ? { providerName: activeProvider.name } : {};
+
+  async function redirectAfter(
+    mutate: () => Promise<WriteResult<{ readonly url: string }>>,
+  ): Promise<void> {
+    setRedirecting(true);
+    const result = await mutate();
+    if (result.isSuccess) {
+      window.location.assign(result.data.url);
+    } else {
+      setRedirecting(false);
+    }
+  }
 
   async function orderWithConsent(
     tier: string,
@@ -252,39 +140,121 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
   }
 
   async function handleAction(tier: string, kind: "checkout" | "switch"): Promise<void> {
-    if (
-      kind === "checkout" &&
-      (query.data?.consumerProtection !== undefined || (providers?.length ?? 0) > 1)
-    ) {
+    const needsConsentDialog =
+      data?.consumerProtection !== undefined || (providers?.length ?? 0) > 1;
+    if (kind === "checkout" && needsConsentDialog) {
       setChosenProvider(null);
       setConsentTier(tier);
       return;
     }
-    if (kind === "switch" && query.data?.inAppPlanSwitch) {
+    if (kind === "switch" && data?.inAppPlanSwitch) {
       setSwitchTier(tier);
       return;
     }
-    setRedirecting(true);
-    const result =
+    await redirectAfter(() =>
       kind === "checkout"
-        ? await checkoutMutation.mutate({ tier, ...providerArg })
-        : await switchMutation.mutate({ tier });
-    if (result.isSuccess) {
-      window.location.assign(result.data.url);
-    } else {
-      setRedirecting(false);
-    }
+        ? checkoutMutation.mutate({ tier, ...providerArg })
+        : switchMutation.mutate({ tier }),
+    );
   }
 
-  async function handleManage(): Promise<void> {
-    setRedirecting(true);
-    const result = await portalMutation.mutate({});
-    if (result.isSuccess) {
-      window.location.assign(result.data.url);
-    } else {
-      setRedirecting(false);
+  return {
+    redirecting,
+    consentTier,
+    setConsentTier,
+    switchTier,
+    setSwitchTier,
+    activeProvider,
+    setChosenProvider,
+    handleAction,
+    handleManage: () => redirectAfter(() => portalMutation.mutate({})),
+    orderWithConsent,
+    // The consent dialog shows the checkout error itself.
+    mutationError:
+      (consentTier === null ? checkoutMutation.error : null) ??
+      switchMutation.error ??
+      portalMutation.error,
+  };
+}
+
+function PlanConsent({
+  result,
+  ordering,
+  onConsentTextOutdated,
+}: {
+  readonly result: BillingPlansResult;
+  readonly ordering: ReturnType<typeof usePlanOrdering>;
+  readonly onConsentTextOutdated: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const { providers } = result;
+  const { activeProvider } = ordering;
+  const dialogPlans = activeProvider?.plans ?? result.plans;
+  const plan = dialogPlans.find((candidate) => candidate.tier === ordering.consentTier);
+  // skip: no plan is waiting for consent, or it has no price to consent to
+  if (plan === undefined || plan.price === null) return null;
+  const { tier, price } = plan;
+  const noteLocale = resolveConsentLocale(locale);
+  const noteOf = (provider: { readonly note?: Readonly<Record<string, string>> }) =>
+    provider.note?.[noteLocale] ?? provider.note?.["en"];
+  const singleProviderNote =
+    providers !== undefined && providers.length === 1 && providers[0] !== undefined
+      ? noteOf(providers[0])
+      : undefined;
+
+  function providerChoice() {
+    if (providers === undefined || providers.length < 2 || activeProvider === undefined) {
+      return undefined;
     }
+    const showPrices = pricesDiffer(tierPrices(providers, tier));
+    return {
+      value: activeProvider.name,
+      onChange: ordering.setChosenProvider,
+      options: providers.map((provider) => {
+        const offered = provider.plans.find((candidate) => candidate.tier === tier)?.price;
+        const note = noteOf(provider);
+        return {
+          value: provider.name,
+          title: provider.displayName,
+          ...(note !== undefined && { description: note }),
+          ...(showPrices &&
+            offered && {
+              aside: formatMoney(offered.unitAmount, offered.currency, { locale }),
+            }),
+        };
+      }),
+    };
   }
+
+  return (
+    <CheckoutConsentDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) ordering.setConsentTier(null);
+      }}
+      planName={t(plan.labelKey)}
+      price={{
+        amount: formatMoney(price.unitAmount, price.currency, { locale }),
+        renewalKey: renewalKey(price),
+        count: new Intl.NumberFormat(locale).format(price.intervalCount ?? 1),
+      }}
+      consumerProtection={activeProvider?.consumerProtection ?? result.consumerProtection}
+      providerChoice={providerChoice()}
+      note={singleProviderNote}
+      onOrder={(consent) => ordering.orderWithConsent(tier, consent)}
+      onConsentTextOutdated={onConsentTextOutdated}
+    />
+  );
+}
+
+export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
+  const t = useTranslation();
+  const { Banner, Button } = usePrimitives();
+  const query = useQuery<BillingPlansResult | null>(SubscriptionFoundationQueries.billingPlans, {});
+  const ordering = usePlanOrdering(query.data);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [switchRequested, setSwitchRequested] = useState(false);
 
   if (query.error !== null) {
     return (
@@ -303,98 +273,18 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
   if (!query.data) return null;
   const result: BillingPlansResult = query.data;
   // Cards show the first provider's price; the dialog then follows the chosen one.
-  const shownPlans = providers?.[0]?.plans ?? result.plans;
-  const dialogPlans = activeProvider?.plans ?? result.plans;
-
-  // The consent dialog shows the checkout error itself.
-  const mutationError =
-    (consentTier === null ? checkoutMutation.error : null) ??
-    switchMutation.error ??
-    portalMutation.error;
-  const canManage =
-    result.subscription !== null && !result.subscription.terminal && result.canPurchase;
-
-  function toCardProps(plan: BillingPlanView) {
-    const comparable =
-      providers !== undefined && providers.length > 1 ? tierPrices(providers, plan.tier) : [];
-    const fromPrice = pricesDiffer(comparable) ? cheapestPrice(comparable) : undefined;
-    const shownPrice = fromPrice ?? plan.price;
-    return {
-      title: t(plan.labelKey),
-      description:
-        plan.action === BillingPlanActions.paymentPending
-          ? t("billing-foundation.plans.paymentPending")
-          : undefined,
-      current: plan.isCurrent,
-      ...(plan.blockedReasons !== undefined && { blockedReasons: plan.blockedReasons }),
-      price: planPriceProp({
-        shownPrice,
-        isFromPrice: fromPrice !== undefined,
-        hidden: !result.enabled && plan.isCurrent,
-        priceNoteKey: result.priceNoteKey,
-        t,
-        locale,
-      }),
-      features: plan.benefits.map((benefit) =>
-        t(benefit.labelKey, localizedParams(benefit.params, locale)),
-      ),
-      cta: planCta(plan, result, t, handleAction, redirecting),
-      secondaryAction: plan.isCurrent
-        ? manageOrReactivateAction(canManage, result.subscription, t, handleManage, redirecting)
-        : undefined,
-    };
-  }
-
-  // The catalog's plans don't have to cover every tier a tenant can be on
-  // (a legacy/free/pilot tier outside `catalog.plans`) — when none of the
-  // rendered plans is the current one, a synthetic current-tier card (no
-  // price, no cta) keeps it visible regardless of enabled/disabled.
-  const consentPlan =
-    consentTier !== null ? dialogPlans.find((plan) => plan.tier === consentTier) : undefined;
-  const switchPlan =
-    switchTier !== null ? shownPlans.find((plan) => plan.tier === switchTier) : undefined;
-  const consumerProtection = result.consumerProtection;
-  const checkoutConsumerProtection = activeProvider?.consumerProtection ?? consumerProtection;
-  const noteLocale = resolveConsentLocale(locale);
-  const noteOf = (provider: { readonly note?: Readonly<Record<string, string>> }) =>
-    provider.note?.[noteLocale] ?? provider.note?.["en"];
-  const singleProviderNote =
-    providers !== undefined && providers.length === 1 && providers[0] !== undefined
-      ? noteOf(providers[0])
-      : undefined;
-  function providerChoiceFor(tier: string) {
-    if (providers === undefined || providers.length < 2 || activeProvider === undefined) {
-      return undefined;
-    }
-    const prices = tierPrices(providers, tier);
-    const showPrices = pricesDiffer(prices);
-    return {
-      value: activeProvider.name,
-      onChange: setChosenProvider,
-      options: providers.map((provider) => {
-        const price = provider.plans.find((plan) => plan.tier === tier)?.price;
-        const note = noteOf(provider);
-        return {
-          value: provider.name,
-          title: provider.displayName,
-          ...(note !== undefined && { description: note }),
-          ...(showPrices &&
-            price && { aside: formatMoney(price.unitAmount, price.currency, { locale }) }),
-        };
-      }),
-    };
-  }
-  const currentTierInPlans = shownPlans.some((plan) => plan.isCurrent);
-  const visiblePlans = result.enabled ? shownPlans : shownPlans.filter((plan) => plan.isCurrent);
+  const shownPlans = result.providers?.[0]?.plans ?? result.plans;
+  const switchPlan = shownPlans.find((plan) => plan.tier === ordering.switchTier);
+  const { consumerProtection } = result;
+  const canManage = canManageSubscription(result);
+  const refetch = () => void query.refetch();
 
   return (
     <div className="flex flex-col gap-4" data-testid="billing-plans-panel">
       <BillingPlansNotices
         result={result}
-        mutationError={mutationError}
+        mutationError={ordering.mutationError}
         switchRequested={switchRequested}
-        locale={locale}
-        t={t}
       />
       {consumerProtection !== undefined && canManage && result.subscription?.cancelAt == null && (
         <div>
@@ -407,77 +297,37 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
           </Button>
         </div>
       )}
-      <PlanGrid testId="billing-plans-grid">
-        {!currentTierInPlans && (
-          <PlanCard
-            title={t(result.currentTier.labelKey)}
-            current
-            testId="billing-plan-card-current"
-            features={result.currentTier.benefits.map((benefit) =>
-              t(benefit.labelKey, localizedParams(benefit.params, locale)),
-            )}
-            secondaryAction={manageOrReactivateAction(
-              canManage,
-              result.subscription,
-              t,
-              handleManage,
-              redirecting,
-            )}
-          />
-        )}
-        {visiblePlans.map((plan) => (
-          <PlanCard
-            key={plan.tier}
-            testId={`billing-plan-card-${plan.tier}`}
-            {...toCardProps(plan)}
-          />
-        ))}
-        {result.contact !== undefined && <BillingContactPlan contact={result.contact} />}
-      </PlanGrid>
-      {consentPlan !== undefined && consentPlan.price !== null && (
-        <CheckoutConsentDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setConsentTier(null);
-          }}
-          planName={t(consentPlan.labelKey)}
-          price={{
-            amount: formatMoney(consentPlan.price.unitAmount, consentPlan.price.currency, {
-              locale,
-            }),
-            renewalKey: renewalKey(consentPlan.price),
-            count: new Intl.NumberFormat(locale).format(consentPlan.price.intervalCount ?? 1),
-          }}
-          consumerProtection={checkoutConsumerProtection}
-          providerChoice={providerChoiceFor(consentPlan.tier)}
-          note={singleProviderNote}
-          onOrder={(consent) => orderWithConsent(consentPlan.tier, consent)}
-          onConsentTextOutdated={() => void query.refetch()}
-        />
-      )}
+      <BillingPlanGrid
+        result={result}
+        shownPlans={shownPlans}
+        redirecting={ordering.redirecting}
+        onAction={ordering.handleAction}
+        onManage={ordering.handleManage}
+      />
+      <PlanConsent result={result} ordering={ordering} onConsentTextOutdated={refetch} />
       {switchPlan !== undefined && (
         <PlanSwitchConfirmDialog
           open
           onOpenChange={(open) => {
-            if (!open) setSwitchTier(null);
+            if (!open) ordering.setSwitchTier(null);
           }}
           tier={switchPlan.tier}
           fromPlanName={t(result.currentTier.labelKey)}
           toPlanName={t(switchPlan.labelKey)}
           consumerProtection={consumerProtection}
           onApplied={() => {
-            setSwitchTier(null);
+            ordering.setSwitchTier(null);
             setSwitchRequested(true);
-            void query.refetch();
+            refetch();
           }}
-          onConsentTextOutdated={() => void query.refetch()}
+          onConsentTextOutdated={refetch}
         />
       )}
       {consumerProtection !== undefined && canManage && (
         <CancelContractDialog
           open={cancelOpen}
           onOpenChange={setCancelOpen}
-          onTerminated={() => void query.refetch()}
+          onTerminated={refetch}
         />
       )}
     </div>

@@ -93,10 +93,6 @@ export interface Finding {
   message: string;
 }
 
-function relFile(sf: SourceFile, roots: readonly RepoRoot[]): string {
-  return relFromRepoRoot(sf.getFilePath(), roots);
-}
-
 function exceptionNote(node: Node): "allowed" | "incomplete" | "none" {
   const lines = node.getSourceFile().getFullText().split("\n");
   const line = node.getStartLineNumber();
@@ -105,12 +101,20 @@ function exceptionNote(node: Node): "allowed" | "incomplete" | "none" {
   return nearby.some((text) => lineHasIgnoreTag(text, EXCEPTION_TAG)) ? "incomplete" : "none";
 }
 
-function withExceptionNote(node: Node, message: string): string | undefined {
+type FileFinding = Omit<Finding, "file">;
+
+function findingsUnlessExcepted(
+  node: Node,
+  message: string,
+  line = node.getStartLineNumber(),
+): FileFinding[] {
   const note = exceptionNote(node);
-  if (note === "allowed") return undefined;
-  return note === "incomplete"
-    ? `${message} [incomplete ${EXCEPTION_TAG} marker: needs "#<issue> <technical reason>"]`
-    : message;
+  if (note === "allowed") return [];
+  const hint =
+    note === "incomplete"
+      ? ` [incomplete ${EXCEPTION_TAG} marker: needs "#<issue> <technical reason>"]`
+      : "";
+  return [{ line, message: `${message}${hint}` }];
 }
 
 function importsFrom(sf: SourceFile, moduleSuffix: string): boolean {
@@ -128,16 +132,15 @@ function callsDefineAppE2eConfig(sf: SourceFile): boolean {
 // A raw `defineConfig` import next to a missing `defineAppE2eConfig` call is
 // the hand-rolled-config signal — a file that never imports Playwright's
 // `defineConfig` at all (e.g. a fixture/helper next to the config) isn't one.
-function ownConfigFinding(sf: SourceFile): Finding | undefined {
-  if (!CONFIG_FILENAME.test(sf.getFilePath())) return undefined;
-  if (!importsFrom(sf, RAW_DEFINE_CONFIG_MODULE)) return undefined;
-  if (importsFrom(sf, DEFINE_APP_E2E_CONFIG_MODULE) && callsDefineAppE2eConfig(sf))
-    return undefined;
-  const message = withExceptionNote(
+function ownConfigFindings(sf: SourceFile): FileFinding[] {
+  if (!CONFIG_FILENAME.test(sf.getFilePath())) return [];
+  if (!importsFrom(sf, RAW_DEFINE_CONFIG_MODULE)) return [];
+  if (importsFrom(sf, DEFINE_APP_E2E_CONFIG_MODULE) && callsDefineAppE2eConfig(sf)) return [];
+  return findingsUnlessExcepted(
     sf,
     `Playwright config builds its own defineConfig(...) instead of defineAppE2eConfig() — timeouts, retries, workers and the real-provider spec split drift from the template.`,
+    1,
   );
-  return message === undefined ? undefined : { file: "", line: 1, message };
 }
 
 // A `viewport`/`deviceScaleFactor` key is only a Playwright config/test.use
@@ -158,33 +161,31 @@ function isPlaywrightUseObject(node: Node): boolean {
   return false;
 }
 
-function templateOwnedKeyFindings(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
+function templateOwnedKeyFindings(sf: SourceFile): FileFinding[] {
   const isConfigFile = CONFIG_FILENAME.test(sf.getFilePath());
   const props = [
     ...propertyAssignmentsOf(sf),
     ...sf.getDescendantsOfKind(SyntaxKind.ShorthandPropertyAssignment),
   ];
-  for (const prop of props) {
-    const name = prop.getName();
-    if (!TEMPLATE_OWNED_KEYS.has(name)) continue;
-    // viewport is only drift in the config's own use/project use — a spec's
-    // own test.use({ viewport }) is the documented way (0.310.0 changeset) to
-    // assert a layout that only exists below the template's 1920px default.
-    // deviceScaleFactor has no such legitimate per-spec override, so it stays
-    // flagged everywhere.
-    if (name === "viewport" && !isConfigFile) continue;
-    const objectLiteral = prop.getParent();
-    if (!Node.isObjectLiteralExpression(objectLiteral)) continue;
-    if (!isPlaywrightUseObject(objectLiteral)) continue;
-    const message = withExceptionNote(
-      prop,
-      `Literal "${name}" — use the template's DESKTOP_VIEWPORT/SCREENSHOT_DEVICE_SCALE_FACTOR (defineAppE2eConfig) instead of overriding it locally.`,
+  return props
+    .filter((prop) => {
+      const name = prop.getName();
+      if (!TEMPLATE_OWNED_KEYS.has(name)) return false;
+      // viewport is only drift in the config's own use/project use — a spec's
+      // own test.use({ viewport }) is the documented way (0.310.0 changeset) to
+      // assert a layout that only exists below the template's 1920px default.
+      // deviceScaleFactor has no such legitimate per-spec override, so it stays
+      // flagged everywhere.
+      if (name === "viewport" && !isConfigFile) return false;
+      const objectLiteral = prop.getParent();
+      return Node.isObjectLiteralExpression(objectLiteral) && isPlaywrightUseObject(objectLiteral);
+    })
+    .flatMap((prop) =>
+      findingsUnlessExcepted(
+        prop,
+        `Literal "${prop.getName()}" — use the template's DESKTOP_VIEWPORT/SCREENSHOT_DEVICE_SCALE_FACTOR (defineAppE2eConfig) instead of overriding it locally.`,
+      ),
     );
-    if (message !== undefined)
-      findings.push({ file: "", line: prop.getStartLineNumber(), message });
-  }
-  return findings;
 }
 
 function isDefineAppE2eConfigSpread(node: Node): boolean {
@@ -195,24 +196,21 @@ function isDefineAppE2eConfigSpread(node: Node): boolean {
   );
 }
 
-function configOverrideFindings(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
-  for (const literal of sf.getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)) {
-    const properties = literal.getProperties();
-    if (!properties.some(isDefineAppE2eConfigSpread)) continue;
-    for (const prop of properties) {
-      if (!Node.isPropertyAssignment(prop) && !Node.isShorthandPropertyAssignment(prop)) continue;
+function configOverrideFindings(sf: SourceFile): FileFinding[] {
+  return sf
+    .getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)
+    .map((literal) => literal.getProperties())
+    .filter((properties) => properties.some(isDefineAppE2eConfigSpread))
+    .flat()
+    .flatMap((prop) => {
+      if (!Node.isPropertyAssignment(prop) && !Node.isShorthandPropertyAssignment(prop)) return [];
       const name = prop.getName();
-      if (!TEMPLATE_OWNED_CONFIG_KEYS.has(name)) continue;
-      const message = withExceptionNote(
+      if (!TEMPLATE_OWNED_CONFIG_KEYS.has(name)) return [];
+      return findingsUnlessExcepted(
         prop,
         `Config key "${name}" next to a ...defineAppE2eConfig(...) spread — timeouts, retries, workers and expect belong to the template; pass the supported options to defineAppE2eConfig instead.`,
       );
-      if (message !== undefined)
-        findings.push({ file: "", line: prop.getStartLineNumber(), message });
-    }
-  }
-  return findings;
+    });
 }
 
 function isPageScreenshotCall(call: Node): boolean {
@@ -223,18 +221,15 @@ function isPageScreenshotCall(call: Node): boolean {
   return /(?:^|\.)page$/i.test(callee.getExpression().getText());
 }
 
-function pageScreenshotFindings(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
-  for (const call of callExpressionsOf(sf)) {
-    if (!isPageScreenshotCall(call)) continue;
-    const message = withExceptionNote(
-      call,
-      `Direct page.screenshot(...) call — use the template's captureScreenshot (fit: viewport/fullPage/content) instead of a local reimplementation.`,
+function pageScreenshotFindings(sf: SourceFile): FileFinding[] {
+  return callExpressionsOf(sf)
+    .filter(isPageScreenshotCall)
+    .flatMap((call) =>
+      findingsUnlessExcepted(
+        call,
+        `Direct page.screenshot(...) call — use the template's captureScreenshot (fit: viewport/fullPage/content) instead of a local reimplementation.`,
+      ),
     );
-    if (message !== undefined)
-      findings.push({ file: "", line: call.getStartLineNumber(), message });
-  }
-  return findings;
 }
 
 export function scanTemplateDrift(
@@ -243,18 +238,15 @@ export function scanTemplateDrift(
 ): Finding[] {
   const path = sf.getFilePath();
   if (path.includes(TESTING_DIR) || path.includes(RECIPES_DIR)) return [];
-  const file = relFile(sf, roots);
-  const findings: Finding[] = [];
-  const own = ownConfigFinding(sf);
-  if (own !== undefined) findings.push({ ...own, file });
-  for (const f of [
+  const file = relFromRepoRoot(path, roots);
+  return [
+    ...ownConfigFindings(sf),
     ...templateOwnedKeyFindings(sf),
     ...configOverrideFindings(sf),
     ...pageScreenshotFindings(sf),
-  ]) {
-    findings.push({ ...f, file });
-  }
-  return findings.sort((a, b) => a.line - b.line);
+  ]
+    .map((finding) => ({ file, ...finding }))
+    .sort((a, b) => a.line - b.line);
 }
 
 const REMEDIATION = `Mark a deliberate exception with \`// ${EXCEPTION_TAG} #<issue> <technical reason>\`.`;
@@ -263,14 +255,9 @@ const HINT =
   "Apps consume the e2e/screenshot template through defineAppE2eConfig, not a hand-rolled Playwright config or a local viewport/DPR/screenshot reimplementation. See https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/testing-standard.md.";
 
 function analyse(files: readonly SourceFile[], roots: readonly RepoRoot[]): GuardOutcome {
-  const findings: Finding[] = [];
-  for (const sf of files) {
-    for (const finding of scanTemplateDrift(sf, roots)) {
-      findings.push(finding);
-      console.warn(
-        `  [test-template-drift WARN] ${finding.file}:${finding.line}  ${finding.message}`,
-      );
-    }
+  const findings = files.flatMap((sf) => scanTemplateDrift(sf, roots));
+  for (const { file, line, message } of findings) {
+    console.warn(`  [test-template-drift WARN] ${file}:${line}  ${message}`);
   }
   const violations: GuardViolation[] = findings
     .filter(isLocalFinding)

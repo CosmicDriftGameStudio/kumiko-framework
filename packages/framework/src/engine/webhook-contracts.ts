@@ -147,9 +147,8 @@ function excludedFieldsByEntity(
     for (const [handlerName, handler] of Object.entries(feature.writeHandlers)) {
       const entityName = feature.handlerEntityMappings[handlerName];
       if (entityName === undefined || handler.excludedFields === undefined) continue;
-      const names = byEntity.get(entityName) ?? new Set<string>();
+      const names = byEntity.getOrInsertComputed(entityName, () => new Set<string>());
       for (const field of handler.excludedFields) names.add(field);
-      byEntity.set(entityName, names);
     }
   }
   return byEntity;
@@ -175,6 +174,29 @@ function declaredVerbOf(
   return isDeclaredEntityVerb(entities.get(entityName), verb)
     ? { entity: entityName, verb }
     : undefined;
+}
+
+// `entity.verb` is a lifecycle event or a declared entity verb, which is described like an update.
+function derivedContract(
+  qualifiedName: string,
+  entities: ReadonlyMap<string, EntityDefinition>,
+  excluded: ReadonlyMap<string, ReadonlySet<string>>,
+): WebhookEventContract | undefined {
+  const lifecycle = entityVerbOf(qualifiedName);
+  const target = lifecycle ?? declaredVerbOf(qualifiedName, entities);
+  if (target === undefined) return undefined;
+  const entity = entities.get(target.entity);
+  if (entity === undefined || entity.webhookEvents !== true) return undefined;
+  const excludedFields = excluded.get(target.entity) ?? new Set();
+  if (lifecycle !== undefined) {
+    return entityContract(lifecycle.entity, lifecycle.verb, entity, excludedFields);
+  }
+  return {
+    ...entityContract(target.entity, "updated", entity, excludedFields),
+    qn: qualifiedName,
+    wireName: qualifiedName,
+    description: `A ${target.entity} was ${target.verb}.`,
+  };
 }
 
 export type WebhookContractResolver = {
@@ -203,46 +225,9 @@ export function createWebhookContractResolver(
     get(qualifiedName) {
       const own = declared.get(qualifiedName);
       if (own !== undefined) return own;
-      if (!derived.has(qualifiedName)) {
-        const target = entityVerbOf(qualifiedName);
-        const entity = target === undefined ? undefined : entities.get(target.entity);
-        if (target !== undefined) {
-          derived.set(
-            qualifiedName,
-            entity === undefined || entity.webhookEvents !== true
-              ? undefined
-              : entityContract(
-                  target.entity,
-                  target.verb,
-                  entity,
-                  excluded.get(target.entity) ?? new Set(),
-                ),
-          );
-        } else {
-          const declaredVerb = declaredVerbOf(qualifiedName, entities);
-          const verbEntity =
-            declaredVerb === undefined ? undefined : entities.get(declaredVerb.entity);
-          derived.set(
-            qualifiedName,
-            declaredVerb === undefined ||
-              verbEntity === undefined ||
-              verbEntity.webhookEvents !== true
-              ? undefined
-              : {
-                  ...entityContract(
-                    declaredVerb.entity,
-                    "updated",
-                    verbEntity,
-                    excluded.get(declaredVerb.entity) ?? new Set(),
-                  ),
-                  qn: qualifiedName,
-                  wireName: qualifiedName,
-                  description: `A ${declaredVerb.entity} was ${declaredVerb.verb}.`,
-                },
-          );
-        }
-      }
-      return derived.get(qualifiedName);
+      return derived.getOrInsertComputed(qualifiedName, () =>
+        derivedContract(qualifiedName, entities, excluded),
+      );
     },
     declared() {
       return [...declared.values()].sort((a, b) => compareByCodepoint(a.qn, b.qn));

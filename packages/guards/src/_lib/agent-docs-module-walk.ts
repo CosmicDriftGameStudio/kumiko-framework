@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   ExportDeclaration,
+  ExportSpecifier,
   FunctionDeclaration,
   ImportDeclaration,
   Project,
@@ -26,23 +27,24 @@ export function relativeModuleFile(
   return project.getSourceFile(path) ?? project.addSourceFileAtPath(path);
 }
 
+function exportedNameOf(spec: ExportSpecifier): string {
+  return (spec.getAliasNode() ?? spec.getNameNode()).getText();
+}
+
 function reExportTargets(
   project: Project,
   file: SourceFile,
   name: string,
 ): { target: SourceFile; name: string }[] {
-  const targets: { target: SourceFile; name: string }[] = [];
-  for (const declaration of file.getExportDeclarations()) {
+  return file.getExportDeclarations().flatMap((declaration) => {
     const target = relativeModuleFile(project, declaration);
-    if (declaration.isTypeOnly() || target === undefined) continue;
+    if (declaration.isTypeOnly() || target === undefined) return [];
     const named = declaration.getNamedExports();
-    if (named.length === 0) targets.push({ target, name });
-    for (const spec of named) {
-      const exported = (spec.getAliasNode() ?? spec.getNameNode()).getText();
-      if (exported === name) targets.push({ target, name: spec.getName() });
-    }
-  }
-  return targets;
+    if (named.length === 0) return [{ target, name }];
+    return named
+      .filter((spec) => exportedNameOf(spec) === name)
+      .map((spec) => ({ target, name: spec.getName() }));
+  });
 }
 
 export function exportedVariable(
@@ -96,7 +98,7 @@ export function exportedFunctions(
     if (named.length === 0) for (const [name, fn] of targetFunctions) found.set(name, fn);
     for (const spec of named) {
       const fn = targetFunctions.get(spec.getName());
-      if (fn !== undefined) found.set((spec.getAliasNode() ?? spec.getNameNode()).getText(), fn);
+      if (fn !== undefined) found.set(exportedNameOf(spec), fn);
     }
   }
   return found;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createSelectField, createTextField } from "../../factories.ts";
-import { validateEntityVerbs } from "../entity-handler.ts";
+import { validateEntityVerbs } from "../entity-verbs.ts";
 
 type EntityOptions = Pick<EntityDefinition, "verbs" | "transitions">;
 

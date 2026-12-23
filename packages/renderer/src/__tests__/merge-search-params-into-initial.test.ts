@@ -4,12 +4,9 @@ import {
   consoleCallsFromNamespace,
   consoleCallsMentioning,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  buildInitialValues,
-  literalCurrencyOverrides,
-  mergeSearchParamsIntoInitial,
-} from "../app/entity-edit-prefill.ts";
+import { buildInitialValues, mergeSearchParamsIntoInitial } from "../app/entity-edit-prefill.ts";
 import { layoutFieldNames } from "../app/layout-fields.ts";
+import { literalCurrencyOverrides } from "../app/money-currency.ts";
 
 type FieldDef = {
   type?: string;

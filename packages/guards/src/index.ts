@@ -36,4 +36,4 @@ export { BIOME_PRESET_FIX, repoExtendsFrameworkPreset } from "./guard-biome-pres
 export { GUARD_FLAGS, GUARDS, runGuardsCli } from "./run-guards";
 export { REPO_CHECK_FLAGS, REPO_CHECKS, runRepoChecksCli } from "./run-repo-checks";
 export { runUiGuardsCli, UI_GUARD_FLAGS, UI_GUARDS } from "./run-ui-guards";
-export { resolveImportTargetPath } from "./runtime-isolation-classify";
+export { resolveImportTargetPath } from "./runtime-isolation-imports";

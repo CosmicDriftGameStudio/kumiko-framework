@@ -17,9 +17,10 @@ import { getFileRefExecutor } from "./create-file-ref.ts";
 import { fileClaimMatches } from "./file-claim.ts";
 import { fileRefIdsInField, holdsFileRefs } from "./file-field-slots.ts";
 import { FILE_REF_ENTITY_NAME } from "./file-ref-entity.ts";
+import { validateFile } from "./file-validation.ts";
 import { invalidFileRefError } from "./invalid-file-ref-error.ts";
 import { type FileRefRows, loadFileRefRows } from "./load-save-file-refs.ts";
-import { effectiveFileFieldAccept, validateFile } from "./types.ts";
+import { effectiveFileFieldAccept } from "./types.ts";
 import { resolveAttachedField } from "./upload-field-resolution.ts";
 
 export { fileRefIdsOf } from "./file-field-slots.ts";

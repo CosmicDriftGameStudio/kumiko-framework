@@ -11,10 +11,10 @@ import {
   resolveAgentExposure,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { reachableQueryEntity } from "./entity-tools.ts";
 import { handlerInputJsonSchema } from "./handler-schema.ts";
 import { entryAsLabels, labelsForSuffix, pickLabel, screenTitleLabels } from "./labels.ts";
 import { recordManifestDenyQns } from "./manifest-deny-qns.ts";
-import { reachableQueryEntity } from "./tool-catalog.ts";
 import type {
   AgentManifest,
   AgentManifestEntity,
@@ -320,7 +320,7 @@ function buildScreens(
       type: screen.type,
       ...(title !== undefined && { title }),
       // `screen.description` may be a raw i18n key (`registry.getAllTranslations()`
-      // double-prefixes it, see build-app-schema.ts:77-81) — match on suffix like
+      // double-prefixes it, see build-app-schema.ts) — match on suffix like
       // entity/field labels do, else fall back to the literal string as authored.
       ...(screen.description !== undefined && {
         description:

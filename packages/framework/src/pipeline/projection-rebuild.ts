@@ -1,5 +1,7 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
+import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { isEncryptionUnavailable } from "../crypto/index.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import type { EntityTableMeta } from "../db/entity-table-meta.ts";
@@ -28,14 +30,14 @@ import {
   rebuildMetaOrThrow,
   swapShadowIntoLive,
 } from "../db/queries/shadow-swap.ts";
-import { coerceRow, runInSavepoint, selectMany } from "../db/query.ts";
+import { coerceRow, runInSavepoint } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { withoutStatementTimeout } from "../db/statement-timeout.ts";
 import { extractTableInfo } from "../db/table-info.ts";
 import { tableNameOf } from "../db/table-introspection.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import type { Registry, TenantId } from "../engine/types/index.ts";
-import { eventsTable, getEventsHighWaterMark, upcastStoredEvent } from "../event-store/index.ts";
+import { eventsTable, type StoredEvent, upcastStoredEvent } from "../event-store/index.ts";
 import {
   createRebuildDeadLetterTable,
   recordRebuildDeadLetters,
@@ -49,7 +51,6 @@ import {
   emitProjectionRebuildRereplay,
 } from "../observability/standard-metrics.ts";
 import type { Meter } from "../observability/types/metric.ts";
-import { projectionStateTable } from "./projection-state.ts";
 
 const log = createFallbackLogger("kumiko:projection-rebuild");
 
@@ -221,15 +222,13 @@ async function reportColumnDrift(
   return { count: drift.rowCount, note };
 }
 
-// Ops-facing log line for countColumnDrift's result. No-op when clean.
+// Ops-facing log line for countColumnDrift's result.
 function warnOnColumnDrift(
   projectionName: string,
   tableName: string,
   drift: ColumnDriftResult,
   likelyCause: string,
 ): void {
-  // skip: no drift found — nothing to warn about
-  if (drift.rowCount === 0) return;
   const sampledIds = sampledRowIds(drift);
   const countLabel =
     sampledIds.size < drift.rowCount
@@ -268,226 +267,303 @@ function findOwningEntityProjection(
   return undefined;
 }
 
+type ReplayProgress = {
+  eventsProcessed: number;
+  lastProcessedEventId: bigint;
+  // Quarantined events, collected in memory and written once after the
+  // replay settles — the full-re-replay path would otherwise duplicate
+  // the dead-letter rows.
+  skipped: SkippedApply[];
+};
+
+function freshProgress(): ReplayProgress {
+  return { eventsProcessed: 0, lastProcessedEventId: 0n, skipped: [] };
+}
+
+type Replay = {
+  readonly projectionName: string;
+  readonly projection: ProjectionDefinition;
+  readonly meta: EntityTableMeta;
+  readonly sources: readonly string[];
+  readonly subscribedTypes: readonly string[];
+  readonly skipApplyErrors: boolean;
+  readonly deps: RebuildDeps;
+  readonly progress: ReplayProgress;
+};
+
+// False when no apply handler exists, so the event counts as not consumed.
+async function applyIntoShadow(
+  replay: Replay,
+  scope: { readonly applyTx: ExecutorManagedRunner; readonly streamTenantId: TenantId },
+  event: StoredEvent,
+): Promise<boolean> {
+  const { projection, progress } = replay;
+  const { applyTx, streamTenantId } = scope;
+  const applyFn = projection.apply[event.type];
+  // skip: apply-key validation ensures every subscribed type has a handler;
+  //       defensive check against runtime-mutated registry
+  if (!applyFn) return false;
+  // Same tenant scope as the live path (projections-runner); an apply that reads without a
+  // tenant filter would otherwise see every tenant here.
+  await inEventStreamScope(streamTenantId, async () => {
+    if (!replay.skipApplyErrors) {
+      await applyFn(event, applyTx, projection.table);
+      // skip: strict mode needs no savepoint, a throwing apply aborts the rebuild
+      return;
+    }
+    // Driver-native savepoint: a throwing SQL statement would otherwise
+    // poison the rebuild tx (25P02) AND make the driver reject the whole
+    // begin() even after a caught error. The apply runs on the
+    // savepoint-scoped handle so its statements are confined.
+    try {
+      await runInSavepoint(applyTx, async (sp) => {
+        await applyFn(event, sp, projection.table);
+      });
+    } catch (e) {
+      // A KMS outage is transient and says nothing about the event: quarantining it would
+      // bake an empty/partial row into the swap and a dead letter for a healthy event.
+      if (isEncryptionUnavailable(e)) throw e;
+      progress.skipped.push({ event, error: e });
+    }
+  });
+  return true;
+}
+
+// One chronological batch of events after the cursor, applied into the shadow.
+// Returns the batch size so the caller can detect the tail (a short batch = no
+// more currently-committed events).
+async function drainBatch(replay: Replay, tx: DbTx): Promise<number> {
+  const rawEvents = await selectEventsForProjectionRebuildBatch(
+    tx,
+    replay.sources,
+    replay.subscribedTypes,
+    replay.progress.lastProcessedEventId,
+    REBUILD_BATCH_SIZE,
+  );
+  const applyTx = withExecutorManagedWrites(tx);
+  // Upcasters run at read time: older stored payloads get walked through the
+  // registered r.eventMigration chain until their shape matches the current
+  // event version.
+  const upcasters = replay.deps.registry.getEventUpcasters();
+  const eventsInfo = extractTableInfo(eventsTable);
+  for (const raw of rawEvents) {
+    replay.deps.signal?.throwIfAborted();
+    const row = coerceRow<Parameters<typeof toStoredEvent>[0]>(raw, eventsInfo);
+    const streamTenantId = row.tenantId as TenantId; // @cast-boundary db-row
+    const storedEvent = await upcastStoredEvent(toStoredEvent(row), upcasters, {
+      db: tx,
+      tenantId: streamTenantId,
+    });
+    if (await applyIntoShadow(replay, { applyTx, streamTenantId }, storedEvent)) {
+      replay.progress.eventsProcessed++;
+      replay.progress.lastProcessedEventId = row.id;
+    }
+  }
+  return rawEvents.length;
+}
+
+async function drainToTail(replay: Replay, tx: DbTx): Promise<void> {
+  while ((await drainBatch(replay, tx)) === REBUILD_BATCH_SIZE) {
+    // keep draining full batches; a short batch ends the loop
+  }
+}
+
+async function buildFreshShadow(replay: Replay, tx: DbTx): Promise<void> {
+  await buildShadowTable(tx, replay.meta);
+  replay.deps.__test_onBuildShadowTable?.();
+}
+
+async function replayWholeLogUnderFence(
+  replay: Replay,
+  tx: DbTx,
+  expectedEvents: bigint,
+): Promise<void> {
+  const { projectionName, meta, progress, deps } = replay;
+  log.warn(
+    `projection "${projectionName}": an event committed late below the cursor, replaying the whole log under the ACCESS EXCLUSIVE fence of "${meta.tableName}"`,
+    {
+      projection: projectionName,
+      table: meta.tableName,
+      expectedEvents: Number(expectedEvents),
+      eventsProcessed: progress.eventsProcessed,
+    },
+  );
+  if (deps.meter) emitProjectionRebuildRereplay(deps.meter, projectionName);
+  await buildFreshShadow(replay, tx);
+  Object.assign(progress, freshProgress());
+  await drainToTail(replay, tx);
+  // Every drained row counts, quarantined ones included, so this must hold
+  // exactly under the fence — a mismatch means drainBatch silently dropped a
+  // row, which the rebuild has no other way to detect.
+  if (progress.eventsProcessed < Number(expectedEvents)) {
+    throw new Error(
+      `projection-rebuild "${projectionName}": fenced re-replay processed ` +
+        `${progress.eventsProcessed} events but ${expectedEvents} were expected — drainBatch ` +
+        "silently dropped rows instead of counting them.",
+    );
+  }
+}
+
+async function catchUpAndFence(replay: Replay, tx: DbTx): Promise<void> {
+  // Unlocked catch-up: drain batches until a short batch signals the
+  // currently-committed tail. Live synchronous applies keep writing to
+  // public.<table> meanwhile; READ COMMITTED makes each fresh batch see
+  // their newly-committed events. Capped so sustained writes can't keep
+  // the lock-free phase running forever.
+  for (let batches = 0; batches < MAX_UNLOCKED_BATCHES; batches++) {
+    if ((await drainBatch(replay, tx)) < REBUILD_BATCH_SIZE) break;
+  }
+
+  // Test seam: inject a mid-replay committed write here to prove the
+  // fenced final drain catches it instead of losing it at swap.
+  await replay.deps.__test_onBeforeFence?.();
+
+  // Fence the live table, then drain the final delta. Once ACCESS
+  // EXCLUSIVE is held no concurrent apply can commit a new event, so this
+  // loop terminates and the shadow ends up reflecting every committed
+  // event — closing the write-loss window for single-pod rebuilds.
+  const fenceLockTimeoutMs = replay.deps.fenceLockTimeoutMs ?? DEFAULT_FENCE_LOCK_TIMEOUT_MS;
+  await fenceLiveTable(tx, replay.meta.tableName, fenceLockTimeoutMs);
+  await drainToTail(replay, tx);
+
+  // Fenced → the subscribed-event set is final (every live apply blocks
+  // on the live-table lock). If fewer events were applied than exist, a
+  // lower-id event committed late during the unlocked phase and the
+  // id-cursor leapt past it. Rebuild the shadow from scratch and
+  // replay the whole log under the fence: a fresh shadow means no
+  // double-apply (the rejected "re-drain into a populated shadow" hazard),
+  // and the full-replay cost is paid only on this rare detected path.
+  const expectedEvents = await countSubscribedEvents(tx, replay.sources, replay.subscribedTypes);
+  if (expectedEvents > BigInt(replay.progress.eventsProcessed)) {
+    await replayWholeLogUnderFence(replay, tx, expectedEvents);
+  }
+}
+
+// Each guard aborts the transaction, so the swap never drops data silently.
+async function assertSwapKeepsLiveData(replay: Replay, tx: DbTx): Promise<void> {
+  const { projectionName, projection, meta, sources } = replay;
+  // No blind-index key configured while the live table has populated bidx columns:
+  // the rebuild would null them out. Applies to every projection, the shadow always
+  // gets a fresh computeBlindIndexValues() pass.
+  await assertNoBlindIndexLoss(tx, meta.tableName, meta, projectionName);
+  // A live row no event can reconstruct (direct-inserted without a .created
+  // event) would be dropped by the swap. Implicit projections only.
+  if (projection.isImplicit === true) {
+    await assertNoUnreachableLiveRows(
+      tx,
+      projectionName,
+      meta.tableName,
+      sources,
+      projection.extraSourceRowIds,
+    );
+  }
+}
+
+async function rebuildInTransaction(
+  replay: Replay,
+  tx: DbTx,
+): Promise<{ readonly count: number; readonly note?: string }> {
+  const { projectionName, projection, meta, sources } = replay;
+  // A caller whose runner kept the server pool's statement_timeout (the rebuild job) must not
+  // cut the full scans of a large rebuild; transaction-local, so it ends with this transaction.
+  await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
+  await assertRebuildableRowLevelSecurity(tx, meta);
+  await markProjectionRebuilding(tx, projectionName);
+  await assertLiveColumnsMatchMeta(tx, meta, projectionName);
+  await buildFreshShadow(replay, tx);
+  const liveWritesBefore = await captureLiveRelationWriteCounts(tx);
+
+  // A projection that subscribes to nothing has no events to replay and no
+  // live writer touching its table — skip straight to swapping the empty
+  // shadow (no fence needed).
+  if (replay.subscribedTypes.length > 0) await catchUpAndFence(replay, tx);
+
+  if (projection.isImplicit === true) {
+    await alignShadowRowVersionsWithStreams(
+      tx,
+      meta.tableName,
+      sources,
+      executorManagedEntitySourceOf(projection.table)?.entity.systemStream === true,
+    );
+  }
+
+  await assertReplayWroteOnlyShadow(tx, liveWritesBefore, projectionName);
+
+  const { skipped, lastProcessedEventId } = replay.progress;
+  if (skipped.length > 0) await recordRebuildDeadLetters(tx, projectionName, skipped);
+  await assertSwapKeepsLiveData(replay, tx);
+  const driftReport = await reportColumnDrift(tx, projectionName, meta, sources.length > 1);
+  await finalizeProjectionRebuild(tx, projectionName, lastProcessedEventId);
+  await swapShadowIntoLive(tx, meta.tableName);
+  return driftReport;
+}
+
+function reportRebuildSuccess(deps: RebuildDeps, result: RebuildResult): void {
+  const { projection, eventsProcessed, eventsSkipped } = result;
+  if (deps.meter) {
+    emitProjectionRebuild(
+      deps.meter,
+      { projection, success: true },
+      result.durationMs / 1000,
+      eventsProcessed,
+      eventsSkipped,
+    );
+  }
+  if (eventsSkipped > 0) {
+    log.warn(
+      `projection "${projection}": ${eventsSkipped} event(s) quarantined into kumiko_rebuild_dead_letters; the projection is missing their effect until they are fixed and replayed`,
+      { projection, eventsSkipped },
+    );
+  }
+  deps.onMetrics?.(result);
+}
+
+function requireProjection(registry: Registry, projectionName: string): ProjectionDefinition {
+  const projections = registry.getAllProjections();
+  const projection = projections.get(projectionName);
+  if (projection) return projection;
+  throw new Error(
+    `Projection "${projectionName}" is not registered. Known: ${
+      [...projections.keys()].join(", ") || "(none)"
+    }`,
+  );
+}
+
 async function replayProjectionIntoShadow(
   projectionName: string,
   deps: RebuildDeps,
 ): Promise<RebuildResult> {
   const { db, registry } = deps;
-  const projection = registry.getAllProjections().get(projectionName);
-  if (!projection) {
-    throw new Error(
-      `Projection "${projectionName}" is not registered. Known: ${
-        [...registry.getAllProjections().keys()].join(", ") || "(none)"
-      }`,
-    );
-  }
-
+  const projection = requireProjection(registry, projectionName);
   if (projection.isImplicit !== true) {
     const owner = findOwningEntityProjection(registry, projection);
     if (owner) return replayProjectionIntoShadow(owner.name, deps);
   }
 
-  const meta = rebuildMetaOrThrow(projection.table, projectionName);
-
   const sources = Array.isArray(projection.source) ? projection.source : [projection.source];
-  const sourcesList = [...sources, ...(projection.extraSources ?? [])];
-  const subscribedList = Object.keys(projection.apply);
-  // Upcasters run at read time: older stored payloads get walked through the
-  // registered r.eventMigration chain until their shape matches the current
-  // event version.
-  const upcasters = registry.getEventUpcasters();
-  const eventsInfo = extractTableInfo(eventsTable);
-  const fenceLockTimeoutMs = deps.fenceLockTimeoutMs ?? DEFAULT_FENCE_LOCK_TIMEOUT_MS;
-  const startedAt = Date.now();
-  let eventsProcessed = 0;
-  let columnDriftCount = 0;
-  let columnDriftNote: string | undefined;
-  let lastProcessedEventId = 0n;
-  const skipApplyErrors = deps.errorPolicy?.skipApplyErrors === true;
-  // Quarantined events, collected in memory and written once after the
-  // replay settles — the full-re-replay path would otherwise duplicate
-  // the dead-letter rows.
-  let skipped: SkippedApply[] = [];
-
-  // One chronological batch of events after lastProcessedEventId, applied into
-  // the shadow. Returns the batch size so the caller can detect the tail
-  // (a short batch = no more currently-committed events).
-  const drainBatch = async (tx: DbTx): Promise<number> => {
-    const rawEvents = await selectEventsForProjectionRebuildBatch(
-      tx,
-      sourcesList,
-      subscribedList,
-      lastProcessedEventId,
-      REBUILD_BATCH_SIZE,
-    );
-    const applyTx = withExecutorManagedWrites(tx);
-    for (const r of rawEvents) {
-      deps.signal?.throwIfAborted();
-      const row = coerceRow<Parameters<typeof toStoredEvent>[0]>(r, eventsInfo);
-      const streamTenantId = row.tenantId as TenantId; // @cast-boundary db-row
-      const storedEvent = await upcastStoredEvent(toStoredEvent(row), upcasters, {
-        db: tx,
-        tenantId: streamTenantId,
-      });
-      const applyFn = projection.apply[row.type];
-      // skip: apply-key validation ensures every subscribed type has a handler;
-      //       defensive check against runtime-mutated registry
-      if (!applyFn) continue;
-      // Same tenant scope as the live path (projections-runner); an apply that reads without a
-      // tenant filter would otherwise see every tenant here.
-      await inEventStreamScope(streamTenantId, async () => {
-        if (skipApplyErrors) {
-          // Driver-native savepoint: a throwing SQL statement would otherwise
-          // poison the rebuild tx (25P02) AND make the driver reject the whole
-          // begin() even after a caught error. The apply runs on the
-          // savepoint-scoped handle so its statements are confined.
-          try {
-            await runInSavepoint(applyTx, async (sp) => {
-              await applyFn(storedEvent, sp, projection.table);
-            });
-          } catch (e) {
-            // A KMS outage is transient and says nothing about the event: quarantining it would
-            // bake an empty/partial row into the swap and a dead letter for a healthy event.
-            if (isEncryptionUnavailable(e)) throw e;
-            skipped.push({ event: storedEvent, error: e });
-          }
-        } else {
-          await applyFn(storedEvent, applyTx, projection.table);
-        }
-      });
-      eventsProcessed++;
-      lastProcessedEventId = row.id;
-    }
-    return rawEvents.length;
+  const replay: Replay = {
+    projectionName,
+    projection,
+    meta: rebuildMetaOrThrow(projection.table, projectionName),
+    sources: [...sources, ...(projection.extraSources ?? [])],
+    subscribedTypes: Object.keys(projection.apply),
+    skipApplyErrors: deps.errorPolicy?.skipApplyErrors === true,
+    deps,
+    progress: freshProgress(),
   };
+  const startedAt = Date.now();
+  let drift: { readonly count: number; readonly note?: string };
 
   try {
     await ensureRebuildSchema(db);
     // Outside the rebuild tx, like the schema: idempotent DDL colliding
     // inside the tx would roll the whole replay back.
-    if (skipApplyErrors) await createRebuildDeadLetterTable(db);
-    await db.begin(async (tx: DbTx) => {
-      // A caller whose runner kept the server pool's statement_timeout (the rebuild job) must not
-      // cut the full scans of a large rebuild; transaction-local, so it ends with this transaction.
-      await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
-      await assertRebuildableRowLevelSecurity(tx, meta);
-      await markProjectionRebuilding(tx, projectionName);
-      await assertLiveColumnsMatchMeta(tx, meta, projectionName);
-      await buildShadowTable(tx, meta);
-      deps.__test_onBuildShadowTable?.();
-      const liveWritesBefore = await captureLiveRelationWriteCounts(tx);
-
-      // A projection that subscribes to nothing has no events to replay and no
-      // live writer touching its table — skip straight to swapping the empty
-      // shadow (no fence needed).
-      if (subscribedList.length > 0) {
-        // Unlocked catch-up: drain batches until a short batch signals the
-        // currently-committed tail. Live synchronous applies keep writing to
-        // public.<table> meanwhile; READ COMMITTED makes each fresh batch see
-        // their newly-committed events. Capped so sustained writes can't keep
-        // the lock-free phase running forever.
-        for (let batches = 0; batches < MAX_UNLOCKED_BATCHES; batches++) {
-          if ((await drainBatch(tx)) < REBUILD_BATCH_SIZE) break;
-        }
-
-        // Test seam: inject a mid-replay committed write here to prove the
-        // fenced final drain catches it instead of losing it at swap.
-        await deps.__test_onBeforeFence?.();
-
-        // Fence the live table, then drain the final delta. Once ACCESS
-        // EXCLUSIVE is held no concurrent apply can commit a new event, so this
-        // loop terminates and the shadow ends up reflecting every committed
-        // event — closing the write-loss window for single-pod rebuilds.
-        await fenceLiveTable(tx, meta.tableName, fenceLockTimeoutMs);
-        while ((await drainBatch(tx)) === REBUILD_BATCH_SIZE) {
-          // keep draining full batches; a short batch ends the loop
-        }
-
-        // Fenced → the subscribed-event set is final (every live apply blocks
-        // on the live-table lock). If fewer events were applied than exist, a
-        // lower-id event committed late during the unlocked phase and the
-        // id-cursor leapt past it. Rebuild the shadow from scratch and
-        // replay the whole log under the fence: a fresh shadow means no
-        // double-apply (the rejected "re-drain into a populated shadow" hazard),
-        // and the full-replay cost is paid only on this rare detected path.
-        const expectedEvents = await countSubscribedEvents(tx, sourcesList, subscribedList);
-        if (expectedEvents > BigInt(eventsProcessed)) {
-          log.warn(
-            `projection "${projectionName}": an event committed late below the cursor, replaying the whole log under the ACCESS EXCLUSIVE fence of "${meta.tableName}"`,
-            {
-              projection: projectionName,
-              table: meta.tableName,
-              expectedEvents: Number(expectedEvents),
-              eventsProcessed,
-            },
-          );
-          if (deps.meter) emitProjectionRebuildRereplay(deps.meter, projectionName);
-          await buildShadowTable(tx, meta);
-          deps.__test_onBuildShadowTable?.();
-          lastProcessedEventId = 0n;
-          eventsProcessed = 0;
-          skipped = [];
-          while ((await drainBatch(tx)) === REBUILD_BATCH_SIZE) {
-            // re-replay the full log into the fresh shadow
-          }
-          // drainBatch increments eventsProcessed for every drained row
-          // regardless of quarantine (skipApplyErrors), so this must hold
-          // exactly under the fence — a mismatch means drainBatch silently
-          // dropped a row instead of counting it, which the rest of this
-          // function has no other way to detect.
-          if (eventsProcessed < Number(expectedEvents)) {
-            throw new Error(
-              `projection-rebuild "${projectionName}": fenced re-replay processed ` +
-                `${eventsProcessed} events but ${expectedEvents} were expected — drainBatch ` +
-                "silently dropped rows instead of counting them.",
-            );
-          }
-        }
-      }
-
-      if (projection.isImplicit === true) {
-        await alignShadowRowVersionsWithStreams(
-          tx,
-          meta.tableName,
-          sourcesList,
-          executorManagedEntitySourceOf(projection.table)?.entity.systemStream === true,
-        );
-      }
-
-      await assertReplayWroteOnlyShadow(tx, liveWritesBefore, projectionName);
-
-      if (skipped.length > 0) {
-        await recordRebuildDeadLetters(tx, projectionName, skipped);
-      }
-      // Guard the swap: abort if the process has no blind-index key configured
-      // but the live table already has populated bidx columns — the rebuild
-      // would otherwise silently null them out. Applies to every
-      // projection, not just implicit ones: the shadow always gets a fresh
-      // computeBlindIndexValues() pass regardless of projection kind.
-      await assertNoBlindIndexLoss(tx, meta.tableName, meta, projectionName);
-      // Guard the swap: abort if the live table holds a row no event can
-      // reconstruct (ghost — direct-inserted without a .created event),
-      // which the swap would silently drop. Implicit projections only.
-      if (projection.isImplicit === true) {
-        await assertNoUnreachableLiveRows(
-          tx,
-          projectionName,
-          meta.tableName,
-          sourcesList,
-          projection.extraSourceRowIds,
-        );
-      }
-      const driftReport = await reportColumnDrift(tx, projectionName, meta, sourcesList.length > 1);
-      columnDriftCount = driftReport.count;
-      columnDriftNote = driftReport.note;
-      await finalizeProjectionRebuild(tx, projectionName, lastProcessedEventId);
-      await swapShadowIntoLive(tx, meta.tableName);
-    });
+    if (replay.skipApplyErrors) await createRebuildDeadLetterTable(db);
+    drift = await db.begin((tx: DbTx) => rebuildInTransaction(replay, tx));
   } catch (e) {
     // Outer catch: TX has been rolled back by Postgres already. Record the
     // failure in a SEPARATE write so ops can see what happened.
-    const message = e instanceof Error ? e.message : String(e);
-    await markProjectionRebuildFailed(db, projectionName, message);
+    await markProjectionRebuildFailed(db, projectionName, errorMessageOf(e));
     // Failure metric: duration until throw, 0 events "delivered" (the replayed
     // rows were rolled back — counting them would overstate live delivery).
     // success=false label distinguishes these in Prom dashboards.
@@ -504,141 +580,13 @@ async function replayProjectionIntoShadow(
 
   const result: RebuildResult = {
     projection: projectionName,
-    eventsProcessed,
-    eventsSkipped: skipped.length,
-    lastProcessedEventId,
+    eventsProcessed: replay.progress.eventsProcessed,
+    eventsSkipped: replay.progress.skipped.length,
+    lastProcessedEventId: replay.progress.lastProcessedEventId,
     durationMs: Date.now() - startedAt,
-    columnDriftCount,
-    columnDriftNote,
+    columnDriftCount: drift.count,
+    columnDriftNote: drift.note,
   };
-  if (deps.meter) {
-    emitProjectionRebuild(
-      deps.meter,
-      { projection: projectionName, success: true },
-      result.durationMs / 1000,
-      eventsProcessed,
-      result.eventsSkipped,
-    );
-  }
-  if (result.eventsSkipped > 0) {
-    log.warn(
-      `projection "${projectionName}": ${result.eventsSkipped} event(s) quarantined into kumiko_rebuild_dead_letters; the projection is missing their effect until they are fixed and replayed`,
-      { projection: projectionName, eventsSkipped: result.eventsSkipped },
-    );
-  }
-  deps.onMetrics?.(result);
+  reportRebuildSuccess(deps, result);
   return result;
-}
-
-// Read-only status for one projection. Returns null if the projection was
-// registered but never rebuilt (no row yet).
-export async function getProjectionState(
-  db: DbConnection,
-  projectionName: string,
-): Promise<{
-  readonly name: string;
-  readonly status: string;
-  readonly lastProcessedEventId: bigint;
-  readonly lastRebuildAt: Temporal.Instant | null;
-  readonly lastError: string | null;
-  readonly updatedAt: Temporal.Instant;
-} | null> {
-  type Row = {
-    readonly name: string;
-    readonly status: string;
-    readonly lastProcessedEventId: bigint;
-    readonly lastRebuildAt: Temporal.Instant | null;
-    readonly lastError: string | null;
-    readonly updatedAt: Temporal.Instant;
-  };
-  const [row] = await selectMany<Row>(db, projectionStateTable, { name: projectionName });
-  if (!row) return null;
-  return {
-    name: row.name,
-    status: row.status,
-    lastProcessedEventId: row.lastProcessedEventId,
-    lastRebuildAt: row.lastRebuildAt,
-    lastError: row.lastError,
-    updatedAt: row.updatedAt,
-  };
-}
-
-// List every registered single-stream projection with its current state (if any),
-// implicit entity projections (`<feature>:projection:<entity>-entity`) included: an
-// r.projection on an entity table rebuilds through the implicit one, so its name is the
-// rebuild target an operator needs. The registry is the source of truth for which
-// projections exist; the state table holds per-projection rebuild info and may be sparse.
-export async function listProjectionsWithState(
-  db: DbConnection,
-  registry: Registry,
-): Promise<
-  ReadonlyArray<{
-    readonly name: string;
-    readonly sources: readonly string[];
-    readonly status: string;
-    readonly lastProcessedEventId: bigint;
-    readonly lastRebuildAt: Temporal.Instant | null;
-    readonly lastError: string | null;
-  }>
-> {
-  type StateRow = {
-    name: string;
-    status: string;
-    lastProcessedEventId: bigint;
-    lastRebuildAt: Temporal.Instant | null;
-    lastError: string | null;
-    updatedAt: Temporal.Instant;
-  };
-  const projections = registry.getAllProjections();
-  const stateRows = await selectMany<StateRow>(db, projectionStateTable);
-  const stateByName = new Map(stateRows.map((r) => [r.name, r]));
-
-  return [...projections.values()].map((proj) => {
-    const state = stateByName.get(proj.name);
-    const sources = Array.isArray(proj.source) ? proj.source : [proj.source];
-    return {
-      name: proj.name,
-      sources,
-      status: state?.status ?? "never-rebuilt",
-      lastProcessedEventId: state?.lastProcessedEventId ?? 0n,
-      lastRebuildAt: state?.lastRebuildAt ?? null,
-      lastError: state?.lastError ?? null,
-    };
-  });
-}
-
-export type ProjectionProgress = {
-  readonly name: string;
-  readonly sources: readonly string[];
-  readonly status: string;
-  readonly lastProcessedEventId: bigint;
-  readonly lastRebuildAt: Temporal.Instant | null;
-  readonly lastError: string | null;
-  // Global MAX(events.id) at query time.
-  readonly highWaterMark: bigint;
-  // HWM - cursor. 0n when caught-up. Cannot be negative (that would mean
-  // the projection is ahead of HWM = bug). Used by ops dashboards to
-  // visualize projection lag.
-  readonly lag: bigint;
-};
-
-// Extended variant of listProjectionsWithState that also returns HWM and lag
-// per projection. One extra cheap MAX-aggregate query — no additional
-// roundtrip per projection. Programmatic callers (e.g. a Prometheus gauge
-// exporter) can map the result directly to a `kumiko_projection_lag{name}`
-// gauge.
-export async function getAllProjectionProgress(
-  db: DbConnection,
-  registry: Registry,
-): Promise<readonly ProjectionProgress[]> {
-  const [projections, highWaterMark] = await Promise.all([
-    listProjectionsWithState(db, registry),
-    getEventsHighWaterMark(db),
-  ]);
-
-  return projections.map((p) => ({
-    ...p,
-    highWaterMark,
-    lag: highWaterMark - p.lastProcessedEventId,
-  }));
 }

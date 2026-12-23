@@ -1,6 +1,6 @@
 import type { ListFilterOption } from "@cosmicdrift/kumiko-types/event-store-executor-types";
 import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { isOneOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { escapeLikePattern } from "../crypto/ciphertext-pattern.ts";
 import { computeBlindIndex, configuredBlindIndexKey } from "../crypto/index.ts";
 import { type OwnershipClause, shiftParams } from "../engine/ownership.ts";
@@ -72,114 +72,99 @@ function inListSql(
 // EQUALITY_ONLY), but a client-supplied facet filter reaches here
 // unvalidated, so treat it as unsatisfiable rather than emitting SQL
 // Postgres would reject.
-function applyMultiSelectFilter(
+function multiSelectCondition(
   colSql: (field: string) => string,
-  whereSql: string[],
   params: unknown[],
   f: ListFilterOption,
-): void {
-  if (f.op === "lt" || f.op === "gt" || f.op === "lte" || f.op === "gte") {
-    whereSql.push("FALSE");
-    // skip: lt/gt/lte/gte is unsatisfiable on a multiSelect column
-    return;
-  }
+): string {
+  if (isOneOf(["lt", "gt", "lte", "gte"], f.op)) return "FALSE";
+  // Bound as text then cast: a JS array makes the driver infer boolean[]/int4[]
+  // for client-supplied non-string values, and `boolean[]::jsonb` is rejected
+  // (500 on client input).
+  const contains = (values: readonly unknown[]): string => {
+    params.push(JSON.stringify(values));
+    return `${colSql(f.field)} @> $${params.length}::text::jsonb`;
+  };
   if (f.op === "in") {
-    if (!Array.isArray(f.value) || f.value.length === 0) {
-      whereSql.push("FALSE");
-      // skip: empty/non-array `in` is unsatisfiable, mirrors buildFilterWhere's "in" short-circuit
-      return;
-    }
-    const parts = f.value.map((v) => {
-      params.push(JSON.stringify([v]));
-      return `${colSql(f.field)} @> $${params.length}::text::jsonb`;
-    });
-    whereSql.push(`(${parts.join(" OR ")})`);
-    // skip: containment condition already pushed — don't fall through to the eq/ne branch below
-    return;
+    // Empty or non-array `in` is unsatisfiable, like buildFilterWhere's "in".
+    if (!Array.isArray(f.value) || f.value.length === 0) return "FALSE";
+    return `(${f.value.map((v) => contains([v])).join(" OR ")})`;
   }
   const candidates = Array.isArray(f.value) ? f.value : [f.value];
   // `@> '[]'` is true for every non-null row, so an empty array would turn
   // the filter into a silent match-all.
-  if (candidates.length === 0) {
-    whereSql.push("FALSE");
-    // skip: empty candidate list is unsatisfiable
-    return;
-  }
-  // Bound as text then cast: a JS array makes the driver infer boolean[]/int4[]
-  // for client-supplied non-string values, and `boolean[]::jsonb` is rejected
-  // (500 on client input). An array value means "contains all of these".
-  params.push(JSON.stringify(candidates));
-  const containment = `${colSql(f.field)} @> $${params.length}::text::jsonb`;
+  if (candidates.length === 0) return "FALSE";
+  // An array value means "contains all of these".
+  const containment = contains(candidates);
   // A NULL column must count as "does not contain" — plain NOT(...) yields
   // NULL and would drop those rows.
-  whereSql.push(
-    f.op === "ne" ? `(${colSql(f.field)} IS NULL OR NOT (${containment}))` : containment,
-  );
+  return f.op === "ne" ? `(${colSql(f.field)} IS NULL OR NOT (${containment}))` : containment;
 }
 
-// Falls through to the screen-filter WHERE builder shared with
-// screen-declared filters — buildFilterWhere flattens the op into a
-// WhereObject, which this then lowers to raw SQL fragments.
-function applyScreenFilter(
+const COMPARISON_SQL = { gt: ">", gte: ">=", lt: "<", lte: "<=", ne: "<>" } as const;
+
+// Blind-index OR rewrite, lock-step with buildWhereClause in db/where-clause.ts —
+// equality on lookupable fields matches the plaintext arm OR the HMAC arm.
+function equalityCondition(
   table: Table,
   colSql: (field: string) => string,
-  whereSql: string[],
+  params: unknown[],
+  field: string,
+  value: unknown,
+): string {
+  const bidxKey = configuredBlindIndexKey();
+  if (bidxKey !== undefined && typeof value === "string" && table[`${field}Bidx`]) {
+    params.push(value, computeBlindIndex(bidxKey, value));
+    return `(${colSql(field)} = $${params.length - 1} OR ${colSql(`${field}Bidx`)} = $${params.length})`;
+  }
+  params.push(value);
+  return `${colSql(field)} = $${params.length}`;
+}
+
+// The screen-filter WHERE builder shared with screen-declared filters — buildFilterWhere
+// flattens the op into a WhereObject, which this then lowers to raw SQL fragments.
+function screenConditions(
+  table: Table,
+  colSql: (field: string) => string,
   params: unknown[],
   f: ListFilterOption,
   op: Exclude<ListFilterOption["op"], "containsIgnoreCase">,
-): void {
+): string[] {
   const screen = buildFilterWhere(f.field, op, f.value);
-  if (screen === null) {
-    whereSql.push("FALSE");
-    // skip: filter is unsatisfiable → emit FALSE, no params to bind
-    return;
-  }
-  for (const [field, value] of Object.entries(screen)) {
+  if (screen === null) return ["FALSE"];
+  return Object.entries(screen).flatMap(([field, value]) => {
     // `x <> NULL` is never true — mirror buildWhereClause's IS [NOT] NULL handling in db/where-clause.ts.
-    if (value === null) {
-      whereSql.push(`${colSql(field)} IS NULL`);
-    } else if (Array.isArray(value)) {
-      whereSql.push(inListSql(table, colSql, params, field, value));
-    } else if (isPlainObject(value)) {
-      if (value["ne"] === null && Object.keys(value).length === 1) {
-        whereSql.push(`${colSql(field)} IS NOT NULL`);
-        continue;
-      }
-      const opMap: Record<string, string> = {
-        gt: ">",
-        gte: ">=",
-        lt: "<",
-        lte: "<=",
-        ne: "<>",
-      };
-      for (const [opKey, opSym] of Object.entries(opMap)) {
-        if (!(opKey in value)) continue;
-        params.push(value[opKey]);
-        whereSql.push(`${colSql(field)} ${opSym} $${params.length}`);
-      }
-    } else {
-      // Blind-index OR rewrite, lock-step with buildWhereClause
-      // in db/where-clause.ts — equality on lookupable fields matches the
-      // plaintext arm OR the HMAC arm.
-      const bidxKey = configuredBlindIndexKey();
-      if (bidxKey !== undefined && typeof value === "string" && table[`${field}Bidx`]) {
-        params.push(value, computeBlindIndex(bidxKey, value));
-        whereSql.push(
-          `(${colSql(field)} = $${params.length - 1} OR ${colSql(`${field}Bidx`)} = $${params.length})`,
-        );
-      } else {
-        params.push(value);
-        whereSql.push(`${colSql(field)} = $${params.length}`);
-      }
+    if (value === null) return [`${colSql(field)} IS NULL`];
+    if (Array.isArray(value)) return [inListSql(table, colSql, params, field, value)];
+    if (!isPlainObject(value)) return [equalityCondition(table, colSql, params, field, value)];
+    if (value["ne"] === null && Object.keys(value).length === 1) {
+      return [`${colSql(field)} IS NOT NULL`];
     }
-  }
+    return Object.entries(COMPARISON_SQL)
+      .filter(([opKey]) => opKey in value)
+      .map(([opKey, opSym]) => {
+        params.push(value[opKey]);
+        return `${colSql(field)} ${opSym} $${params.length}`;
+      });
+  });
+}
+
+function containsCondition(
+  where: ListWhere,
+  f: ListFilterOption,
+  field: FieldDefinition | undefined,
+): string {
+  // A non-text column (jsonb, number, ...) or non-string needle matches nothing.
+  if (field?.type !== "text" || typeof f.value !== "string") return "FALSE";
+  where.params.push(`%${escapeLikePattern(f.value)}%`);
+  return `lower(${where.colSql(f.field)}) LIKE lower($${where.params.length})`;
 }
 
 // A `filter`/`filters` entry that already pins the parentRef's entityType
 // field is a real subset of the parent-ref clause's own OR-branches — the
 // client-supplied filter can't widen the result, only narrow which branches
 // the SQL even needs to consider. Skipped for multiSelect fields, where `eq`
-// means containment (see applyMultiSelectFilter) rather than equality.
+// means containment (see multiSelectCondition) rather than equality.
 export function deriveParentNarrowTypes(
   entity: EntityDefinition,
   payload: { readonly filter?: ListFilterOption; readonly filters?: readonly ListFilterOption[] },
@@ -196,6 +181,13 @@ export function deriveParentNarrowHostIds(
   return pinnedParentFieldValues(entity, payload, entity.parentRef?.entityIdField);
 }
 
+// The values a filter pins its field to; undefined when it does not pin it.
+function pinnedValuesOf(f: ListFilterOption): readonly string[] | undefined {
+  if (f.op === "eq") return typeof f.value === "string" ? [f.value] : undefined;
+  if (f.op !== "in" || !Array.isArray(f.value)) return undefined;
+  return f.value.every((v) => typeof v === "string") ? f.value : undefined;
+}
+
 function pinnedParentFieldValues(
   entity: EntityDefinition,
   payload: { readonly filter?: ListFilterOption; readonly filters?: readonly ListFilterOption[] },
@@ -204,28 +196,11 @@ function pinnedParentFieldValues(
   if (parentField === undefined) return undefined;
   if (entity.fields[parentField]?.type === "multiSelect") return undefined;
 
-  const fieldFilters = [
-    ...(payload.filter ? [payload.filter] : []),
-    ...(payload.filters ?? []),
-  ].filter((f) => f.field === parentField);
-
   let narrowed: Set<string> | undefined;
-  for (const f of fieldFilters) {
-    let values: readonly string[] | undefined;
-    if (f.op === "eq" && typeof f.value === "string") {
-      values = [f.value];
-    } else if (
-      f.op === "in" &&
-      Array.isArray(f.value) &&
-      f.value.every((v) => typeof v === "string")
-    ) {
-      values = f.value;
-    }
+  for (const f of collectListFilters(payload)) {
+    const values = f.field === parentField ? pinnedValuesOf(f) : undefined;
     if (values === undefined) continue;
-    narrowed =
-      narrowed === undefined
-        ? new Set(values)
-        : new Set([...narrowed].filter((v) => values.includes(v)));
+    narrowed = new Set(narrowed ? [...narrowed].filter((v) => values.includes(v)) : values);
   }
   return narrowed;
 }
@@ -279,22 +254,12 @@ export function applyListFilter(
   }
   if (readClause.kind === "sql") appendShiftedClause(where, readClause);
   const { op } = f;
+  const field = entity.fields[f.field];
   if (op === "containsIgnoreCase") {
-    const isMatchable = entity.fields[f.field]?.type === "text" && typeof f.value === "string";
-    if (!isMatchable) {
-      where.whereSql.push("FALSE");
-      // skip: non-text column (jsonb, number, ...) or non-string needle matches nothing
-      return;
-    }
-    where.params.push(`%${escapeLikePattern(f.value)}%`);
-    where.whereSql.push(`lower(${where.colSql(f.field)}) LIKE lower($${where.params.length})`);
-    // skip: pattern condition pushed — buildFilterWhere has no contains op
-    return;
+    where.whereSql.push(containsCondition(where, f, field));
+  } else if (isJsonbArrayField(field)) {
+    where.whereSql.push(multiSelectCondition(where.colSql, where.params, f));
+  } else {
+    where.whereSql.push(...screenConditions(table, where.colSql, where.params, f, op));
   }
-  if (isJsonbArrayField(entity.fields[f.field])) {
-    applyMultiSelectFilter(where.colSql, where.whereSql, where.params, f);
-    // skip: jsonb-array field already handled — don't fall through to applyScreenFilter
-    return;
-  }
-  applyScreenFilter(table, where.colSql, where.whereSql, where.params, f, op);
 }

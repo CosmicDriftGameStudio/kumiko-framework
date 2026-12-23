@@ -1,11 +1,9 @@
 import type { FieldIssue } from "@cosmicdrift/kumiko-framework/errors";
 import { getSchema, type JSONContent } from "@tiptap/core";
 import * as z from "zod";
+import { type BlockInput, blockFormatSchema, blockInputSchema } from "./document-block-schema.ts";
 import {
-  type BlockInput,
   type BuildContext,
-  blockFormatSchema,
-  blockInputSchema,
   blockNode,
   countBlocks,
   FORMATTABLE_NODE_TYPES,

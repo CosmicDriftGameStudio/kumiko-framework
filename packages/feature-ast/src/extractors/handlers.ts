@@ -16,7 +16,14 @@ import {
   ENTITY_CONVENTION_QUERY_BRAND,
   ENTITY_CONVENTION_WRITE_BRAND,
 } from "@cosmicdrift/kumiko-types/handlers";
-import type { CallExpression, Node, ObjectLiteralExpression, SourceFile } from "ts-morph";
+import { isOneOf, ownPropertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import type {
+  CallExpression,
+  Node,
+  ObjectLiteralElementLike,
+  ObjectLiteralExpression,
+  SourceFile,
+} from "ts-morph";
 import { SyntaxKind } from "ts-morph";
 import type {
   QueryHandlerPattern,
@@ -34,17 +41,19 @@ import {
 } from "./hooks.ts";
 import {
   type ExtractOutput,
-  fail,
+  failFor,
   findFunctionLiteral,
   isPlainObject,
   isRawRefSentinel,
   ok,
   type RawRefSentinel,
+  readAssignedInitializer,
   readBooleanProperty,
   readDataLiteralNode,
   readNameLiteral,
   readObjectPropertyInitializer,
   readPropertyKey,
+  unwrapTypeWrappers,
 } from "./shared.ts";
 
 export type ParsedHandlerCall = {
@@ -63,14 +72,10 @@ export type ParsedHandlerCall = {
 
 export const AGENT_RISK_VALUES: readonly AgentRisk[] = ["low", "mid", "high"];
 
-function isAgentRisk(value: unknown): value is AgentRisk {
-  return typeof value === "string" && (AGENT_RISK_VALUES as readonly string[]).includes(value);
-}
-
 export function readOptionalAgentHints(value: unknown): AgentHandlerHints | undefined {
   if (!isPlainObject(value)) return undefined;
   const expose = typeof value["expose"] === "boolean" ? value["expose"] : undefined;
-  const risk = isAgentRisk(value["risk"]) ? value["risk"] : undefined;
+  const risk = isOneOf(AGENT_RISK_VALUES, value["risk"]) ? value["risk"] : undefined;
   if (expose === undefined && risk === undefined) return undefined;
   return {
     ...(expose !== undefined && { expose }),
@@ -79,6 +84,8 @@ export function readOptionalAgentHints(value: unknown): AgentHandlerHints | unde
 }
 
 type KeyClassification = "modeled" | "opaque";
+
+type HandlerMethod = keyof typeof HANDLER_KEY_KINDS;
 
 // Record<keyof Def, ...> instead of a looser map: adding a field to
 // WriteHandlerDef/QueryHandlerDef/StreamHandlerDef without classifying it
@@ -148,13 +155,6 @@ const HANDLER_KEY_KINDS = {
   streamHandler: STREAM_HANDLER_KEY_KINDS,
 } as const;
 
-function lookupClassification<T extends Record<string, KeyClassification>>(
-  map: T,
-  key: string,
-): KeyClassification | undefined {
-  return Object.hasOwn(map, key) ? map[key as keyof T] : undefined;
-}
-
 function isStaticStringNode(node: Node): boolean {
   const kind = node.getKind();
   return kind === SyntaxKind.StringLiteral || kind === SyntaxKind.NoSubstitutionTemplateLiteral;
@@ -175,11 +175,30 @@ function hasUnreadableLiteralValue(key: string, initializer: Node | undefined): 
 }
 
 function readStaticStringProperty(obj: ObjectLiteralExpression, key: string): string | undefined {
-  const initializer = obj.getProperty(key)?.asKind(SyntaxKind.PropertyAssignment)?.getInitializer();
+  const initializer = readAssignedInitializer(obj, key);
   return (
     initializer?.asKind(SyntaxKind.StringLiteral) ??
     initializer?.asKind(SyntaxKind.NoSubstitutionTemplateLiteral)
   )?.getLiteralValue();
+}
+
+function isUnmodeledProperty(
+  prop: ObjectLiteralElementLike,
+  keyKinds: Readonly<Record<string, KeyClassification>>,
+): boolean {
+  const propAssign = prop.asKind(SyntaxKind.PropertyAssignment);
+  if (propAssign) {
+    if (propAssign.getNameNode().getKind() === SyntaxKind.ComputedPropertyName) return true;
+    const key = readPropertyKey(propAssign);
+    if (ownPropertyOf(keyKinds, key) !== "modeled") return true;
+    return hasUnreadableLiteralValue(key, propAssign.getInitializer());
+  }
+  const shorthand = prop.asKind(SyntaxKind.ShorthandPropertyAssignment);
+  if (!shorthand) return true;
+  const key = shorthand.getName();
+  if (ownPropertyOf(keyKinds, key) !== "modeled") return true;
+  // A shorthand's value is invisible to the literal readers below.
+  return key === "description" || key === "unsafeSkipTransitionGuard";
 }
 
 // True when the call's object body/options carry a shape the extractor
@@ -187,33 +206,9 @@ function readStaticStringProperty(obj: ObjectLiteralExpression, key: string): st
 // shorthand, a computed key, or a key outside the classification map above).
 // Callers fall back to the opaque whole-call pattern instead of dropping
 // whatever they can't read.
-function hasUnmodeledShape(
-  obj: ObjectLiteralExpression,
-  methodName: "writeHandler" | "queryHandler" | "streamHandler",
-): boolean {
+function hasUnmodeledShape(obj: ObjectLiteralExpression, methodName: HandlerMethod): boolean {
   const keyKinds = HANDLER_KEY_KINDS[methodName];
-  for (const prop of obj.getProperties()) {
-    if (prop.getKind() === SyntaxKind.SpreadAssignment) return true;
-    const propAssign = prop.asKind(SyntaxKind.PropertyAssignment);
-    if (propAssign) {
-      if (propAssign.getNameNode().getKind() === SyntaxKind.ComputedPropertyName) return true;
-      const key = readPropertyKey(propAssign);
-      if (lookupClassification(keyKinds, key) !== "modeled") return true;
-      const initializer = propAssign.getInitializer();
-      if (hasUnreadableLiteralValue(key, initializer)) return true;
-      continue;
-    }
-    const shorthand = prop.asKind(SyntaxKind.ShorthandPropertyAssignment);
-    if (shorthand) {
-      const key = shorthand.getName();
-      if (lookupClassification(keyKinds, key) !== "modeled") return true;
-      // A shorthand's value is invisible to the literal readers below.
-      if (key === "description" || key === "unsafeSkipTransitionGuard") return true;
-      continue;
-    }
-    return true;
-  }
-  return false;
+  return obj.getProperties().some((prop) => isUnmodeledProperty(prop, keyKinds));
 }
 
 /**
@@ -231,294 +226,198 @@ function resolveObjectLiteralArg(node: Node) {
   return varDecl?.getInitializer()?.asKind(SyntaxKind.ObjectLiteralExpression);
 }
 
-// Deliberately does NOT resolve identifiers (unlike resolveObjectLiteralArg):
-// an options argument authored as a bare reference has no per-property
-// nodes to read, so parseHandlerCall falls back to the opaque whole-call
-// pattern instead of trying to read headers off it.
-function unwrapObjectLiteral(node: Node): ObjectLiteralExpression | undefined {
-  const direct = node.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (direct) return direct;
-  const asExpr = node.asKind(SyntaxKind.AsExpression);
-  if (asExpr) return unwrapObjectLiteral(asExpr.getExpression());
-  const satisfiesExpr = node.asKind(SyntaxKind.SatisfiesExpression);
-  if (satisfiesExpr) return unwrapObjectLiteral(satisfiesExpr.getExpression());
-  const paren = node.asKind(SyntaxKind.ParenthesizedExpression);
-  if (paren) return unwrapObjectLiteral(paren.getExpression());
-  return undefined;
-}
-
-function readHeaderField<T>(
-  init: Node | undefined,
-  recognize: (value: unknown) => T | undefined,
-  methodName: "writeHandler" | "queryHandler" | "streamHandler",
+// The whole call as one block: the renderers re-emit `source.raw` verbatim
+// when handlerName is undefined.
+function opaqueCall(
+  call: CallExpression,
   sourceFile: SourceFile,
-  unrecognizedReason: string,
-): ExtractOutput<T | RawRefSentinel | undefined> {
-  if (!init) return ok(undefined);
-  const result = readHeaderValueOrRaw(init, recognize);
-  if (result.kind === "value") return ok<T | RawRefSentinel | undefined>(result.value);
-  if (result.kind === "raw") return ok<T | RawRefSentinel | undefined>(result.sentinel);
-  return fail(methodName, sourceLocationFromNode(init, sourceFile), unrecognizedReason);
+): ExtractOutput<ParsedHandlerCall> {
+  return ok({
+    source: sourceLocationFromNode(call, sourceFile),
+    handlerName: undefined,
+    schemaSource: undefined,
+    handlerBody: undefined,
+  });
 }
 
-type HandlerHeaderFields = Pick<
+type HandlerOptions = Pick<
   ParsedHandlerCall,
-  "access" | "rateLimit" | "additionalRateLimits" | "escapeHatch" | "agent"
+  | "access"
+  | "rateLimit"
+  | "additionalRateLimits"
+  | "escapeHatch"
+  | "agent"
+  | "description"
+  | "unsafeSkipTransitionGuard"
 >;
 
 // Shared by the object-form call body and the positional options object,
 // which carry the same header shape.
-function readHandlerHeaderFields(
+function readHandlerOptions(
   obj: ObjectLiteralExpression,
-  methodName: "writeHandler" | "queryHandler" | "streamHandler",
+  methodName: HandlerMethod,
   sourceFile: SourceFile,
-): ExtractOutput<HandlerHeaderFields> {
-  const accessResult = readHeaderField(
-    readObjectPropertyInitializer(obj, "access"),
+): ExtractOutput<HandlerOptions> {
+  function read<T>(
+    key: string,
+    recognize: (value: unknown) => T | undefined,
+    unrecognizedReason: string,
+  ): ExtractOutput<T | RawRefSentinel | undefined> {
+    const init = readObjectPropertyInitializer(obj, key);
+    if (!init) return ok(undefined);
+    const result = readHeaderValueOrRaw(init, recognize);
+    if (result.kind === "value") return ok<T | RawRefSentinel | undefined>(result.value);
+    if (result.kind === "raw") return ok<T | RawRefSentinel | undefined>(result.sentinel);
+    return failFor(methodName, init, sourceFile)(unrecognizedReason);
+  }
+
+  const access = read(
+    "access",
     readOptionalAccessRule,
-    methodName,
-    sourceFile,
     "access must be a recognized AccessRule ({ roles: [...] } or { openToAll: { reason } }), or a reference to one",
   );
-  if (accessResult.kind === "error") return accessResult;
-
-  const rateLimitResult = readHeaderField(
-    readObjectPropertyInitializer(obj, "rateLimit"),
+  if (access.kind === "error") return access;
+  const rateLimit = read(
+    "rateLimit",
     readOptionalRateLimit,
-    methodName,
-    sourceFile,
     "rateLimit must be { per, limit, windowSeconds }, a non-empty list of those, or { disabled: true, reason }, or a reference to one",
   );
-  if (rateLimitResult.kind === "error") return rateLimitResult;
-
-  const additionalRateLimitsResult = readHeaderField(
-    readObjectPropertyInitializer(obj, "additionalRateLimits"),
+  if (rateLimit.kind === "error") return rateLimit;
+  const additionalRateLimits = read(
+    "additionalRateLimits",
     readOptionalAdditionalRateLimits,
-    methodName,
-    sourceFile,
     'additionalRateLimits must be an array of { per: { payloadField }, scope?: "ip", limit, windowSeconds }, or a reference to one',
   );
-  if (additionalRateLimitsResult.kind === "error") return additionalRateLimitsResult;
-
-  const escapeHatchResult = readHeaderField(
-    readObjectPropertyInitializer(obj, "escapeHatch"),
+  if (additionalRateLimits.kind === "error") return additionalRateLimits;
+  const escapeHatch = read(
+    "escapeHatch",
     readOptionalEscapeHatch,
-    methodName,
-    sourceFile,
     "escapeHatch must be { reason: string }, or a reference to one",
   );
-  if (escapeHatchResult.kind === "error") return escapeHatchResult;
-
-  const agentResult = readHeaderField(
-    readObjectPropertyInitializer(obj, "agent"),
+  if (escapeHatch.kind === "error") return escapeHatch;
+  const agent = read(
+    "agent",
     readOptionalAgentHints,
-    methodName,
-    sourceFile,
     'agent must be { expose?: boolean, risk?: "low" | "mid" | "high" }, or a reference to one',
   );
-  if (agentResult.kind === "error") return agentResult;
+  if (agent.kind === "error") return agent;
+  const description = readStaticStringProperty(obj, "description");
 
   return ok({
-    ...(accessResult.pattern !== undefined && { access: accessResult.pattern }),
-    ...(rateLimitResult.pattern !== undefined && { rateLimit: rateLimitResult.pattern }),
-    ...(additionalRateLimitsResult.pattern !== undefined && {
-      additionalRateLimits: additionalRateLimitsResult.pattern,
+    ...(access.pattern !== undefined && { access: access.pattern }),
+    ...(description !== undefined && { description }),
+    ...(agent.pattern !== undefined && { agent: agent.pattern }),
+    ...(rateLimit.pattern !== undefined && { rateLimit: rateLimit.pattern }),
+    ...(additionalRateLimits.pattern !== undefined && {
+      additionalRateLimits: additionalRateLimits.pattern,
     }),
-    ...(escapeHatchResult.pattern !== undefined && { escapeHatch: escapeHatchResult.pattern }),
-    ...(agentResult.pattern !== undefined && { agent: agentResult.pattern }),
+    ...(readBooleanProperty(obj, "unsafeSkipTransitionGuard") === true && {
+      unsafeSkipTransitionGuard: true,
+    }),
+    ...(escapeHatch.pattern !== undefined && { escapeHatch: escapeHatch.pattern }),
   });
 }
 
-export function parseHandlerCall(
+function parseObjectForm(
+  obj: ObjectLiteralExpression,
   call: CallExpression,
   sourceFile: SourceFile,
-  methodName: "writeHandler" | "queryHandler" | "streamHandler",
+  methodName: HandlerMethod,
 ): ExtractOutput<ParsedHandlerCall> {
-  const args = call.getArguments();
-  const first = args[0];
-  if (!first) {
-    return fail(
-      methodName,
-      sourceLocationFromNode(call, sourceFile),
-      "expected at least one argument",
-    );
-  }
+  if (hasUnmodeledShape(obj, methodName)) return opaqueCall(call, sourceFile);
+  const failCall = failFor(methodName, call, sourceFile);
+  const nameLiteral = readAssignedInitializer(obj, "name")?.asKind(SyntaxKind.StringLiteral);
+  if (!nameLiteral) return failCall("object form requires a string-literal `name` property");
+  const schemaInit = readAssignedInitializer(obj, "schema");
+  if (!schemaInit) return failCall("object form requires a `schema` property");
+  const handlerInit = readAssignedInitializer(obj, "handler");
+  if (!handlerInit) return failCall("object form requires a `handler` property");
+  const fn = findFunctionLiteral(handlerInit);
+  if (!fn) return failCall("handler must be an inline arrow function or function expression");
+  const options = readHandlerOptions(obj, methodName, sourceFile);
+  if (options.kind === "error") return options;
+  return ok({
+    source: sourceLocationFromNode(call, sourceFile),
+    handlerName: nameLiteral.getLiteralValue(),
+    schemaSource: sourceLocationFromNode(schemaInit, sourceFile),
+    handlerBody: sourceLocationFromNode(fn, sourceFile),
+    ...options.pattern,
+  });
+}
 
-  const obj = args.length === 1 ? resolveObjectLiteralArg(first) : undefined;
-  if (obj) {
-    if (hasUnmodeledShape(obj, methodName)) {
-      return ok({ source: sourceLocationFromNode(call, sourceFile) });
-    }
-    const nameLiteral = obj
-      .getProperty("name")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer()
-      ?.asKind(SyntaxKind.StringLiteral);
-    if (!nameLiteral) {
-      return fail(
-        methodName,
-        sourceLocationFromNode(call, sourceFile),
-        "object form requires a string-literal `name` property",
-      );
-    }
-    const schemaInit = obj
-      .getProperty("schema")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer();
-    if (!schemaInit) {
-      return fail(
-        methodName,
-        sourceLocationFromNode(call, sourceFile),
-        "object form requires a `schema` property",
-      );
-    }
-    const handlerInit = obj
-      .getProperty("handler")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer();
-    if (!handlerInit) {
-      return fail(
-        methodName,
-        sourceLocationFromNode(call, sourceFile),
-        "object form requires a `handler` property",
-      );
-    }
-    const fn = findFunctionLiteral(handlerInit);
-    if (!fn) {
-      return fail(
-        methodName,
-        sourceLocationFromNode(call, sourceFile),
-        "handler must be an inline arrow function or function expression",
-      );
-    }
-    const headerResult = readHandlerHeaderFields(obj, methodName, sourceFile);
-    if (headerResult.kind === "error") return headerResult;
-    const description = readStaticStringProperty(obj, "description");
-    const skip = readBooleanProperty(obj, "unsafeSkipTransitionGuard");
-    return ok({
-      source: sourceLocationFromNode(call, sourceFile),
-      handlerName: nameLiteral.getLiteralValue(),
-      schemaSource: sourceLocationFromNode(schemaInit, sourceFile),
-      handlerBody: sourceLocationFromNode(fn, sourceFile),
-      ...headerResult.pattern,
-      ...(description !== undefined && { description }),
-      ...(skip === true && { unsafeSkipTransitionGuard: true }),
-    });
-  }
-
-  // A single reference standing in for the whole handler argument set
-  // (`r.writeHandler(eventCreateHandler)`, `r.queryHandler(someQuery())`)
-  // that resolveObjectLiteralArg above couldn't turn into an object literal
-  // (imported binding, factory call, ...). Keep it recognised as this kind
-  // instead of ParseErroring. Opaque: renderWriteHandler/
-  // renderQueryHandler re-emit `source.raw` verbatim when handlerName is
-  // undefined.
-  if (args.length === 1 && isRawRefSentinel(readDataLiteralNode(first))) {
-    return ok({ source: sourceLocationFromNode(call, sourceFile) });
-  }
-  const handlerName = readNameLiteral(first);
+function parsePositionalForm(
+  call: CallExpression,
+  sourceFile: SourceFile,
+  methodName: HandlerMethod,
+): ExtractOutput<ParsedHandlerCall> {
+  const [nameArg, schemaArg, handlerArg, optionsArg] = call.getArguments();
+  const failCall = failFor(methodName, call, sourceFile);
+  const handlerName = nameArg && readNameLiteral(nameArg);
   if (handlerName === undefined) {
-    return fail(
-      methodName,
-      sourceLocationFromNode(call, sourceFile),
+    return failCall(
       "first argument must be a string literal handler name, or an identifier resolving to one (or use the object form)",
     );
   }
-  const schemaArg = args[1];
-  if (!schemaArg) {
-    return fail(
-      methodName,
-      sourceLocationFromNode(call, sourceFile),
-      "expected a Zod schema as second argument",
-    );
-  }
-  const handlerArg = args[2];
-  if (!handlerArg) {
-    return fail(
-      methodName,
-      sourceLocationFromNode(call, sourceFile),
-      "expected a handler function as third argument",
-    );
-  }
+  if (!schemaArg) return failCall("expected a Zod schema as second argument");
+  if (!handlerArg) return failCall("expected a handler function as third argument");
   const fn = findFunctionLiteral(handlerArg);
-  if (!fn) {
-    return fail(
-      methodName,
-      sourceLocationFromNode(call, sourceFile),
-      "third argument must be an inline arrow function or function expression",
-    );
-  }
-  const optionsArg = args[3];
-  let headerFields: HandlerHeaderFields = {};
-  let description: string | undefined;
-  let skipTransitionGuard: boolean | undefined;
+  if (!fn)
+    return failCall("third argument must be an inline arrow function or function expression");
+
+  let options: HandlerOptions = {};
   if (optionsArg) {
-    const optionsObj = unwrapObjectLiteral(optionsArg);
+    // Deliberately does NOT resolve identifiers (unlike resolveObjectLiteralArg):
+    // an options argument authored as a bare reference has no per-property
+    // nodes to read, so this falls back to the opaque whole-call pattern.
+    const optionsObj = unwrapTypeWrappers(optionsArg).asKind(SyntaxKind.ObjectLiteralExpression);
     if (!optionsObj || hasUnmodeledShape(optionsObj, methodName)) {
-      return ok({ source: sourceLocationFromNode(call, sourceFile) });
+      return opaqueCall(call, sourceFile);
     }
-    const headerResult = readHandlerHeaderFields(optionsObj, methodName, sourceFile);
-    if (headerResult.kind === "error") return headerResult;
-    headerFields = headerResult.pattern;
-    description = readStaticStringProperty(optionsObj, "description");
-    skipTransitionGuard = readBooleanProperty(optionsObj, "unsafeSkipTransitionGuard");
+    const result = readHandlerOptions(optionsObj, methodName, sourceFile);
+    if (result.kind === "error") return result;
+    options = result.pattern;
   }
   return ok({
     source: sourceLocationFromNode(call, sourceFile),
     handlerName,
     schemaSource: sourceLocationFromNode(schemaArg, sourceFile),
     handlerBody: sourceLocationFromNode(fn, sourceFile),
-    ...headerFields,
-    ...(description !== undefined && { description }),
-    ...(skipTransitionGuard === true && { unsafeSkipTransitionGuard: true }),
+    ...options,
   });
 }
 
+export function parseHandlerCall(
+  call: CallExpression,
+  sourceFile: SourceFile,
+  methodName: HandlerMethod,
+): ExtractOutput<ParsedHandlerCall> {
+  const args = call.getArguments();
+  const first = args[0];
+  if (!first) return failFor(methodName, call, sourceFile)("expected at least one argument");
+
+  if (args.length === 1) {
+    const obj = resolveObjectLiteralArg(first);
+    if (obj) return parseObjectForm(obj, call, sourceFile, methodName);
+    // A single reference standing in for the whole handler argument set
+    // (`r.writeHandler(eventCreateHandler)`, `r.queryHandler(someQuery())`)
+    // that resolveObjectLiteralArg couldn't turn into an object literal
+    // (imported binding, factory call, ...). Keep it recognised as this kind
+    // instead of ParseErroring.
+    if (isRawRefSentinel(readDataLiteralNode(first))) return opaqueCall(call, sourceFile);
+  }
+  return parsePositionalForm(call, sourceFile, methodName);
+}
+
+// The three extractors forward the parsed call as a whole: hasUnmodeledShape
+// lets only the keys through that are "modeled" for that handler kind. Their
+// key order ends up in the serialized few-shot corpus, so it has to stay stable.
 export function extractWriteHandler(
   call: CallExpression,
   sourceFile: SourceFile,
 ): ExtractOutput<WriteHandlerPattern> {
   const parsed = parseHandlerCall(call, sourceFile, "writeHandler");
   if (parsed.kind === "error") return parsed;
-  return ok({
-    kind: "writeHandler",
-    source: parsed.pattern.source,
-    handlerName: parsed.pattern.handlerName,
-    schemaSource: parsed.pattern.schemaSource,
-    handlerBody: parsed.pattern.handlerBody,
-    ...(parsed.pattern.access !== undefined && { access: parsed.pattern.access }),
-    ...(parsed.pattern.description !== undefined && { description: parsed.pattern.description }),
-    ...(parsed.pattern.agent !== undefined && { agent: parsed.pattern.agent }),
-    ...(parsed.pattern.rateLimit !== undefined && { rateLimit: parsed.pattern.rateLimit }),
-    ...(parsed.pattern.additionalRateLimits !== undefined && {
-      additionalRateLimits: parsed.pattern.additionalRateLimits,
-    }),
-    ...(parsed.pattern.unsafeSkipTransitionGuard === true && { unsafeSkipTransitionGuard: true }),
-    ...(parsed.pattern.escapeHatch !== undefined && { escapeHatch: parsed.pattern.escapeHatch }),
-  });
-}
-
-function readHandlerFields(parsed: Extract<ExtractOutput<ParsedHandlerCall>, { kind: "pattern" }>) {
-  return {
-    source: parsed.pattern.source,
-    handlerName: parsed.pattern.handlerName,
-    schemaSource: parsed.pattern.schemaSource,
-    handlerBody: parsed.pattern.handlerBody,
-    ...(parsed.pattern.access !== undefined && { access: parsed.pattern.access }),
-    ...(parsed.pattern.rateLimit !== undefined && { rateLimit: parsed.pattern.rateLimit }),
-    ...(parsed.pattern.escapeHatch !== undefined && { escapeHatch: parsed.pattern.escapeHatch }),
-  };
-}
-
-function readQueryHandlerFields(
-  parsed: Extract<ExtractOutput<ParsedHandlerCall>, { kind: "pattern" }>,
-) {
-  return {
-    ...readHandlerFields(parsed),
-    ...(parsed.pattern.additionalRateLimits !== undefined && {
-      additionalRateLimits: parsed.pattern.additionalRateLimits,
-    }),
-  };
+  return ok({ kind: "writeHandler", ...parsed.pattern });
 }
 
 export function extractQueryHandler(
@@ -527,21 +426,21 @@ export function extractQueryHandler(
 ): ExtractOutput<QueryHandlerPattern> {
   const parsed = parseHandlerCall(call, sourceFile, "queryHandler");
   if (parsed.kind === "error") return parsed;
+  const { additionalRateLimits, description, agent, ...common } = parsed.pattern;
   return ok({
     kind: "queryHandler",
-    ...readQueryHandlerFields(parsed),
-    ...(parsed.pattern.description !== undefined && { description: parsed.pattern.description }),
-    ...(parsed.pattern.agent !== undefined && { agent: parsed.pattern.agent }),
+    ...common,
+    ...(additionalRateLimits !== undefined && { additionalRateLimits }),
+    ...(description !== undefined && { description }),
+    ...(agent !== undefined && { agent }),
   });
 }
 
-// StreamHandlerDef has no description/agent at runtime, unlike escapeHatch,
-// so readHandlerFields forwards only access/rateLimit/escapeHatch.
 export function extractStreamHandler(
   call: CallExpression,
   sourceFile: SourceFile,
 ): ExtractOutput<StreamHandlerPattern> {
   const parsed = parseHandlerCall(call, sourceFile, "streamHandler");
   if (parsed.kind === "error") return parsed;
-  return ok({ kind: "streamHandler", ...readHandlerFields(parsed) });
+  return ok({ kind: "streamHandler", ...parsed.pattern });
 }

@@ -1,3 +1,5 @@
+import { niceCeil } from "../../app/chart-scale.ts";
+
 const STEP_MULTIPLIERS = [1, 2, 5, 10] as const;
 const MIN_TICKS = 2;
 const MAX_TICKS = 20;
@@ -18,4 +20,37 @@ export function niceTicks(min: number, max: number, tickCount: number): readonly
   const decimals = Math.max(0, -Math.floor(Math.log10(step)));
   const length = Math.round((end - start) / step) + 1;
   return Array.from({ length }, (_, i) => Number((start + i * step).toFixed(decimals)));
+}
+
+// Floors and reads NaN as the minimum; niceTicks rounds instead.
+function clampTickCount(requested: number): number {
+  return Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(requested) || MIN_TICKS));
+}
+
+export function evenlySpaced(count: number): readonly number[] {
+  const n = clampTickCount(count);
+  return Array.from({ length: n }, (_, i) => i / (n - 1));
+}
+
+// Whole-number data gets whole-number ticks only, so a maximum of 1 reads 0 and 1 instead of 0, 0.5, 1.
+export function niceYTicks(
+  max: number,
+  tickCount: number,
+  wholeNumbers = false,
+): readonly number[] {
+  const requested = clampTickCount(tickCount);
+  const step = wholeNumbers
+    ? Math.max(1, niceCeil(max / (requested - 1)))
+    : niceCeil(max / (requested - 1));
+  const count = wholeNumbers
+    ? Math.max(2, Math.min(requested, Math.ceil(max / step - 1e-9) + 1))
+    : requested;
+  // toPrecision strips float noise such as 3 * 0.2 = 0.6000000000000001 from labels and keys.
+  return Array.from({ length: count }, (_, i) => Number((i * step).toPrecision(12)));
+}
+
+// An explicit yMax is the top tick as given; rounding it up to a nice step would move the scale the app pinned.
+export function linearYTicks(max: number, tickCount: number): readonly number[] {
+  const count = clampTickCount(tickCount);
+  return Array.from({ length: count }, (_, i) => Number(((i * max) / (count - 1)).toPrecision(12)));
 }

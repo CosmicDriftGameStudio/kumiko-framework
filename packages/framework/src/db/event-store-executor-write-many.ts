@@ -4,6 +4,7 @@ import type {
   ExecutorSaveContext,
   ExecutorUpdateOptions,
 } from "@cosmicdrift/kumiko-types/event-store-executor-types";
+import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import type { TenantDb } from "@cosmicdrift/kumiko-types/tenant-db-types";
@@ -13,6 +14,7 @@ import { appendMany } from "../event-store/append-many.ts";
 import { VersionConflictError } from "../event-store/errors.ts";
 import type { EventToAppend } from "../event-store/event-store.ts";
 import type { StoredEvent } from "../event-store/index.ts";
+import { findDuplicates } from "../utils/find-duplicates.ts";
 import { applyCreatedEntityEvents, applyEntityEvent } from "./apply-entity-event.ts";
 import type { DbRow } from "./connection.ts";
 import type { TableColumns } from "./dialect.ts";
@@ -88,17 +90,52 @@ type BatchDeps = {
   ) => Promise<WriteFailure>;
 };
 
-function eventAndRowAt(
-  events: readonly StoredEvent[],
-  rows: readonly DbRow[],
-  index: number,
-): readonly [StoredEvent, DbRow] {
-  const event = events[index];
-  const row = rows[index];
-  if (event === undefined || row === undefined) {
-    throw new InternalError({ message: `batch write: no event or row at position ${index}` });
+// Prepares one by one and stops at the first failure, before anything is written.
+async function prepareAll<TInput, TPrepared extends PreparedCreate | PreparedUpdate>(
+  inputs: readonly TInput[],
+  prepare: (input: TInput) => Promise<WriteFailure | TPrepared>,
+): Promise<WriteFailure | TPrepared[]> {
+  const prepared: TPrepared[] = [];
+  for (const input of inputs) {
+    const result = await prepare(input);
+    if ("isSuccess" in result) return result;
+    prepared.push(result);
   }
-  return [event, row];
+  return prepared;
+}
+
+type AppliedBatch = { readonly events: readonly StoredEvent[]; readonly rows: readonly DbRow[] };
+
+// One savepoint: the shared append statement plus the projection rows that `apply` writes.
+function appendAndApply(
+  runner: WriteRunner,
+  prepared: readonly { readonly toAppend: EventToAppend }[],
+  apply: (events: readonly StoredEvent[], sp: ExecutorManagedRunner) => Promise<readonly DbRow[]>,
+): Promise<AppliedBatch> {
+  return runInSavepointIfSupported(withExecutorManagedWrites(runner), async (sp) => {
+    const events = await appendMany(
+      sp,
+      prepared.map((item) => item.toAppend),
+    );
+    return { events, rows: await apply(events, sp) };
+  });
+}
+
+async function finishAll<TPrepared>(
+  prepared: readonly TPrepared[],
+  { events, rows }: AppliedBatch,
+  finish: (item: TPrepared, event: StoredEvent, row: DbRow) => Promise<ExecutorSaveContext>,
+): Promise<{ readonly isSuccess: true; readonly data: ExecutorSaveContext[] }> {
+  const saved: ExecutorSaveContext[] = [];
+  for (const [index, item] of prepared.entries()) {
+    const event = events[index];
+    const row = rows[index];
+    if (event === undefined || row === undefined) {
+      throw new InternalError({ message: `batch write: no event or row at position ${index}` });
+    }
+    saved.push(await finish(item, event, row));
+  }
+  return { isSuccess: true, data: saved };
 }
 
 export function createBatchWriteVerbs(
@@ -122,29 +159,34 @@ export function createBatchWriteVerbs(
     return deps.appendConflictFailure(error, runner, conflict);
   }
 
+  // One UPDATE per row because every row sets different columns.
+  async function applyUpdatedEvents(events: readonly StoredEvent[], sp: ExecutorManagedRunner) {
+    const applied: DbRow[] = [];
+    for (const event of events) {
+      const result = await applyEntityEvent(event, table, entity, sp);
+      if (result.kind !== "applied" || result.row === null) {
+        throw new InternalError({
+          message: `${entityName}.updateMany: projection update returned no row`,
+        });
+      }
+      applied.push(result.row);
+    }
+    return applied;
+  }
+
   return {
     async createMany(payloads, user, db, options) {
       if (payloads.length === 0) return { isSuccess: true, data: [] };
       const runner = tenantDbWriteRunnerForTable(db, "ctx.db executor createMany", table);
-      const prepared: PreparedCreate[] = [];
-      for (const payload of payloads) {
-        const item = await deps.prepareCreate(payload, user, db, options);
-        if ("isSuccess" in item) return item;
-        prepared.push(item);
-      }
+      const prepared = await prepareAll(payloads, (payload) =>
+        deps.prepareCreate(payload, user, db, options),
+      );
+      if (!Array.isArray(prepared)) return prepared;
 
-      let committed: { events: readonly StoredEvent[]; rows: readonly DbRow[] };
+      let committed: AppliedBatch;
       try {
-        committed = await runInSavepointIfSupported(
-          withExecutorManagedWrites(runner),
-          async (sp) => {
-            const events = await appendMany(
-              sp,
-              prepared.map((item) => item.toAppend),
-            );
-            const rows = await applyCreatedEntityEvents(events, table, entity, sp);
-            return { events, rows };
-          },
+        committed = await appendAndApply(runner, prepared, (events, sp) =>
+          applyCreatedEntityEvents(events, table, entity, sp),
         );
       } catch (e) {
         return await batchFailure(
@@ -158,60 +200,28 @@ export function createBatchWriteVerbs(
         );
       }
 
-      const saved: ExecutorSaveContext[] = [];
-      for (const [index, item] of prepared.entries()) {
-        const [event, row] = eventAndRowAt(committed.events, committed.rows, index);
-        saved.push(await deps.finishCreate(db, runner, item, event, row));
-      }
-      return { isSuccess: true, data: saved };
+      return finishAll(prepared, committed, (item, event, row) =>
+        deps.finishCreate(db, runner, item, event, row),
+      );
     },
 
     async updateMany(items, user, db, options) {
       if (items.length === 0) return { isSuccess: true, data: [] };
-      const ids = new Set<string>();
-      for (const item of items) {
-        if (ids.has(String(item.id))) {
-          return writeFailure(
-            new InternalError({ message: `${entityName}.updateMany: duplicate id ${item.id}` }),
-          );
-        }
-        ids.add(String(item.id));
+      const [duplicateId] = findDuplicates(items.map((item) => String(item.id)));
+      if (duplicateId !== undefined) {
+        return writeFailure(
+          new InternalError({ message: `${entityName}.updateMany: duplicate id ${duplicateId}` }),
+        );
       }
       const runner = tenantDbWriteRunnerForTable(db, "ctx.db executor updateMany", table);
-      const prepared: PreparedUpdate[] = [];
-      for (const item of items) {
-        const result = await deps.prepareUpdate(item, user, db, options);
-        if ("isSuccess" in result) return result;
-        prepared.push(result);
-      }
+      const prepared = await prepareAll(items, (item) =>
+        deps.prepareUpdate(item, user, db, options),
+      );
+      if (!Array.isArray(prepared)) return prepared;
 
-      let events: readonly StoredEvent[];
-      let rows: DbRow[];
+      let committed: AppliedBatch;
       try {
-        const committed = await runInSavepointIfSupported(
-          withExecutorManagedWrites(runner),
-          async (sp) => {
-            const appended = await appendMany(
-              sp,
-              prepared.map((item) => item.toAppend),
-            );
-            // One UPDATE per row because every row sets different columns; the append is the
-            // shared statement.
-            const applied: DbRow[] = [];
-            for (const event of appended) {
-              const result = await applyEntityEvent(event, table, entity, sp);
-              if (result.kind !== "applied" || result.row === null) {
-                throw new InternalError({
-                  message: `${entityName}.updateMany: projection update returned no row`,
-                });
-              }
-              applied.push(result.row);
-            }
-            return { appended, applied };
-          },
-        );
-        events = committed.appended;
-        rows = committed.applied;
+        committed = await appendAndApply(runner, prepared, applyUpdatedEvents);
       } catch (e) {
         return await batchFailure(
           e,
@@ -224,12 +234,9 @@ export function createBatchWriteVerbs(
         );
       }
 
-      const saved: ExecutorSaveContext[] = [];
-      for (const [index, item] of prepared.entries()) {
-        const [event, row] = eventAndRowAt(events, rows, index);
-        saved.push(await deps.finishUpdate(db, runner, item, event, row));
-      }
-      return { isSuccess: true, data: saved };
+      return finishAll(prepared, committed, (item, event, row) =>
+        deps.finishUpdate(db, runner, item, event, row),
+      );
     },
   };
 }

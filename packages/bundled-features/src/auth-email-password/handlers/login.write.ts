@@ -169,14 +169,11 @@ export async function gateEnforceLockout(
 ): Promise<GateOutcome<undefined>> {
   if (!ctx.services.redis) return ok(undefined);
   const state = await getLockoutState(ctx.services.redis, userId);
-  if (state?.lockedUntil !== null && state?.lockedUntil !== undefined) {
-    const now = Date.now();
-    if (state.lockedUntil > now) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((state.lockedUntil - now) / 1000));
-      return reject(accountLocked(retryAfterSeconds));
-    }
-  }
-  return ok(undefined);
+  const lockedUntil = state?.lockedUntil;
+  if (lockedUntil === null || lockedUntil === undefined) return ok(undefined);
+  const remainingMs = lockedUntil - Date.now();
+  if (remainingMs <= 0) return ok(undefined);
+  return reject(accountLocked(Math.max(1, Math.ceil(remainingMs / 1000))));
 }
 
 /** Verify password; record miss / clear lockout on hit. */
@@ -326,6 +323,16 @@ export async function gateBuildSession(
   return { kind: "auth-session", session };
 }
 
+async function signInSuccess(
+  ctx: HandlerContext,
+  found: AuthUserRow,
+  { chosen, mergedRoles }: { readonly chosen: Membership; readonly mergedRoles: readonly string[] },
+): Promise<WriteResult<{ readonly kind: "auth-session"; readonly session: SessionUser }>> {
+  const { id, timezone, locale } = found;
+  const data = await gateBuildSession(ctx, id, chosen.tenantId, mergedRoles, timezone, locale);
+  return { isSuccess: true, data };
+}
+
 export type VerifiedUserLookup = { readonly email: string } | { readonly userId: string };
 
 // Login gate chain AFTER an app-defined method (ID token, email code) proved
@@ -360,17 +367,7 @@ export async function sessionForVerifiedUser(
 
   const membershipGate = await gateAccountMemberships(ctx, found);
   if (!membershipGate.ok) return membershipGate.result;
-  const { chosen, mergedRoles } = membershipGate.value;
-
-  const session = await gateBuildSession(
-    ctx,
-    found.id,
-    chosen.tenantId,
-    mergedRoles,
-    found.timezone,
-    found.locale,
-  );
-  return { isSuccess: true, data: session };
+  return signInSuccess(ctx, found, membershipGate.value);
 }
 
 // A mailed code proved the mailbox of this account. If its address was never confirmed, the
@@ -443,15 +440,7 @@ export async function completeLoginAfterCredentials(
     return { isSuccess: true, data: mfaGate };
   }
 
-  const session = await gateBuildSession(
-    ctx,
-    found.id,
-    chosen.tenantId,
-    mergedRoles,
-    found.timezone,
-    found.locale,
-  );
-  return { isSuccess: true, data: session };
+  return signInSuccess(ctx, found, membershipGate.value);
 }
 
 // Login — unauthenticated entry point. The route is wired public (no JWT

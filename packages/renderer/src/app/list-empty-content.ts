@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import type { ListEmptyStateContent } from "../components/list-empty-state.tsx";
 import type { Translate } from "../headless/index.ts";
 import { selectionDiffersFromDefaults } from "../hooks/use-list-url-state.ts";
-import { buildRecordActions } from "./row-actions.ts";
+import { buildRecordActions } from "./record-actions.ts";
 
 type ActionBindings = Pick<
   Parameters<typeof buildRecordActions>[0],

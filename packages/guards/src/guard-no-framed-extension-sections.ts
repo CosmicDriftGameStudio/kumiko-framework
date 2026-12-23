@@ -35,8 +35,11 @@
 
 import * as path from "node:path";
 import {
+  type JsxOpeningElement,
+  type JsxSelfClosingElement,
   Node,
   type ObjectLiteralExpression,
+  type PropertyAssignment,
   type SourceFile,
   SyntaxKind,
   VariableDeclarationKind,
@@ -50,6 +53,7 @@ import {
   type ScanSpec,
 } from "./_lib/guard-kit";
 import { hasIgnoreTag } from "./_lib/ignore-tag";
+import { exportSpecifiersFor, importedNameOf } from "./_lib/syntactic-declaration-resolver";
 
 const ROOT = process.cwd();
 
@@ -101,65 +105,54 @@ function registryKeyFor(node: Node): string {
   return stringConstantValue(node) ?? `unresolved:${node.getText()}`;
 }
 
-function addRegistryMembers(
-  sf: SourceFile,
-  literal: ObjectLiteralExpression,
-  entries: Map<string, string>,
-  visited: Set<Node>,
-): void {
-  // skip: a registry spread into itself would otherwise recurse forever
-  if (visited.has(literal)) return;
-  visited.add(literal);
-  for (const member of literal.getProperties()) {
-    // { NOTES_SECTION_EXTENSION_NAME: NotesSection } (PropertyAssignment,
-    // possibly computed-key) or { NotesSection } (ShorthandPropertyAssignment).
-    if (Node.isPropertyAssignment(member)) {
-      const valueInit = member.getInitializer();
-      if (valueInit === undefined || valueInit.getKind() !== SyntaxKind.Identifier) continue;
-      const nameNode = member.getNameNode();
-      const key = Node.isComputedPropertyName(nameNode)
-        ? registryKeyFor(nameNode.getExpression())
-        : Node.isStringLiteral(nameNode)
-          ? nameNode.getLiteralValue()
-          : member.getName();
-      entries.set(valueInit.getText(), key);
-    } else if (Node.isShorthandPropertyAssignment(member)) {
-      const name = member.getName();
-      entries.set(name, name);
-    } else if (Node.isSpreadAssignment(member)) {
-      addRegistryFromExpression(sf, member.getExpression(), entries, visited);
-    }
-  }
-}
-
-// The registry may be inline, a same-file variable (`extensionSectionComponents:
-// shared`, `{ extensionSectionComponents }`) or spread in (`{ ...shared }`).
-function addRegistryFromExpression(
-  sf: SourceFile,
-  expression: Node,
-  entries: Map<string, string>,
-  visited: Set<Node>,
-): void {
-  if (Node.isObjectLiteralExpression(expression)) {
-    addRegistryMembers(sf, expression, entries, visited);
-  } else if (Node.isIdentifier(expression)) {
-    const init = sf.getVariableDeclaration(expression.getText())?.getInitializer();
-    if (init !== undefined) addRegistryFromExpression(sf, init, entries, visited);
-  }
+function registryKeyOfMember(member: PropertyAssignment): string {
+  const nameNode = member.getNameNode();
+  if (Node.isComputedPropertyName(nameNode)) return registryKeyFor(nameNode.getExpression());
+  return Node.isStringLiteral(nameNode) ? nameNode.getLiteralValue() : member.getName();
 }
 
 /** Maps each registered component's identifier to the registry key usage sites reference via `__component: SOME_CONST`. */
 function findExtensionComponentEntries(sf: SourceFile): Map<string, string> {
   const entries = new Map<string, string>();
   const visited = new Set<Node>();
+
+  const addMembers = (literal: ObjectLiteralExpression): void => {
+    // skip: a registry spread into itself would otherwise recurse forever
+    if (visited.has(literal)) return;
+    visited.add(literal);
+    for (const member of literal.getProperties()) {
+      // { NOTES_SECTION_EXTENSION_NAME: NotesSection } (PropertyAssignment,
+      // possibly computed-key) or { NotesSection } (ShorthandPropertyAssignment).
+      if (Node.isPropertyAssignment(member)) {
+        const valueInit = member.getInitializer();
+        if (valueInit === undefined || valueInit.getKind() !== SyntaxKind.Identifier) continue;
+        entries.set(valueInit.getText(), registryKeyOfMember(member));
+      } else if (Node.isShorthandPropertyAssignment(member)) {
+        entries.set(member.getName(), member.getName());
+      } else if (Node.isSpreadAssignment(member)) {
+        addExpression(member.getExpression());
+      }
+    }
+  };
+
+  // The registry may be inline, a same-file variable (`extensionSectionComponents:
+  // shared`, `{ extensionSectionComponents }`) or spread in (`{ ...shared }`).
+  const addExpression = (expression: Node): void => {
+    if (Node.isObjectLiteralExpression(expression)) {
+      addMembers(expression);
+    } else if (Node.isIdentifier(expression)) {
+      const init = sf.getVariableDeclaration(expression.getText())?.getInitializer();
+      if (init !== undefined) addExpression(init);
+    }
+  };
+
   for (const prop of propertyAssignmentsOf(sf)) {
     if (prop.getName() !== "extensionSectionComponents") continue;
     const init = prop.getInitializer();
-    if (init !== undefined) addRegistryFromExpression(sf, init, entries, visited);
+    if (init !== undefined) addExpression(init);
   }
   for (const prop of sf.getDescendantsOfKind(SyntaxKind.ShorthandPropertyAssignment)) {
-    if (prop.getName() !== "extensionSectionComponents") continue;
-    addRegistryFromExpression(sf, prop.getNameNode(), entries, visited);
+    if (prop.getName() === "extensionSectionComponents") addExpression(prop.getNameNode());
   }
   return entries;
 }
@@ -167,13 +160,22 @@ function findExtensionComponentEntries(sf: SourceFile): Map<string, string> {
 function findLocalDeclaration(sf: SourceFile, name: string): Node[] {
   const fn = sf.getFunction(name);
   if (fn !== undefined) return [fn];
-  const v = sf.getVariableDeclaration(name);
-  if (v === undefined) return [];
-  const init = v.getInitializer();
+  const init = sf.getVariableDeclaration(name)?.getInitializer();
   return init !== undefined ? [init] : [];
 }
 
 type Resolved = { readonly sf: SourceFile; readonly nodes: readonly Node[] };
+
+/** One hop into the module an import or re-export points to. */
+function followInto(
+  targetSf: SourceFile | undefined,
+  exportedName: string,
+  visited: Set<string>,
+  hops: number,
+): Resolved | "external" | undefined {
+  if (targetSf === undefined || isExternalSourceFile(targetSf)) return "external";
+  return resolveExported(targetSf, exportedName, visited, hops + 1);
+}
 
 /** Resolves `exportedName` inside `sf`: a local declaration, or one hop
  *  through a barrel re-export (`export { X } from "./y"` / `export * from
@@ -194,21 +196,15 @@ function resolveExported(
 
   for (const exp of sf.getExportDeclarations()) {
     const targetSf = exp.getModuleSpecifierSourceFile();
-    const namedExports = exp.getNamedExports();
-    if (namedExports.length === 0) {
+    if (exp.getNamedExports().length === 0) {
       // `export * from "./y"` — re-check the same name one module over.
       if (targetSf === undefined) continue;
-      if (isExternalSourceFile(targetSf)) return "external";
-      const res = resolveExported(targetSf, exportedName, visited, hops + 1);
+      const res = followInto(targetSf, exportedName, visited, hops);
       if (res !== undefined) return res;
       continue;
     }
-    for (const named of namedExports) {
-      const asName = named.getAliasNode()?.getText() ?? named.getName();
-      if (asName !== exportedName) continue;
-      if (targetSf === undefined || isExternalSourceFile(targetSf)) return "external";
-      return resolveExported(targetSf, named.getName(), visited, hops + 1);
-    }
+    const [named] = exportSpecifiersFor(exp, exportedName);
+    if (named !== undefined) return followInto(targetSf, named.getName(), visited, hops);
   }
   return undefined;
 }
@@ -226,77 +222,49 @@ function resolveComponent(
   if (hops > MAX_HOPS) return undefined;
 
   for (const imp of sf.getImportDeclarations()) {
-    const defaultImport = imp.getDefaultImport();
-    if (defaultImport !== undefined && defaultImport.getText() === name) {
-      const targetSf = imp.getModuleSpecifierSourceFile();
-      if (targetSf === undefined || isExternalSourceFile(targetSf)) return "external";
-      return resolveExported(targetSf, "default", visited, hops + 1);
-    }
-    for (const named of imp.getNamedImports()) {
-      const localName = named.getAliasNode()?.getText() ?? named.getName();
-      if (localName !== name) continue;
-      const targetSf = imp.getModuleSpecifierSourceFile();
-      if (targetSf === undefined || isExternalSourceFile(targetSf)) return "external";
-      return resolveExported(targetSf, named.getName(), visited, hops + 1);
-    }
+    const importedName = importedNameOf(imp, name);
+    if (importedName === undefined) continue;
+    return followInto(imp.getModuleSpecifierSourceFile(), importedName, visited, hops);
   }
   return undefined;
 }
 
-function jsxElements(nodes: readonly Node[]): Node[] {
+function jsxElements(nodes: readonly Node[]): (JsxOpeningElement | JsxSelfClosingElement)[] {
   return nodes.flatMap((root) => [
     ...root.getDescendantsOfKind(SyntaxKind.JsxOpeningElement),
     ...root.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement),
   ]);
 }
 
-type TaggedElement = { readonly el: Node; readonly tag: string };
-
-function tagNameOf(el: Node): string {
-  if (Node.isJsxOpeningElement(el) || Node.isJsxSelfClosingElement(el)) {
-    return el.getTagNameNode().getText();
-  }
-  return "";
-}
-
-function taggedElements(nodes: readonly Node[]): TaggedElement[] {
-  return jsxElements(nodes).map((el) => ({ el, tag: tagNameOf(el) }));
-}
-
+// `chain` runs from the registered component down to the child whose body `resolved` is.
 function collectFramedViolations(
-  registeredName: string,
   resolved: Resolved,
   chain: readonly string[],
   visited: Set<string>,
-  hops: number,
 ): GuardViolation[] {
   const violations: GuardViolation[] = [];
-  for (const { el, tag } of taggedElements(resolved.nodes)) {
+  const hops = chain.length - 1;
+  for (const el of jsxElements(resolved.nodes)) {
+    const tag = el.getTagNameNode().getText();
     if (FRAMED_TAG.test(tag)) {
       if (hasIgnoreTag(el, IGNORE_TAG)) continue;
       const via = chain.length > 1 ? ` (via ${chain.join(" -> ")})` : "";
       violations.push({
         file: path.relative(ROOT, resolved.sf.getFilePath()),
         line: el.getStartLineNumber(),
-        message: `Extension-section component "${registeredName}"${via} renders its own <${tag}> — the host already frames it in one card. Drop it (plain container / Heading), or if genuinely needed: // ${IGNORE_TAG} <reason>`,
+        message: `Extension-section component "${chain[0]}"${via} renders its own <${tag}> — the host already frames it in one card. Drop it (plain container / Heading), or if genuinely needed: // ${IGNORE_TAG} <reason>`,
       });
       continue;
     }
     if (hops >= MAX_HOPS || !/^[A-Z]/.test(tag)) continue;
     const child = resolveComponent(resolved.sf, tag, visited, hops + 1);
     if (child === undefined || child === "external") continue;
-    violations.push(
-      ...collectFramedViolations(registeredName, child, [...chain, tag], visited, hops + 1),
-    );
+    violations.push(...collectFramedViolations(child, [...chain, tag], visited));
   }
   return violations;
 }
 
 type MountKind = "extension" | "custom" | "header" | "other";
-
-function findAncestorObjectLiterals(node: Node): ObjectLiteralExpression[] {
-  return node.getAncestors().filter(Node.isObjectLiteralExpression);
-}
 
 function stringPropertyValue(obj: ObjectLiteralExpression, propName: string): string | undefined {
   const prop = obj.getProperty(propName);
@@ -307,11 +275,11 @@ function stringPropertyValue(obj: ObjectLiteralExpression, propName: string): st
 
 function isDirectlyUnderSlotsHeader(obj: ObjectLiteralExpression): boolean {
   const headerAssignment = obj.getParentIfKind(SyntaxKind.PropertyAssignment);
-  if (headerAssignment === undefined || headerAssignment.getName() !== "header") return false;
-  const slotsObject = headerAssignment.getFirstAncestorByKind(SyntaxKind.ObjectLiteralExpression);
-  if (slotsObject === undefined) return false;
-  const slotsAssignment = slotsObject.getParentIfKind(SyntaxKind.PropertyAssignment);
-  if (slotsAssignment === undefined || slotsAssignment.getName() !== "slots") return false;
+  if (headerAssignment?.getName() !== "header") return false;
+  const slotsAssignment = headerAssignment
+    .getFirstAncestorByKind(SyntaxKind.ObjectLiteralExpression)
+    ?.getParentIfKind(SyntaxKind.PropertyAssignment);
+  if (slotsAssignment?.getName() !== "slots") return false;
   // Only entityEdit screens render `slots.header` as a bare header slot; other
   // screen types (projectionDetail, entityList) use `slots` differently.
   const screenObject = slotsAssignment.getParentIfKind(SyntaxKind.ObjectLiteralExpression);
@@ -319,7 +287,10 @@ function isDirectlyUnderSlotsHeader(obj: ObjectLiteralExpression): boolean {
 }
 
 function mountKindFor(componentPropertyAssignment: Node): MountKind {
-  for (const obj of findAncestorObjectLiterals(componentPropertyAssignment)) {
+  const enclosing = componentPropertyAssignment
+    .getAncestors()
+    .filter(Node.isObjectLiteralExpression);
+  for (const obj of enclosing) {
     const kind = stringPropertyValue(obj, "kind");
     if (kind === "extension") return "extension";
     if (kind === "custom") return "custom";
@@ -329,17 +300,12 @@ function mountKindFor(componentPropertyAssignment: Node): MountKind {
 }
 
 function findComponentNameUsages(sf: SourceFile): { name: string; kind: MountKind }[] {
-  const usages: { name: string; kind: MountKind }[] = [];
-  for (const prop of propertyAssignmentsOf(sf)) {
-    if (prop.getName() !== "__component") continue;
+  return propertyAssignmentsOf(sf).flatMap((prop) => {
+    if (prop.getName() !== "__component") return [];
     const init = prop.getInitializer();
-    if (init === undefined) continue;
-    const name =
-      Node.isStringLiteral(init) || Node.isIdentifier(init) ? registryKeyFor(init) : undefined;
-    if (name === undefined) continue;
-    usages.push({ name, kind: mountKindFor(prop) });
-  }
-  return usages;
+    if (!Node.isStringLiteral(init) && !Node.isIdentifier(init)) return [];
+    return [{ name: registryKeyFor(init), kind: mountKindFor(prop) }];
+  });
 }
 
 function buildUsageKindsByName(files: readonly SourceFile[]): Map<string, Set<MountKind>> {
@@ -368,14 +334,12 @@ function analyse(files: readonly SourceFile[]): {
   const usageKindsByName = buildUsageKindsByName(files);
   for (const sf of files) {
     if (EXCLUDE.test(sf.getFilePath())) continue;
-    const registeredEntries = findExtensionComponentEntries(sf);
-    if (registeredEntries.size === 0) continue;
-    for (const [name, registryKey] of registeredEntries.entries()) {
+    for (const [name, registryKey] of findExtensionComponentEntries(sf)) {
       const visited = new Set<string>();
       const resolved = resolveComponent(sf, name, visited, 0);
       if (resolved === undefined || resolved === "external") continue;
       if (!stillNeedsFraming(usageKindsByName.get(registryKey))) continue;
-      violations.push(...collectFramedViolations(name, resolved, [name], visited, 0));
+      violations.push(...collectFramedViolations(resolved, [name], visited));
     }
   }
   return { violations };

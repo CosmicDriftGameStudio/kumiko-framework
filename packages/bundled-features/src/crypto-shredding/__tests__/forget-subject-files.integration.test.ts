@@ -160,11 +160,12 @@ const ownerUserId = "dddddddd-dddd-4ddd-8ddd-000000000003";
 
 const memory = createInMemoryFileProvider();
 let failDeletes = false;
+let failDeletesOfKey: string | undefined;
 // Wraps the in-memory store so a test can make byte deletion (and derivative listing) fail.
 const flakyProvider: FileStorageProvider = {
   ...memory,
   delete: async (key) => {
-    if (failDeletes) throw new Error("AccessDenied");
+    if (failDeletes || key === failDeletesOfKey) throw new Error("AccessDenied");
     return memory.delete(key);
   },
 };
@@ -200,6 +201,7 @@ beforeEach(async () => {
   ]);
   memory.clear();
   failDeletes = false;
+  failDeletesOfKey = undefined;
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 
@@ -502,6 +504,29 @@ describe("crypto-shredding :: forget-subject removes the subject's files", () =>
     expect(await fileRefExists(otherPendingId)).toBe(true);
     expect(await memory.exists(boundKey)).toBe(true);
     expect(await fileRefExists(boundId)).toBe(true);
+  });
+
+  test("user subject: a pending upload whose bytes cannot be deleted does not keep the user's other pending uploads", async () => {
+    const uploadPending = async () =>
+      storageKeyOf(await upload(foreignUploader, "owned-doc", "contract"));
+    const keys = [await uploadPending(), await uploadPending(), await uploadPending()];
+    const [stuckKey, ...otherKeys] = keys;
+    failDeletesOfKey = stuckKey;
+    const forget = {
+      subject: { kind: "user", userId: foreignUploader.id },
+      reason: REASON,
+    };
+
+    const err = await stack.http.writeErr(FORGET, forget, dpo);
+    expect(err.httpStatus).toBeGreaterThanOrEqual(500);
+    expect(await Promise.all(keys.map((key) => memory.exists(key)))).toEqual([
+      true,
+      ...otherKeys.map(() => false),
+    ]);
+
+    failDeletesOfKey = undefined;
+    await stack.http.writeOk(FORGET, forget, dpo);
+    expect(await Promise.all(keys.map((key) => memory.exists(key)))).toEqual(keys.map(() => false));
   });
 
   test("user subject: an unbound upload without an entity field origin (config logo, server-made file) is not a pending upload and stays", async () => {

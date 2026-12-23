@@ -45,7 +45,7 @@ Stand `origin/main` am 2026-10-28 (Version-Packages-Commit df1a73923). Gezählt 
 | 0 Definition | beim Import von `kumiko/schema.ts`, in `r.*`-Aufrufen | `engine/feature-ui-extensions.ts` (42), `feature-config-events-jobs.ts` (16), `entity-handlers.ts` (12), `changeset-changes.ts` (10), `feature-probes.ts` (9), `event-def.ts` (8), `define-feature.ts` (6), weitere | ca. 119 |
 | 1 createApp-Vorprüfung | `createApp()`, vor `validateBoot` | `engine/create-app.ts` (Rollen, Währungen) | 9 |
 | 2 validateBoot | `validateBoot()` | `engine/boot-validator/*.ts` (52 Dateien), plus 2 Inline-Throws in `index.ts` | 526 |
-| 3 Registry | `createRegistry()`, einmal innerhalb von validateBoot (siehe unten), sonst danach | `engine/registry-validate.ts` (46), `registry-ingest.ts` (29), `registry-state.ts` (5) | ca. 80 |
+| 3 Registry | `createRegistry()`, einmal innerhalb von validateBoot (siehe unten), sonst danach | `engine/registry-validate-*.ts` (46), `registry-ingest.ts` (29), `registry-state.ts` (5) | ca. 80 |
 | 4 Feature-bootChecks | in validateBoot über `validateFeatureBootChecks` | FW-bundled: 15 `r.bootCheck`-Registrierungen in 9 Features, 13 Throws in `*/boot-checks.ts`; Enterprise: 3 Registrierungen (`ai-agent` 2, `ai-foundation` 1) | 13 + Enterprise |
 
 Die 526 Throws in `boot-validator/` verteilen sich ungleich: `entity-handler.ts` 89,

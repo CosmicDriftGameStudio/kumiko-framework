@@ -85,7 +85,7 @@ export function createJobsFeature(options: JobsFeatureOptions = {}): FeatureDefi
       reason: "direct_write.job_runs",
       // payload/error carry personal:{of:"triggeredById"} (job-run-table.ts): encrypted under the
       // triggering user's DEK, or the system tenant key when triggeredById is null.
-      // job-run-logger.ts manually encrypts both before every insert/update
+      // job-run-rows.ts manually encrypts both before every insert/update
       // (encryptStartedPayload/encryptFailureError) since this store bypasses
       // the executor's automatic PII pipeline.
       piiEncryptedOnWrite: true,

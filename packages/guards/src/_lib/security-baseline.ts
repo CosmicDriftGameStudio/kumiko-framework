@@ -115,39 +115,31 @@ export function parseSecurityBaseline(raw: unknown): SecurityBaseline | undefine
 
 export function loadSecurityBaseline(repo: string, repoDir: string): SecurityBaselineLoad {
   const file = securityBaselinePath(repoDir);
+  const invalid = (reason: string, detail?: string): SecurityBaselineLoad => ({
+    kind: "invalid",
+    file,
+    reason,
+    detail,
+  });
   if (!REPO_NAME_RE.test(repo)) {
-    return {
-      kind: "invalid",
-      file,
-      reason: `repo name "${repo}" from package.json is not a valid lowercase package name`,
-    };
+    return invalid(`repo name "${repo}" from package.json is not a valid lowercase package name`);
   }
   if (!existsSync(file)) return { kind: "ok", findings: {}, hardFail: [] };
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf-8"));
   } catch (e) {
-    return {
-      kind: "invalid",
-      file,
-      reason: `broken JSON: ${e instanceof Error ? e.message : String(e)}`,
-    };
+    return invalid(`broken JSON: ${e instanceof Error ? e.message : String(e)}`);
   }
   const parsed = parseSecurityBaseline(raw);
   if (!parsed) {
-    return {
-      kind: "invalid",
-      file,
-      reason: "unexpected_baseline_shape",
-      detail: "expected format/repo/generated/total/findings and a valid hardFail",
-    };
+    return invalid(
+      "unexpected_baseline_shape",
+      "expected format/repo/generated/total/findings and a valid hardFail",
+    );
   }
   if (parsed.repo !== repo) {
-    return {
-      kind: "invalid",
-      file,
-      reason: `repo field "${parsed.repo}" does not match the file name "${repo}"`,
-    };
+    return invalid(`repo field "${parsed.repo}" does not match the file name "${repo}"`);
   }
   return { kind: "ok", findings: parsed.findings, hardFail: parsed.hardFail ?? [] };
 }
@@ -188,11 +180,7 @@ function groupFindingsByRepo(
 ): FindingsByRepo {
   const byRepo: FindingsByRepo = new Map();
   for (const [index, violation] of violations.entries()) {
-    if (violation.neverFrozen) {
-      blockingEntries.push([index, violation]);
-      continue;
-    }
-    const located = locateFinding(violation.file, roots, cwd);
+    const located = violation.neverFrozen ? undefined : locateFinding(violation.file, roots, cwd);
     if (!located) {
       blockingEntries.push([index, violation]);
       continue;
@@ -222,9 +210,7 @@ function invalidBaselineViolation(
 function countsPerPath(
   byPath: ReadonlyMap<string, readonly LocatedViolation[]>,
 ): Record<string, number> {
-  const current: Record<string, number> = {};
-  for (const [relPath, entries] of byPath) current[relPath] = entries.length;
-  return current;
+  return Object.fromEntries([...byPath].map(([relPath, entries]) => [relPath, entries.length]));
 }
 
 function applyRepoBaseline(args: {
@@ -242,16 +228,14 @@ function applyRepoBaseline(args: {
     for (const e of allEntries) blockingEntries.push([e.index, e.violation]);
     return { frozen: 0, reduced: 0 };
   }
-  if (baseline.hardFail.includes(guardName)) {
-    for (const e of allEntries) {
-      blockingEntries.push([
-        e.index,
-        {
-          ...e.violation,
-          message: `${e.violation.message} (security baseline ${repo}: ${guardName} finished migrating — no baseline tolerance)`,
-        },
-      ]);
+  const blockWithNote = (entries: readonly LocatedViolation[], note: string): void => {
+    for (const { index, violation } of entries) {
+      const message = `${violation.message} (security baseline ${repo}: ${note})`;
+      blockingEntries.push([index, { ...violation, message }]);
     }
+  };
+  if (baseline.hardFail.includes(guardName)) {
+    blockWithNote(allEntries, `${guardName} finished migrating — no baseline tolerance`);
     return { frozen: 0, reduced: 0 };
   }
   const baselineForGuard = baseline.findings[guardName] ?? {};
@@ -261,15 +245,7 @@ function applyRepoBaseline(args: {
   for (const [relPath, entries] of byPath) {
     const regression = regressionByPath.get(relPath);
     if (regression) {
-      for (const e of entries) {
-        blockingEntries.push([
-          e.index,
-          {
-            ...e.violation,
-            message: `${e.violation.message} (security baseline ${repo}: allowed=${regression.baseline}, current=${regression.current})`,
-          },
-        ]);
-      }
+      blockWithNote(entries, `allowed=${regression.baseline}, current=${regression.current}`);
     } else {
       frozen += entries.length;
     }
@@ -288,7 +264,7 @@ function applyStrictHeadroom(args: {
   readonly blockingEntries: BlockingEntry[];
 }): number {
   const { guardName, roots, byRepo, loadOnce, firstSortKey, blockingEntries } = args;
-  let strictIndex = 0;
+  let sortKey = firstSortKey;
   let reduced = 0;
   for (const root of roots) {
     const baseline = loadOnce(root.name);
@@ -296,7 +272,7 @@ function applyStrictHeadroom(args: {
     if (baseline.kind === "invalid") {
       // Repos with current findings already got this entry in the per-repo pass.
       if (byPath) continue;
-      blockingEntries.push([firstSortKey + strictIndex++, invalidBaselineViolation(baseline)]);
+      blockingEntries.push([sortKey++, invalidBaselineViolation(baseline)]);
       continue;
     }
     const current = byPath ? countsPerPath(byPath) : {};
@@ -307,7 +283,7 @@ function applyStrictHeadroom(args: {
     }
     for (const r of reductions) {
       blockingEntries.push([
-        firstSortKey + strictIndex++,
+        sortKey++,
         {
           file: join(root.absPath, r.file),
           line: 1,

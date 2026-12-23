@@ -27,6 +27,7 @@ import {
   type FileStorageProvider,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { runChunkedMigration } from "../../shared/index.ts";
 import { tenantTable } from "../../tenant/index.ts";
@@ -49,20 +50,50 @@ type DerivativeCandidate = {
   readonly provider: FileStorageProvider;
 };
 
+// A tenant whose storage cannot be resolved or listed is logged and left for the next run.
+async function derivativeCandidatesOfTenant(
+  ctx: JobContext,
+  resolver: FileProviderResolver,
+  tenantId: TenantId,
+): Promise<readonly DerivativeCandidate[]> {
+  let provider: FileStorageProvider;
+  try {
+    provider = await resolver(tenantId);
+  } catch (err) {
+    ctx.obs.log?.warn?.(
+      `[files-tenant-data:sweep] no file provider resolvable for tenant=${tenantId}, skipping: ${errorMessageOf(err)}`,
+    );
+    return [];
+  }
+  let keys: readonly string[];
+  try {
+    keys = await provider.list(`${tenantId}/`);
+  } catch (err) {
+    ctx.obs.log?.warn?.(
+      `[files-tenant-data:sweep] provider.list() failed for tenant=${tenantId}, skipping: ${errorMessageOf(err)}`,
+    );
+    return [];
+  }
+  return keys.flatMap((key) => {
+    const parsed = parseDerivativeKey(key);
+    return parsed ? [{ tenantId, key, originalKey: parsed.originalKey, provider }] : [];
+  });
+}
+
 export async function sweepOrphanedDerivativesJob(
   rawPayload: Record<string, unknown>,
   ctx: JobContext,
   db: DbRunner,
 ): Promise<void> {
   const payload = sweepOrphanedDerivativesPayloadSchema.parse(rawPayload ?? {});
-  const maybeResolver = ctx.services._fileProviderResolver;
-  if (!maybeResolver) {
+  const resolver = ctx.services._fileProviderResolver;
+  if (!resolver) {
     ctx.obs.log?.warn(
       "[files-tenant-data:sweep] no _fileProviderResolver wired — nothing to sweep, skipping run",
     );
+    // skip: without a resolver there is no storage to sweep
     return;
   }
-  const resolver: FileProviderResolver = maybeResolver;
 
   const batchSize = payload.batchSize ?? DEFAULT_CANDIDATE_BATCH_SIZE;
   const maxFailures = payload.maxFailures ?? DEFAULT_MAX_FAILURES;
@@ -76,7 +107,7 @@ export async function sweepOrphanedDerivativesJob(
   let tenantsExhausted = false;
   let dryRunWouldDelete = 0;
 
-  async function fillQueue(): Promise<void> {
+  const fillQueue = async (): Promise<void> => {
     while (queue.length === 0 && !tenantsExhausted) {
       const tenants = await selectMany<{ id: string }>(
         db,
@@ -90,33 +121,12 @@ export async function sweepOrphanedDerivativesJob(
       }
       tenantCursor = tenants.at(-1)?.id;
       for (const tenant of tenants) {
-        const tenantId = tenant.id;
-        let provider: FileStorageProvider;
-        try {
-          provider = await resolver(tenantId);
-        } catch (err) {
-          ctx.obs.log?.warn?.(
-            `[files-tenant-data:sweep] no file provider resolvable for tenant=${tenantId}, skipping: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          continue;
-        }
-        let keys: readonly string[];
-        try {
-          keys = await provider.list(`${tenantId}/`);
-        } catch (err) {
-          ctx.obs.log?.warn?.(
-            `[files-tenant-data:sweep] provider.list() failed for tenant=${tenantId}, skipping: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          continue;
-        }
-        for (const key of keys) {
-          const parsed = parseDerivativeKey(key);
-          if (!parsed) continue;
-          queue.push({ tenantId, key, originalKey: parsed.originalKey, provider });
-        }
+        // Pushed one by one: spreading a very large key listing overflows the argument limit.
+        const found = await derivativeCandidatesOfTenant(ctx, resolver, tenant.id);
+        for (const candidate of found) queue.push(candidate);
       }
     }
-  }
+  };
 
   async function nextBatch(): Promise<readonly DerivativeCandidate[]> {
     await fillQueue();
@@ -160,7 +170,7 @@ export async function sweepOrphanedDerivativesJob(
     signal: ctx.lifecycle.signal,
     onRowError: (candidate, err) => {
       ctx.obs.log?.warn?.(
-        `[files-tenant-data:sweep] failed to delete key=${candidate.key} tenant=${candidate.tenantId}: ${err instanceof Error ? err.message : String(err)}`,
+        `[files-tenant-data:sweep] failed to delete key=${candidate.key} tenant=${candidate.tenantId}: ${errorMessageOf(err)}`,
       );
     },
   });

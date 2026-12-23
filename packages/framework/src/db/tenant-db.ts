@@ -282,6 +282,21 @@ function foreignTenantOnGlobalWrite(
   return new AccessDeniedError({ message });
 }
 
+// An explicit exclusion or empty list must keep excluding, never widen to the full scope.
+function narrowedTenantIds(requested: unknown, allowed: readonly TenantId[]) {
+  const requestedList = requestedTenantIds(requested);
+  if (requestedList === undefined) return tenantIdsAfterExclusion(requested, allowed) ?? allowed;
+  if (requestedList.length === 0) return [];
+  const narrowed = requestedList.filter(
+    (t): t is string => typeof t === "string" && allowed.includes(t),
+  );
+  return narrowed.length > 0 ? narrowed : allowed;
+}
+
+function missingWhereDenied(where: WhereObject, message: string): Error | undefined {
+  return !where || Object.keys(where).length === 0 ? new Error(message) : undefined;
+}
+
 function createTenantDbChecks(scope: TenantDbBuildScope) {
   const { db, mode, tenantId, grants, personalDataGate } = scope;
 
@@ -295,20 +310,8 @@ function createTenantDbChecks(scope: TenantDbBuildScope) {
     if (!hasTenantColumn(table) || mode === "system") return where;
     const allowed = [tenantId, SYSTEM_TENANT_ID];
     const requested = where?.["tenantId"];
-    if (requested !== undefined) {
-      const requestedList = requestedTenantIds(requested);
-      // An explicit exclusion or empty list must keep excluding, never widen to the full scope.
-      if (requestedList === undefined) {
-        return { ...where, tenantId: tenantIdsAfterExclusion(requested, allowed) ?? allowed };
-      }
-      if (requestedList.length === 0) return { ...where, tenantId: [] };
-      const narrowed = requestedList.filter(
-        (t): t is string => typeof t === "string" && allowed.includes(t),
-      );
-      return { ...where, tenantId: narrowed.length > 0 ? narrowed : allowed };
-    }
-    const tenantFilter: WhereObject = { tenantId: allowed };
-    return where ? { ...where, ...tenantFilter } : tenantFilter;
+    const visible = requested === undefined ? allowed : narrowedTenantIds(requested, allowed);
+    return { ...where, tenantId: visible };
   }
 
   function writeWhere(table: Table | EntityTableMeta, where: WhereObject): WhereObject {
@@ -491,15 +494,12 @@ function createGlobalTable(scope: TenantDbBuildScope, checks: TenantDbChecks): T
           missingEscapeHatch(table) ??
           executorManagedWriteDenied(db, table, "db.global().updateMany") ??
           foreignTenantOnGlobalWrite(table, set["tenantId"]) ??
-          personalDataDenied(table, Object.keys(set));
-        if (denied) return Promise.reject(denied);
-        if (!where || Object.keys(where).length === 0) {
-          return Promise.reject(
-            new Error(
-              "db.global().updateMany without where would mass-update every tenant's rows. Pass at least one where condition.",
-            ),
+          personalDataDenied(table, Object.keys(set)) ??
+          missingWhereDenied(
+            where,
+            "db.global().updateMany without where would mass-update every tenant's rows. Pass at least one where condition.",
           );
-        }
+        if (denied) return Promise.reject(denied);
         reportGlobalWrite(table);
         return withDbSpan("update", table, async () => updateRows<T>(table, set, where));
       },
@@ -507,15 +507,12 @@ function createGlobalTable(scope: TenantDbBuildScope, checks: TenantDbChecks): T
         const denied =
           writesDenied("ctx.db.global().deleteMany") ??
           missingEscapeHatch(table) ??
-          executorManagedWriteDenied(db, table, "db.global().deleteMany");
-        if (denied) return Promise.reject(denied);
-        if (!where || Object.keys(where).length === 0) {
-          return Promise.reject(
-            new Error(
-              "db.global().deleteMany without where would mass-delete every tenant's rows. Pass at least one where condition.",
-            ),
+          executorManagedWriteDenied(db, table, "db.global().deleteMany") ??
+          missingWhereDenied(
+            where,
+            "db.global().deleteMany without where would mass-delete every tenant's rows. Pass at least one where condition.",
           );
-        }
+        if (denied) return Promise.reject(denied);
         reportGlobalWrite(table);
         return withDbSpan("delete", table, async () => {
           await deleteRows(table, where);
@@ -708,41 +705,31 @@ function createTenantDbWrites(
       set: Record<string, unknown>,
       where: WhereObject,
     ): Promise<readonly T[]> {
-      const writeDenied = writesDenied("ctx.db.updateMany");
-      if (writeDenied) return Promise.reject(writeDenied);
-      if (!where || Object.keys(where).length === 0) {
-        return Promise.reject(
-          new Error(
-            "TenantDb.updateMany without where would mass-update all tenant rows. Pass at least one where condition.",
-          ),
-        );
-      }
-      const globalDenied = tenantWriteOnGlobalTable(table, "updateMany");
-      if (globalDenied) return Promise.reject(globalDenied);
-      const tenantMoveDenied = tenantIdInSetDenied(table, set);
-      if (tenantMoveDenied) return Promise.reject(tenantMoveDenied);
-      const personalDenied = personalDataDenied(table, Object.keys(set));
-      if (personalDenied) return Promise.reject(personalDenied);
-      const managedDenied = executorManagedWriteDenied(db, table, "ctx.db.updateMany");
-      if (managedDenied) return Promise.reject(managedDenied);
+      const denied =
+        writesDenied("ctx.db.updateMany") ??
+        missingWhereDenied(
+          where,
+          "TenantDb.updateMany without where would mass-update all tenant rows. Pass at least one where condition.",
+        ) ??
+        tenantWriteOnGlobalTable(table, "updateMany") ??
+        tenantIdInSetDenied(table, set) ??
+        personalDataDenied(table, Object.keys(set)) ??
+        executorManagedWriteDenied(db, table, "ctx.db.updateMany");
+      if (denied) return Promise.reject(denied);
       const filter = writeWhere(table, where);
       return withDbSpan("update", table, async () => updateRows<T>(table, set, filter));
     },
 
     deleteMany(table: Table | EntityTableMeta, where: WhereObject): Promise<number> {
-      const writeDenied = writesDenied("ctx.db.deleteMany");
-      if (writeDenied) return Promise.reject(writeDenied);
-      if (!where || Object.keys(where).length === 0) {
-        return Promise.reject(
-          new Error(
-            "TenantDb.deleteMany without where would mass-delete all tenant rows. Pass at least one where condition.",
-          ),
-        );
-      }
-      const globalDenied = tenantWriteOnGlobalTable(table, "deleteMany");
-      if (globalDenied) return Promise.reject(globalDenied);
-      const managedDenied = executorManagedWriteDenied(db, table, "ctx.db.deleteMany");
-      if (managedDenied) return Promise.reject(managedDenied);
+      const denied =
+        writesDenied("ctx.db.deleteMany") ??
+        missingWhereDenied(
+          where,
+          "TenantDb.deleteMany without where would mass-delete all tenant rows. Pass at least one where condition.",
+        ) ??
+        tenantWriteOnGlobalTable(table, "deleteMany") ??
+        executorManagedWriteDenied(db, table, "ctx.db.deleteMany");
+      if (denied) return Promise.reject(denied);
       const filter = writeWhere(table, where);
       return withDbSpan("delete", table, async () => deleteRows(table, filter));
     },
@@ -764,17 +751,14 @@ function registerTenantDbBindings(tenantDb: TenantDb, scope: TenantDbBuildScope)
     projectionRegistry,
     rebindGrants,
   } = scope;
+  const inherited = { db, tenantId, tracer, meter, signal };
   declaredUnsafeRawRunners.set(tenantDb, (reason) =>
     grantedUnsafeRawRunner(scope, "all-tenants", reason),
   );
   unsafeRawRebinders.set(tenantDb, (grant) =>
     createTenantDb({
-      db,
-      tenantId,
+      ...inherited,
       ...modeOptions,
-      tracer,
-      meter,
-      signal,
       grants: {
         ...rebindGrants,
         unsafeRaw: grant,
@@ -786,13 +770,9 @@ function registerTenantDbBindings(tenantDb: TenantDb, scope: TenantDbBuildScope)
   crossTenantRebinders.set(tenantDb, (reason, deferReport) => {
     if (!deferReport) report("acknowledge-cross-tenant", reason);
     const acknowledged = createTenantDb({
-      db,
-      tenantId,
+      ...inherited,
       mode: "system",
       reason,
-      tracer,
-      meter,
-      signal,
       grants: rebindGrants,
     });
     crossTenantUseReporters.set(acknowledged, (target) =>
@@ -815,27 +795,16 @@ function registerTenantDbBindings(tenantDb: TenantDb, scope: TenantDbBuildScope)
       ...tenantScopedGrants
     }: TenantDbGrants = scopedGrants ?? {};
     return createTenantDb({
-      db,
+      ...inherited,
       tenantId: targetTenantId,
       mode: "tenant",
-      tracer,
-      meter,
-      signal,
       grants: tenantScopedGrants,
     });
   });
   registerScopedRebinder(tenantDb, {
     memberReadOnly: grants?.memberReadOnly === true,
     rebind: (runner) =>
-      createTenantDb({
-        db: runner,
-        tenantId,
-        ...modeOptions,
-        tracer,
-        meter,
-        signal,
-        grants: scopedGrants,
-      }),
+      createTenantDb({ ...inherited, ...modeOptions, db: runner, grants: scopedGrants }),
   });
   // Framework code reading through the raw runner (executor list/detail) must follow the db's own mode, not the ambient scope.
   bindTenantDbRunner(tenantDb, db, modeOptions, tenantId);

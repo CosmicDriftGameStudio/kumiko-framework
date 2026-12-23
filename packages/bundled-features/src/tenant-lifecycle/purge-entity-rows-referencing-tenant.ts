@@ -35,19 +35,12 @@ type TenantRefEntity = {
 };
 
 function tenantRefEntitiesOf(ctx: DestructionStageCtx): readonly TenantRefEntity[] {
-  const found: TenantRefEntity[] = [];
-  for (const proj of ctx.registry.getAllProjections().values()) {
-    if (proj.isImplicit !== true || typeof proj.source !== "string" || !proj.table) continue;
+  return [...ctx.registry.getAllProjections().values()].flatMap((proj): TenantRefEntity[] => {
+    if (proj.isImplicit !== true || typeof proj.source !== "string" || !proj.table) return [];
     const entity = ctx.registry.getEntity(proj.source);
-    if (entity?.tenantRef === undefined) continue;
-    found.push({
-      entityName: proj.source,
-      entity,
-      table: proj.table,
-      column: entity.tenantRef,
-    });
-  }
-  return found;
+    if (entity?.tenantRef === undefined) return [];
+    return [{ entityName: proj.source, entity, table: proj.table, column: entity.tenantRef }];
+  });
 }
 
 // Only rows whose owner's retention provably expired may go: a missing date or a missing reference
@@ -155,6 +148,38 @@ async function forgetRowsOfOwner(
   return { forgotten, kept, expired: false };
 }
 
+type PurgeTally = { forgotten: number; kept: number };
+
+// Returns false when the deadline ran out before the last row of this entity.
+async function purgeTarget(
+  run: PurgeRun,
+  target: TenantRefEntity,
+  tally: PurgeTally,
+): Promise<boolean> {
+  const { ctx } = run;
+  let cursor: EntityId | undefined;
+  for (;;) {
+    const rows = await selectMany<{ id: EntityId; tenantId: TenantId }>(
+      ctx.db,
+      target.table,
+      cursor === undefined
+        ? { [target.column]: ctx.tenantId }
+        : { [target.column]: ctx.tenantId, id: { gt: cursor } },
+      { limit: PAGE_SIZE, orderBy: { col: "id" }, fields: ["id", "tenantId"] },
+    );
+    // skip: the cursor walked past the last row
+    if (rows.length === 0) return true;
+    cursor = rows[rows.length - 1]?.id;
+    for (const [ownerTenantId, ownerRows] of Map.groupBy(rows, (row) => row.tenantId)) {
+      const ids = ownerRows.map((row) => row.id);
+      const done = await forgetRowsOfOwner(run, target, ownerTenantId, ids);
+      tally.forgotten += done.forgotten;
+      tally.kept += done.kept;
+      if (done.expired) return false;
+    }
+  }
+}
+
 // Rows of another tenant that carry a blockDelete keepFor duty stay untouched: the retention duty
 // of the owner wins over the destruction of the tenant they are about. Idempotent: forgotten rows
 // are gone on the next run. Returns false when the deadline ran out before the last row.
@@ -172,34 +197,11 @@ export async function purgeEntityRowsReferencingTenant(ctx: DestructionStageCtx)
       log: ctx.escapeHatchAuditLog ?? createFallbackLogger("tenant-lifecycle"),
     }),
   };
-  let forgotten = 0;
-  let kept = 0;
+  const tally: PurgeTally = { forgotten: 0, kept: 0 };
   for (const target of targets) {
-    let cursor: EntityId | undefined;
-    for (;;) {
-      const rows = await selectMany<{ id: EntityId; tenantId: TenantId }>(
-        ctx.db,
-        target.table,
-        cursor === undefined
-          ? { [target.column]: ctx.tenantId }
-          : { [target.column]: ctx.tenantId, id: { gt: cursor } },
-        { limit: PAGE_SIZE, orderBy: { col: "id" }, fields: ["id", "tenantId"] },
-      );
-      // skip: the cursor walked past the last row
-      if (rows.length === 0) break;
-      cursor = rows[rows.length - 1]?.id;
-      const idsByOwner = new Map<TenantId, EntityId[]>();
-      for (const row of rows) {
-        idsByOwner.set(row.tenantId, [...(idsByOwner.get(row.tenantId) ?? []), row.id]);
-      }
-      for (const [ownerTenantId, ids] of idsByOwner) {
-        const done = await forgetRowsOfOwner(run, target, ownerTenantId, ids);
-        forgotten += done.forgotten;
-        kept += done.kept;
-        if (done.expired) return false;
-      }
-    }
+    if (!(await purgeTarget(run, target, tally))) return false;
   }
+  const { forgotten, kept } = tally;
   if (forgotten > 0) ctx.log?.(`[tenant-lifecycle] forgot ${forgotten} entity rows via tenantRef`);
   if (kept > 0) {
     ctx.log?.(

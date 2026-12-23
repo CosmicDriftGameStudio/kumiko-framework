@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useQueryHub } from "../context/dispatcher-context.tsx";
 import { usePageVisibility } from "../context/page-visibility-context.tsx";
+import { isValidConcurrency } from "../context/query-entry.ts";
 import {
-  isValidConcurrency,
   type QueryEntryState,
   type QueryLoadOutcome,
   queryHubKey,

@@ -11,6 +11,7 @@ import { compareByCodepoint } from "../utils/compare.ts";
 import { isEncryptedAtRest } from "./config-helpers.ts";
 import { qualifyEntityName } from "./qualified-name.ts";
 import type { Registry, UiHints } from "./types/feature.ts";
+import type { FeatureDefinition } from "./types/index.ts";
 
 export type ManifestConfigKey = {
   readonly key: string;
@@ -97,94 +98,92 @@ export type BuildManifestOptions = {
   readonly tier?: string;
 };
 
+function byQualifiedName(a: { qualifiedName: string }, b: { qualifiedName: string }): number {
+  return compareByCodepoint(a.qualifiedName, b.qualifiedName);
+}
+
+function manifestConfigKeys(registry: Registry, featureName: string): ManifestConfigKey[] {
+  const prefix = `${featureName}${CONFIG_SEGMENT}`;
+  return [...registry.getAllConfigKeys()]
+    .filter(([qualifiedName]) => qualifiedName.startsWith(prefix))
+    .map(([qualifiedName, def]) => ({
+      key: qualifiedName.slice(prefix.length),
+      qualifiedName,
+      type: def.type,
+      scope: def.scope,
+      default: def.default ?? null,
+      encrypted: isEncryptedAtRest(def),
+      computed: def.computed !== undefined,
+      validated: def.validate !== undefined,
+      options: def.options ?? null,
+      bounds: def.bounds ?? null,
+      pattern: def.pattern ?? null,
+      writeRoles: def.access.write,
+      readRoles: def.access.read,
+    }))
+    .sort(byQualifiedName);
+}
+
+function manifestSecrets(registry: Registry, featureName: string): ManifestSecret[] {
+  return [...registry.getAllSecretKeys().values()]
+    .filter((secret) => secret.qualifiedName.startsWith(`${featureName}:`))
+    .map((secret) => ({
+      qualifiedName: secret.qualifiedName,
+      scope: secret.scope,
+      label: secret.label["en"] ?? secret.label["de"] ?? null,
+      hint: secret.hint?.["en"] ?? secret.hint?.["de"] ?? null,
+    }))
+    .sort(byQualifiedName);
+}
+
+function manifestFeature(
+  registry: Registry,
+  feature: FeatureDefinition,
+  tier: string | undefined,
+): ManifestFeature {
+  return {
+    name: feature.name,
+    description: feature.description ?? null,
+    toggleableDefault: feature.toggleableDefault ?? null,
+    requires: [...feature.requires],
+    optionalRequires: [...feature.optionalRequires],
+    configReads: [...feature.configReads],
+    exposesApis: [...feature.exposedApis],
+    usesApis: [...feature.usedApis],
+    extensionsUsed: feature.extensionUsages.map((usage) => ({
+      extensionName: usage.extensionName,
+      entityName: usage.entityName,
+    })),
+    configKeys: manifestConfigKeys(registry, feature.name),
+    secrets: manifestSecrets(registry, feature.name),
+    writeHandlers: Object.keys(feature.writeHandlers)
+      .map((handlerName) => qualifyEntityName(feature.name, "write", handlerName))
+      .sort(compareByCodepoint),
+    ...(feature.uiHints !== undefined && { uiHints: feature.uiHints }),
+    ...(tier !== undefined && { tier }),
+  };
+}
+
 export function buildManifestFromRegistry(
   registry: Registry,
   options: BuildManifestOptions,
 ): FeatureManifest {
-  const allConfigKeys = registry.getAllConfigKeys();
-  const allSecretKeys = registry.getAllSecretKeys();
-
-  const manifestFeatures: ManifestFeature[] = [];
-  for (const feature of registry.features.values()) {
-    if (options.featureNames !== undefined && !options.featureNames.has(feature.name)) continue;
-
-    const configKeys: ManifestConfigKey[] = [];
-    for (const [qualifiedName, def] of allConfigKeys) {
-      const prefix = `${feature.name}${CONFIG_SEGMENT}`;
-      if (!qualifiedName.startsWith(prefix)) continue;
-      configKeys.push({
-        key: qualifiedName.slice(prefix.length),
-        qualifiedName,
-        type: def.type,
-        scope: def.scope,
-        default: def.default ?? null,
-        encrypted: isEncryptedAtRest(def),
-        computed: def.computed !== undefined,
-        validated: def.validate !== undefined,
-        options: def.options ?? null,
-        bounds: def.bounds ?? null,
-        pattern: def.pattern ?? null,
-        writeRoles: def.access.write,
-        readRoles: def.access.read,
-      });
-    }
-
-    const secrets: ManifestSecret[] = [];
-    for (const secret of allSecretKeys.values()) {
-      if (!secret.qualifiedName.startsWith(`${feature.name}:`)) continue;
-      secrets.push({
-        qualifiedName: secret.qualifiedName,
-        scope: secret.scope,
-        label: secret.label["en"] ?? secret.label["de"] ?? null,
-        hint: secret.hint?.["en"] ?? secret.hint?.["de"] ?? null,
-      });
-    }
-
-    const writeHandlerQns: string[] = [];
-    for (const handlerName of Object.keys(feature.writeHandlers)) {
-      writeHandlerQns.push(qualifyEntityName(feature.name, "write", handlerName));
-    }
-
-    configKeys.sort((a, b) => compareByCodepoint(a.qualifiedName, b.qualifiedName));
-    secrets.sort((a, b) => compareByCodepoint(a.qualifiedName, b.qualifiedName));
-    writeHandlerQns.sort(compareByCodepoint);
-
-    manifestFeatures.push({
-      name: feature.name,
-      description: feature.description ?? null,
-      toggleableDefault: feature.toggleableDefault ?? null,
-      requires: [...feature.requires],
-      optionalRequires: [...feature.optionalRequires],
-      configReads: [...feature.configReads],
-      exposesApis: [...feature.exposedApis],
-      usesApis: [...feature.usedApis],
-      extensionsUsed: feature.extensionUsages.map((usage) => ({
-        extensionName: usage.extensionName,
-        entityName: usage.entityName,
-      })),
-      configKeys,
-      secrets,
-      writeHandlers: writeHandlerQns,
-      ...(feature.uiHints !== undefined && { uiHints: feature.uiHints }),
-      ...(options.tier !== undefined && { tier: options.tier }),
-    });
-  }
-
-  manifestFeatures.sort((a, b) => compareByCodepoint(a.name, b.name));
-
-  const systemEvents: ManifestSystemEvent[] = [];
-  for (const [name, info] of registry.getEventUpcasters()) {
-    if (name.startsWith(SYSTEM_EVENT_PREFIX))
-      systemEvents.push({ name, version: info.currentVersion });
-  }
-  systemEvents.sort((a, b) => compareByCodepoint(a.name, b.name));
+  const { source, featureNames, tier } = options;
+  const features = [...registry.features.values()]
+    .filter((feature) => featureNames === undefined || featureNames.has(feature.name))
+    .map((feature) => manifestFeature(registry, feature, tier))
+    .sort((a, b) => compareByCodepoint(a.name, b.name));
+  const systemEvents = [...registry.getEventUpcasters()]
+    .filter(([name]) => name.startsWith(SYSTEM_EVENT_PREFIX))
+    .map(([name, info]) => ({ name, version: info.currentVersion }))
+    .sort((a, b) => compareByCodepoint(a.name, b.name));
 
   return {
-    source: options.source,
-    featureCount: manifestFeatures.length,
-    features: manifestFeatures,
+    source,
+    featureCount: features.length,
+    features,
     systemEvents,
-    ...(options.tier !== undefined && { tier: options.tier }),
+    ...(tier !== undefined && { tier }),
   };
 }
 

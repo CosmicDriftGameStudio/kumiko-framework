@@ -26,7 +26,7 @@ import {
 import { createFilesFeature } from "../feature.ts";
 import { fileRefsTable } from "../file-ref-table.ts";
 import { createInMemoryFileProvider, type InMemoryFileProvider } from "../in-memory-provider.ts";
-import { tenantKeyCategoryPrefix } from "../types.ts";
+import { tenantKeyCategoryPrefix } from "../storage-keys.ts";
 
 const FILE_REF_CREATED = entityEventName("fileRef", "created");
 

@@ -2,12 +2,11 @@ import type { FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { ActionFormScreenDefinition, FieldTextRef } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
 
 function assertActionFormKnownFields(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<FieldTextScreenKind>,
   fieldNames: ReadonlySet<string>,
-  kind: FieldTextScreenKind,
   owner: string,
   named: readonly string[],
   rule: (typeof FORM_FIELD_RULES)[keyof typeof FORM_FIELD_RULES],
@@ -15,7 +14,11 @@ function assertActionFormKnownFields(
   for (const name of named) {
     if (fieldNames.has(name)) continue;
     throw bootRuleError(rule, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
+      message: `${site.where} ${owner} names unknown field "${name}". Known fields: ${[
+        ...fieldNames,
+      ]
+        .sort((a, b) => a.localeCompare(b))
+        .join(", ")}`,
     });
   }
 }
@@ -42,7 +45,9 @@ function validateByFieldTextRef(
   for (const [value] of keyed) {
     if (byFieldDef.options.includes(value)) continue;
     fail(
-      `keys "${value}", which is not an option of select field "${ref.byField}" (options: ${byFieldDef.options.join(", ")}).`,
+      `keys "${value}", which is not an option of select field "${ref.byField}" (options: ${byFieldDef.options.join(
+        ", ",
+      )}).`,
     );
   }
 }
@@ -56,17 +61,15 @@ type FieldTextScreen = Pick<
 >;
 
 export function validateActionFormFieldTexts(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<FieldTextScreenKind>,
   screen: FieldTextScreen,
   fieldNames: ReadonlySet<string>,
-  kind: FieldTextScreenKind = "actionForm",
 ): void {
   const assertKnown = (
     owner: string,
     named: readonly string[],
     rule: (typeof FORM_FIELD_RULES)[keyof typeof FORM_FIELD_RULES],
-  ) => assertActionFormKnownFields(featureName, screenId, fieldNames, kind, owner, named, rule);
+  ) => assertActionFormKnownFields(site, fieldNames, owner, named, rule);
   assertKnown(
     "fieldDescriptions",
     Object.keys(screen.fieldDescriptions ?? {}),
@@ -81,11 +84,15 @@ export function validateActionFormFieldTexts(
       if ("byField" in ref) {
         if (!fieldNames.has(ref.byField)) {
           throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-            message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
+            message: `${site.where} ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[
+              ...fieldNames,
+            ]
+              .sort((a, b) => a.localeCompare(b))
+              .join(", ")}`,
           });
         }
         validateByFieldTextRef(
-          `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName}`,
+          `${site.where} ${owner}.${fieldName}`,
           ref,
           screen.fields[ref.byField],
         );
@@ -94,7 +101,11 @@ export function validateActionFormFieldTexts(
       for (const param of Object.values(ref.params)) {
         if (fieldNames.has(param)) continue;
         throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-          message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
+          message: `${site.where} ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[
+            ...fieldNames,
+          ]
+            .sort((a, b) => a.localeCompare(b))
+            .join(", ")}`,
         });
       }
     }

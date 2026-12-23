@@ -199,13 +199,7 @@ export async function buildProdBundle(options: BuildProdBundleOptions = {}): Pro
   //    if client.tsx imports "./foo.css" — that case is not supported here;
   //    Tailwind is the only CSS source).
   if (stylesheet) {
-    const css = await runTailwindOnce(stylesheet.path, cwd);
-    assertRendererWebShellPresent(css, stylesheet);
-    const hash = shortHash(css);
-    const filename = `styles-${hash}.css`;
-    await writeFile(join(assetsDir, filename), css);
-    manifest["styles.css"] = `/${ASSETS_DIR}/${filename}`;
-    await copyRendererWebFonts(cwd, outDir);
+    manifest["styles.css"] = await emitStylesheet(stylesheet, cwd, outDir);
   }
 
   // 4. Bun.build per entry (multi-entry produces N bundles + shared chunks).
@@ -213,17 +207,13 @@ export async function buildProdBundle(options: BuildProdBundleOptions = {}): Pro
   //    and keeps hashes deterministic, matching publicstatus's split-tree
   //    pattern (admin + public share renderer-web-core).
   if (clientEntries.length > 0) {
-    const built = await buildClientBundles(clientEntries, assetsDir);
-    for (const [manifestKey, filename] of Object.entries(built)) {
-      manifest[manifestKey] = `/${ASSETS_DIR}/${filename}`;
-    }
+    Object.assign(manifest, await buildClientBundles(clientEntries, assetsDir));
   }
 
-  // 5. Public-folder rsync (excluding index.html / *.html templates, which are
-  //    rendered separately). The filter list contains the entries' template
-  //    basenames.
-  const templateBasenames = new Set<string>(clientEntries.map((e) => basenameOf(e.htmlPath)));
+  // 5. Public-folder rsync, without the entries' HTML templates: those are
+  //    rendered separately.
   if (hasPublicDir) {
+    const templateBasenames = new Set(clientEntries.map((e) => basenameOf(e.htmlPath)));
     await copyPublicFolder(publicDir, outDir, templateBasenames);
   }
 
@@ -242,42 +232,54 @@ export async function buildProdBundle(options: BuildProdBundleOptions = {}): Pro
       ? { id: computeBuildId(manifest), builtAt: Temporal.Now.instant().toString() }
       : undefined;
 
-  // 6. Render HTML for each entry. Convention: one HTML file per client entry,
-  //    each with its own script tag. The server (runProdApp.hostDispatch)
-  //    serves the matching file for each host.
-  if (clientEntries.length === 0) {
-    // Vanilla public-only app: no HTML files need rendering; the public folder
-    // was already copied.
-  } else {
-    for (const entry of clientEntries) {
-      const templatePath = resolve(cwd, entry.htmlPath);
-      const templateExists = existsSync(templatePath);
-      const html = await renderHtml(
-        templateExists ? templatePath : undefined,
-        manifest,
-        entry,
-        buildInfo,
-      );
-      const outFile = basenameOf(entry.htmlPath);
-      await writeFile(join(outDir, outFile), html);
-    }
+  // 6. One HTML file per client entry, each with its own script tag. The server
+  //    (runProdApp.hostDispatch) serves the matching file for each host.
+  for (const entry of clientEntries) {
+    const templatePath = resolve(cwd, entry.htmlPath);
+    const html = await renderHtml(
+      existsSync(templatePath) ? templatePath : undefined,
+      manifest,
+      entry,
+      buildInfo,
+    );
+    await writeFile(join(outDir, basenameOf(entry.htmlPath)), html);
   }
 
-  // 7. Manifest + Build-Info.
+  await writeBuildMetadata(outDir, manifest, buildInfo);
+
+  return { outDir, manifest, ...(buildInfo && { buildInfo }) };
+}
+
+/** Compiles the stylesheet into assets/ and returns its hashed URL. */
+async function emitStylesheet(
+  stylesheet: ResolvedStylesheet,
+  cwd: string,
+  outDir: string,
+): Promise<string> {
+  const css = await runTailwindOnce(stylesheet.path, cwd);
+  assertRendererWebShellPresent(css, stylesheet);
+  const filename = `styles-${shortHash(css)}.css`;
+  await writeFile(join(outDir, ASSETS_DIR, filename), css);
+  await copyRendererWebFonts(cwd, outDir);
+  return `/${ASSETS_DIR}/${filename}`;
+}
+
+async function writeBuildMetadata(
+  outDir: string,
+  manifest: BuildManifest,
+  buildInfo: BuildInfo | undefined,
+): Promise<void> {
   await writeFile(join(outDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   if (buildInfo) {
     await writeFile(join(outDir, "build-info.json"), `${JSON.stringify(buildInfo)}\n`);
   }
-
-  // 8. CSP script hashes over the finished output (templates and copied
-  //    public/*.html alike), so the runtime default CSP allows exactly the
-  //    inline scripts that shipped.
+  // CSP script hashes over the finished output (templates and copied
+  // public/*.html alike), so the runtime default CSP allows exactly the inline
+  // scripts that shipped. Must run after every HTML file is written.
   await writeFile(
     join(outDir, CSP_HASHES_FILE),
     `${JSON.stringify(collectBuildScriptHashes(outDir), null, 2)}\n`,
   );
-
-  return { outDir, manifest, ...(buildInfo && { buildInfo }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -305,8 +307,8 @@ export type ClientEntry = {
 
 const ENTRY_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
-// The extension guard and both basename derivations (collision check, Bun.build
-// output mapping) must agree, otherwise an accepted entry maps to no bundle.
+// The extension guard and sourceStemOf must agree, otherwise an accepted entry
+// maps to no bundle.
 const SOURCE_EXTENSION_PATTERN = /\.(?:tsx?|jsx?)$/;
 
 /** Resolves the client entries to build. Public — also called from
@@ -334,7 +336,8 @@ export function resolveClientEntries(
     return resolveDeclaredMultiEntries(cwd, declared.clientEntries);
   }
   if (declared.clientEntry !== undefined) {
-    return [resolveDeclaredSingleEntry(cwd, declared.clientEntry)];
+    const sourceFile = resolveSourceFile(cwd, declared.clientEntry, "kumiko.clientEntry");
+    return [singleClientEntry(cwd, sourceFile)];
   }
   return resolveConventionEntries(cwd);
 }
@@ -351,44 +354,39 @@ function resolveDeclaredMultiEntries(
   }
   const entries = declarations.map((decl) => resolveDeclaredEntry(cwd, decl));
 
-  const seenNames = new Set<string>();
-  for (const entry of entries) {
-    if (seenNames.has(entry.name)) {
-      throw new Error(
-        `[kumiko build] duplicate "kumiko.clientEntries[].name" "${entry.name}" — names must be unique.`,
-      );
-    }
-    seenNames.add(entry.name);
+  const sameName = findRepeatedEntry(entries, (entry) => entry.name);
+  if (sameName) {
+    throw new Error(
+      `[kumiko build] duplicate "kumiko.clientEntries[].name" "${sameName.name}" — names must be unique.`,
+    );
   }
-
-  const seenHtmlBasenames = new Set<string>();
-  for (const entry of entries) {
-    const base = basenameOf(entry.htmlPath);
-    if (seenHtmlBasenames.has(base)) {
-      throw new Error(
-        `[kumiko build] two "kumiko.clientEntries" entries resolve to the same HTML ` +
-          `output file "${base}" — set an explicit "htmlPath" on one of them.`,
-      );
-    }
-    seenHtmlBasenames.add(base);
+  const sameHtml = findRepeatedEntry(entries, (entry) => basenameOf(entry.htmlPath));
+  if (sameHtml) {
+    throw new Error(
+      `[kumiko build] two "kumiko.clientEntries" entries resolve to the same HTML ` +
+        `output file "${basenameOf(sameHtml.htmlPath)}" — set an explicit "htmlPath" on one of them.`,
+    );
   }
-
   // Bun.build's output → ClientEntry mapping (buildClientBundles) matches on
-  // the source basename without extension. Two entries sharing it would
-  // silently map to the same bundle.
-  const seenSourceBasenames = new Set<string>();
-  for (const entry of entries) {
-    const base = basenameOf(entry.sourceFile).replace(SOURCE_EXTENSION_PATTERN, "");
-    if (seenSourceBasenames.has(base)) {
-      throw new Error(
-        `[kumiko build] two "kumiko.clientEntries" entries share the source basename ` +
-          `"${base}" ("${entry.sourceFile}") — rename one of the source files.`,
-      );
-    }
-    seenSourceBasenames.add(base);
+  // the source stem. Two entries sharing it would silently map to the same bundle.
+  const sameStem = findRepeatedEntry(entries, (entry) => sourceStemOf(entry.sourceFile));
+  if (sameStem) {
+    throw new Error(
+      `[kumiko build] two "kumiko.clientEntries" entries share the source basename ` +
+        `"${sourceStemOf(sameStem.sourceFile)}" ("${sameStem.sourceFile}") — rename one of the source files.`,
+    );
   }
 
   return [...entries].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The first entry whose key an earlier entry already has. */
+function findRepeatedEntry(
+  entries: readonly ClientEntry[],
+  keyOf: (entry: ClientEntry) => string,
+): ClientEntry | undefined {
+  const keys = entries.map(keyOf);
+  return entries.find((entry, index) => keys.indexOf(keyOf(entry)) !== index);
 }
 
 function resolveDeclaredEntry(cwd: string, decl: ClientEntryDeclaration): ClientEntry {
@@ -398,65 +396,49 @@ function resolveDeclaredEntry(cwd: string, decl: ClientEntryDeclaration): Client
         `^[a-z][a-z0-9-]*$ (it becomes the output filename client-${decl.name}.js).`,
     );
   }
-  const sourceFile = resolveWithinCwd(
-    cwd,
-    decl.sourceFile,
-    `kumiko.clientEntries["${decl.name}"].sourceFile`,
-  );
-  assertValidSourceExtension(decl.sourceFile, `kumiko.clientEntries["${decl.name}"].sourceFile`);
-  if (!isExistingFile(sourceFile)) {
-    throw new Error(
-      `[kumiko build] kumiko.clientEntries["${decl.name}"].sourceFile "${decl.sourceFile}" ` +
-        `does not exist (resolved: ${sourceFile}).`,
-    );
-  }
+  const label = `kumiko.clientEntries["${decl.name}"]`;
+  const sourceFile = resolveSourceFile(cwd, decl.sourceFile, `${label}.sourceFile`);
   const htmlPath =
     decl.htmlPath !== undefined
-      ? resolveDeclaredHtmlPath(cwd, decl.name, decl.htmlPath)
-      : decl.name === "public"
-        ? (discoverHtmlTemplateFor(cwd, "index") ?? "index.html")
-        : (discoverHtmlTemplateFor(cwd, decl.name) ?? `${decl.name}.html`);
+      ? resolveDeclaredHtmlPath(cwd, decl.htmlPath, `${label}.htmlPath`)
+      : htmlTemplateOrDefault(cwd, decl.name === "public" ? "index" : decl.name);
   return { name: decl.name, sourceFile, manifestKey: `client-${decl.name}.js`, htmlPath };
 }
 
-function resolveDeclaredHtmlPath(cwd: string, entryName: string, htmlPath: string): string {
-  const label = `kumiko.clientEntries["${entryName}"].htmlPath`;
+function resolveSourceFile(cwd: string, value: string, label: string): string {
+  const sourceFile = resolveWithinCwd(cwd, value, label);
+  assertValidSourceExtension(value, label);
+  if (!isExistingFile(sourceFile)) {
+    throw new Error(`[kumiko build] ${label} "${value}" does not exist (resolved: ${sourceFile}).`);
+  }
+  return sourceFile;
+}
+
+function resolveDeclaredHtmlPath(cwd: string, htmlPath: string, label: string): string {
   const resolved = resolveWithinCwd(cwd, htmlPath, label);
   assertValidHtmlExtension(htmlPath, label);
   return resolved;
 }
 
-function resolveDeclaredSingleEntry(cwd: string, clientEntry: string): ClientEntry {
-  const sourceFile = resolveWithinCwd(cwd, clientEntry, "kumiko.clientEntry");
-  assertValidSourceExtension(clientEntry, "kumiko.clientEntry");
-  if (!isExistingFile(sourceFile)) {
-    throw new Error(
-      `[kumiko build] kumiko.clientEntry "${clientEntry}" does not exist (resolved: ${sourceFile}).`,
-    );
-  }
+// The unnamed entry of single-entry and convention mode.
+function singleClientEntry(cwd: string, sourceFile: string): ClientEntry {
   return {
     name: "client",
     sourceFile,
     manifestKey: "client.js",
-    htmlPath: discoverHtmlTemplateFor(cwd, "index") ?? "index.html",
+    htmlPath: htmlTemplateOrDefault(cwd, "index"),
   };
 }
 
+function htmlTemplateOrDefault(cwd: string, templateName: string): string {
+  return discoverHtmlTemplateFor(cwd, templateName) ?? `${templateName}.html`;
+}
+
 function resolveConventionEntries(cwd: string): readonly ClientEntry[] {
-  for (const candidate of ["src/client.tsx", "src/client.ts"]) {
-    const sourceFile = resolve(cwd, candidate);
-    if (existsSync(sourceFile)) {
-      return [
-        {
-          name: "client",
-          sourceFile,
-          manifestKey: "client.js",
-          htmlPath: discoverHtmlTemplateFor(cwd, "index") ?? "index.html",
-        },
-      ];
-    }
-  }
-  return [];
+  const sourceFile = ["src/client.tsx", "src/client.ts"]
+    .map((candidate) => resolve(cwd, candidate))
+    .find((path) => existsSync(path));
+  return sourceFile === undefined ? [] : [singleClientEntry(cwd, sourceFile)];
 }
 
 function resolveWithinCwd(cwd: string, value: string, label: string): string {
@@ -532,23 +514,20 @@ function parseClientEntryDeclaration(item: unknown, index: number): ClientEntryD
       `[kumiko build] package.json "kumiko.clientEntries[${index}]" must be an object.`,
     );
   }
-  const name = item["name"];
-  const sourceFile = item["sourceFile"];
+  const fieldError = (field: string, rule: string): Error =>
+    new Error(`[kumiko build] package.json "kumiko.clientEntries[${index}].${field}" ${rule}.`);
+  const requiredString = (field: "name" | "sourceFile"): string => {
+    const value = item[field];
+    if (typeof value !== "string" || value.length === 0) {
+      throw fieldError(field, "must be a non-empty string");
+    }
+    return value;
+  };
+  const name = requiredString("name");
+  const sourceFile = requiredString("sourceFile");
   const htmlPath = item["htmlPath"];
-  if (typeof name !== "string" || name.length === 0) {
-    throw new Error(
-      `[kumiko build] package.json "kumiko.clientEntries[${index}].name" must be a non-empty string.`,
-    );
-  }
-  if (typeof sourceFile !== "string" || sourceFile.length === 0) {
-    throw new Error(
-      `[kumiko build] package.json "kumiko.clientEntries[${index}].sourceFile" must be a non-empty string.`,
-    );
-  }
   if (htmlPath !== undefined && typeof htmlPath !== "string") {
-    throw new Error(
-      `[kumiko build] package.json "kumiko.clientEntries[${index}].htmlPath" must be a string when set.`,
-    );
+    throw fieldError("htmlPath", "must be a string when set");
   }
   return { name, sourceFile, ...(htmlPath !== undefined && { htmlPath }) };
 }
@@ -647,7 +626,7 @@ async function copyBundledAssets(
   const target = join(outDir, BUNDLED_ASSETS_DIST_DIR);
   for (const declaration of declarations) {
     const source = resolveBundledAssetSource(cwd, declaration);
-    if (!existsSync(source) || !statSync(source).isFile()) {
+    if (!isExistingFile(source)) {
       throw new Error(
         `[kumiko build] package.json "kumiko.assets" "${declaration.name}": source file not found ` +
           `at ${source} (declared as "${declaration.source}").`,
@@ -660,11 +639,7 @@ async function copyBundledAssets(
 
 // @internal — exported only for unit tests.
 export function discoverHtmlTemplate(cwd: string): string | undefined {
-  for (const candidate of ["index.html", "public/index.html"]) {
-    const path = resolve(cwd, candidate);
-    if (existsSync(path)) return path;
-  }
-  return undefined;
+  return discoverHtmlTemplateFor(cwd, "index");
 }
 
 // ---------------------------------------------------------------------------
@@ -702,15 +677,9 @@ export async function runTailwindOnce(entry: string, cwd: string): Promise<strin
     base: dirname(input),
     onDependency: () => {},
   });
-  const rootSources =
-    compiler.root === "none"
-      ? []
-      : compiler.root === null
-        ? [{ base: resolve(cwd), pattern: "**/*", negated: false }]
-        : [{ ...compiler.root, negated: false }];
   const scanner = new Scanner({
     sources: [
-      ...rootSources,
+      ...rootSourcesOf(compiler.root, cwd),
       ...compiler.sources,
       { base: dirname(process.execPath), pattern: basename(process.execPath), negated: true },
     ],
@@ -732,6 +701,11 @@ type TailwindEngine = {
   optimize: (css: string, opts: { file: string; minify: boolean }) => { code: string };
   Scanner: new (opts: { sources: TailwindSource[] }) => { scan: () => string[] };
 };
+
+function rootSourcesOf(root: TailwindCompiler["root"], cwd: string): TailwindSource[] {
+  if (root === "none") return [];
+  return [{ ...(root ?? { base: resolve(cwd), pattern: "**/*" }), negated: false }];
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -785,17 +759,17 @@ export function isEntryOutputFor(outName: string, baseName: string): boolean {
 
 /** Multi-entry build: one Bun.build call with all entrypoints, so shared
  *  chunks are deduplicated and hashes remain deterministic. Returns a map of
- *  manifestKey → hashed filename (basename, without the /assets/ prefix). */
+ *  manifestKey → hashed asset URL. */
 async function buildClientBundles(
   entries: readonly ClientEntry[],
-  outDir: string,
+  assetsDir: string,
 ): Promise<Record<string, string>> {
   if (!hasBun) {
     throw new Error("[kumiko build] requires Bun — run via `bun run …` or `bun kumiko build`.");
   }
   const built = await Bun.build({
     entrypoints: entries.map((e) => e.sourceFile),
-    outdir: outDir,
+    outdir: assetsDir,
     target: "browser",
     splitting: true,
     minify: true,
@@ -827,27 +801,27 @@ async function buildClientBundles(
   // Bun.build names entry files after the source basename (without the extension):
   // `src/client-admin.tsx` → `client-admin-<hash>.js`. Map each entry output
   // back to its ClientEntry by matching the basename.
-  const result: Record<string, string> = {};
+  const urls: Record<string, string> = {};
   for (const entry of entries) {
-    const baseName = (entry.sourceFile.split("/").pop() ?? "").replace(
-      SOURCE_EXTENSION_PATTERN,
-      "",
-    );
-    const match = entryOutputs.find((o) =>
-      isEntryOutputFor(o.path.split("/").pop() ?? "", baseName),
-    );
+    const stem = sourceStemOf(entry.sourceFile);
+    const match = entryOutputs.find((o) => isEntryOutputFor(basenameOf(o.path), stem));
     if (!match) {
       throw new Error(
-        `[kumiko build] no entry-point output for "${entry.sourceFile}" (looked for "${baseName}-*.js")`,
+        `[kumiko build] no entry-point output for "${entry.sourceFile}" (looked for "${stem}-*.js")`,
       );
     }
-    result[entry.manifestKey] = match.path.split("/").pop() ?? match.path;
+    urls[entry.manifestKey] = `/${ASSETS_DIR}/${basenameOf(match.path)}`;
   }
-  return result;
+  return urls;
 }
 
 function basenameOf(p: string): string {
   return p.split("/").pop() ?? p;
+}
+
+// Collision check and Bun.build output mapping must derive the same stem.
+function sourceStemOf(sourceFile: string): string {
+  return basenameOf(sourceFile).replace(SOURCE_EXTENSION_PATTERN, "");
 }
 
 async function copyPublicFolder(
@@ -858,15 +832,13 @@ async function copyPublicFolder(
   // HTML templates are rendered separately rather than copied blindly, because
   // copying them would overwrite the injected version (for example index.html
   // or admin.html in a multi-entry build).
+  const toPosix = (path: string): string => path.replace(/\\/g, "/");
+  const root = `${toPosix(src)}/`;
   await cp(src, dst, {
     recursive: true,
     filter: (source) => {
-      const normalized = source.replace(/\\/g, "/");
-      const srcNormalized = src.replace(/\\/g, "/");
-      const base = normalized.startsWith(`${srcNormalized}/`)
-        ? normalized.slice(srcNormalized.length + 1)
-        : "";
-      return !templateBasenames.has(base);
+      const path = toPosix(source);
+      return !templateBasenames.has(path.startsWith(root) ? path.slice(root.length) : "");
     },
   });
 }
@@ -963,20 +935,20 @@ export function injectAssetTags(
 
   const cssUrl = manifest["styles.css"];
   if (cssUrl && !result.includes(cssUrl)) {
-    const placeholder = /<link\s+rel="stylesheet"\s+href="\/styles\.css"\s*\/?>/.exec(result);
-    if (!placeholder) {
-      throw new Error(
-        buildMissingTagError({
-          htmlPath: entry.htmlPath,
-          assetKey: "styles.css",
-          tagSnippet: `<link rel="stylesheet" href="/styles.css" />`,
-          insertHint: "ins <head>",
-          hashedAssetHint: "/assets/styles-<hash>.css",
-        }),
-      );
-    }
     // html-ok: cssUrl is a self-generated manifest asset path (hashed name).
-    result = result.replace(placeholder[0], `<link rel="stylesheet" href="${cssUrl}" />`);
+    const tag = `<link rel="stylesheet" href="${cssUrl}" />`;
+    result = replacePlaceholderTag(
+      result,
+      /<link\s+rel="stylesheet"\s+href="\/styles\.css"\s*\/?>/,
+      tag,
+      {
+        htmlPath: entry.htmlPath,
+        assetKey: "styles.css",
+        tagSnippet: `<link rel="stylesheet" href="/styles.css" />`,
+        insertHint: "ins <head>",
+        hashedAssetHint: "/assets/styles-<hash>.css",
+      },
+    );
   }
 
   const jsUrl = manifest[entry.manifestKey];
@@ -985,24 +957,30 @@ export function injectAssetTags(
     const placeholderRx = new RegExp(
       `<script\\b[^>]*src="\\/${entry.manifestKey.replace(/\./g, "\\.")}"[^>]*><\\/script>`,
     );
-    const placeholder = placeholderRx.exec(result);
-    if (!placeholder) {
-      const baseAssetName = entry.manifestKey.replace(/\.js$/, "");
-      throw new Error(
-        buildMissingTagError({
-          htmlPath: entry.htmlPath,
-          assetKey: entry.manifestKey,
-          tagSnippet: `<script type="module" src="/${entry.manifestKey}"></script>`,
-          insertHint: "vor </body>",
-          hashedAssetHint: `/assets/${baseAssetName}-<hash>.js`,
-        }),
-      );
-    }
     // html-ok: jsUrl is a self-generated manifest asset path (hashed name).
-    result = result.replace(placeholder[0], `<script type="module" src="${jsUrl}"></script>`);
+    const tag = `<script type="module" src="${jsUrl}"></script>`;
+    result = replacePlaceholderTag(result, placeholderRx, tag, {
+      htmlPath: entry.htmlPath,
+      assetKey: entry.manifestKey,
+      // html-ok: Error-help text (tag snippet as text), never rendered.
+      tagSnippet: `<script type="module" src="/${entry.manifestKey}"></script>`,
+      insertHint: "vor </body>",
+      hashedAssetHint: `/assets/${entry.manifestKey.replace(/\.js$/, "")}-<hash>.js`,
+    });
   }
 
   return result;
+}
+
+function replacePlaceholderTag(
+  html: string,
+  placeholderRx: RegExp,
+  tag: string,
+  missing: Parameters<typeof buildMissingTagError>[0],
+): string {
+  const placeholder = placeholderRx.exec(html);
+  if (!placeholder) throw new Error(buildMissingTagError(missing));
+  return html.replace(placeholder[0], tag);
 }
 
 /** Consistent error format for missing asset tags in the HTML template
@@ -1082,9 +1060,8 @@ function htmlFilesUnder(dir: string): string[] {
 /** Hashes every inline script in the HTML files of a finished build output, so the
  *  CSP only ever allows code that shipped in the artefact. */
 export function collectBuildScriptHashes(distDir: string): CspHashesFile {
-  const hashes = new Set<string>();
-  for (const file of htmlFilesUnder(distDir)) {
-    for (const hash of inlineScriptHashes(readFileSync(file, "utf8"))) hashes.add(hash);
-  }
+  const hashes = new Set(
+    htmlFilesUnder(distDir).flatMap((file) => inlineScriptHashes(readFileSync(file, "utf8"))),
+  );
   return { scriptSrc: [...hashes].sort(compareByCodepoint) };
 }

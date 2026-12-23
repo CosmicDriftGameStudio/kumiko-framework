@@ -218,11 +218,23 @@ function useRowTile(
   };
 }
 
-function useTileNode(tile: ReturnType<typeof useRowTile>): ReactNode {
+/** What sits in the filled tile: the check of a chosen row, else the screen's symbol or a plain dot. */
+function TileMark({ checked }: { readonly checked: boolean }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const { Symbol: SymbolControl } = useSystemControls();
   const icon = useContext(ScreenIconContext);
+  if (checked) {
+    const color = Platform.OS === "android" ? theme.secondaryContainer : theme.primaryForeground;
+    return <ControlSymbol name="check" size={22} color={color} />;
+  }
+  if (icon === undefined || SymbolControl === undefined) return <View style={styles.tileDot} />;
+  return <ControlSymbol name={icon} size={22} color="#ffffff" />;
+}
+
+function useTileNode(tile: ReturnType<typeof useRowTile>): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
   // The keys keep the three kinds apart, so a row that turns chosen mounts its check tile anew.
   if (tile.symbol !== undefined) {
     return (
@@ -255,17 +267,7 @@ function useTileNode(tile: ReturnType<typeof useRowTile>): ReactNode {
         { backgroundColor: tile.checked ? checkedFill : toneFill(theme, tile.tone ?? "muted") },
       ]}
     >
-      {tile.checked ? (
-        <ControlSymbol
-          name="check"
-          size={22}
-          color={android ? theme.secondaryContainer : theme.primaryForeground}
-        />
-      ) : icon !== undefined && SymbolControl !== undefined ? (
-        <ControlSymbol name={icon} size={22} color="#ffffff" />
-      ) : (
-        <View style={styles.tileDot} />
-      )}
+      <TileMark checked={tile.checked} />
     </View>
   );
 }
@@ -434,20 +436,25 @@ function subtitleOf({
   readonly keepsParagraphs: boolean;
   readonly text: (col: ListColumnViewModel | undefined) => string;
 }): { readonly parts: readonly SubtitlePart[]; readonly paragraphs: readonly SubtitlePart[] } {
-  const parts: SubtitlePart[] = [];
-  const paragraphs: SubtitlePart[] = [];
-  if (note !== undefined) parts.push({ key: "row-note", text: note });
-  if (status !== undefined) parts.push({ key: status.field, text: text(status) });
-  for (const col of cardMetaLines(meta).flat()) {
+  const columns = cardMetaLines(meta).flat();
+  const isParagraph = (col: ListColumnViewModel): boolean =>
+    keepsParagraphs && col.multiline === true;
+  const metaPart = (col: ListColumnViewModel): SubtitlePart => {
     const value = text(col);
-    if (keepsParagraphs && col.multiline === true) {
-      if (value !== "") paragraphs.push({ key: col.field, text: value });
-      continue;
-    }
     const labelled = col.cardLabel === true && !isBareBoolean(row, col) && value !== "";
-    parts.push({ key: col.field, text: labelled ? `${col.label}: ${value}` : value });
-  }
-  return { parts, paragraphs };
+    return { key: col.field, text: labelled ? `${col.label}: ${value}` : value };
+  };
+  return {
+    parts: [
+      ...(note === undefined ? [] : [{ key: "row-note", text: note }]),
+      ...(status === undefined ? [] : [{ key: status.field, text: text(status) }]),
+      ...columns.filter((col) => !isParagraph(col)).map(metaPart),
+    ],
+    paragraphs: columns
+      .filter(isParagraph)
+      .map((col) => ({ key: col.field, text: text(col) }))
+      .filter((paragraph) => paragraph.text !== ""),
+  };
 }
 
 function RowContent({
@@ -605,8 +612,8 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
     });
   const opensOwnPage = useContext(RowsOpenOwnPageContext);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
-  const detailOpener =
-    actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
+  const ownPage = opensOwnPage ? opener : undefined;
+  const detailOpener = actions.length > 0 ? (ownPage ?? openDetailPage) : undefined;
   const hasHoldMenu = useSystemControls().Menu !== undefined && Platform.OS === "ios";
   const { columns } = props;
   const wantsPreview = hasHoldMenu && detailOpener !== undefined;

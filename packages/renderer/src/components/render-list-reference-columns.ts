@@ -3,6 +3,7 @@ import {
   referencedFileFieldOf,
   UNRESOLVED_REFERENCE_LABEL_KEYS,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { useReferenceLinkResolver } from "../app/reference-link.ts";
 import type {
   CellLinkItem,
@@ -44,19 +45,11 @@ export function referenceIdChunks(
   field: string,
   chunkSize: number,
 ): string[][] {
-  const ids = new Set<string>();
-  for (const row of rows) {
-    const value = row[field];
-    for (const entry of Array.isArray(value) ? value : [value]) {
-      if (typeof entry === "string" && entry !== "") ids.add(entry);
-    }
-  }
-  const ordered = [...ids];
-  const chunks: string[][] = [];
-  for (let start = 0; start < ordered.length; start += chunkSize) {
-    chunks.push(ordered.slice(start, start + chunkSize));
-  }
-  return chunks;
+  const cells = rows.flatMap((row) => [row[field]].flat());
+  const ids = [...new Set(cells.filter((id): id is string => typeof id === "string" && id !== ""))];
+  return Array.from({ length: Math.ceil(ids.length / chunkSize) }, (_, index) =>
+    ids.slice(index * chunkSize, (index + 1) * chunkSize),
+  );
 }
 
 export type PublishedReferenceChunk = PublishedReferenceLookup & { readonly idsKey: string };
@@ -81,11 +74,8 @@ export function mergeChunkLookups(
   const complete = !pending && resolved.every((chunk) => chunk.complete);
   const only = resolved.length === 1 && chunks.length === 1 ? resolved[0] : undefined;
   if (only !== undefined && !pending) return only;
-  const map = new Map<string, string>();
-  for (const chunk of resolved) for (const [id, label] of chunk.map) map.set(id, label);
-  const fileIds = new Map<string, string>();
-  for (const chunk of resolved)
-    for (const [id, fileId] of chunk.fileIds ?? []) fileIds.set(id, fileId);
+  const map = new Map(resolved.flatMap((chunk) => [...chunk.map]));
+  const fileIds = new Map(resolved.flatMap((chunk) => [...(chunk.fileIds ?? [])]));
   const carriesFiles = resolved.some((chunk) => chunk.fileIds !== undefined);
   return { map, ...(carriesFiles && { fileIds }), complete, ...(pending && { pending }) };
 }
@@ -94,18 +84,14 @@ type ResolveReferenceLink = ReturnType<typeof useReferenceLinkResolver>;
 
 type EagerloadedRef = Record<string, unknown> | readonly Record<string, unknown>[] | undefined;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // The server leaves a missing or unreadable target out of `_refs`, and a null
 // entry means the same: both read as unresolved.
 function eagerloadedRef(row: unknown, field: string): EagerloadedRef {
   // skip: row carries no eager-loaded refs, so the lookup map decides
-  if (!isPlainRecord(row) || !isPlainRecord(row["_refs"])) return undefined;
+  if (!isPlainObject(row) || !isPlainObject(row["_refs"])) return undefined;
   const ref = row["_refs"][field];
-  if (Array.isArray(ref)) return ref.filter(isPlainRecord);
-  return isPlainRecord(ref) ? ref : undefined;
+  if (Array.isArray(ref)) return ref.filter(isPlainObject);
+  return isPlainObject(ref) ? ref : undefined;
 }
 
 export function selectReferenceColumns(
@@ -212,6 +198,7 @@ function buildReferenceFileFor(fileIds: ReadonlyMap<string, string>): RuntimeCel
 
 function buildReferenceRenderer(lookup: ColumnLookup): RuntimeRenderer {
   const { col, map, labelField, unresolvedLabel } = lookup;
+  const labelOf = (id: string) => map?.get(id) ?? unresolvedLabel(id);
   return (value: unknown, row?: Readonly<Record<string, unknown>>): string => {
     // Server eager loading: when the server includes _refs, read the display
     // value directly from the resolved row. This avoids a round trip
@@ -222,17 +209,16 @@ function buildReferenceRenderer(lookup: ColumnLookup): RuntimeRenderer {
     if (Array.isArray(resolved) && resolved.length > 0) {
       return resolved.map((r) => referenceLabelText(r[labelField] ?? r["id"])).join(", ");
     }
-    if (isPlainRecord(resolved)) {
+    if (isPlainObject(resolved)) {
       return referenceLabelText(resolved[labelField] ?? resolved["id"]);
     }
     // Renderer-side fallback when server eager loading is not active.
     if (Array.isArray(value)) {
       if (value.length === 0) return "";
-      return value.map((v) => map?.get(String(v)) ?? unresolvedLabel(String(v))).join(", ");
+      return value.map((v) => labelOf(String(v))).join(", ");
     }
     if (value === null || value === undefined || value === "") return "";
-    const idStr = String(value);
-    return map?.get(idStr) ?? unresolvedLabel(idStr);
+    return labelOf(String(value));
   };
 }
 

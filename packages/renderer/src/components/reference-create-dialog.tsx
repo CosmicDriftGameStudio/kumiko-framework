@@ -4,11 +4,8 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useMemo } from "react";
-import {
-  buildInitialValues,
-  tenantCurrencyMoneyFieldNames,
-  useMoneyCurrencyOverrides,
-} from "../app/entity-edit-prefill.ts";
+import { buildInitialValues } from "../app/entity-edit-prefill.ts";
+import { tenantCurrencyMoneyFieldNames, useMoneyCurrencyOverrides } from "../app/money-currency.ts";
 import { toKebab } from "../app/qn.ts";
 import type { SubmitResult } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";

@@ -47,12 +47,24 @@ export const formDraftRetentionDaysConfig: ConfigKeyDefinition<"number"> = creat
   },
 );
 
+function staleDraftTenantDb(db: DbConnection, tenantId: TenantId) {
+  return createTenantDb({
+    db,
+    tenantId,
+    mode: "system",
+    reason: "stale-draft cleanup job removes drafts of each tenant, outside any request scope",
+  });
+}
+
 async function releaseRowFileRefs(
   row: StaleDraftRow,
-  db: DbConnection,
-  fileProviderResolver: AppContext["_fileProviderResolver"],
-  log: AppContext["log"],
+  release: {
+    readonly db: DbConnection;
+    readonly fileProviderResolver: AppContext["_fileProviderResolver"];
+    readonly log: AppContext["log"];
+  },
 ): Promise<void> {
+  const { db, fileProviderResolver, log } = release;
   const keys = collectDraftFileRefKeys(row.draft);
   // skip: no FileRefs in this row's blob — nothing to release.
   if (keys.length === 0) return;
@@ -74,12 +86,7 @@ async function releaseRowFileRefs(
     isCreateMode,
   );
   const systemUser = createSystemUser(row.tenantId);
-  const tenantDb = createTenantDb({
-    db,
-    tenantId: row.tenantId,
-    mode: "system",
-    reason: "stale-draft cleanup job removes drafts of each tenant, outside any request scope",
-  });
+  const tenantDb = staleDraftTenantDb(db, row.tenantId);
   for (const ref of ownedRefs) {
     const forgetResult = await fileRefExecutor.forget({ id: ref.id }, systemUser, tenantDb);
     if (!forgetResult.isSuccess) {
@@ -139,12 +146,7 @@ export async function deleteStaleDraftsBatch(
   const byId = new Map(batch.map((row) => [row.id, row]));
   for (const [tenantId, ids] of groupStaleDraftIdsByTenant(batch)) {
     const systemUser = createSystemUser(tenantId);
-    const tenantDb = createTenantDb({
-      db,
-      tenantId,
-      mode: "system",
-      reason: "stale-draft cleanup job removes drafts of each tenant, outside any request scope",
-    });
+    const tenantDb = staleDraftTenantDb(db, tenantId);
     for (const id of ids) {
       // skip: an unreadable blob hides its FileRefs; deleting now would orphan them, so the next run retries.
       if (byId.get(id)?.draftUnreadable) {
@@ -173,11 +175,7 @@ export async function deleteStaleDraftsBatch(
   return { deletedRows, skippedCount, deferredIds };
 }
 
-export async function cleanupDraftsJob(
-  _payload: Record<string, unknown>,
-  ctx: JobContext,
-  db: DbConnection,
-): Promise<void> {
+async function resolveRetentionDays(ctx: JobContext, db: DbConnection): Promise<number> {
   const resolved = ctx.services.configResolver
     ? await ctx.services.configResolver.get(
         FORM_DRAFT_RETENTION_DAYS_CONFIG_KEY,
@@ -196,8 +194,15 @@ export async function cleanupDraftsJob(
       `[form-draft:cleanup] configResolver returned invalid retention-days value=${String(resolved)} — falling back to default=${FORM_DRAFT_DEFAULT_RETENTION_DAYS}`,
     );
   }
-  const retentionDays = isValidRetention ? resolved : FORM_DRAFT_DEFAULT_RETENTION_DAYS;
+  return isValidRetention ? resolved : FORM_DRAFT_DEFAULT_RETENTION_DAYS;
+}
 
+export async function cleanupDraftsJob(
+  _payload: Record<string, unknown>,
+  ctx: JobContext,
+  db: DbConnection,
+): Promise<void> {
+  const retentionDays = await resolveRetentionDays(ctx, db);
   const fileProviderResolver = ctx.services._fileProviderResolver;
 
   let deleted = 0;
@@ -224,17 +229,14 @@ export async function cleanupDraftsJob(
     );
     for (const id of deferredIds) deferred.add(id);
     for (const row of deletedRows) {
-      await releaseRowFileRefs(row, db, fileProviderResolver, ctx.obs.log);
+      await releaseRowFileRefs(row, { db, fileProviderResolver, log: ctx.obs.log });
     }
     deleted += deletedRows.length;
     // A skipped row is no longer stale, so the next select drops it — a fully
     // skipped batch still makes progress. Only a batch with neither deletes nor
     // skips (all failed) would reselect the same rows forever.
-    if (
-      deletedRows.length + skippedCount + deferredIds.length === 0 ||
-      batch.length < DEFAULT_BATCH_SIZE
-    )
-      break;
+    const progressed = deletedRows.length + skippedCount + deferredIds.length > 0;
+    if (!progressed || batch.length < DEFAULT_BATCH_SIZE) break;
   }
   ctx.obs.log?.info?.(`[form-draft:cleanup] deleted=${deleted} retentionDays=${retentionDays}`);
 }

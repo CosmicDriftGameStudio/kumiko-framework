@@ -11,7 +11,7 @@ import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts"
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
-import type { JwtHelper } from "./jwt.ts";
+import type { JwtHelper, JwtPayload } from "./jwt.ts";
 import { isForeignCookieOrigin } from "./origin-middleware.ts";
 import { requestContext } from "./request-context.ts";
 import { setRequestChannel, setRequestIdentity } from "./request-context-internals.ts";
@@ -190,27 +190,11 @@ export type MiddlewareRejectCode =
   | "tenant_unavailable"
   | "claims_unavailable";
 
-function middlewareReject(
-  c: Context,
-  opts: {
-    code: MiddlewareRejectCode;
-    status: 400 | 401 | 403 | 404 | 410 | 503;
-    message: string;
-    i18nKey: string;
-    details?: Record<string, unknown>;
-  },
-): Response {
+function middlewareReject(c: Context, rejection: RejectArgs): Response {
+  const { code, status, message, i18nKey, details } = rejection;
   return c.json(
-    {
-      error: {
-        code: opts.code,
-        httpStatus: opts.status,
-        message: opts.message,
-        i18nKey: opts.i18nKey,
-        ...(opts.details ? { details: opts.details } : {}),
-      },
-    },
-    opts.status,
+    { error: { code, httpStatus: status, message, i18nKey, ...(details ? { details } : {}) } },
+    status,
   );
 }
 
@@ -231,13 +215,28 @@ const INVALID_TOKEN_REJECTION: RejectArgs = {
   i18nKey: "auth.errors.invalidToken",
 };
 
+const AMBIGUOUS_AUTH_REJECTION: RejectArgs = {
+  code: "ambiguous_auth",
+  status: 400,
+  message: "cookie and bearer transport presented simultaneously",
+  i18nKey: "auth.errors.ambiguousAuth",
+};
+
+const MISSING_TOKEN_REJECTION: RejectArgs = {
+  code: "missing_token",
+  status: 401,
+  message: "no auth cookie or bearer token",
+  i18nKey: "auth.errors.missingToken",
+};
+
 // A stale auth cookie (revoked session, rotated signing key) must not lock the
 // browser out of public handlers until the cookie expires, so with
 // anonymousAccess on the request continues anonymously and protected handlers
 // answer 401 unauthenticated in the dispatcher. Bearer clients own their header
 // and keep the explicit reject; /api/auth/* keeps it for the same reason as the
-// missing-token branch.
-function isStaleCookieDowngradable(
+// missing-token branch. The foreign-origin downgrade shares the rule: logout must
+// still see the real auth state.
+function isDowngradableCookie(
   c: Context,
   transport: AuthTransport,
   anonymousAccess: AnonymousAccessResolved | undefined,
@@ -313,81 +312,44 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     );
   }
 
-  const anonymousExtras = { isTenantlessAnonymousHandler };
-
   return async (c: Context, next: Next) => {
+    const continueAnonymously = (
+      config: AnonymousAccessResolved,
+      staleCredential?: StaleCredential,
+    ) =>
+      handleAnonymous(c, config, next, {
+        resolveTenantLifecycleStatus,
+        isTenantlessAnonymousHandler,
+        staleCredential,
+      });
+
     const extracted = extractToken(c);
     if ("error" in extracted) {
-      if (extracted.error === "both") {
-        return middlewareReject(c, {
-          code: "ambiguous_auth",
-          status: 400,
-          message: "cookie and bearer transport presented simultaneously",
-          i18nKey: "auth.errors.ambiguousAuth",
-        });
+      if (extracted.error === "both") return middlewareReject(c, AMBIGUOUS_AUTH_REJECTION);
+      // Session-required `/api/auth/*` paths (tenants, switch-tenant, logout) need a JWT but no
+      // tenant resolution: the anonymous flow would answer 400 tenant_required, the wrong
+      // diagnosis for missing authentication.
+      if (!anonymousAccess || isSessionRequiredApiPath(c.req.path, mcpRouteMounted)) {
+        return middlewareReject(c, MISSING_TOKEN_REJECTION);
       }
-      // No JWT → either fall through as anonymous (when the server opts in)
-      // or reject with 401 (preserving the pre-anonymous default).
-      //
-      // Special case for auth routes: `/api/auth/*` paths that are NOT in
-      // PUBLIC_API_PATHS (tenants, switch-tenant, logout) require a JWT —
-      // but not tenant resolution. If they went through handleAnonymous,
-      // resolveTenant would throw 400 tenant_required when no tenant is
-      // declared. That would be the wrong diagnosis: the problem is missing
-      // authentication, not a missing tenant. Therefore, return 401 here
-      // without entering the anonymous-tenant flow.
-      if (anonymousAccess) {
-        if (isSessionRequiredApiPath(c.req.path, mcpRouteMounted)) {
-          return middlewareReject(c, {
-            code: "missing_token",
-            status: 401,
-            message: "no auth cookie or bearer token",
-            i18nKey: "auth.errors.missingToken",
-          });
-        }
-        return await handleAnonymous(
-          c,
-          anonymousAccess,
-          next,
-          resolveTenantLifecycleStatus,
-          anonymousExtras,
-        );
-      }
-      return middlewareReject(c, {
-        code: "missing_token",
-        status: 401,
-        message: "no auth cookie or bearer token",
-        i18nKey: "auth.errors.missingToken",
-      });
+      return await continueAnonymously(anonymousAccess);
     }
     const { token, transport } = extracted;
 
     // A foreign-origin cookie is noise, not an authentication attempt worth
-    // verifying — drop it before jwt.verify, the token is never read. Auth
-    // routes are excluded (same reasoning as the missing-token branch above):
-    // logout must still see the real auth state, not be silently downgraded.
+    // verifying — drop it before jwt.verify, the token is never read.
     if (
-      transport === "cookie" &&
-      anonymousAccess &&
-      !c.req.path.startsWith("/api/auth/") &&
+      isDowngradableCookie(c, transport, anonymousAccess) &&
       foreignCookieOrigins &&
       isForeignCookieOrigin(c, foreignCookieOrigins)
     ) {
-      return await handleAnonymous(
-        c,
-        anonymousAccess,
-        next,
-        resolveTenantLifecycleStatus,
-        anonymousExtras,
-      );
+      return await continueAnonymously(anonymousAccess);
     }
 
-    // Generic bearer-verifier path: try the wired tokenVerifier (PAT, future
-    // JWT-provider, ...) BEFORE jwt.verify. A hit short-circuits the JWT path
-    // entirely; a miss (null — no provider's shape matched, or the matching
-    // provider rejected the token) falls through to the normal JWT flow below,
-    // which rejects it uniformly as invalid_token. Cookie transport is never
-    // routed here (the browser holds the JWT).
+    // The wired tokenVerifier (PAT, future JWT-provider) runs BEFORE jwt.verify.
+    // A miss (null: no provider's shape matched, or it rejected the token) falls
+    // through to the JWT flow, which rejects it as invalid_token. Cookie
+    // transport is never routed here (the browser holds the JWT).
     if (tokenVerifier && transport === "bearer") {
       const verifiedUser = await tokenVerifier(token);
       if (verifiedUser) {
@@ -398,48 +360,34 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     const rejectInvalidCredential = async (
       rejection: RejectArgs,
     ): Promise<Response | undefined> => {
-      if (isStaleCookieDowngradable(c, transport, anonymousAccess)) {
-        c.set(STALE_CREDENTIAL_KEY, rejection.code);
-        return await handleAnonymous(c, anonymousAccess, next, resolveTenantLifecycleStatus, {
-          staleCredential: { rejectionIfTenantUnresolved: rejection },
-          isTenantlessAnonymousHandler,
-        });
+      if (!isDowngradableCookie(c, transport, anonymousAccess)) {
+        return middlewareReject(c, rejection);
       }
-      return middlewareReject(c, rejection);
+      c.set(STALE_CREDENTIAL_KEY, rejection.code);
+      return await continueAnonymously(anonymousAccess, {
+        rejectionIfTenantUnresolved: rejection,
+      });
     };
 
-    let payload: Awaited<ReturnType<JwtHelper["verify"]>>;
+    let payload: JwtPayload;
     try {
       payload = await jwt.verify(token);
     } catch {
       return await rejectInvalidCredential(INVALID_TOKEN_REJECTION);
     }
 
-    // Session liveness check — only when both a checker is wired AND the
-    // token carries a sid.
-    // A checker wired without a sid on the token means the token predates
-    // session tracking (or the JWT was forged) — reject.
     let derivedRoles: readonly string[] | undefined;
     if (sessionChecker) {
-      if (payload.jti) {
-        const result = await sessionChecker(payload.jti, payload.sub);
-        const status = sessionCheckStatus(result);
-        if (status !== "live") {
-          return await rejectInvalidCredential(sessionInvalidRejection(status));
-        }
-        if (typeof result === "object") {
-          derivedRoles = result.roles;
-        }
-      } else {
-        return await rejectInvalidCredential(sessionInvalidRejection("no_sid"));
+      const session = await checkSession(sessionChecker, payload);
+      if (session.status !== "live") {
+        return await rejectInvalidCredential(sessionInvalidRejection(session.status));
       }
+      derivedRoles = session.roles;
     }
 
-    // Tenant-mismatch guard: if the caller sends BOTH a JWT (carrying a
-    // signed tenantId) AND an X-Tenant header pointing at a different tenant,
-    // reject loudly. JWT always wins on the wire, so silent ignore would let
-    // a confused client believe it's hitting tenantB while it's actually on
-    // tenantA. Same defensive stance as ambiguous_auth (cookie + bearer).
+    // Tenant-mismatch guard: the JWT always wins on the wire, so silently ignoring a
+    // different X-Tenant header would let a confused client believe it's hitting
+    // tenantB while it's actually on tenantA.
     const headerTenant = c.req.header(TENANT_HEADER_NAME);
     if (headerTenant !== undefined && headerTenant !== payload.tenantId) {
       return middlewareReject(c, {
@@ -451,17 +399,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
       });
     }
 
-    const user: SessionUser = {
-      id: payload.sub,
-      tenantId: payload.tenantId,
-      roles: derivedRoles ?? payload.roles,
-      ...(payload.timezone ? { timezone: payload.timezone } : {}),
-      ...(payload.locale ? { locale: payload.locale } : {}),
-      ...(payload.claims ? { claims: payload.claims } : {}),
-      ...(payload.jti ? { sid: payload.jti } : {}),
-      ...(payload.auth_time !== undefined ? { signedInAt: payload.auth_time } : {}),
-      ...(payload.sign_in_method !== undefined ? { signInMethod: payload.sign_in_method } : {}),
-    };
+    const user = sessionUserFromPayload(payload, derivedRoles);
     const lifecycleReject = await rejectIfTenantTeardown(
       c,
       payload.tenantId,
@@ -474,6 +412,33 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     c.set(AUTH_TRANSPORT_KEY, transport);
     if (payload.exp !== undefined) c.set(AUTH_TOKEN_EXPIRY_KEY, payload.exp);
     await next();
+  };
+}
+
+// A token without a sid predates session tracking (or was forged): not live.
+async function checkSession(
+  sessionChecker: AuthSessionChecker,
+  payload: JwtPayload,
+): Promise<{ status: AuthSessionStatus | "no_sid"; roles?: readonly string[] }> {
+  if (!payload.jti) return { status: "no_sid" };
+  const result = await sessionChecker(payload.jti, payload.sub);
+  return typeof result === "string" ? { status: result } : result;
+}
+
+function sessionUserFromPayload(
+  payload: JwtPayload,
+  derivedRoles: readonly string[] | undefined,
+): SessionUser {
+  return {
+    id: payload.sub,
+    tenantId: payload.tenantId,
+    roles: derivedRoles ?? payload.roles,
+    ...(payload.timezone ? { timezone: payload.timezone } : {}),
+    ...(payload.locale ? { locale: payload.locale } : {}),
+    ...(payload.claims ? { claims: payload.claims } : {}),
+    ...(payload.jti ? { sid: payload.jti } : {}),
+    ...(payload.auth_time !== undefined ? { signedInAt: payload.auth_time } : {}),
+    ...(payload.sign_in_method !== undefined ? { signInMethod: payload.sign_in_method } : {}),
   };
 }
 
@@ -514,12 +479,9 @@ function hasClaims(user: SessionUser): boolean {
 export function tokenClaimsMiddleware(resolveAuthClaims: AuthClaimsResolver): MiddlewareHandler {
   return async (c, next) => {
     const user: SessionUser | undefined = getUser(c);
-    if (
-      c.get(TOKEN_VERIFIED_KEY) === true &&
-      c.get(TOKEN_CLAIMS_RESOLVED_KEY) !== true &&
-      user &&
-      !hasClaims(user)
-    ) {
+    const awaitsClaims =
+      c.get(TOKEN_VERIFIED_KEY) === true && c.get(TOKEN_CLAIMS_RESOLVED_KEY) !== true;
+    if (awaitsClaims && user && !hasClaims(user)) {
       // A route that sits behind this guard twice must not run the hooks twice, even when
       // the first run found no claims.
       c.set(TOKEN_CLAIMS_RESOLVED_KEY, true);
@@ -591,46 +553,35 @@ async function handleVerifiedBearerUser(
   return;
 }
 
-// Anonymous request flow. Steps:
-//   1. Read raw client-supplied tenant from X-Tenant header / cookie.
-//   2. Validate format (UUID-shape) — junk strings get 400 right here.
-//   3. Pick the authoritative tenant:
-//        - defaultTenantId set: locked single-tenant mode. A client tenant
-//          that disagrees with default → 400 tenant_mismatch. Otherwise
-//          default wins.
-//        - else: client tenant > resolver(req). No tenant at all → 400.
-//   4. For non-default sources, run tenantExists if configured → 404.
-//   5. Synthesise the anonymous SessionUser. The transport flag stays unset
-//      so csrf-middleware skips the double-submit check (no auth-cookie ⇒
-//      no CSRF vector to defend against).
+type StaleCredential = { readonly rejectionIfTenantUnresolved: RejectArgs };
+
+// The auth-transport flag stays unset so csrf-middleware skips the double-submit
+// check: no auth cookie, no CSRF vector.
 async function handleAnonymous(
   c: Context,
   config: AnonymousAccessResolved,
   next: Next,
-  resolveTenantLifecycleStatus?: TenantLifecycleStatusResolver,
-  extras: {
-    readonly staleCredential?: { readonly rejectionIfTenantUnresolved: RejectArgs };
-    readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
-  } = {},
+  options: {
+    readonly resolveTenantLifecycleStatus: TenantLifecycleStatusResolver | undefined;
+    readonly isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler | undefined;
+    readonly staleCredential: StaleCredential | undefined;
+  },
 ): Promise<Response | undefined> {
-  const { staleCredential, isTenantlessAnonymousHandler } = extras;
+  const { staleCredential, isTenantlessAnonymousHandler } = options;
   // A downgraded stale credential whose anonymous tenant can't be resolved or
   // is torn down answers with the credential's own 401: a tenant error would
   // hide the session end from the client.
   const rejectTenant = (tenantError: RejectArgs): Response =>
     middlewareReject(c, staleCredential?.rejectionIfTenantUnresolved ?? tenantError);
 
-  // Step 1+2: parse client-supplied tenant. Reject malformed values before
-  // they touch any downstream consumer (DB, cache, audit row).
+  // Reject malformed client values before they reach DB, cache or audit row.
   const headerRaw = c.req.header(TENANT_HEADER_NAME);
   const cookieRaw = getCookie(c, getSessionCookies(c).names.tenant);
-
   const headerCheck = parseClientTenant(headerRaw, "X-Tenant header");
   if (headerCheck.error) return rejectTenant(headerCheck.error);
   const cookieCheck = parseClientTenant(cookieRaw, "kumiko_tenant cookie");
   if (cookieCheck.error) return rejectTenant(cookieCheck.error);
 
-  // Step 3: pick the authoritative tenant.
   const resolved = await resolveClientTenants(
     c,
     config,
@@ -639,7 +590,7 @@ async function handleAnonymous(
   );
   if ("error" in resolved) return rejectTenant(resolved.error);
 
-  // Step 4: existence check for untrusted sources.
+  // "default" is configured at boot and "tenantless" names no tenant: nothing to check.
   if (resolved.source !== "default" && resolved.source !== "tenantless" && config.tenantExists) {
     const exists = await config.tenantExists(resolved.tenantId);
     if (!exists) {
@@ -653,11 +604,11 @@ async function handleAnonymous(
     }
   }
 
-  // Step 5: synthesise + continue. SYSTEM_TENANT_ID is no lifecycle-managed tenant.
+  // SYSTEM_TENANT_ID is no lifecycle-managed tenant.
   const lifecycleReject =
     resolved.source === "tenantless"
       ? undefined
-      : await rejectIfTenantTeardown(c, resolved.tenantId, resolveTenantLifecycleStatus);
+      : await rejectIfTenantTeardown(c, resolved.tenantId, options.resolveTenantLifecycleStatus);
   if (lifecycleReject) {
     return staleCredential
       ? middlewareReject(c, staleCredential.rejectionIfTenantUnresolved)
@@ -694,12 +645,10 @@ async function resolveClientTenants(
     isTenantlessAnonymousHandler !== undefined &&
     (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential));
   const header = ignoresHeader ? null : named.header;
+  const fromCookie: ClientTenant | null =
+    named.cookie === null ? null : { id: named.cookie, source: "cookie" };
   const clientTenant: ClientTenant | null =
-    header !== null
-      ? { id: header, source: "header" }
-      : named.cookie !== null
-        ? { id: named.cookie, source: "cookie" }
-        : null;
+    header === null ? fromCookie : { id: header, source: "header" };
   return resolveTenantOrTenantless(c, config, clientTenant, tenantless);
 }
 
@@ -723,17 +672,14 @@ async function resolveTenantOrTenantless(
   tenantless: TenantlessExemption,
 ): Promise<ResolvedTenant | ResolveError> {
   const resolved = await resolveTenant(c, config, clientTenant);
-  const { isTenantlessAnonymousHandler } = tenantless;
-  if (
+  const { isTenantlessAnonymousHandler, staleCredential } = tenantless;
+  const lacksTenant =
     "error" in resolved &&
     resolved.error.code === "tenant_required" &&
-    clientTenant?.source !== "header" &&
-    isTenantlessAnonymousHandler !== undefined &&
-    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, tenantless.staleCredential))
-  ) {
-    return { tenantId: SYSTEM_TENANT_ID, source: "tenantless" };
-  }
-  return resolved;
+    clientTenant?.source !== "header";
+  if (!lacksTenant || !isTenantlessAnonymousHandler) return resolved;
+  const flagged = await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential);
+  return flagged ? { tenantId: SYSTEM_TENANT_ID, source: "tenantless" } : resolved;
 }
 
 // Body peek for the tenantless exemption: only a single POST /api/write or
@@ -748,14 +694,8 @@ async function isFlaggedTenantlessEntry(
   if (c.req.method !== "POST" || kind === undefined) return false;
   if (staleCredential && kind !== "query") return false;
   try {
-    const body: unknown = await c.req.raw.clone().json();
-    return (
-      typeof body === "object" &&
-      body !== null &&
-      "type" in body &&
-      typeof body.type === "string" &&
-      isTenantlessAnonymousHandler(kind, body.type)
-    );
+    const type = propertyOf(await c.req.raw.clone().json(), "type");
+    return typeof type === "string" && isTenantlessAnonymousHandler(kind, type);
   } catch {
     return false;
   }
@@ -896,7 +836,7 @@ function tenantRequiredError(): ResolveError {
 
 type RejectArgs = {
   code: MiddlewareRejectCode;
-  status: 400 | 401 | 403 | 404 | 410;
+  status: 400 | 401 | 403 | 404 | 410 | 503;
   message: string;
   i18nKey: string;
   details?: Record<string, unknown>;
@@ -904,29 +844,24 @@ type RejectArgs = {
 
 const TENANT_LIFECYCLE_CANCEL_QN = "tenant-lifecycle:write:cancel-destruction";
 
+function isCancelDestruction(command: unknown): boolean {
+  return propertyOf(command, "type") === TENANT_LIFECYCLE_CANCEL_QN;
+}
+
 async function requestsCancelDestruction(c: Context): Promise<boolean> {
   if (c.req.method !== "POST") return false;
   try {
     const path = c.req.path;
     const body: unknown = await c.req.raw.clone().json();
-    if (path === "/api/write") {
-      return propertyOf(body, "type") === TENANT_LIFECYCLE_CANCEL_QN;
-    }
-    if (path === "/api/batch") {
-      const commands = propertyOf(body, "commands");
-      // every(), not some(): a batch mixing the cancel command with other
-      // writes must NOT wave the whole batch through the teardown gate —
-      // only a batch consisting solely of cancel-destruction is exempt.
-      return (
-        Array.isArray(commands) &&
-        commands.length > 0 &&
-        commands.every((command) => propertyOf(command, "type") === TENANT_LIFECYCLE_CANCEL_QN)
-      );
-    }
+    if (path === "/api/write") return isCancelDestruction(body);
+    if (path !== "/api/batch") return false;
+    const commands = propertyOf(body, "commands");
+    // every(), not some(): a batch mixing the cancel command with other writes
+    // must NOT wave the whole batch through the teardown gate.
+    return Array.isArray(commands) && commands.length > 0 && commands.every(isCancelDestruction);
   } catch {
     return false;
   }
-  return false;
 }
 
 // The teardown status the HTTP guard rejects on, shared with the WebSocket

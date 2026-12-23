@@ -20,21 +20,19 @@ import type {
   EditSectionSpec,
   RowAction,
 } from "../types/screen.ts";
-import type { NavigateSourceScreenType, NavigateTargetLookups } from "./screens-actions.ts";
-import {
-  isRowClickAction,
-  type resolveRowActionNavigateTarget,
-  validateActionHasIcon,
-  validateNavigateActionTab,
-  validateRecordActionRedirect,
-} from "./screens-actions.ts";
-import type { ListActionTargetContext } from "./screens-lists.ts";
+import { isRowClickAction, validateActionHasIcon } from "./screens-actions.ts";
+import { listActionSite, validateRowActionTarget } from "./screens-list-actions.ts";
+import { rejectInertColumnSortable, validateColumnRendererForm } from "./screens-lists.ts";
 import {
   assertRefTargetRegistered,
-  rejectInertColumnSortable,
-  validateColumnRendererForm,
-  validateRowActionTarget,
-} from "./screens-lists.ts";
+  type NavigateTargetLookups,
+  type ScreenSite,
+} from "./screens-nav-targets.ts";
+import {
+  type resolveRowActionNavigateTarget,
+  validateNavigateActionTab,
+} from "./screens-navigate-target.ts";
+import { validateRecordActionRedirect } from "./screens-redirect.ts";
 
 export type ScreenValidationContext = NavigateTargetLookups & {
   readonly feature: FeatureDefinition;
@@ -54,12 +52,12 @@ export function findEntityFeature(
 }
 
 export function buildUnknownFieldMessage(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite,
   fieldName: string,
   entityName: string,
   knownFields: ReadonlySet<string>,
 ): string {
+  const { featureName, screenId } = site;
   const known = [...knownFields].sort(compareByCodepoint).join(", ");
   return (
     `[Feature ${featureName}] Screen "${screenId}" references field "${fieldName}" ` +
@@ -67,34 +65,13 @@ export function buildUnknownFieldMessage(
   );
 }
 
-export function listActionContext(
-  ctx: ScreenValidationContext,
-  screenId: string,
-  screenType: NavigateSourceScreenType,
-  screenEntity: string | undefined,
-  where: string,
-): ListActionTargetContext {
-  return {
-    featureName: ctx.feature.name,
-    screenId,
-    screenType,
-    screenEntity,
-    where,
-    screens: ctx.feature.screens,
-    allWriteHandlerQns: ctx.allWriteHandlerQns,
-    allScreenQns: ctx.allScreenQns,
-    navTargetShortIds: ctx.navTargetShortIds,
-    screensByShortId: ctx.screensByShortId,
-    detailForScreens: ctx.detailForScreens,
-  };
-}
-
 // entityList / entityEdit: entity-refs are feature-local.
 export function resolveScreenEntity(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite,
   entityName: string,
 ): EntityDefinition {
+  const { screenId } = site;
   const entityDef = ctx.feature.entities?.[entityName];
   if (entityDef) return entityDef;
   const known =
@@ -113,14 +90,12 @@ export function resolveScreenEntity(
 }
 
 export function rejectMissingQuery(
-  featureName: string,
-  screenId: string,
-  kind: "projectionList" | "projectionDetail" | "timeline",
+  site: ScreenSite<"projectionList" | "projectionDetail" | "timeline">,
   query: unknown,
 ): void {
   if (!query || typeof query !== "string") {
     throw bootRuleError(SCREEN_KIND_RULES.queryEmpty, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) has empty or non-string query. Set query to a registered query name.`,
+      message: `${site.where} has empty or non-string query. Set query to a registered query name.`,
     });
   }
 }
@@ -128,38 +103,33 @@ export function rejectMissingQuery(
 // An empty column list would render a blank table: almost always an
 // in-progress screen the author forgot to fill in.
 export function rejectEmptyColumns(
-  featureName: string,
-  screenId: string,
-  kind: "projectionList" | "entityList",
+  site: ScreenSite<"projectionList" | "entityList">,
   columnCount: number,
 ): void {
   if (columnCount === 0) {
     throw bootRuleError(SCREEN_KIND_RULES.columnsEmpty, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (${kind}) has an empty columns list — ` +
-        `declare at least one column.`,
+      message: `${site.where} has an empty columns list — ` + `declare at least one column.`,
     });
   }
 }
 
 export function validateListColumnRendering(
   ctx: ScreenValidationContext,
-  screenId: string,
-  kind: "projectionList" | "entityList",
+  site: ScreenSite<"projectionList" | "entityList">,
   column: ReturnType<typeof normalizeListColumn>,
   entity?: EntityDefinition,
 ): void {
   const featureName = ctx.feature.name;
-  validateColumnRendererForm(featureName, screenId, column);
+  validateColumnRendererForm(site, column);
   validateDateOnlyAfterDays(
-    `[Feature ${featureName}] Screen "${screenId}" (${kind})`,
+    site.where,
     column,
     entity === undefined ? undefined : entityColumnType(entity, column.field),
   );
-  rejectInertColumnSortable(featureName, screenId, kind, column);
+  rejectInertColumnSortable(site, column);
   if (column.refEntity !== undefined) {
     assertRefTargetRegistered(
-      `[Feature ${featureName}] Screen "${screenId}" (${kind})`,
+      site.where,
       `column "${column.field}" (refEntity)`,
       column.refEntity,
       featureName,
@@ -169,15 +139,13 @@ export function validateListColumnRendering(
 }
 
 export function rejectNonArrayInFilter(
-  featureName: string,
-  screenId: string,
-  kind: "projectionList" | "entityList",
+  site: ScreenSite<"projectionList" | "entityList">,
   filter: { readonly op: string; readonly value?: unknown },
 ): void {
   if (filter.op === "in" && !Array.isArray(filter.value)) {
     throw bootRuleError(SCREEN_KIND_RULES.filterInNeedsArray, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${kind}) filter.op "in" requires ` +
+        `${site.where} filter.op "in" requires ` +
         `filter.value to be a readonly array. Pass an array as filter.value.`,
     });
   }
@@ -186,31 +154,12 @@ export function rejectNonArrayInFilter(
 // A layout with zero sections renders as nothing: reject at boot so the
 // author sees it before the blank form surprises them.
 export function rejectEmptySections(
-  featureName: string,
-  screenId: string,
-  kind: "projectionDetail" | "configEdit" | "entityEdit",
+  site: ScreenSite<"projectionDetail" | "configEdit" | "entityEdit">,
   sectionCount: number,
 ): void {
   if (sectionCount === 0) {
     throw bootRuleError(FORM_LAYOUT_RULES.sectionsEmpty, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (${kind}) has an empty sections list — ` +
-        `declare at least one section.`,
-    });
-  }
-}
-
-export function assertExtensionSectionHasComponent(
-  featureName: string,
-  screenId: string,
-  kind: "projectionDetail" | "configEdit" | "entityEdit",
-  section: EditExtensionSection,
-): void {
-  if (section.component?.react === undefined && section.component?.native === undefined) {
-    throw bootRuleError(FORM_LAYOUT_RULES.extensionSectionNoComponent, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (${kind}) extension section ` +
-        `"${section.title}" has no component — declare a react/native component marker.`,
+      message: `${site.where} has an empty sections list — ` + `declare at least one section.`,
     });
   }
 }
@@ -218,15 +167,13 @@ export function assertExtensionSectionHasComponent(
 // relatedList and writeForm sections exist on projectionDetail only; what
 // remains afterwards is a plain fields/groups section.
 export function rejectProjectionDetailOnlySection(
-  featureName: string,
-  screenId: string,
-  kind: "configEdit" | "entityEdit",
+  site: ScreenSite<"configEdit" | "entityEdit">,
   section: Exclude<EditSectionSpec, EditExtensionSection>,
 ): asserts section is EditFieldsSection {
   if (section.kind === "relatedList") {
     throw bootRuleError(FORM_LAYOUT_RULES.relatedListSectionUnsupported, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${kind}) relatedList section ` +
+        `${site.where} relatedList section ` +
         `"${section.title}" is not supported — relatedList is a projectionDetail-only ` +
         `primitive (fw#2166). Move the section to a projectionDetail screen or remove it.`,
     });
@@ -234,7 +181,7 @@ export function rejectProjectionDetailOnlySection(
   if (isWriteFormEditSection(section)) {
     throw bootRuleError(FORM_LAYOUT_RULES.writeFormSectionUnsupported, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${kind}) writeForm section ` +
+        `${site.where} writeForm section ` +
         `"${section.title}" is not supported — writeForm is a projectionDetail-only primitive. Move the section to a projectionDetail screen or remove it.`,
     });
   }
@@ -246,38 +193,38 @@ export function editSectionLabel(section: EditSectionSpec): string {
 
 // Only projectionDetail reads layout.sectionStyle and the section width; elsewhere they boot and do nothing.
 export function rejectProjectionDetailOnlyCardsOptions(
-  featureName: string,
-  screenId: string,
-  kind: "entityEdit" | "configEdit" | "actionForm",
+  site: ScreenSite<"entityEdit" | "configEdit" | "actionForm">,
   layout: EditLayout,
 ): void {
   if (layout.sectionStyle !== undefined) {
     throw bootRuleError(SCREEN_KIND_RULES.cardsOptionUnsupported, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) sets layout.sectionStyle — it only applies to projectionDetail screens.`,
+      message: `${site.where} sets layout.sectionStyle — it only applies to projectionDetail screens.`,
     });
   }
   for (const section of layout.sections) {
     if (section.width === undefined) continue;
     throw bootRuleError(SCREEN_KIND_RULES.cardsOptionUnsupported, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) section "${editSectionLabel(section)}" sets width — it only applies to projectionDetail screens.`,
+      message: `${site.where} section "${editSectionLabel(
+        section,
+      )}" sets width — it only applies to projectionDetail screens.`,
     });
   }
 }
 
 export function validateRecordSectionActions(
   ctx: ScreenValidationContext,
-  screenId: string,
-  kind: "projectionDetail" | "entityEdit",
+  site: ScreenSite<"projectionDetail" | "entityEdit">,
   section: EditSectionSpec,
 ): void {
+  const { screenId, screenKind: kind } = site;
   const actionContext = `section "${editSectionLabel(section)}" action`;
   // Footer buttons are text-only by default; a declared icon still has to be registered.
   const textOnly = isWriteFormEditSection(section) && section.placement === "footer";
   for (const action of section.actions ?? []) {
     if (!textOnly || action.icon !== undefined)
       validateActionHasIcon(ctx.feature.name, screenId, kind, actionContext, action);
-    validateRecordActionRedirect(ctx.feature, screenId, kind, action, ctx);
-    validateNavigateActionTab(ctx.feature.name, screenId, kind, actionContext, action, ctx);
+    validateRecordActionRedirect(ctx, site, action);
+    validateNavigateActionTab(ctx, site, actionContext, action);
   }
 }
 
@@ -291,13 +238,13 @@ const NO_ROW_SUBJECT: Record<"projectionDetail" | "entityEdit", string> = {
 // `rowClick` is rejected outright: there is no row to click.
 export function validateRecordHeaderAction(
   ctx: ScreenValidationContext,
-  screenId: string,
-  kind: "projectionDetail" | "entityEdit",
+  site: ScreenSite<"projectionDetail" | "entityEdit">,
   screenEntity: string | undefined,
   action: RowAction,
 ): void {
+  const { screenId, screenKind: kind } = site;
   const featureName = ctx.feature.name;
-  validateRecordActionRedirect(ctx.feature, screenId, kind, action, ctx);
+  validateRecordActionRedirect(ctx, site, action);
   if (isRowClickAction(action)) {
     throw bootRuleError(SCREEN_KIND_RULES.headerActionRowClick, {
       message:
@@ -307,10 +254,10 @@ export function validateRecordHeaderAction(
     });
   }
   validateRowActionTarget(
-    listActionContext(ctx, screenId, kind, screenEntity, `Screen "${screenId}" (${kind})`),
-    "action",
-    "rowAction",
+    ctx,
+    listActionSite(site, screenEntity, `Screen "${screenId}" (${kind})`),
     action,
+    { actionLabel: "action", paramsLabel: "rowAction" },
   );
 }
 
@@ -324,7 +271,7 @@ type NavigateLink = {
 export function navigateActionFromLink(
   id: string,
   navigate: NavigateLink,
-): Parameters<typeof resolveRowActionNavigateTarget>[4] {
+): Parameters<typeof resolveRowActionNavigateTarget>[3] {
   return {
     kind: "navigate",
     id,

@@ -23,9 +23,9 @@ import { Plus } from "lucide-react";
 import {
   type ClipboardEvent,
   type CSSProperties,
-  Fragment,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
@@ -40,7 +40,7 @@ import { useLocale, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { Button as UiButton } from "../ui/button.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.tsx";
-import { EmbeddedListCards } from "./embedded-list-cards.tsx";
+import { EmbeddedListCards, type EmbeddedListCardsProps } from "./embedded-list-cards.tsx";
 import {
   columnAlignClass,
   IssueMessages,
@@ -139,56 +139,16 @@ function parsePasteGrid(text: string): readonly (readonly string[])[] {
   });
 }
 
-export function EmbeddedListInput({
-  id,
-  columns,
-  rows,
-  totals,
-  currency,
-  disabled,
-  fixedRows,
-  minItems,
-  maxItems,
-  listIssues,
-  rowIssues,
-  cellIssues,
-  onCellChange,
-  onAddRow,
-  onRemoveRow,
-  onDuplicateRow,
-  onMoveRow,
-  onPasteCells,
-  addLabel,
-  actionsLabel,
-  removeLabel,
-  duplicateLabel,
-  moveUpLabel,
-  moveDownLabel,
-  emptyLabel,
-  emptyCtaLabel,
-  testId,
-  uploadTarget,
-}: EmbeddedListInputProps): ReactNode {
-  // Callers that don't wire up the field-currency plumbing (or direct
-  // callers/tests) keep getting the same "EUR" this
-  // component always hardcoded.
-  const effectiveCurrency = currency ?? "EUR";
-  const t = useTranslation();
-  const cellLabel = (column: EmbeddedListColumn, rowIndex: number): string =>
-    t("kumiko.field.embedded-list.cell-label", { column: column.label, row: rowIndex + 1 });
-  const resolvedLocale = useLocale().locale();
-  const isMobile = useIsNarrowViewport();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [pendingFocusCellId, setPendingFocusCellId] = useState<string | undefined>(undefined);
+// A callback ref (not useRef) so the setup effect re-runs exactly when the
+// scroll container itself is attached or detached: isMobile flips the whole
+// subtree between mobile cards and the table (see the ponytail note at the top
+// of the file), and a plain useRef wouldn't notice the desktop table
+// remounting with a fresh DOM node.
+function useScrollAffordance() {
   const [scrollAffordance, setScrollAffordance] = useState<ScrollAffordance>({
     canScrollLeft: false,
     canScrollRight: false,
   });
-  // A callback ref (not useRef) so the setup effect below re-runs exactly
-  // when the scroll container itself is attached/detached — isMobile flips
-  // the whole subtree between mobile cards and this table (see the
-  // ponytail note at the top of the file), so a plain useRef wouldn't
-  // notice the desktop table remounting with a fresh DOM node.
   const [scrollContainerEl, setScrollContainerEl] = useState<HTMLDivElement | null>(null);
 
   // Resetting scrollLeft here is what guarantees the table always opens
@@ -211,6 +171,13 @@ export function EmbeddedListInput({
       resizeObserver.disconnect();
     };
   }, [scrollContainerEl]);
+
+  return { scrollAffordance, setScrollContainerEl };
+}
+
+// Returns a setter for the cell to focus once it has rendered.
+function usePendingCellFocus(containerRef: RefObject<HTMLDivElement | null>) {
+  const [pendingFocusCellId, setPendingFocusCellId] = useState<string | undefined>(undefined);
 
   // React 19 batches the setPendingFocusCellId + onAddRow calls from the
   // same keydown handler into one commit, so the new row already exists
@@ -235,7 +202,26 @@ export function EmbeddedListInput({
       : (matched?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? matched);
     target?.focus();
     setPendingFocusCellId(undefined);
-  }, [pendingFocusCellId]);
+  }, [pendingFocusCellId, containerRef]);
+
+  return setPendingFocusCellId;
+}
+
+export function EmbeddedListInput(props: EmbeddedListInputProps): ReactNode {
+  const { id, columns, rows, totals, currency, disabled, fixedRows, maxItems, listIssues } = props;
+  const { onAddRow, onPasteCells, emptyLabel, emptyCtaLabel, testId } = props;
+  // Callers that don't wire up the field-currency plumbing (or direct
+  // callers/tests) keep getting the same "EUR" this
+  // component always hardcoded.
+  const effectiveCurrency = currency ?? "EUR";
+  const t = useTranslation();
+  const cellLabel = (column: EmbeddedListColumn, rowIndex: number): string =>
+    t("kumiko.field.embedded-list.cell-label", { column: column.label, row: rowIndex + 1 });
+  const resolvedLocale = useLocale().locale();
+  const isMobile = useIsNarrowViewport();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const scroll = useScrollAffordance();
+  const setPendingFocusCellId = usePendingCellFocus(containerRef);
 
   const cellId = (rowIndex: number, field: string): string => `${id}-${rowIndex}-${field}`;
 
@@ -250,17 +236,11 @@ export function EmbeddedListInput({
 
   // Fixed rows drop every row-mutation affordance but leave cells editable.
   const showControls = disabled !== true && fixedRows !== true;
-  // The pinned actions column marks its edge with an inset shadow: in a
-  // border-collapse table a border-l is painted at the cell's unscrolled
-  // position and vanishes while content scrolls underneath.
-  const isHorizontallyScrollable =
-    scrollAffordance.canScrollLeft || scrollAffordance.canScrollRight;
   const addDisabled = maxItems !== undefined && rows.length >= maxItems;
 
   const handlePaste = (rowIndex: number, columnIndex: number) => {
     return (event: ClipboardEvent<HTMLElement>): void => {
-      if (onPasteCells === undefined) return;
-      if (disabled === true) return;
+      if (onPasteCells === undefined || disabled === true) return;
       const text = event.clipboardData?.getData("text") ?? "";
       const grid = parsePasteGrid(text);
       const isMultiCell = grid.length > 1 || (grid[0]?.length ?? 0) > 1;
@@ -338,253 +318,273 @@ export function EmbeddedListInput({
       ? firstColumn
       : undefined;
 
+  const totalEntries = (entryClassName: string): ReactNode =>
+    totals?.map((total) => (
+      <div key={total.field} className={entryClassName}>
+        <span className="text-muted-foreground">{total.label}</span>
+        <span className="font-medium tabular-nums">
+          {formatTotalValue(total, columns, effectiveCurrency, resolvedLocale)}
+        </span>
+      </div>
+    ));
+
+  // Both layouts take the caller's props as they are, plus what was derived above.
+  const layoutProps: Omit<EmbeddedListCardsProps, "totalsNode"> = {
+    ...props,
+    // Optional in the input props, required (possibly undefined) by the layouts.
+    rowIssues: props.rowIssues,
+    cellIssues: props.cellIssues,
+    listIssues,
+    uploadTarget: props.uploadTarget,
+    minItems: props.minItems,
+    maxItems,
+    testId,
+    titleColumn,
+    lastEditableIndex,
+    disabled: disabled === true,
+    showControls,
+    addDisabled,
+    currency: effectiveCurrency,
+    locale: resolvedLocale,
+    handlePaste,
+    handleLastCellKeyDown,
+    pasteEnabled: onPasteCells !== undefined,
+    cellId,
+    cellLabel,
+  };
+
   return (
     <div ref={containerRef} data-testid={testId} className="min-w-0">
-      {/* ---- Desktop: table ---- */}
-      {!isMobile && (
-        <div data-testid={testIdFor("desktop")} className="hidden min-w-0 md:block">
-          <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
-            <div className="relative min-w-0">
-              {/* This div — not ui/table.tsx's own `data-slot=table-container` wrapper — is the
-                 single source of truth for horizontal scroll: a table wider than its container
-                 must become reachable via a real, visible scrollbar instead of silently clipping
-                 columns. The nested selector below neutralizes the vendored wrapper's own
-                 overflow-x-auto so scrollLeft/scrollWidth/canScroll* all read from one place — two
-                 nested auto-scroll containers would otherwise let the inner one absorb the scroll
-                 and leave this ref/effect permanently reading scrollLeft=0. */}
-              <div
-                ref={setScrollContainerEl}
-                data-testid={testIdFor("desktop-scroll")}
-                className="overflow-x-auto [&_[data-slot=table-container]]:overflow-x-visible"
-              >
-                <Table
-                  className="w-full table-fixed"
-                  style={{ minWidth: `${tableMinWidthRem(columns, showControls)}rem` }}
-                >
-                  <colgroup>
-                    {columns.map((column) => (
-                      <col key={column.field} style={columnWidthStyle(column.type)} />
-                    ))}
-                    {showControls && <col style={{ width: `${ACTIONS_COLUMN_REM}rem` }} />}
-                  </colgroup>
-                  <TableHeader className="bg-muted">
-                    <TableRow className="hover:bg-transparent">
-                      {columns.map((column) => (
-                        <TableHead
-                          key={column.field}
-                          title={column.label}
-                          className={cn("truncate", columnAlignClass(column.type))}
-                        >
-                          {column.label}
-                        </TableHead>
-                      ))}
-                      {showControls && (
-                        <TableHead
-                          className={cn(
-                            "sticky right-0 z-10 whitespace-nowrap bg-muted px-1 text-right",
-                            isHorizontallyScrollable &&
-                              "shadow-[inset_1px_0_0_var(--color-border)]",
-                          )}
-                          aria-label={actionsLabel}
-                        />
-                      )}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((row, rowIndex) => {
-                      const isLastRow = rowIndex === rows.length - 1;
-                      const rowIssuesForRow = rowIssues?.[rowIndex];
-                      return (
-                        <Fragment
-                          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no caller-guaranteed stable id; every cell is fully controlled (value+onChange), so reordering doesn't rely on DOM node identity surviving between renders.
-                          key={rowIndex}
-                        >
-                          <TableRow className="group" data-testid={testIdFor(`row-${rowIndex}`)}>
-                            {columns.map((column, columnIndex) => {
-                              const isLastCell = isLastRow && columnIndex === lastEditableIndex;
-                              const issues = cellIssues?.[`${rowIndex}.${column.field}`];
-                              const hidden = column.isHiddenInRow?.(row) === true;
-                              return (
-                                <TableCell
-                                  key={column.field}
-                                  data-testid={testIdFor(`cell-${rowIndex}-${column.field}`)}
-                                  onPaste={
-                                    onPasteCells !== undefined
-                                      ? handlePaste(rowIndex, columnIndex)
-                                      : undefined
-                                  }
-                                  onKeyDown={isLastCell ? handleLastCellKeyDown : undefined}
-                                >
-                                  {!hidden && (
-                                    <>
-                                      {renderCellControl({
-                                        cellId: cellId(rowIndex, column.field),
-                                        label: cellLabel(column, rowIndex),
-                                        column,
-                                        value: row[column.field],
-                                        disabled: disabled === true,
-                                        onChange: (value) =>
-                                          onCellChange(rowIndex, column.field, value),
-                                        currency: effectiveCurrency,
-                                        locale: resolvedLocale,
-                                        derived: isDerivedCell(column, row),
-                                        touch: false,
-                                        uploadTarget,
-                                      })}
-                                      <IssueMessages
-                                        issues={issues}
-                                        testId={testIdFor(
-                                          `cell-${rowIndex}-${column.field}-errors`,
-                                        )}
-                                        constrainWidth
-                                      />
-                                    </>
-                                  )}
-                                </TableCell>
-                              );
-                            })}
-                            {showControls && (
-                              <TableCell
-                                className={cn(
-                                  "sticky right-0 z-10 whitespace-nowrap bg-card px-1 text-right group-hover:bg-muted",
-                                  isHorizontallyScrollable &&
-                                    "shadow-[inset_1px_0_0_var(--color-border)]",
-                                )}
-                              >
-                                <RowActions
-                                  rowIndex={rowIndex}
-                                  rowsLength={rows.length}
-                                  minItems={minItems}
-                                  maxItems={maxItems}
-                                  onDuplicateRow={onDuplicateRow}
-                                  onMoveRow={onMoveRow}
-                                  onRemoveRow={onRemoveRow}
-                                  duplicateLabel={duplicateLabel}
-                                  moveUpLabel={moveUpLabel}
-                                  moveDownLabel={moveDownLabel}
-                                  removeLabel={removeLabel}
-                                  testIdPrefix={testIdFor(`row-${rowIndex}`)}
-                                />
-                              </TableCell>
-                            )}
-                          </TableRow>
-                          {rowIssuesForRow !== undefined && rowIssuesForRow.length > 0 && (
-                            <TableRow>
-                              <TableCell colSpan={columns.length + (showControls ? 1 : 0)}>
-                                <IssueMessages
-                                  issues={rowIssuesForRow}
-                                  testId={testIdFor(`row-${rowIndex}-issues`)}
-                                />
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </Fragment>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-              {scrollAffordance.canScrollLeft && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent"
-                />
-              )}
-              {scrollAffordance.canScrollRight && !showControls && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent"
-                />
-              )}
-            </div>
-            {showControls && (
-              <div className="border-t p-2">
-                <UiButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={onAddRow}
-                  disabled={addDisabled}
-                  data-testid={testIdFor("add")}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                  {addLabel}
-                </UiButton>
-              </div>
-            )}
-            {hasTotals && (
-              <div
-                data-testid={testIdFor("totals")}
-                className="flex flex-wrap items-center justify-end gap-6 border-t bg-muted/30 px-4 py-3 text-sm"
-              >
-                {totals.map((total) => (
-                  <div key={total.field} className="flex items-baseline gap-2">
-                    <span className="text-muted-foreground">{total.label}</span>
-                    <span className="font-medium tabular-nums">
-                      {formatTotalValue(total, columns, effectiveCurrency, resolvedLocale)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <IssueMessages issues={listIssues} testId={testIdFor("list-issues")} />
-        </div>
-      )}
-
-      {/* ---- Mobile: cards ---- */}
-      {isMobile && (
+      {isMobile ? (
         <EmbeddedListCards
-          columns={columns}
-          rows={rows}
-          titleColumn={titleColumn}
-          lastEditableIndex={lastEditableIndex}
-          rowIssues={rowIssues}
-          cellIssues={cellIssues}
-          listIssues={listIssues}
+          {...layoutProps}
           totalsNode={
             hasTotals && (
               <div
                 data-testid={testIdFor("totals")}
                 className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-4 text-sm"
               >
-                {totals.map((total) => (
-                  <div key={total.field} className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{total.label}</span>
-                    <span className="font-medium tabular-nums">
-                      {formatTotalValue(total, columns, effectiveCurrency, resolvedLocale)}
-                    </span>
-                  </div>
-                ))}
+                {totalEntries("flex items-center justify-between")}
               </div>
             )
           }
-          disabled={disabled === true}
-          showControls={showControls}
-          addDisabled={addDisabled}
-          minItems={minItems}
-          maxItems={maxItems}
-          currency={effectiveCurrency}
-          locale={resolvedLocale}
-          uploadTarget={uploadTarget}
-          onCellChange={onCellChange}
-          onAddRow={onAddRow}
-          onRemoveRow={onRemoveRow}
-          onDuplicateRow={onDuplicateRow}
-          onMoveRow={onMoveRow}
-          handlePaste={handlePaste}
-          handleLastCellKeyDown={handleLastCellKeyDown}
-          pasteEnabled={onPasteCells !== undefined}
-          cellId={cellId}
-          cellLabel={cellLabel}
-          testId={testId}
-          addLabel={addLabel}
-          duplicateLabel={duplicateLabel}
-          moveUpLabel={moveUpLabel}
-          moveDownLabel={moveDownLabel}
-          removeLabel={removeLabel}
+        />
+      ) : (
+        <EmbeddedListTable
+          {...layoutProps}
+          {...scroll}
+          actionsLabel={props.actionsLabel}
+          testIdFor={testIdFor}
+          totalsNode={
+            hasTotals && (
+              <div
+                data-testid={testIdFor("totals")}
+                className="flex flex-wrap items-center justify-end gap-6 border-t bg-muted/30 px-4 py-3 text-sm"
+              >
+                {totalEntries("flex items-baseline gap-2")}
+              </div>
+            )
+          }
         />
       )}
     </div>
+  );
+}
+
+type EmbeddedListTableProps = EmbeddedListCardsProps &
+  ReturnType<typeof useScrollAffordance> &
+  Pick<EmbeddedListInputProps, "actionsLabel"> & {
+    readonly testIdFor: (suffix: string) => string | undefined;
+  };
+
+function EmbeddedListTable(props: EmbeddedListTableProps): ReactNode {
+  const { columns, rows, showControls, testIdFor, scrollAffordance } = props;
+  // The pinned actions column marks its edge with an inset shadow: in a
+  // border-collapse table a border-l is painted at the cell's unscrolled
+  // position and vanishes while content scrolls underneath.
+  const actionsShadow =
+    (scrollAffordance.canScrollLeft || scrollAffordance.canScrollRight) &&
+    "shadow-[inset_1px_0_0_var(--color-border)]";
+
+  return (
+    <div data-testid={testIdFor("desktop")} className="hidden min-w-0 md:block">
+      <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+        <div className="relative min-w-0">
+          {/* This div — not ui/table.tsx's own `data-slot=table-container` wrapper — is the
+             single source of truth for horizontal scroll: a table wider than its container
+             must become reachable via a real, visible scrollbar instead of silently clipping
+             columns. The nested selector below neutralizes the vendored wrapper's own
+             overflow-x-auto so scrollLeft/scrollWidth/canScroll* all read from one place — two
+             nested auto-scroll containers would otherwise let the inner one absorb the scroll
+             and leave this ref/effect permanently reading scrollLeft=0. */}
+          <div
+            ref={props.setScrollContainerEl}
+            data-testid={testIdFor("desktop-scroll")}
+            className="overflow-x-auto [&_[data-slot=table-container]]:overflow-x-visible"
+          >
+            <Table
+              className="w-full table-fixed"
+              style={{ minWidth: `${tableMinWidthRem(columns, showControls)}rem` }}
+            >
+              <colgroup>
+                {columns.map((column) => (
+                  <col key={column.field} style={columnWidthStyle(column.type)} />
+                ))}
+                {showControls && <col style={{ width: `${ACTIONS_COLUMN_REM}rem` }} />}
+              </colgroup>
+              <TableHeader className="bg-muted">
+                <TableRow className="hover:bg-transparent">
+                  {columns.map((column) => (
+                    <TableHead
+                      key={column.field}
+                      title={column.label}
+                      className={cn("truncate", columnAlignClass(column.type))}
+                    >
+                      {column.label}
+                    </TableHead>
+                  ))}
+                  {showControls && (
+                    <TableHead
+                      className={cn(
+                        "sticky right-0 z-10 whitespace-nowrap bg-muted px-1 text-right",
+                        actionsShadow,
+                      )}
+                      aria-label={props.actionsLabel}
+                    />
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row, rowIndex) => (
+                  <EmbeddedListTableRow
+                    // biome-ignore lint/suspicious/noArrayIndexKey: rows have no caller-guaranteed stable id; every cell is fully controlled (value+onChange), so reordering doesn't rely on DOM node identity surviving between renders.
+                    key={rowIndex}
+                    list={props}
+                    row={row}
+                    rowIndex={rowIndex}
+                    actionsShadow={actionsShadow}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          {scrollAffordance.canScrollLeft && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent"
+            />
+          )}
+          {scrollAffordance.canScrollRight && !showControls && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent"
+            />
+          )}
+        </div>
+        {showControls && (
+          <div className="border-t p-2">
+            <UiButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={props.onAddRow}
+              disabled={props.addDisabled}
+              data-testid={testIdFor("add")}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              {props.addLabel}
+            </UiButton>
+          </div>
+        )}
+        {props.totalsNode}
+      </div>
+      <IssueMessages issues={props.listIssues} testId={testIdFor("list-issues")} />
+    </div>
+  );
+}
+
+function EmbeddedListTableRow({
+  list,
+  row,
+  rowIndex,
+  actionsShadow,
+}: {
+  readonly list: EmbeddedListTableProps;
+  readonly row: EmbeddedListInputProps["rows"][number];
+  readonly rowIndex: number;
+  readonly actionsShadow: string | false;
+}): ReactNode {
+  const { columns, rows, testIdFor } = list;
+  const isLastRow = rowIndex === rows.length - 1;
+  const rowIssuesForRow = list.rowIssues?.[rowIndex];
+  return (
+    <>
+      <TableRow className="group" data-testid={testIdFor(`row-${rowIndex}`)}>
+        {columns.map((column, columnIndex) => {
+          const isLastCell = isLastRow && columnIndex === list.lastEditableIndex;
+          return (
+            <TableCell
+              key={column.field}
+              data-testid={testIdFor(`cell-${rowIndex}-${column.field}`)}
+              onPaste={list.pasteEnabled ? list.handlePaste(rowIndex, columnIndex) : undefined}
+              onKeyDown={isLastCell ? list.handleLastCellKeyDown : undefined}
+            >
+              {column.isHiddenInRow?.(row) !== true && (
+                <>
+                  {renderCellControl({
+                    cellId: list.cellId(rowIndex, column.field),
+                    label: list.cellLabel(column, rowIndex),
+                    column,
+                    value: row[column.field],
+                    disabled: list.disabled,
+                    onChange: (value) => list.onCellChange(rowIndex, column.field, value),
+                    currency: list.currency,
+                    locale: list.locale,
+                    derived: isDerivedCell(column, row),
+                    touch: false,
+                    uploadTarget: list.uploadTarget,
+                  })}
+                  <IssueMessages
+                    issues={list.cellIssues?.[`${rowIndex}.${column.field}`]}
+                    testId={testIdFor(`cell-${rowIndex}-${column.field}-errors`)}
+                    constrainWidth
+                  />
+                </>
+              )}
+            </TableCell>
+          );
+        })}
+        {list.showControls && (
+          <TableCell
+            className={cn(
+              "sticky right-0 z-10 whitespace-nowrap bg-card px-1 text-right group-hover:bg-muted",
+              actionsShadow,
+            )}
+          >
+            <RowActions
+              rowIndex={rowIndex}
+              rowsLength={rows.length}
+              minItems={list.minItems}
+              maxItems={list.maxItems}
+              onDuplicateRow={list.onDuplicateRow}
+              onMoveRow={list.onMoveRow}
+              onRemoveRow={list.onRemoveRow}
+              duplicateLabel={list.duplicateLabel}
+              moveUpLabel={list.moveUpLabel}
+              moveDownLabel={list.moveDownLabel}
+              removeLabel={list.removeLabel}
+              testIdPrefix={testIdFor(`row-${rowIndex}`)}
+            />
+          </TableCell>
+        )}
+      </TableRow>
+      {rowIssuesForRow !== undefined && rowIssuesForRow.length > 0 && (
+        <TableRow>
+          <TableCell colSpan={columns.length + (list.showControls ? 1 : 0)}>
+            <IssueMessages issues={rowIssuesForRow} testId={testIdFor(`row-${rowIndex}-issues`)} />
+          </TableCell>
+        </TableRow>
+      )}
+    </>
   );
 }

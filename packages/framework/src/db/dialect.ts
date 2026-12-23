@@ -22,13 +22,7 @@ import {
   type SchemaTable,
 } from "@cosmicdrift/kumiko-types/schema-table-types";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import type {
-  ColumnMeta,
-  CompositePrimaryKeyMeta,
-  EntityTableMeta,
-  IndexMeta,
-  PgType,
-} from "./entity-table-meta.ts";
+import type { ColumnMeta, EntityTableMeta, IndexMeta, PgType } from "./entity-table-meta.ts";
 import { brandWritable, schemaTableName } from "./table-introspection.ts";
 
 export type { ColumnHandle, SchemaTable } from "@cosmicdrift/kumiko-types/schema-table-types";
@@ -42,37 +36,24 @@ function isNumericPgType(t: PgType): t is `numeric(${number},${number})` {
 }
 
 export function pgTypeToSqlType(pgType: PgType): string {
-  // numeric(p,s) carries its precision/scale in the type string — already
-  // valid SQL. The guard narrows it out so the switch below stays exhaustive
-  // over the fixed members (a forgotten member still fails the type-check).
-  if (isNumericPgType(pgType)) return pgType;
-  switch (pgType) {
-    case "uuid":
-      return "uuid";
-    case "text":
-      return "text";
-    case "boolean":
-      return "boolean";
-    case "integer":
-      return "integer";
-    case "double precision":
-      return "double precision";
-    case "bigint":
-      return "bigint";
-    case "serial":
-      return "serial";
-    case "bigserial":
-      return "bigserial";
-    case "jsonb":
-      return "jsonb";
-    case "timestamptz":
-      return "timestamp with time zone";
-    case "timestamptz(3)":
-      return "timestamp(3) with time zone";
-    case "date":
-      return "date";
-  }
+  // numeric(p,s) carries its precision/scale in the type string — already valid SQL.
+  return isNumericPgType(pgType) ? pgType : SQL_TYPE_BY_PG_TYPE[pgType];
 }
+
+const SQL_TYPE_BY_PG_TYPE: Record<Exclude<PgType, `numeric(${number},${number})`>, string> = {
+  uuid: "uuid",
+  text: "text",
+  boolean: "boolean",
+  integer: "integer",
+  "double precision": "double precision",
+  bigint: "bigint",
+  serial: "serial",
+  bigserial: "bigserial",
+  jsonb: "jsonb",
+  timestamptz: "timestamp with time zone",
+  "timestamptz(3)": "timestamp(3) with time zone",
+  date: "date",
+};
 
 function _toSnakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`).replace(/^_/, "");
@@ -113,6 +94,25 @@ export type ColumnBuilder<TValue = unknown> = {
   $onUpdate(fn: () => unknown): ColumnBuilder<TValue>;
 };
 
+function quotedSqlString(text: string): string {
+  return `'${text.replace(/'/g, "''")}'`;
+}
+
+// undefined = no SQL default.
+function literalDefault(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return "NULL";
+  if (typeof value === "string") return quotedSqlString(value);
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  if (isSqlExpression(value)) return value.text;
+  if (typeof value === "function") return undefined; // function-defaults stay JS-side
+  // Object/array → jsonb literal
+  const serialised = JSON.stringify(value);
+  return serialised === undefined ? undefined : `${quotedSqlString(serialised)}::jsonb`;
+}
+
 // TValue is never inferred from the factory's declared return type, so a factory that forgets its
 // type argument fails to compile instead of silently typing the column from its own annotation.
 function buildColumn<TValue = never>(
@@ -125,21 +125,6 @@ function buildColumn<TValue = never>(
   let unique = false;
   let identity = false;
   let defaultSql: string | undefined;
-
-  function literalDefault(value: unknown): string | null {
-    if (value === undefined) return null;
-    if (value === null) return "NULL";
-    if (typeof value === "string") return `'${value.replace(/'/g, "''")}'`;
-    if (typeof value === "number") return String(value);
-    if (typeof value === "boolean") return value ? "true" : "false";
-    if (typeof value === "bigint") return value.toString();
-    if (isSqlExpression(value)) return value.text;
-    if (typeof value === "function") return null; // function-defaults stay JS-side
-    // Object/array → jsonb literal
-    const serialised = JSON.stringify(value);
-    if (serialised === undefined) return null;
-    return `'${serialised.replace(/'/g, "''")}'::jsonb`;
-  }
 
   const builder: ColumnBuilder<TValue> = {
     __column: true,
@@ -165,8 +150,7 @@ function buildColumn<TValue = never>(
       return builder;
     },
     default(value: unknown) {
-      const rendered = literalDefault(value);
-      defaultSql = rendered === null ? undefined : rendered;
+      defaultSql = literalDefault(value);
       return builder;
     },
     defaultRandom() {
@@ -359,7 +343,7 @@ export function primaryKey(opts: {
 // "sql-expr"` but can never carry a Symbol, so isSqlExpression() (db/driver-value-preparation.ts)
 // can't be tricked into treating request data as a raw SQL literal. The same
 // brand gate is enforced here in the schema DSL (sql`...` interpolation +
-// literalDefault) and in entity-table-meta's sqlExpressionText — a duck-typed
+// literalDefault) and in entity-table-meta's declared-index WHERE — a duck-typed
 // `{ kind: "sql-expr" }` from a client-controlled schema definition is never
 // spliced into SQL text anywhere.
 export const SQL_EXPR_BRAND: unique symbol = Symbol("sql-expr");
@@ -382,20 +366,9 @@ export function isSqlExpression(value: unknown): value is SqlExpression {
 }
 
 export function sql(strings: TemplateStringsArray, ...values: readonly unknown[]): SqlExpression {
-  const parts: string[] = [];
-  const params: unknown[] = [];
-  for (let i = 0; i < strings.length; i++) {
-    parts.push(strings[i] ?? "");
-    if (i < values.length) {
-      const v = values[i];
-      if (isSqlExpression(v)) {
-        parts.push(v.text);
-      } else {
-        parts.push(String(v));
-      }
-    }
-  }
-  return { kind: "sql-expr", text: parts.join(""), params, [SQL_EXPR_BRAND]: true };
+  const interpolated = values.map((v) => (isSqlExpression(v) ? v.text : String(v)));
+  const text = strings.map((part, i) => `${part ?? ""}${interpolated[i] ?? ""}`).join("");
+  return { kind: "sql-expr", text, params: [], [SQL_EXPR_BRAND]: true };
 }
 
 sql.raw = (text: string): SqlExpression => ({
@@ -420,12 +393,6 @@ sql.raw = (text: string): SqlExpression => ({
 export type ColumnMap = Record<string, ColumnBuilder<unknown>>;
 
 type IndexOrPk = IndexBuilderWithCols | PrimaryKeyDescriptor;
-
-function isIndexOrPkList(
-  opts: Record<string, IndexOrPk> | ReadonlyArray<IndexOrPk>,
-): opts is ReadonlyArray<IndexOrPk> {
-  return Array.isArray(opts);
-}
 
 function isPrimaryKeyDescriptor(value: IndexOrPk): value is PrimaryKeyDescriptor {
   return "__pk" in value && value.__pk === true;
@@ -458,85 +425,73 @@ export function table<TCols extends ColumnMap>(
     t: { [K in keyof TCols]: ColumnHandle },
   ) => Record<string, IndexOrPk> | ReadonlyArray<IndexOrPk>,
 ): SchemaTable {
-  // Finalise columns + build the column-handle map.
-  const handles: Record<string, ColumnHandle> = {};
-  const columnMetas: ColumnMeta[] = [];
-  const indexes: IndexMeta[] = [];
-  for (const [field, builder] of Object.entries(cols)) {
-    const final = builder.finalise();
-    const handle: ColumnHandle = {
-      name: final.sqlName,
-      pgType: final.pgType,
-      getSQLType: () => pgTypeToSqlType(final.pgType),
-    };
-    handles[field] = handle;
-    const meta: ColumnMeta = {
-      name: final.sqlName,
-      pgType: final.pgType,
-      notNull: final.notNull,
-      ...(final.primaryKey && { primaryKey: true }),
-      ...(final.identity && { identity: true }),
-      ...(final.defaultSql !== undefined && { defaultSql: final.defaultSql }),
-      ...(final.bigintJsMode !== undefined && { bigintJsMode: final.bigintJsMode }),
-    };
-    columnMetas.push(meta);
+  const finals = Object.entries(cols).map(
+    ([field, builder]) => [field, builder.finalise()] as const,
+  );
+  const handles: Record<string, ColumnHandle> = Object.fromEntries(
+    finals.map(([field, final]) => [field, columnHandleOf(final)]),
+  );
+  // Per-column .unique() → single-column unique index
+  const uniqueColumnIndexes: IndexMeta[] = finals
+    .filter(([, final]) => final.unique)
+    .map(([, final]) => ({
+      name: `${tableName}_${final.sqlName}_unique`,
+      columns: [final.sqlName],
+      unique: true,
+    }));
 
-    // Per-column .unique() → single-column unique index
-    if (final.unique) {
-      indexes.push({
-        name: `${tableName}_${final.sqlName}_unique`,
-        columns: [final.sqlName],
-        unique: true,
-      });
-    }
-  }
+  const constraints = Object.values(
+    optsFn ? optsFn(handles as { [K in keyof TCols]: ColumnHandle }) : [],
+  ).filter(Boolean);
+  const declaredIndexes = constraints.filter(isIndexBuilderWithCols).map(
+    (value): IndexMeta => ({
+      name: value.name,
+      columns: value.columns,
+      ...(value.unique && { unique: true }),
+      ...(value.whereSql !== undefined && { whereSql: value.whereSql }),
+    }),
+  );
+  const primaryKeyDescriptor = constraints.filter(isPrimaryKeyDescriptor).at(-1);
 
-  // Evaluate index/pk callback with the column handles.
-  let compositePrimaryKey: CompositePrimaryKeyMeta | undefined;
-  if (optsFn) {
-    const tHandle = handles as { [K in keyof TCols]: ColumnHandle };
-    const opts = optsFn(tHandle);
-    const entries: Array<[string, IndexOrPk | undefined]> = isIndexOrPkList(opts)
-      ? opts.map((v, i) => [String(i), v])
-      : Object.entries(opts);
-    for (const [key, value] of entries) {
-      if (!value) continue;
-      if (isPrimaryKeyDescriptor(value)) {
-        compositePrimaryKey = {
-          name: value.name ?? `${tableName}_pk`,
-          columns: value.columns,
-        };
-      } else if (isIndexBuilderWithCols(value)) {
-        indexes.push({
-          name: value.name,
-          columns: value.columns,
-          ...(value.unique && { unique: true }),
-          ...(value.whereSql !== undefined && { whereSql: value.whereSql }),
-        });
-      } else {
-        // Inline unique-column declaration via .unique() — not implemented yet.
-        // Schema files don't currently use that path; pinned by the table-types
-        // test fixture if it's ever added.
-        const _k = key;
-      }
-    }
-  }
-
-  // Build the SchemaTable. Object.assign to layer the column handles + symbols
-  // onto the EntityTableMeta-shaped object so introspection works.
   const base: EntityTableMeta = {
     tableName,
-    columns: columnMetas,
-    indexes,
-    ...(compositePrimaryKey !== undefined && { compositePrimaryKey }),
+    columns: finals.map(([, final]) => columnMetaOf(final)),
+    indexes: [...uniqueColumnIndexes, ...declaredIndexes],
+    ...(primaryKeyDescriptor && {
+      compositePrimaryKey: {
+        name: primaryKeyDescriptor.name ?? `${tableName}_pk`,
+        columns: primaryKeyDescriptor.columns,
+      },
+    }),
     source: "unmanaged",
   };
+  // Layer the column handles + symbols onto the EntityTableMeta-shaped object so introspection works.
   const out: SchemaTable = Object.assign({}, base, handles, {
     [KUMIKO_NAME_SYMBOL]: tableName,
     [KUMIKO_COLUMNS_SYMBOL]: handles,
     [KUMIKO_META_SYMBOL]: base,
   });
   return brandWritable(out);
+}
+
+function columnHandleOf(final: ColumnFinal): ColumnHandle {
+  return {
+    name: final.sqlName,
+    pgType: final.pgType,
+    getSQLType: () => pgTypeToSqlType(final.pgType),
+  };
+}
+
+function columnMetaOf(final: ColumnFinal): ColumnMeta {
+  return {
+    name: final.sqlName,
+    pgType: final.pgType,
+    notNull: final.notNull,
+    ...(final.primaryKey && { primaryKey: true }),
+    ...(final.identity && { identity: true }),
+    ...(final.defaultSql !== undefined && { defaultSql: final.defaultSql }),
+    ...(final.bigintJsMode !== undefined && { bigintJsMode: final.bigintJsMode }),
+  };
 }
 
 /** Reads the `kumiko:schema:Name` symbol from a table object.

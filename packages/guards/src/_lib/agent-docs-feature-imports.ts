@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
+  type ConditionalExpression,
   type FunctionDeclaration,
   Node,
   type Project,
@@ -8,7 +10,7 @@ import {
   SyntaxKind,
 } from "ts-morph";
 import { exportedFunctions, importedVariable } from "./agent-docs-module-walk";
-import { compareCodepoint, isRecord, parseJsonFile } from "./agent-docs-shared";
+import { compareCodepoint, parseJsonFile } from "./agent-docs-shared";
 import { callExpressionsOf } from "./descendants-of-kind";
 
 const PACKAGES_DIR = "packages";
@@ -65,31 +67,42 @@ function enclosingFactoryName(node: Node): string | undefined {
     : undefined;
 }
 
+type NamedSite = { readonly name: string; readonly site: FeatureDefinitionSite };
+
+function definitionsInFile(
+  project: Project,
+  packageDir: string,
+  srcDir: string,
+  path: string,
+): NamedSite[] {
+  if (!readFileSync(path, "utf-8").includes("defineFeature(")) return [];
+  return callExpressionsOf(project.addSourceFileAtPath(path))
+    .filter((call) => call.getExpression().getText() === "defineFeature")
+    .flatMap((call) => {
+      const name = stringValue(project, call.getArguments()[0]);
+      if (name === undefined) return [];
+      const srcSegment = relative(srcDir, path).split(sep)[0] ?? "";
+      const factoryName = enclosingFactoryName(call);
+      return [{ name, site: { packageDir, srcSegment, factoryName } }];
+    });
+}
+
 // Where each feature name is passed to defineFeature in a package source. A
 // name defined only outside packages/ (a sample app) has no import path.
 function featureDefinitionSites(
   repoRoot: string,
   project: Project,
 ): ReadonlyMap<string, FeatureDefinitionSite[]> {
-  const sites = new Map<string, FeatureDefinitionSite[]>();
-  for (const packageName of readdirSync(join(repoRoot, PACKAGES_DIR)).sort(compareCodepoint)) {
+  const packageNames = readdirSync(join(repoRoot, PACKAGES_DIR)).sort(compareCodepoint);
+  const definitions = packageNames.flatMap((packageName) => {
     const packageDir = `${PACKAGES_DIR}/${packageName}`;
     const srcDir = join(repoRoot, packageDir, "src");
-    for (const path of sourceFilesUnder(srcDir)) {
-      if (!readFileSync(path, "utf-8").includes("defineFeature(")) continue;
-      const calls = callExpressionsOf(project.addSourceFileAtPath(path)).filter(
-        (call) => call.getExpression().getText() === "defineFeature",
-      );
-      for (const call of calls) {
-        const name = stringValue(project, call.getArguments()[0]);
-        if (name === undefined) continue;
-        const srcSegment = relative(srcDir, path).split(sep)[0] ?? "";
-        const list = sites.get(name) ?? [];
-        list.push({ packageDir, srcSegment, factoryName: enclosingFactoryName(call) });
-        sites.set(name, list);
-      }
-    }
-  }
+    return sourceFilesUnder(srcDir).flatMap((path) =>
+      definitionsInFile(project, packageDir, srcDir, path),
+    );
+  });
+  const sites = new Map<string, FeatureDefinitionSite[]>();
+  for (const { name, site } of definitions) sites.set(name, [...(sites.get(name) ?? []), site]);
   return sites;
 }
 
@@ -98,20 +111,18 @@ type ExportEntry = { readonly importPath: string; readonly file: SourceFile };
 function exportEntries(repoRoot: string, project: Project, site: FeatureDefinitionSite) {
   const rel = `${site.packageDir}/package.json`;
   const parsed = parseJsonFile(rel, readFileSync(join(repoRoot, rel), "utf-8"));
-  const name = isRecord(parsed) ? parsed["name"] : undefined;
-  const exportsField = isRecord(parsed) ? parsed["exports"] : undefined;
-  if (typeof name !== "string" || !isRecord(exportsField)) return [];
-  const entries: ExportEntry[] = [];
-  for (const subpath of [`./${site.srcSegment.replace(SOURCE_FILE_RE, "")}`, "."]) {
+  const name = isPlainObject(parsed) ? parsed["name"] : undefined;
+  const exportsField = isPlainObject(parsed) ? parsed["exports"] : undefined;
+  if (typeof name !== "string" || !isPlainObject(exportsField)) return [];
+  const subpaths = [`./${site.srcSegment.replace(SOURCE_FILE_RE, "")}`, "."];
+  return subpaths.flatMap((subpath): ExportEntry[] => {
     const target = exportsField[subpath];
-    const path = isRecord(target) ? target["types"] : target;
-    if (typeof path !== "string" || !SOURCE_FILE_RE.test(path)) continue;
-    entries.push({
-      importPath: subpath === "." ? name : `${name}/${subpath.slice(2)}`,
-      file: project.addSourceFileAtPath(join(repoRoot, site.packageDir, path)),
-    });
-  }
-  return entries;
+    const path = isPlainObject(target) ? target["types"] : target;
+    if (typeof path !== "string" || !SOURCE_FILE_RE.test(path)) return [];
+    const importPath = subpath === "." ? name : `${name}/${subpath.slice(2)}`;
+    const file = project.addSourceFileAtPath(join(repoRoot, site.packageDir, path));
+    return [{ importPath, file }];
+  });
 }
 
 const EQUALITY_OPERATORS: ReadonlySet<SyntaxKind> = new Set([
@@ -119,27 +130,29 @@ const EQUALITY_OPERATORS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.EqualsEqualsToken,
 ]);
 
+function builtByFlag(conditional: ConditionalExpression, factoryName: string): string | undefined {
+  const whenTrue = conditional.getWhenTrue();
+  if (!Node.isCallExpression(whenTrue) || whenTrue.getExpression().getText() !== factoryName) {
+    return undefined;
+  }
+  const condition = conditional.getCondition();
+  if (!Node.isBinaryExpression(condition) || condition.getRight().getText() !== "true") {
+    return undefined;
+  }
+  if (!EQUALITY_OPERATORS.has(condition.getOperatorToken().getKind())) return undefined;
+  const flag = condition.getLeft();
+  return Node.isPropertyAccessExpression(flag) ? flag.getName() : undefined;
+}
+
 // `options.<flag> === true ? <factory>() : …` inside an exported factory means
 // that factory with `{ <flag>: true }` builds the feature.
 function flagCall(name: string, fn: FunctionDeclaration, factoryName: string): string | undefined {
   const body = (fn.getImplementation() ?? fn).getBody();
-  for (const conditional of body?.getDescendantsOfKind(SyntaxKind.ConditionalExpression) ?? []) {
-    const whenTrue = conditional.getWhenTrue();
-    const condition = conditional.getCondition();
-    if (!Node.isCallExpression(whenTrue) || whenTrue.getExpression().getText() !== factoryName) {
-      continue;
-    }
-    if (
-      !Node.isBinaryExpression(condition) ||
-      condition.getRight().getText() !== "true" ||
-      !EQUALITY_OPERATORS.has(condition.getOperatorToken().getKind())
-    ) {
-      continue;
-    }
-    const flag = condition.getLeft();
-    if (Node.isPropertyAccessExpression(flag)) return `${name}({ ${flag.getName()}: true })`;
-  }
-  return undefined;
+  const flag = body
+    ?.getDescendantsOfKind(SyntaxKind.ConditionalExpression)
+    .map((conditional) => builtByFlag(conditional, factoryName))
+    .find((found) => found !== undefined);
+  return flag === undefined ? undefined : `${name}({ ${flag}: true })`;
 }
 
 function resolveAt(

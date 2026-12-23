@@ -1337,6 +1337,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.nav.expand": "Espandi",
   "kumiko.nav.language": "Lingua",
   "kumiko.nav.search": "Cerca nella navigazione…",
+  "kumiko.nav.provider-error": "Impossibile caricare questa sezione.",
   "kumiko.native.menu": "Menu",
   "kumiko.native.gaps.none": "Nessuna lacuna in questa schermata.",
   "kumiko.native.gaps.some": "Non ancora nativo ({count}): {names}",

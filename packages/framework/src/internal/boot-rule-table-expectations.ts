@@ -1,11 +1,8 @@
 // @runtime test
 import { type BootRuleTable, bootRuleDocLink } from "../engine/boot-validator/boot-rule.ts";
+import { findDuplicates } from "../utils/find-duplicates.ts";
 
 const RULE_ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*\/[a-z0-9]+(-[a-z0-9]+)*$/;
-
-function findDuplicates(values: readonly string[]): string[] {
-  return values.filter((value, index) => values.indexOf(value) !== index);
-}
 
 export function bootRuleTableViolations(table: BootRuleTable): string[] {
   const rules = Object.values(table);

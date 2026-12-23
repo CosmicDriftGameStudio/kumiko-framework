@@ -266,3 +266,32 @@ describe("createRegistry secret namespaces", () => {
     ).toThrow(/Secret namespace "billing:hooks\." registered multiple times/);
   });
 });
+
+describe("field rules in map form need entity-mapped handlers", () => {
+  const withMapRule = (
+    access: Parameters<typeof createTextField>[0]["access"],
+    setup: Parameters<typeof defineFeature>[1],
+  ) =>
+    defineFeature("hr", (r) => {
+      const salary = createTextField({ access, personal: false, reason: "test_fixture" });
+      r.entity(createEntity({ name: "employee", table: "employees", fields: { salary } }));
+      setup(r);
+    });
+
+  test.each(["read", "write"] as const)(
+    "an unmapped write handler is rejected for a %s map",
+    (kind) => {
+      const feature = withMapRule({ [kind]: { Admin: "all" } }, (r) => {
+        r.writeHandler(stubWrite("promote"));
+      });
+      expect(() => createRegistry([feature])).toThrow(/hr:write:promote.*not mapped/);
+    },
+  );
+
+  test("an empty map restricts nobody and is accepted", () => {
+    const feature = withMapRule({ write: {} }, (r) => {
+      r.writeHandler(stubWrite("promote"));
+    });
+    expect(() => createRegistry([feature])).not.toThrow();
+  });
+});

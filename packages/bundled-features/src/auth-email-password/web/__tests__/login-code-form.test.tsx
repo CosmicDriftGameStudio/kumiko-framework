@@ -6,6 +6,7 @@ import type { LoginCodeRequestResult, LoginResult } from "../auth-client.ts";
 import { LoginCodeForm } from "../login-code-form.tsx";
 import { rememberLoginCodeRequest } from "../login-code-request-memory.ts";
 import { LoginScreen } from "../login-screen.tsx";
+import { STATIC_NETWORK_REASON } from "../static-client.ts";
 import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
 
 const requestLoginCodeMock = mock<() => Promise<LoginCodeRequestResult>>(async () => ({
@@ -61,6 +62,21 @@ describe("LoginCodeForm", () => {
       ),
     );
     expect((screen.getByLabelText(/^Code/) as HTMLInputElement).value).toBe("");
+  });
+
+  test("a network failure keeps the typed code for the retry", async () => {
+    loginWithCodeMock.mockImplementationOnce(async () => ({
+      kind: "failure",
+      error: { reason: STATIC_NETWORK_REASON },
+    }));
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "123456" } });
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Login failed."));
+    expect((screen.getByLabelText(/^Code/) as HTMLInputElement).value).toBe("123456");
+    expect(screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled")).toBe(false);
   });
 
   test("the code step names the address and offers a new code only after the wait", async () => {

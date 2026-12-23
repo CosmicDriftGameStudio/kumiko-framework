@@ -11,6 +11,7 @@
 // the executor get their bidx recomputed there; this sweep covers the rows left behind (foreign
 // entities with userOwned fields).
 
+import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { collectLookupableFields } from "../crypto/blind-index.ts";
 import { subjectCiphertextLikePattern } from "../crypto/ciphertext-pattern.ts";
@@ -28,6 +29,12 @@ import { runInSystemRowLevelSecurityScope } from "./row-level-security-scope.ts"
 import { columnNamesOf, tableExists } from "./schema-inspection.ts";
 import { quoteIdent } from "./sql-identifier.ts";
 
+function allEntities(
+  features: ReadonlyMap<string, FeatureDefinition>,
+): readonly (readonly [string, EntityDefinition])[] {
+  return [...features.values()].flatMap((feature) => Object.entries(feature.entities ?? {}));
+}
+
 export async function nullBlindIndexesForSubject(
   db: DbRunner,
   features: ReadonlyMap<string, FeatureDefinition>,
@@ -37,20 +44,14 @@ export async function nullBlindIndexesForSubject(
     "blind index nulling for a forgotten subject spans tenants",
     async () => {
       const likePattern = subjectCiphertextLikePattern(subjectKey);
-      const candidates: { tableName: string; lookupable: readonly string[] }[] = [];
-      for (const feature of features.values()) {
-        for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-          const lookupable = collectLookupableFields(entity);
-          if (lookupable.length === 0) continue;
-          // No featureName prefix — the dispatcher builds entity tables without
-          // one (buildEntityTable with no featureName option), the sweep has to
-          // hit the same names.
-          candidates.push({
-            tableName: resolveTableName(entityName, entity, undefined),
-            lookupable,
-          });
-        }
-      }
+      const candidates = allEntities(features).flatMap(([entityName, entity]) => {
+        const lookupable = collectLookupableFields(entity);
+        if (lookupable.length === 0) return [];
+        // No featureName prefix — the dispatcher builds entity tables without
+        // one (buildEntityTable with no featureName option), the sweep has to
+        // hit the same names.
+        return [{ tableName: resolveTableName(entityName, entity, undefined), lookupable }];
+      });
       // Skip entities whose projection was never migrated — same class as
       // subjectRowExistsInTenant. A throw here runs AFTER eraseKey
       // in forget-subject and would leave deterministic bidx columns still
@@ -98,27 +99,18 @@ export async function recordSubjectsOwnedByUser(
   return runInSystemRowLevelSecurityScope(
     "owned record subjects of a forgotten user span tenants",
     async () => {
-      const candidates: {
-        entityName: string;
-        tableName: string;
-        ownerColumns: readonly string[];
-      }[] = [];
-      for (const feature of features.values()) {
-        for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-          const ownerColumns = new Set<string>();
-          for (const field of Object.values(entity.fields)) {
-            if ("userOwned" in field && field.userOwned?.whenAbsent === "self") {
-              ownerColumns.add(toSnakeCase(field.userOwned.ownerField));
-            }
-          }
-          if (ownerColumns.size === 0) continue;
-          candidates.push({
-            entityName,
-            tableName: resolveTableName(entityName, entity, undefined),
-            ownerColumns: [...ownerColumns],
-          });
-        }
-      }
+      const candidates = allEntities(features).flatMap(([entityName, entity]) => {
+        const ownerColumns = new Set(
+          Object.values(entity.fields).flatMap((field) =>
+            "userOwned" in field && field.userOwned?.whenAbsent === "self"
+              ? [toSnakeCase(field.userOwned.ownerField)]
+              : [],
+          ),
+        );
+        if (ownerColumns.size === 0) return [];
+        const tableName = resolveTableName(entityName, entity, undefined);
+        return [{ entityName, tableName, ownerColumns: [...ownerColumns] }];
+      });
       const existing = await existingTableNames(
         db,
         candidates.map((c) => c.tableName),
@@ -163,6 +155,31 @@ async function existingTableNames(
   return new Set(rows.map((r) => r.name));
 }
 
+async function tableHoldsRow(
+  db: DbRunner,
+  tableName: string,
+  id: string,
+  tenantId: string,
+): Promise<boolean> {
+  const rows = await executeRawQueryRead(
+    db,
+    `SELECT 1 FROM ${quoteIdent(tableName)} WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+    [id, tenantId],
+  );
+  return rows.length > 0;
+}
+
+async function migratedTableOf(
+  db: DbRunner,
+  features: ReadonlyMap<string, FeatureDefinition>,
+  entityName: string,
+): Promise<string | undefined> {
+  const entity = findEntity(features, entityName);
+  if (!entity) return undefined;
+  const tableName = resolveTableName(entityName, entity, undefined);
+  return (await tableExists(db, tableName)) ? tableName : undefined;
+}
+
 // Tenant-scope oracle for crypto-shredding's forget-subject: a
 // "user"-kind subject id is often not a real user (share-token recipient,
 // email subscriber, ...) — those entities self-own their PII (`pii: true`,
@@ -185,38 +202,23 @@ export async function subjectRowExistsInTenant(
   tenantId: string,
 ): Promise<boolean> {
   return runInSystemRowLevelSecurityScope("subject existence check spans tenants", async () => {
-    // Prefetch which self-PII projection tables actually exist — probing a
-    // missing relation used to throw (and get swallowed), which both hid
-    // real schema bugs and risked poisoning the driver connection for the
-    // rest of the forget TX.
-    const candidateTables: string[] = [];
-    for (const feature of features.values()) {
-      for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-        const hasSelfPiiField = Object.values(entity.fields).some(isSelfPiiField);
-        if (!hasSelfPiiField) continue;
-        // Subject ids are uuids; comparing one to a serial id column makes
-        // postgres throw (invalid input syntax for integer) mid forget-TX.
-        if (entity.idType === "serial") continue;
-        candidateTables.push(resolveTableName(entityName, entity, undefined));
+    // Existence is checked first: probing a missing relation throws (swallowing that would hide
+    // real schema bugs) and risks poisoning the driver connection for the rest of the forget TX.
+    const candidateTables = allEntities(features)
+      // Subject ids are uuids; comparing one to a serial id column makes
+      // postgres throw (invalid input syntax for integer) mid forget-TX.
+      .filter(
+        ([, entity]) =>
+          entity.idType !== "serial" && Object.values(entity.fields).some(isSelfPiiField),
+      )
+      .map(([entityName, entity]) => resolveTableName(entityName, entity, undefined));
+    for (const tableName of candidateTables) {
+      if (
+        (await tableExists(db, tableName)) &&
+        (await tableHoldsRow(db, tableName, subjectId, tenantId))
+      ) {
+        return true;
       }
-    }
-    const existing = new Set<string>();
-    for (const tableName of candidateTables) {
-      const rows = await executeRawQueryRead<{ exists: boolean }>(
-        db,
-        `SELECT to_regclass(quote_ident($1)) IS NOT NULL AS exists`,
-        [tableName],
-      );
-      if (rows[0]?.exists === true) existing.add(tableName);
-    }
-    for (const tableName of candidateTables) {
-      if (!existing.has(tableName)) continue;
-      const rows = await executeRawQueryRead(
-        db,
-        `SELECT 1 FROM ${quoteIdent(tableName)} WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
-        [subjectId, tenantId],
-      );
-      if (rows.length > 0) return true;
     }
     return false;
   });
@@ -237,16 +239,8 @@ export async function recordRowExistsInTenant(
   tenantId: string,
 ): Promise<boolean> {
   return runInSystemRowLevelSecurityScope("record existence check spans tenants", async () => {
-    const entity = findEntity(features, entityName);
-    if (!entity) return false;
-    const tableName = resolveTableName(entityName, entity, undefined);
-    if (!(await tableExists(db, tableName))) return false;
-    const rows = await executeRawQueryRead(
-      db,
-      `SELECT 1 FROM ${quoteIdent(tableName)} WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
-      [recordId, tenantId],
-    );
-    return rows.length > 0;
+    const tableName = await migratedTableOf(db, features, entityName);
+    return tableName !== undefined && (await tableHoldsRow(db, tableName, recordId, tenantId));
   });
 }
 
@@ -285,10 +279,8 @@ export async function recordRowOwningTenantId(
   recordId: string,
 ): Promise<string | undefined> {
   return runInSystemRowLevelSecurityScope("record owner lookup spans tenants", async () => {
-    const entity = findEntity(features, entityName);
-    if (!entity) return undefined;
-    const tableName = resolveTableName(entityName, entity, undefined);
-    if (!(await tableExists(db, tableName))) return undefined;
+    const tableName = await migratedTableOf(db, features, entityName);
+    if (tableName === undefined) return undefined;
     const rows = await executeRawQueryRead<{ tenant_id: string }>(
       db,
       `SELECT tenant_id FROM ${quoteIdent(tableName)} WHERE id = $1 LIMIT 1`,

@@ -21,7 +21,7 @@ import * as z from "zod";
  *  dev-server/run-prod-app). NOT including feature-specific vars.
  *
  *  PORT-default "3000" is the same fallback as
- *  `packages/dev-server/src/run-prod-app.ts:533` — keep in sync when the
+ *  `packages/dev-server/src/run-prod-app.ts` — keep in sync when the
  *  call-site is refactored to consume parsed env. */
 export const frameworkCoreEnvSchema = z.object({
   PORT: z

@@ -57,6 +57,11 @@ export function findImportBindingForLocalName(
   return undefined;
 }
 
+type FollowReExport = (
+  moduleSpecifier: string,
+  exportedName: string,
+) => VariableDeclaration | undefined;
+
 /**
  * `visited` keys on `${filePath}#${name}`, not path alone — aliasing can
  * legally re-export a different name from the same file — and doubles as
@@ -76,17 +81,20 @@ export function resolveExportedVariable(
   const directDecl = file.getVariableDeclaration(exportedName);
   if (directDecl?.getVariableStatement()?.hasExportKeyword()) return directDecl;
 
-  const namedExportMatch = resolveViaNamedExportSpecifier(file, exportedName, visited, depth);
-  if (namedExportMatch) return namedExportMatch;
-
-  return resolveViaStarExport(file, exportedName, visited, depth);
+  const follow: FollowReExport = (moduleSpecifier, name) => {
+    const target = resolveModuleFile(file, moduleSpecifier, DECLARATION_FILES_OK);
+    return target && resolveExportedVariable(target, name, visited, depth + 1);
+  };
+  return (
+    resolveViaNamedExportSpecifier(file, exportedName, follow) ??
+    resolveViaStarExport(file, exportedName, follow)
+  );
 }
 
 function resolveViaNamedExportSpecifier(
   file: SourceFile,
   exportedName: string,
-  visited: Set<string>,
-  depth: number,
+  follow: FollowReExport,
 ): VariableDeclaration | undefined {
   for (const exportDecl of file.getExportDeclarations()) {
     const specifier = exportDecl
@@ -94,18 +102,12 @@ function resolveViaNamedExportSpecifier(
       .find((spec) => (spec.getAliasNode()?.getText() ?? spec.getName()) === exportedName);
     if (!specifier) continue;
     const originalName = specifier.getName();
-
-    if (!exportDecl.hasModuleSpecifier()) {
-      const resolved = resolveLocalExportBinding(file, originalName, visited, depth);
-      if (resolved) return resolved;
-      continue;
-    }
-
-    const moduleSpecifierValue = exportDecl.getModuleSpecifierValue();
-    if (!moduleSpecifierValue) continue;
-    const target = resolveModuleFile(file, moduleSpecifierValue, DECLARATION_FILES_OK);
-    if (!target) continue;
-    const resolved = resolveExportedVariable(target, originalName, visited, depth + 1);
+    const moduleSpecifier = exportDecl.getModuleSpecifierValue();
+    if (moduleSpecifier === "") continue; // Would resolve to an index file of node_modules itself.
+    const resolved =
+      moduleSpecifier === undefined
+        ? resolveLocalExportBinding(file, originalName, follow)
+        : follow(moduleSpecifier, originalName);
     if (resolved) return resolved;
   }
   return undefined;
@@ -114,33 +116,25 @@ function resolveViaNamedExportSpecifier(
 function resolveLocalExportBinding(
   file: SourceFile,
   originalName: string,
-  visited: Set<string>,
-  depth: number,
+  follow: FollowReExport,
 ): VariableDeclaration | undefined {
   const localDecl = file.getVariableDeclaration(originalName);
   if (localDecl) return localDecl;
   const binding = findImportBindingForLocalName(file, originalName);
-  if (!binding) return undefined;
-  const target = resolveModuleFile(file, binding.moduleSpecifier, DECLARATION_FILES_OK);
-  if (!target) return undefined;
-  return resolveExportedVariable(target, binding.importedName, visited, depth + 1);
+  return binding && follow(binding.moduleSpecifier, binding.importedName);
 }
 
 function resolveViaStarExport(
   file: SourceFile,
   exportedName: string,
-  visited: Set<string>,
-  depth: number,
+  follow: FollowReExport,
 ): VariableDeclaration | undefined {
   for (const exportDecl of file.getExportDeclarations()) {
-    if (!exportDecl.hasModuleSpecifier()) continue;
     if (exportDecl.getNamedExports().length > 0) continue;
     if (exportDecl.getNamespaceExport()) continue; // `export * as ns from "./m"` is not a re-export target.
-    const moduleSpecifierValue = exportDecl.getModuleSpecifierValue();
-    if (!moduleSpecifierValue) continue;
-    const target = resolveModuleFile(file, moduleSpecifierValue, DECLARATION_FILES_OK);
-    if (!target) continue;
-    const resolved = resolveExportedVariable(target, exportedName, visited, depth + 1);
+    const moduleSpecifier = exportDecl.getModuleSpecifierValue();
+    if (!moduleSpecifier) continue;
+    const resolved = follow(moduleSpecifier, exportedName);
     if (resolved) return resolved;
   }
   return undefined;
@@ -158,20 +152,12 @@ export function findScopedVariableDeclaration(
   for (const ancestor of [identifier, ...identifier.getAncestors()]) {
     if (declaresShadowingBinding(ancestor, name)) return undefined;
 
-    const statements = getDirectStatements(ancestor);
-    if (!statements) continue;
-    for (const stmt of statements) {
-      const varStmt = stmt.asKind(SyntaxKind.VariableStatement);
-      if (!varStmt) continue;
-      for (const decl of varStmt.getDeclarationList().getDeclarations()) {
-        const nameNode = decl.getNameNode();
-        if (Node.isIdentifier(nameNode)) {
-          if (nameNode.getText() === name) return decl;
-        } else if (bindingNames(nameNode).includes(name)) {
-          return undefined;
-        }
-      }
-    }
+    const declarations = (getDirectStatements(ancestor) ?? []).flatMap(
+      (stmt) =>
+        stmt.asKind(SyntaxKind.VariableStatement)?.getDeclarationList().getDeclarations() ?? [],
+    );
+    const binding = declarations.find((decl) => bindingNames(decl.getNameNode()).includes(name));
+    if (binding) return Node.isIdentifier(binding.getNameNode()) ? binding : undefined;
   }
   return undefined;
 }
@@ -208,9 +194,8 @@ function declaresShadowingBinding(node: Node, name: string): boolean {
 }
 
 function getDirectStatements(node: Node): readonly Statement[] | undefined {
-  const block = node.asKind(SyntaxKind.Block);
-  if (block) return block.getStatements();
-  const sourceFile = node.asKind(SyntaxKind.SourceFile);
-  if (sourceFile) return sourceFile.getStatements();
-  return undefined;
+  return (
+    node.asKind(SyntaxKind.Block)?.getStatements() ??
+    node.asKind(SyntaxKind.SourceFile)?.getStatements()
+  );
 }

@@ -13,7 +13,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { baselineRatchet, type RepoCheck, reportResults, runRepoChecks } from "./_lib/guard-kit";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
+import { type RepoCheck, reportResults, runRepoChecks } from "./_lib/guard-kit";
 import { type RepoRoot, resolveRepoRoots } from "./_lib/roots";
 import { contractNames, nativeNames } from "./native-parity-names";
 

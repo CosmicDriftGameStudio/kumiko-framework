@@ -11,7 +11,7 @@ import type { SessionUser } from "../engine/types/index.ts";
 import { holdsCiphertextOrSecret } from "./entity-field-encryption.ts";
 import type { Table } from "./event-store-executor-context.ts";
 import { bindPlaceholders, bindShiftedClause } from "./event-store-executor-read-filter.ts";
-import { isSoftDeletedTargetHidden } from "./event-store-executor-read-search.ts";
+import { isSoftDeletedTargetHidden } from "./event-store-executor-read-search-target.ts";
 import { buildReferenceSortExpr } from "./event-store-executor-read-sort.ts";
 import type { ParentVisibilityOption } from "./parent-ref-clause.ts";
 import { resolveReadOwnership } from "./read-ownership.ts";

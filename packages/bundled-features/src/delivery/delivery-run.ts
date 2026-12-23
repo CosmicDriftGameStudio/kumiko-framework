@@ -1,5 +1,6 @@
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import type {
+  DeliveryErrorCode,
   NotificationTemplateContext,
   NotifyDelivery,
   NotifyJobDispatcher,
@@ -7,16 +8,30 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
+import type { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { errorKindOf } from "../shared/index.ts";
 import type { SubstituteCopy } from "./absence-substitutes.ts";
+import { logAttempt } from "./attempt-log.ts";
 import type { CollectedOrigin } from "./collected-origin.ts";
+import type { DeliveryServiceOptions } from "./delivery-service-options.ts";
+import type { createMailLinks } from "./mail-links.ts";
 import type { catalogEntryOf } from "./notification-catalog.ts";
 import type { NotificationTargetRef } from "./notification-link.ts";
+import type { createTemplateContextResolver } from "./template-context.ts";
 import type { ChannelContext, ChannelMessage, DeliveryChannel, DeliveryLogEntry } from "./types.ts";
 import type { UnsubscribeLinkRecipient } from "./unsubscribe-link.ts";
+
+// What all notify() calls of one service share.
+export type DeliveryRuntime = DeliveryServiceOptions & {
+  readonly logError: ReturnType<typeof createFallbackLogger>;
+  readonly templateResolver: ReturnType<typeof createTemplateContextResolver>;
+  readonly withMailLinks: ReturnType<typeof createMailLinks>;
+};
 
 // State of one notify() call: collects the per-channel outcome returned to
 // the caller. Passed explicitly — the service itself is shared across calls.
 export type NotifyRun = {
+  readonly service: DeliveryRuntime;
   readonly tenantId: TenantId;
   readonly notificationType: string;
   readonly priority: NotifyPriority;
@@ -84,6 +99,64 @@ export function withIdempotencyKey(
       ...(run.target.entityId !== undefined && { targetEntityId: run.target.entityId }),
     }),
   };
+}
+
+export const entryFor = (run: NotifyRun, channelName: string, recipientId: string | null) => ({
+  tenantId: run.tenantId,
+  notificationType: run.notificationType,
+  channel: channelName,
+  recipientId,
+  priority: run.priority,
+});
+
+export async function logDelivery(
+  run: NotifyRun,
+  entry: DeliveryLogEntry,
+  chosenAttemptId?: string,
+): Promise<void> {
+  const stamped = withIdempotencyKey(run, entry);
+  const attemptId = await logAttempt(run.db, run.service.registry, stamped, chosenAttemptId);
+  recordDelivery(run, stamped, attemptId);
+}
+
+export async function logSkip(
+  run: NotifyRun,
+  channelName: string,
+  recipientId: string | null,
+  error: DeliveryErrorCode,
+  extra?: { readonly recipientAddress?: string; readonly addressHash?: string },
+): Promise<void> {
+  await logDelivery(run, {
+    recipientAddress: null,
+    ...entryFor(run, channelName, recipientId),
+    ...extra,
+    status: "skipped",
+    error,
+  });
+}
+
+export function logChannelError(
+  run: NotifyRun,
+  channelName: string,
+  what: string,
+  err: unknown,
+): void {
+  run.service.logError.error(`${channelName} ${what}: ${errorKindOf(err)}`, {
+    notificationType: run.notificationType,
+    channel: channelName,
+  });
+}
+
+// The stored/returned error is only the code; the redacted message goes to the log.
+export async function logFailure(
+  run: NotifyRun,
+  entry: Omit<DeliveryLogEntry, "status" | "error">,
+  code: DeliveryErrorCode,
+  err: unknown,
+  attemptId?: string,
+): Promise<void> {
+  logChannelError(run, entry.channel, code, err);
+  await logDelivery(run, { ...entry, status: "failed", error: code }, attemptId);
 }
 
 // One channel and address of a run, before the message is built.

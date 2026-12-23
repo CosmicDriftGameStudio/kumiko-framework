@@ -4,8 +4,8 @@ import {
   encodedAttachmentBytes,
   estimateMailBytes,
   MIME_PART_OVERHEAD_BYTES,
-  sampleValuesFor,
-} from "../template-preview.ts";
+} from "../mail-preview-attachments.ts";
+import { sampleValuesFor } from "../template-sample-values.ts";
 import { MAIL_PREVIEW_MAX_BYTES } from "../web/constants.ts";
 
 describe("sampleValuesFor", () => {

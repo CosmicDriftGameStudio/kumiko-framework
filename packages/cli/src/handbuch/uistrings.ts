@@ -24,9 +24,7 @@ function unescapeLiteral(raw: string): string {
     (_, code: string) => {
       if (code.startsWith("u{"))
         return String.fromCodePoint(Number.parseInt(code.slice(2, -1), 16));
-      if (code.startsWith("u") && code.length === 5)
-        return String.fromCharCode(Number.parseInt(code.slice(1), 16));
-      if (code.startsWith("x") && code.length === 3)
+      if (/^(u.{4}|x..)$/s.test(code))
         return String.fromCharCode(Number.parseInt(code.slice(1), 16));
       if (code === "n") return "\n";
       if (code === "t") return "\t";
@@ -64,9 +62,11 @@ export function readStringLiteral(
 export type UiStringMap = Map<string, string[]>;
 
 function push(map: UiStringMap, locale: string, value: string): void {
-  const list = map.get(locale);
-  if (list) list.push(value);
-  else map.set(locale, [value]);
+  map.getOrInsertComputed(locale, () => []).push(value);
+}
+
+function mergeInto(target: UiStringMap, found: UiStringMap): void {
+  for (const [locale, values] of found) for (const value of values) push(target, locale, value);
 }
 
 export function extractUiStrings(
@@ -78,10 +78,13 @@ export function extractUiStrings(
   const alternatives = locales.map((locale) => locale.replace(/[^\w-]/g, "")).join("|");
   if (!alternatives) return result;
 
-  for (const match of source.matchAll(new RegExp(`\\b(${alternatives})\\s*:\\s*(?=["'\`])`, "g"))) {
-    const locale = match[1];
-    const literal = locale ? readStringLiteral(source, match.index + match[0].length) : undefined;
+  const addLiteralAt = (locale: string | undefined, start: number) => {
+    const literal = locale ? readStringLiteral(source, start) : undefined;
     if (locale && literal) push(result, locale, literal.value);
+  };
+
+  for (const match of source.matchAll(new RegExp(`\\b(${alternatives})\\s*:\\s*(?=["'\`])`, "g"))) {
+    addLiteralAt(match[1], match.index + match[0].length);
   }
 
   const blocks = [
@@ -89,11 +92,8 @@ export function extractUiStrings(
   ].map((match) => ({ at: match.index, locale: match[1] }));
   if (flatLocale === undefined && blocks.length === 0) return result;
   for (const match of source.matchAll(/(?:["'][^"'\n]+["']|[A-Za-z_$][\w$]*)\s*:\s*(?=["'`])/g)) {
-    const valueStart = match.index + match[0].length;
-    const block = [...blocks].reverse().find((candidate) => candidate.at < match.index);
-    const locale = flatLocale ?? block?.locale;
-    const literal = locale ? readStringLiteral(source, valueStart) : undefined;
-    if (locale && literal) push(result, locale, literal.value);
+    const block = blocks.findLast((candidate) => candidate.at < match.index);
+    addLiteralAt(flatLocale ?? block?.locale, match.index + match[0].length);
   }
   return result;
 }
@@ -128,21 +128,23 @@ type LocaleIndex = {
 };
 export type UiIndex = { locales: ReadonlyMap<string, LocaleIndex> };
 
+function placeholderPattern(value: string): RegExp {
+  return new RegExp(`^${value.split(PLACEHOLDER).map(escapeRegex).join(".+")}$`, "u");
+}
+
+function buildLocaleIndex(values: readonly string[]): LocaleIndex {
+  const normalized = [...new Set(values.map(normalizeUiTerm).filter(Boolean))];
+  return {
+    exact: new Set(normalized),
+    haystack: normalized.join("\n"),
+    wildcards: normalized.filter(hasLiteralWordsAroundPlaceholder).map(placeholderPattern),
+  };
+}
+
 export function buildUiIndex(strings: UiStringMap): UiIndex {
-  const locales = new Map<string, LocaleIndex>();
-  for (const [locale, values] of strings) {
-    const normalized = [...new Set(values.map(normalizeUiTerm).filter(Boolean))];
-    locales.set(locale, {
-      exact: new Set(normalized),
-      haystack: normalized.join("\n"),
-      wildcards: normalized
-        .filter(hasLiteralWordsAroundPlaceholder)
-        .map(
-          (value) => new RegExp(`^${value.split(PLACEHOLDER).map(escapeRegex).join(".+")}$`, "u"),
-        ),
-    });
-  }
-  return { locales };
+  return {
+    locales: new Map([...strings].map(([locale, values]) => [locale, buildLocaleIndex(values)])),
+  };
 }
 
 export function hasUiStrings(index: UiIndex, locale: string): boolean {
@@ -185,6 +187,13 @@ export function findMissingUiTerms(
   );
 }
 
+function isUiStringSource(file: string, pattern: string): boolean {
+  if (/(^|\/)node_modules\//.test(file) || /\.test\.tsx?$/.test(file)) return false;
+  // A pattern that names __tests__ opts in (the framework's en catalog
+  // snapshot is the only English source for its UI strings).
+  return pattern.includes("__tests__") || !/(^|\/)__tests__\//.test(file);
+}
+
 function scanFiles(cwd: string, patterns: readonly string[]): string[] {
   const files = new Set<string>();
   for (const pattern of patterns) {
@@ -192,31 +201,26 @@ function scanFiles(cwd: string, patterns: readonly string[]): string[] {
       cwd,
       onlyFiles: true,
     })) {
-      // A pattern that names __tests__ opts in (the framework's en catalog
-      // snapshot is the only English source for its UI strings).
-      const testsAllowed = pattern.includes("__tests__");
-      if (
-        !/(^|\/)node_modules\//.test(file) &&
-        (testsAllowed || !/(^|\/)__tests__\//.test(file)) &&
-        !/\.test\.tsx?$/.test(file)
-      ) {
-        files.add(join(cwd, file));
-      }
+      if (isUiStringSource(file, pattern)) files.add(join(cwd, file));
     }
   }
   return [...files].sort(compareByCodepoint);
 }
 
 export function extractYamlStrings(source: string): string[] {
-  const values: string[] = [];
-  for (const line of source.split(/\r?\n/)) {
-    const match = line.match(/^\s*(?:-\s+)?(?:[\w-]+:\s+)?(["']?)(.+?)\1\s*$/);
-    const value = match?.[2];
-    if (!value || /^[\w-]+:$/.test(value) || /^[|>][+-]?$/.test(value) || value.startsWith("#"))
-      continue;
-    values.push(value);
-  }
-  return values;
+  return source.split(/\r?\n/).flatMap((line) => {
+    const scalar = line
+      .trim()
+      .replace(/^-\s+/, "")
+      .replace(/^[\w-]+:\s+/, "");
+    const value = scalar.match(/^(["'])(.+)\1$/)?.[2] ?? scalar;
+    return value && !isYamlSyntax(value) ? [value] : [];
+  });
+}
+
+// A bare key, a block-scalar marker or a comment carries no UI text.
+function isYamlSyntax(value: string): boolean {
+  return /^[\w-]+:$/.test(value) || /^[|>][+-]?$/.test(value) || value.startsWith("#");
 }
 
 export function collectYamlUiStrings(
@@ -242,8 +246,7 @@ export function collectSourceUiStrings(
 ): UiStringMap {
   const merged: UiStringMap = new Map();
   for (const file of scanFiles(repoDir, globs)) {
-    const found = extractUiStrings(readFileSync(file, "utf8"), locales);
-    for (const [locale, values] of found) for (const value of values) push(merged, locale, value);
+    mergeInto(merged, extractUiStrings(readFileSync(file, "utf8"), locales));
   }
   return merged;
 }
@@ -252,8 +255,8 @@ export function collectUiStrings(sources: UiStringSources): UiStringMap {
   const merged: UiStringMap = new Map();
   const absorb = (files: string[], flatLocale?: string) => {
     for (const file of files) {
-      const found = extractUiStrings(readFileSync(file, "utf8"), sources.locales, flatLocale);
-      for (const [locale, values] of found) for (const value of values) push(merged, locale, value);
+      const source = readFileSync(file, "utf8");
+      mergeInto(merged, extractUiStrings(source, sources.locales, flatLocale));
     }
   };
   absorb(scanFiles(sources.repoDir, sources.globs));

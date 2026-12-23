@@ -49,7 +49,6 @@ import type { KumikoServer, ServerOptions } from "../api/server.ts";
 import { buildServer } from "../api/server.ts";
 import { withFileProviderResolver } from "../api/server-wiring.ts";
 import type { SseBroker } from "../api/sse-broker.ts";
-import type { EffectiveFeaturesResolver } from "../engine/tier-resolver-extension.ts";
 import type { AppContext, JobRunIn, Registry } from "../engine/types/index.ts";
 
 import type { JobRunner } from "../jobs/job-runner.ts";
@@ -79,8 +78,6 @@ export type EntrypointStopOptions = {
   readonly drainTimeoutMs?: number;
 };
 
-// Shape the JobRunner block takes in every entrypoint mode. Extracted so
-// adding a new JobRunnerOption doesn't need three parallel changes.
 export type ApiEntrypointOptions = BaseEntrypointOptions & {
   readonly auth?: AuthRoutesConfig;
   readonly anonymousAccess?: ServerOptions["anonymousAccess"];
@@ -159,10 +156,6 @@ export type AllInOneEntrypoint = Omit<ApiEntrypoint, "mode"> &
   };
 
 // --- Shared builders ------------------------------------------------------
-//
-// Three factories, three near-identical buildServer() + createJobRunner()
-// blocks. Extract once so adding a new ServerOptions field doesn't need
-// three parallel edits — one helper, one place to maintain.
 
 // Merge an internally-built jobRunner into the caller's dispatcherOptions
 // so the job-trigger event consumer enqueues event-triggered jobs through it.
@@ -173,130 +166,104 @@ function mergeDispatcherOptions(
   caller: Omit<DispatcherOptions, "lifecycle"> | undefined,
   jobRunner: JobRunner | undefined,
 ): Omit<DispatcherOptions, "lifecycle"> | undefined {
-  if (!jobRunner) return caller;
-  if (caller?.jobRunner) return caller;
+  if (!jobRunner || caller?.jobRunner) return caller;
   return { ...(caller ?? {}), jobRunner };
 }
 
-// Resolved once for the job-runner's context only — buildServer still gets
-// the caller's original `options.observability` (unresolved) since it
-// derives `shouldWrapRedis` from whether that was explicitly set.
-function resolveObservability(
-  observability: ObservabilityProvider | undefined,
-): ObservabilityProvider {
-  return observability ?? createNoopProvider();
-}
+// The steps all three factories start with. `runnerHost` is what a JobRunner of this process
+// is built against.
+function prepareEntrypoint<T extends BaseEntrypointOptions>(options: T) {
+  assertEntrypointRowLevelSecurityMode(options.context, options.rowLevelSecurity);
+  const lifecycle = options.lifecycle ?? createLifecycle({ startReady: true });
+  // Only for the job-runner's context — buildServer gets the caller's original
+  // `options.observability` since it derives `shouldWrapRedis` from whether that was set.
+  const observability = options.observability ?? createNoopProvider();
 
-// One bus per process, decided before the file-provider resolver is built so
-// the resolver subscribes to it; buildServer then receives it explicitly and
-// does not create a second one.
-function resolveEntrypointCacheSync<T extends BaseEntrypointOptions>(
-  options: T,
-  lifecycle: Lifecycle,
-): { options: T; context: AppContext } {
+  // One bus per process, decided before the file-provider resolver is built so
+  // the resolver subscribes to it; buildServer then receives it explicitly and
+  // does not create a second one.
   const { bus, owned } = resolveCacheSyncBus(options.dispatcherOptions?.cacheSync);
   if (owned) {
     lifecycle.registerShutdownHook("cacheSync", async () => {
       await owned.close();
     });
   }
-  return {
-    options: {
-      ...options,
-      dispatcherOptions: { ...options.dispatcherOptions, cacheSync: bus ?? null },
-    },
-    context: withFileProviderResolver(options.registry, options.context, bus),
+  const context = withFileProviderResolver(options.registry, options.context, bus);
+  const serverOptions: T = {
+    ...options,
+    context,
+    dispatcherOptions: { ...options.dispatcherOptions, cacheSync: bus ?? null },
   };
-}
 
-function contextWithObservability(
-  context: AppContext,
-  observability: ObservabilityProvider,
-  effectiveFeatures: EffectiveFeaturesResolver | undefined,
-): AppContext {
-  return {
+  // Same source of truth as buildServer's contextWithObservability (api/server.ts) — job
+  // handlers reading ctx.services.effectiveFeatures should see the same resolver as command
+  // handlers, not just dispatcherOptions.
+  const effectiveFeatures = options.dispatcherOptions?.effectiveFeatures;
+  const jobContext: AppContext = {
     ...context,
-    // Same source of truth as buildServer's contextWithObservability
-    // (api/server.ts) — job handlers reading ctx.services.effectiveFeatures should
-    // see the same resolver as command handlers, not just dispatcherOptions.
     ...(effectiveFeatures && { effectiveFeatures }),
     tracer: observability.tracer,
     meter: observability.meter,
   };
+  const runnerHost = { registry: options.registry, context: jobContext, lifecycle };
+  return { lifecycle, serverOptions, runnerHost };
 }
 
-// buildApiServer shapes ServerOptions from API-mode caller-options.
-// AllInOneEntrypointOptions extends ApiEntrypointOptions, so structural
-// subtyping makes the all-in-one path a valid caller without an explicit
-// union. `dispatcherOverride` lets API-mode slam `{disabled:true}` while
-// All-in-one passes the caller's real config through. `jobRunner`, when
-// present, is merged into dispatcherOptions so the command-dispatcher can
-// fire event-triggered jobs.
-function buildApiServer(
-  opts: ApiEntrypointOptions,
+// The ServerOptions every mode passes on. `jobRunner`, when present, is merged into
+// dispatcherOptions so the command-dispatcher can fire event-triggered jobs.
+function sharedServerOptions(
+  opts: ApiEntrypointOptions | WorkerEntrypointOptions,
   lifecycle: Lifecycle,
-  dispatcherOverride: ServerOptions["eventDispatcher"] | undefined,
   jobRunner: JobRunner | undefined,
-  processLane: RunIn,
-): KumikoServer {
-  const dispatcherOptions = mergeDispatcherOptions(opts.dispatcherOptions, jobRunner);
-  return buildServer({
+) {
+  return {
     registry: opts.registry,
     context: opts.context,
     jwtSecret: opts.jwtSecret,
     lifecycle,
-    processLane,
+    instanceId: opts.instanceId,
+    sseBroker: opts.sseBroker,
+    observability: opts.observability,
+    dispatcherOptions: mergeDispatcherOptions(opts.dispatcherOptions, jobRunner),
+    systemHooks: opts.systemHooks,
+    eventDedup: opts.eventDedup,
+  };
+}
+
+// AllInOneEntrypointOptions extends ApiEntrypointOptions, so structural
+// subtyping makes the all-in-one path a valid caller without an explicit
+// union. `eventDispatcher` lets API-mode slam `{disabled:true}` while
+// All-in-one passes the caller's real config through.
+function buildApiServer(
+  opts: ApiEntrypointOptions,
+  wiring: {
+    readonly lifecycle: Lifecycle;
+    readonly eventDispatcher: ServerOptions["eventDispatcher"] | undefined;
+    readonly jobRunner: JobRunner | undefined;
+    readonly processLane: RunIn;
+  },
+): KumikoServer {
+  return buildServer({
+    ...sharedServerOptions(opts, wiring.lifecycle, wiring.jobRunner),
+    processLane: wiring.processLane,
     jwtIssuer: opts.jwtIssuer,
     auth: opts.auth,
     trustedProxyHops: opts.trustedProxyHops,
     errorDocs: opts.errorDocs,
-    instanceId: opts.instanceId,
     anonymousAccess: opts.anonymousAccess,
-    sseBroker: opts.sseBroker,
     rateLimit: opts.rateLimit,
     maxRequestBytes: opts.maxRequestBytes,
     readiness: opts.readiness,
     metrics: opts.metrics,
     extraRoutes: opts.extraRoutes,
-    observability: opts.observability,
-    dispatcherOptions,
-    systemHooks: opts.systemHooks,
-    eventDedup: opts.eventDedup,
-    eventDispatcher: dispatcherOverride,
-  });
-}
-
-// Worker path is narrower — no HTTP-specific options. `eventDispatcher`
-// comes straight from the caller (LISTEN/NOTIFY wiring, pollIntervalMs).
-// `processLane` is "worker" — any MSP with runIn="api" gets filtered out
-// of this process's dispatcher.
-function buildWorkerServer(
-  opts: WorkerEntrypointOptions,
-  lifecycle: Lifecycle,
-  jobRunner: JobRunner,
-): KumikoServer {
-  const dispatcherOptions = mergeDispatcherOptions(opts.dispatcherOptions, jobRunner);
-  return buildServer({
-    registry: opts.registry,
-    context: opts.context,
-    jwtSecret: opts.jwtSecret,
-    lifecycle,
-    processLane: "worker",
-    instanceId: opts.instanceId,
-    sseBroker: opts.sseBroker,
-    observability: opts.observability,
-    dispatcherOptions,
-    systemHooks: opts.systemHooks,
-    eventDedup: opts.eventDedup,
-    eventDispatcher: opts.eventDispatcher,
+    eventDispatcher: wiring.eventDispatcher,
   });
 }
 
 // Build a lane-scoped JobRunner AND register its stop-hook on the lifecycle.
-// Hook order (LIFO): jobRunner runs BEFORE eventDispatcher so no in-flight
-// job tries to enqueue an event to an already-torn-down dispatcher.
-// buildServer registers the dispatcher hook earlier in the factory, so
-// this one lands later in registration order → runs first on drain.
+// Hook order (LIFO): buildServer registers the dispatcher hook after this one,
+// so the dispatcher stops first. Events a draining job still appends stay in
+// the log until another process or the next start delivers them.
 //
 // `consumerLane` = "api" | "worker" starts a BullMQ worker for that lane's
 // queue plus cron/boot scheduling for lane-matching jobs. `undefined`
@@ -304,16 +271,18 @@ function buildWorkerServer(
 // dispatch()/handleEvent() route per jobDef.runIn, but starts no local
 // consumer. Used by the API process when `runLocalJobs` is false.
 function buildJobRunnerWithHook(
-  registry: Registry,
-  context: AppContext,
+  host: {
+    readonly registry: Registry;
+    readonly context: AppContext;
+    readonly lifecycle: Lifecycle;
+  },
   jobs: JobsBlock,
   consumerLane: JobRunIn | undefined,
-  lifecycle: Lifecycle,
-  hookName: string,
+  hookName = "jobRunner",
 ): JobRunner {
   const jobRunner = createJobRunner({
-    registry,
-    context,
+    registry: host.registry,
+    context: host.context,
     redisUrl: jobs.redisUrl,
     consumerLane,
     queueNamePrefix: jobs.queueNamePrefix,
@@ -327,7 +296,7 @@ function buildJobRunnerWithHook(
     onJobQueued: jobs.onJobQueued,
     onJobDropped: jobs.onJobDropped,
   });
-  lifecycle.registerShutdownHook(hookName, async () => {
+  host.lifecycle.registerShutdownHook(hookName, async () => {
     await jobRunner.stop();
   });
   return jobRunner;
@@ -362,20 +331,15 @@ function requireDispatcher(server: KumikoServer, mode: string): EventDispatcher 
 
 // --- API entrypoint -------------------------------------------------------
 
-export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoint {
-  assertEntrypointRowLevelSecurityMode(options.context, options.rowLevelSecurity);
-  const lifecycle = options.lifecycle ?? createLifecycle({ startReady: true });
-  const observability = resolveObservability(options.observability);
-  const { options: busOptions, context } = resolveEntrypointCacheSync(options, lifecycle);
-
-  // Boot-validation — fail loud before traffic arrives:
-  //   (a) Any jobs declared + no jobs-block → command-dispatcher would
-  //       silently drop every event-triggered enqueue. Fix: add jobs:
-  //       { redisUrl } so the API holds lane-queue-clients.
-  //   (b) A job with runIn="api" + runLocalJobs !== true → the API
-  //       process is the ONLY container that can consume "api"-lane
-  //       queues (workers only consume "worker"). Without runLocalJobs,
-  //       the job would enqueue and stay pending forever.
+// Boot-validation — fail loud before traffic arrives:
+//   (a) Any jobs declared + no jobs-block → command-dispatcher would
+//       silently drop every event-triggered enqueue. Fix: add jobs:
+//       { redisUrl } so the API holds lane-queue-clients.
+//   (b) A job with runIn="api" + runLocalJobs !== true → the API
+//       process is the ONLY container that can consume "api"-lane
+//       queues (workers only consume "worker"). Without runLocalJobs,
+//       the job would enqueue and stay pending forever.
+function assertEveryJobHasConsumer(options: ApiEntrypointOptions): void {
   const allJobs = [...options.registry.getAllJobs().values()];
   if (allJobs.length > 0 && !options.jobs) {
     throw new Error(
@@ -383,15 +347,20 @@ export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoin
         `Event-triggered writes would silently drop their enqueue. Add \`jobs: { redisUrl: ... }\` to createApiEntrypoint options.`,
     );
   }
-  if (options.jobs && !options.jobs.runLocalJobs) {
-    const apiOnlyJobs = allJobs.filter((j) => j.runIn === "api").map((j) => j.name);
-    if (apiOnlyJobs.length > 0) {
-      throw new Error(
-        `[entrypoint] createApiEntrypoint: ${apiOnlyJobs.length} job(s) declared runIn="api" but runLocalJobs is not set — these jobs would have no consumer. ` +
-          `Set \`jobs: { runLocalJobs: true, ... }\` or change the jobs' runIn to "worker". Affected: ${apiOnlyJobs.join(", ")}`,
-      );
-    }
+  // skip: without a jobs block there are no jobs, and runLocalJobs consumes the "api" lane
+  if (!options.jobs || options.jobs.runLocalJobs) return;
+  const apiOnlyJobs = allJobs.filter((j) => j.runIn === "api").map((j) => j.name);
+  if (apiOnlyJobs.length > 0) {
+    throw new Error(
+      `[entrypoint] createApiEntrypoint: ${apiOnlyJobs.length} job(s) declared runIn="api" but runLocalJobs is not set — these jobs would have no consumer. ` +
+        `Set \`jobs: { runLocalJobs: true, ... }\` or change the jobs' runIn to "worker". Affected: ${apiOnlyJobs.join(", ")}`,
+    );
   }
+}
+
+export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoint {
+  const { lifecycle, serverOptions, runnerHost } = prepareEntrypoint(options);
+  assertEveryJobHasConsumer(options);
 
   // When the app declares any jobs, the API process needs a job-enqueuer
   // so event-triggered jobs fired as afterCommit-hooks of a write reach
@@ -399,16 +368,9 @@ export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoin
   // runner that also consumes the "api" lane's queue in-process.
   const apiJobRunner = options.jobs
     ? buildJobRunnerWithHook(
-        options.registry,
-        contextWithObservability(
-          context,
-          observability,
-          options.dispatcherOptions?.effectiveFeatures,
-        ),
+        runnerHost,
         options.jobs,
         options.jobs.runLocalJobs ? "api" : undefined,
-        lifecycle,
-        "jobRunner",
       )
     : undefined;
 
@@ -418,13 +380,12 @@ export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoin
   // processLane is "both": worker-lane MSPs must run here or they'd never
   // apply anywhere.
   const { runLocal: runLocalDispatcher, ...dispatcherTunables } = options.eventDispatcher ?? {};
-  const server = buildApiServer(
-    { ...busOptions, context },
+  const server = buildApiServer(serverOptions, {
     lifecycle,
-    runLocalDispatcher ? dispatcherTunables : { disabled: true },
-    apiJobRunner,
-    runLocalDispatcher ? "both" : "api",
-  );
+    eventDispatcher: runLocalDispatcher ? dispatcherTunables : { disabled: true },
+    jobRunner: apiJobRunner,
+    processLane: runLocalDispatcher ? "both" : "api",
+  });
   apiJobRunner?.attachDispatcher(dispatcherToWriteRef(server.dispatcher));
 
   return {
@@ -457,19 +418,17 @@ export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoin
 // --- Worker entrypoint ----------------------------------------------------
 
 export function createWorkerEntrypoint(options: WorkerEntrypointOptions): WorkerEntrypoint {
-  assertEntrypointRowLevelSecurityMode(options.context, options.rowLevelSecurity);
-  const lifecycle = options.lifecycle ?? createLifecycle({ startReady: true });
-  const observability = resolveObservability(options.observability);
-  const { options: busOptions, context } = resolveEntrypointCacheSync(options, lifecycle);
-  const jobRunner = buildJobRunnerWithHook(
-    options.registry,
-    contextWithObservability(context, observability, options.dispatcherOptions?.effectiveFeatures),
-    options,
-    "worker",
-    lifecycle,
-    "jobRunner",
-  );
-  const server = buildWorkerServer({ ...busOptions, context }, lifecycle, jobRunner);
+  const { lifecycle, serverOptions, runnerHost } = prepareEntrypoint(options);
+  const jobRunner = buildJobRunnerWithHook(runnerHost, options, "worker");
+  // Worker path is narrower — no HTTP-specific options. `eventDispatcher`
+  // comes straight from the caller (LISTEN/NOTIFY wiring, pollIntervalMs).
+  // `processLane` is "worker" — any MSP with runIn="api" gets filtered out
+  // of this process's dispatcher.
+  const server = buildServer({
+    ...sharedServerOptions(serverOptions, lifecycle, jobRunner),
+    processLane: "worker",
+    eventDispatcher: serverOptions.eventDispatcher,
+  });
   jobRunner.attachDispatcher(dispatcherToWriteRef(server.dispatcher));
   const eventDispatcher = requireDispatcher(server, "worker");
 
@@ -494,15 +453,7 @@ export function createWorkerEntrypoint(options: WorkerEntrypointOptions): Worker
 // --- All-in-one entrypoint ------------------------------------------------
 
 export function createAllInOneEntrypoint(options: AllInOneEntrypointOptions): AllInOneEntrypoint {
-  assertEntrypointRowLevelSecurityMode(options.context, options.rowLevelSecurity);
-  const lifecycle = options.lifecycle ?? createLifecycle({ startReady: true });
-  const observability = resolveObservability(options.observability);
-  const { options: busOptions, context } = resolveEntrypointCacheSync(options, lifecycle);
-  const jobRunnerContext = contextWithObservability(
-    context,
-    observability,
-    options.dispatcherOptions?.effectiveFeatures,
-  );
+  const { lifecycle, serverOptions, runnerHost } = prepareEntrypoint(options);
 
   // All-in-one consumes BOTH lanes: two runners, each with a BullMQ worker
   // for its own lane's queue. Both runners hold queue-clients for both
@@ -511,22 +462,8 @@ export function createAllInOneEntrypoint(options: AllInOneEntrypointOptions): Al
   // The worker runner wins the dispatcherOptions slot by convention (that's
   // where the majority of jobs live). Each runner handles cron/boot for
   // its own lane in its own .start().
-  const workerJobRunner = buildJobRunnerWithHook(
-    options.registry,
-    jobRunnerContext,
-    options,
-    "worker",
-    lifecycle,
-    "jobRunner",
-  );
-  const apiJobRunner = buildJobRunnerWithHook(
-    options.registry,
-    jobRunnerContext,
-    options,
-    "api",
-    lifecycle,
-    "jobRunnerApi",
-  );
+  const workerJobRunner = buildJobRunnerWithHook(runnerHost, options, "worker");
+  const apiJobRunner = buildJobRunnerWithHook(runnerHost, options, "api", "jobRunnerApi");
 
   // Same builder as the API path — but WITH the caller's eventDispatcher
   // config instead of `{disabled:true}`, so buildServer wires the poller
@@ -535,13 +472,12 @@ export function createAllInOneEntrypoint(options: AllInOneEntrypointOptions): Al
   // every MSP (api-only, worker-only, both) must run here. `runLocal` is
   // the API-mode flag — all-in-one is always local, strip it.
   const { runLocal: _runLocal, ...allInOneDispatcherTunables } = options.eventDispatcher ?? {};
-  const server = buildApiServer(
-    { ...busOptions, context },
+  const server = buildApiServer(serverOptions, {
     lifecycle,
-    allInOneDispatcherTunables,
-    workerJobRunner,
-    "both",
-  );
+    eventDispatcher: allInOneDispatcherTunables,
+    jobRunner: workerJobRunner,
+    processLane: "both",
+  });
   workerJobRunner.attachDispatcher(dispatcherToWriteRef(server.dispatcher));
   apiJobRunner.attachDispatcher(dispatcherToWriteRef(server.dispatcher));
   const eventDispatcher = requireDispatcher(server, "all-in-one");
@@ -568,6 +504,3 @@ export function createAllInOneEntrypoint(options: AllInOneEntrypointOptions): Al
     },
   };
 }
-
-// Re-exported so callers of ServerOptions.eventDispatcher can name the
-// LISTEN client type it references.

@@ -90,11 +90,16 @@ type Tally = {
   readonly heldFirstPages: Map<string, readonly Row[]>;
 };
 
+function addCountChange(tally: Tally, change: number): void {
+  tally.added += Math.max(change, 0);
+  tally.removed += Math.max(-change, 0);
+}
+
 /** False when the rows have no usable ids and cannot be matched. */
 function tallyTarget(
   target: GroupCompareTarget,
   freshRows: readonly Row[],
-  counts: { readonly fresh: number; readonly base: number },
+  countChange: number,
   tally: Tally,
 ): boolean {
   const comparison = compareRows({
@@ -114,12 +119,18 @@ function tallyTarget(
   for (const id of comparison.addedIds) tally.addedIds.add(id);
   for (const id of comparison.removedIds) tally.removedIds.add(id);
   // Entries beyond the loaded rows only show in the group's count.
-  const countDiff = counts.fresh - counts.base;
   if (comparison.addedIds.size === 0 && comparison.removedIds.size === 0) {
-    tally.added += Math.max(countDiff, 0);
-    tally.removed += Math.max(-countDiff, 0);
+    addCountChange(tally, countChange);
   }
   return true;
+}
+
+function countChangeOf(
+  key: string,
+  fresh: ReadonlyMap<string, ListAggregateGroup>,
+  base: ReadonlyMap<string, ListAggregateGroup>,
+): number {
+  return (fresh.get(key)?.count ?? 0) - (base.get(key)?.count ?? 0);
 }
 
 /** Null when a group's rows have no usable ids: the groups reload then, as they did before. */
@@ -144,11 +155,8 @@ function compareOpenGroups(
       tally.heldFirstPages.set(target.groupKey, target.firstPageRows);
       continue;
     }
-    const counts = {
-      fresh: fresh.get(target.groupKey)?.count ?? 0,
-      base: base.get(target.groupKey)?.count ?? 0,
-    };
-    if (!tallyTarget(target, freshRows, counts, tally)) return null;
+    const countChange = countChangeOf(target.groupKey, fresh, base);
+    if (!tallyTarget(target, freshRows, countChange, tally)) return null;
   }
   return tally;
 }
@@ -162,17 +170,12 @@ function compareGroupSets(
   for (const [key, group] of fresh) if (!base.has(key)) tally.added += group.count;
   const compared = new Set(facts.targets.map((target) => target.groupKey));
   for (const [key, group] of base) {
-    const emptied = !fresh.has(key);
-    if (emptied && !compared.has(key)) tally.removed += group.count;
+    if (!fresh.has(key) && !compared.has(key)) tally.removed += group.count;
   }
   // An open group that was not compared (rows not loaded yet) only shows a changed count after the click.
   for (const key of facts.openKeys) {
-    const counts = !compared.has(key) && fresh.has(key) && base.has(key);
-    if (counts) {
-      const diff = (fresh.get(key)?.count ?? 0) - (base.get(key)?.count ?? 0);
-      tally.added += Math.max(diff, 0);
-      tally.removed += Math.max(-diff, 0);
-    }
+    if (compared.has(key) || !fresh.has(key) || !base.has(key)) continue;
+    addCountChange(tally, countChangeOf(key, fresh, base));
   }
 }
 
@@ -202,22 +205,82 @@ function judgeAnswers(
   compareGroupSets(facts, fresh, base, tally);
   const { added, removed, addedIds, removedIds, heldFirstPages, swaps } = tally;
   const count = added + removed;
-  const view = { freshGroups: fresh, heldFirstPages, swaps };
-  const outcome: CompareOutcome =
-    count === 0
-      ? {
-          base: facts.base,
-          view,
-          waiting: NOTHING_WAITING,
-          totals: withTotals ? aggregateOf(totalsResult) : undefined,
-        }
-      : {
-          base: facts.base,
-          view,
-          waiting: { added, removed, count, addedIds, removedIds },
-          totals: undefined,
-        };
+  const unchanged = count === 0;
+  const outcome: CompareOutcome = {
+    base: facts.base,
+    view: { freshGroups: fresh, heldFirstPages, swaps },
+    waiting: unchanged ? NOTHING_WAITING : { added, removed, count, addedIds, removedIds },
+    totals: unchanged && withTotals ? aggregateOf(totalsResult) : undefined,
+  };
   return { kind: "compared", outcome };
+}
+
+/**
+ * Runs `compare` for every live signal and once more for an answer that replaced the one a signal
+ * came in for. The returned function forgets the signal.
+ */
+function useSignalledCompare({
+  enabled,
+  searchesIndex,
+  liveEntities,
+  groupsAnswer,
+  compare,
+}: {
+  readonly enabled: boolean;
+  readonly searchesIndex: boolean;
+  readonly liveEntities: ReturnType<typeof useLiveEntitiesWithLinks>;
+  readonly groupsAnswer: ListAggregateResult | undefined;
+  readonly compare: (isDisposed: () => boolean) => Promise<void>;
+}): () => void {
+  const subscribeLive = useRefetchEvents();
+  // A signal since the last click: an answer asked for before it may lack the change, and a comparison
+  // with the answer it replaces is void, so the new answer is compared once more.
+  const signalledRef = useRef(false);
+  const triggerRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    // skip: nothing to compare against, the groups load themselves
+    if (!enabled || liveEntities.length === 0) return;
+    let disposed = false;
+    const scheduler = createLiveRefetchScheduler(() => compare(() => disposed));
+    triggerRef.current = () => scheduler.trigger();
+    const unsubscribe = subscribeToEntities(
+      subscribeLive,
+      liveEntities,
+      () => {
+        signalledRef.current = true;
+        scheduler.trigger();
+      },
+      {
+        includeSearchIndexed: searchesIndex,
+      },
+    );
+    return () => {
+      disposed = true;
+      triggerRef.current = null;
+      unsubscribe();
+      scheduler.dispose();
+    };
+  }, [enabled, liveEntities, subscribeLive, searchesIndex, compare]);
+
+  useEffect(() => {
+    // skip: no answer yet, or nothing changed since it was asked for
+    if (groupsAnswer === undefined || !signalledRef.current) return;
+    signalledRef.current = false;
+    triggerRef.current?.();
+  }, [groupsAnswer]);
+
+  return useCallback(() => {
+    signalledRef.current = false;
+  }, []);
+}
+
+// The waiting entries belong to the first pages they were counted on: a reloaded page voids them.
+function firstPagesStand(view: GroupLiveView, build: ServerGroupsBuild): boolean {
+  return (build.targets ?? []).every((target) => {
+    const held = view.heldFirstPages.get(target.groupKey);
+    return held === undefined || held === target.firstPageRows;
+  });
 }
 
 /**
@@ -238,13 +301,8 @@ export function useGroupedLiveCompare(args: {
 }): GroupedLiveCompare {
   const { queryType, enabled, searchesIndex } = args;
   const dispatcher = useDispatcher();
-  const subscribeLive = useRefetchEvents();
   const liveEntities = useLiveEntitiesWithLinks(queryType, args.linkedEntities);
   const epochRef = useRef(0);
-  // A signal since the last click: an answer asked for before it may lack the change, and a comparison
-  // with the answer it replaces is void, so the new answer is compared once more.
-  const signalledRef = useRef(false);
-  const triggerRef = useRef<(() => void) | null>(null);
   const [failure, setFailure] = useState<{
     readonly base: ListAggregateResult;
     readonly error: DispatcherError;
@@ -255,82 +313,52 @@ export function useGroupedLiveCompare(args: {
   const latestRef = useRef(latest);
   latestRef.current = latest;
 
-  useEffect(() => {
-    // skip: nothing to compare against, the groups load themselves
-    if (!enabled || liveEntities.length === 0) return;
-    let disposed = false;
-    const run = async (): Promise<void> => {
-      const ctx = latestRef.current;
-      const facts = factsRef.current;
-      // skip: no settled answer to compare with; the next one triggers again
-      if (facts === null || ctx.groupsAnswer !== facts.base) return;
-      const epoch = epochRef.current;
-      const payloads = [
-        ctx.groupsPayload,
-        ...(ctx.totalsPayload === undefined ? [] : [ctx.totalsPayload]),
-        ...facts.targets.map((target) => target.payload),
-      ];
-      // The group page queries come last so their results line up with `facts.targets`.
-      const results = await askAll(ctx.dispatcher, ctx.queryType, payloads);
-      // skip: the click or a newer answer came in while asking
-      if (disposed || epochRef.current !== epoch || latestRef.current.groupsAnswer !== facts.base) {
-        return;
-      }
-      const judged = judgeAnswers(facts, results, ctx.totalsPayload !== undefined);
-      if (judged.kind === "failed") {
-        if (judged.error !== null) setFailure({ base: facts.base, error: judged.error });
-        return;
-      }
-      setFailure(null);
-      if (judged.kind === "unmatchable") {
-        ctx.refresh();
-        return;
-      }
-      setOutcome(judged.outcome);
-    };
-    const scheduler = createLiveRefetchScheduler(run);
-    triggerRef.current = () => scheduler.trigger();
-    const unsubscribe = subscribeToEntities(
-      subscribeLive,
-      liveEntities,
-      () => {
-        signalledRef.current = true;
-        scheduler.trigger();
-      },
-      {
-        includeSearchIndexed: searchesIndex,
-      },
-    );
-    return () => {
-      disposed = true;
-      triggerRef.current = null;
-      unsubscribe();
-      scheduler.dispose();
-    };
-  }, [enabled, liveEntities, subscribeLive, searchesIndex]);
-
-  const { groupsAnswer } = args;
-  useEffect(() => {
-    // skip: no answer yet, or nothing changed since it was asked for
-    if (groupsAnswer === undefined || !signalledRef.current) return;
-    signalledRef.current = false;
-    triggerRef.current?.();
-  }, [groupsAnswer]);
+  const compare = useCallback(async (isDisposed: () => boolean): Promise<void> => {
+    const ctx = latestRef.current;
+    const facts = factsRef.current;
+    // skip: no settled answer to compare with; the next one triggers again
+    if (facts === null || ctx.groupsAnswer !== facts.base) return;
+    const epoch = epochRef.current;
+    const payloads = [
+      ctx.groupsPayload,
+      ...(ctx.totalsPayload === undefined ? [] : [ctx.totalsPayload]),
+      ...facts.targets.map((target) => target.payload),
+    ];
+    // The group page queries come last so their results line up with `facts.targets`.
+    const results = await askAll(ctx.dispatcher, ctx.queryType, payloads);
+    // skip: the click or a newer answer came in while asking
+    if (
+      isDisposed() ||
+      epochRef.current !== epoch ||
+      latestRef.current.groupsAnswer !== facts.base
+    ) {
+      return;
+    }
+    const judged = judgeAnswers(facts, results, ctx.totalsPayload !== undefined);
+    if (judged.kind === "failed") {
+      if (judged.error !== null) setFailure({ base: facts.base, error: judged.error });
+      return;
+    }
+    setFailure(null);
+    if (judged.kind === "unmatchable") {
+      ctx.refresh();
+      return;
+    }
+    setOutcome(judged.outcome);
+  }, []);
+  const forgetSignal = useSignalledCompare({
+    enabled,
+    searchesIndex,
+    liveEntities,
+    groupsAnswer: args.groupsAnswer,
+    compare,
+  });
 
   const current = outcome !== null && outcome.base === args.groupsAnswer ? outcome : null;
   const settle = useCallback(
     (build: ServerGroupsBuild) => {
-      // The waiting entries belong to the first pages they were counted on: a reloaded page voids them.
-      const pagesStand =
-        current !== null &&
-        (build.targets ?? []).every((target) => {
-          const held = current.view.heldFirstPages.get(target.groupKey);
-          return held === undefined || held === target.firstPageRows;
-        });
-      return {
-        waiting: current !== null && pagesStand ? current.waiting : NOTHING_WAITING,
-        totals: current !== null && pagesStand ? current.totals : undefined,
-      };
+      const standing = current !== null && firstPagesStand(current.view, build) ? current : null;
+      return { waiting: standing?.waiting ?? NOTHING_WAITING, totals: standing?.totals };
     },
     [current],
   );
@@ -350,10 +378,10 @@ export function useGroupedLiveCompare(args: {
   }, []);
   const reset = useCallback(() => {
     epochRef.current += 1;
-    signalledRef.current = false;
+    forgetSignal();
     setOutcome(null);
     setFailure(null);
-  }, []);
+  }, [forgetSignal]);
   const error = failure !== null && failure.base === args.groupsAnswer ? failure.error : null;
   return { view: current?.view ?? EMPTY_GROUP_VIEW, error, settle, record, reset };
 }

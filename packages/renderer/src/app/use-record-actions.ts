@@ -5,8 +5,8 @@ import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import type { Translate } from "../headless/index.ts";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { useNav } from "./nav.tsx";
+import { buildRecordActions } from "./record-actions.ts";
 import { useReturnHost } from "./return-to.tsx";
-import { buildRecordActions } from "./row-actions.ts";
 
 const NO_DRAWER = (): void => {};
 

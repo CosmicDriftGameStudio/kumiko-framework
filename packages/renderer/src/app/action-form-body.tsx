@@ -13,11 +13,9 @@ import {
   useState,
 } from "react";
 import { AiAssistPayloadProvider } from "../components/ai-assist-payload.tsx";
-import { withDerivedValues } from "../components/form-derivation-patch.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
-import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
-import type { FormSnapshot, FormValues, SubmitResult, Translate } from "../headless/index.ts";
+import type { FormSnapshot, FormValues, Translate } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import {
   DrawerCloseRequestProvider,
@@ -31,7 +29,6 @@ import { usePrimitives } from "../primitives.tsx";
 import { HideRequiredMarkerContext } from "../required-marker-context.ts";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { statusToneForOptionTone } from "../status-tone.ts";
-import { parseActionFormDownloads } from "./action-form-downloads.ts";
 import { useActionFormConfirmAndLabels } from "./action-form-extras.tsx";
 import {
   ActionFormPreviewPanel,
@@ -39,64 +36,33 @@ import {
   previewSlotProps,
   type SubmitStyle,
 } from "./action-form-preview.tsx";
-import {
-  actionFormSubmittableFields,
-  synthesizeActionFormEntity,
-  synthesizeActionFormScreen,
-} from "./action-form-shim.ts";
+import { formatSummaryParams, resolveActionFormSummary } from "./action-form-summary.ts";
 import {
   ActionFormLoadStatus,
   ActionFormSuccessBanner,
-  type ActionFormSuccessState,
-  DEFAULT_LOAD_ID_PARAM,
   fieldDescriptionResolver,
-  isSecretFormField,
-  resolveActionFormRecordId,
-  resolveSuccessFacts,
-  useActionFormLoad,
 } from "./action-form-support.tsx";
-import { useAppFeatures } from "./app-features-context.tsx";
-import { useClientActionRuntime } from "./client-actions.tsx";
-import {
-  mergeSearchParamsIntoInitial,
-  tenantCurrencyMoneyFieldNames,
-  useMoneyCurrencyOverrides,
-} from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
-import { hiddenRequiredFieldsFilled, isRequiredField, layoutFieldNames } from "./layout-fields.ts";
-import { type NavApi, useHandoffForScreen, useNav } from "./nav.tsx";
+import { hiddenRequiredFieldsFilled, isRequiredField } from "./layout-fields.ts";
+import { useHandoffForScreen, useNav } from "./nav.tsx";
 import { hasFlatDetailHeader } from "./projection-detail-flat-header.ts";
 import type { ProjectionDetailScreenWithTarget } from "./projection-detail-states.tsx";
 import { lastSegment } from "./qn.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
-import {
-  navigateToReturn,
-  navigateToReturnOr,
-  useCarriedReturnInput,
-  useReturnHost,
-  useReturnTarget,
-} from "./return-to.tsx";
+import { redirectScreenTarget } from "./redirect-navigation.ts";
+import { navigateToReturnOr, useReturnTarget } from "./return-to.tsx";
 import { resolveRowText } from "./row-actions.ts";
 import { screenAccessAllows } from "./screen-access.ts";
 import {
-  formatSummaryParams,
-  navigateAfterDrawerSubmit,
-  navigateToRedirectTarget,
   RecordNotFoundState,
-  redirectScreenTarget,
-  redirectTargetAvailable,
-  resolveActionFormSummary,
-  resolveRedirectTarget,
-  resolveSuccessItems,
-  resolveSuccessLinks,
-  resolveSuccessMessageParams,
-  returnToWinsOverRedirect,
   ScreenAccessDeniedBanner,
   ScreenMissingState,
 } from "./screen-shared.tsx";
 import { ScreenStateFrame } from "./screen-state-frame.tsx";
 import { UnsavedInputDialog, useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
+import { useActionFormSubmit } from "./use-action-form-submit.ts";
+import { useActionFormValues } from "./use-action-form-values.ts";
 
 // ---- drawer-kind actions: ToolbarAction + RowAction ----
 //
@@ -122,26 +88,30 @@ export type DrawerDetailRenderer = (props: {
   readonly onDirtyChange: (dirty: boolean) => void;
 }) => ReactNode;
 
+type OpenDrawer = (
+  action: DrawerLikeAction,
+  initialValues?: Readonly<Record<string, unknown>>,
+  recordId?: string,
+  headingValues?: Readonly<Record<string, unknown>>,
+) => void;
+
+type DrawerState = {
+  readonly action: DrawerLikeAction;
+  readonly initialValues: Readonly<Record<string, unknown>> | undefined;
+  readonly recordId: string | undefined;
+  readonly headingValues: Readonly<Record<string, unknown>> | undefined;
+};
+
 export function useDrawerAction(schema: FeatureSchema): {
   readonly drawerAction: DrawerLikeAction | null;
   readonly drawerScreen: DrawerTargetScreen | undefined;
-  readonly drawerInitialValues: Readonly<Record<string, unknown>> | undefined;
+  readonly drawerInitialValues: DrawerState["initialValues"];
   readonly drawerRecordId: string | undefined;
-  readonly drawerHeadingValues: Readonly<Record<string, unknown>> | undefined;
-  readonly openDrawer: (
-    action: DrawerLikeAction,
-    initialValues?: Readonly<Record<string, unknown>>,
-    recordId?: string,
-    headingValues?: Readonly<Record<string, unknown>>,
-  ) => void;
+  readonly drawerHeadingValues: DrawerState["headingValues"];
+  readonly openDrawer: OpenDrawer;
   readonly closeDrawer: () => void;
 } {
-  const [drawerState, setDrawerState] = useState<{
-    readonly action: DrawerLikeAction;
-    readonly initialValues: Readonly<Record<string, unknown>> | undefined;
-    readonly recordId: string | undefined;
-    readonly headingValues: Readonly<Record<string, unknown>> | undefined;
-  } | null>(null);
+  const [drawerState, setDrawerState] = useState<DrawerState | null>(null);
   const drawerAction = drawerState?.action ?? null;
   const drawerScreen = useMemo(() => {
     if (drawerAction === null) return undefined;
@@ -153,13 +123,9 @@ export function useDrawerAction(schema: FeatureSchema): {
         lastSegment(s.id) === drawerAction.screen,
     );
   }, [drawerAction, schema.screens]);
-  const openDrawer = useCallback(
-    (
-      action: DrawerLikeAction,
-      initialValues?: Readonly<Record<string, unknown>>,
-      recordId?: string,
-      headingValues?: Readonly<Record<string, unknown>>,
-    ) => setDrawerState({ action, initialValues, recordId, headingValues }),
+  const openDrawer = useCallback<OpenDrawer>(
+    (action, initialValues, recordId, headingValues) =>
+      setDrawerState({ action, initialValues, recordId, headingValues }),
     [],
   );
   const closeDrawer = useCallback(() => setDrawerState(null), []);
@@ -191,40 +157,47 @@ export function resolveDrawerHeading(input: {
     title:
       action.title !== undefined
         ? translate(action.title, params)
-        : typeof action.label === "string"
-          ? translate(action.label, params)
-          : resolveRowText(action.label, translate, headingValues ?? {}),
+        : drawerLabelText(action.label, translate, headingValues, params),
     subtitle: action.subtitle === undefined ? undefined : translate(action.subtitle, params),
   };
 }
 
-export function DrawerHost({
-  schema,
-  drawerAction,
-  drawerScreen,
-  drawerInitialValues,
-  drawerRecordId,
-  drawerHeadingValues,
-  renderDetail,
-  userRoles,
-  translate,
-  onClose,
-  onSuccess,
-}: {
+// An i18n key is translated with `params`; a `{ key, params }` label fills itself from the row.
+function drawerLabelText(
+  label: DrawerLikeAction["label"],
+  translate: Translate,
+  headingValues: Readonly<Record<string, unknown>> | undefined,
+  params?: Parameters<Translate>[1],
+): string {
+  return typeof label === "string"
+    ? translate(label, params)
+    : resolveRowText(label, translate, headingValues ?? {});
+}
+
+type DrawerContentProps = {
   readonly schema: FeatureSchema;
-  readonly drawerAction: DrawerLikeAction | null;
   readonly drawerScreen: DrawerTargetScreen | undefined;
-  readonly drawerInitialValues?: Readonly<Record<string, unknown>>;
-  readonly drawerRecordId?: string;
-  /** Feeds only the `{name}` placeholders of title and subtitle, never the form values. */
-  readonly drawerHeadingValues?: Readonly<Record<string, unknown>>;
+  readonly drawerInitialValues?: Readonly<Record<string, unknown>> | undefined;
+  readonly drawerRecordId?: string | undefined;
+  /** Feeds only the `{name}` placeholders of title, subtitle and a `{ key, params }` submit label, never the form values. */
+  readonly drawerHeadingValues?: Readonly<Record<string, unknown>> | undefined;
   /** Required for a projectionDetail target; the host owns the import that avoids a module cycle. */
   readonly renderDetail?: DrawerDetailRenderer;
   readonly userRoles: readonly string[] | undefined;
   readonly translate?: Translate;
+};
+
+export function DrawerHost({
+  drawerAction,
+  onClose,
+  onSuccess,
+  ...content
+}: DrawerContentProps & {
+  readonly drawerAction: DrawerLikeAction | null;
   readonly onClose: () => void;
   readonly onSuccess: () => void;
 }): ReactNode {
+  const { drawerScreen, drawerInitialValues, drawerHeadingValues, userRoles, translate } = content;
   const { Drawer } = usePrimitives();
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
@@ -276,15 +249,8 @@ export function DrawerHost({
             <DrawerEscapeProvider value={escapeHandlerRef}>
               <DrawerCloseRequestProvider value={guard.requestClose}>
                 <DrawerActionContent
-                  schema={schema}
+                  {...content}
                   drawerAction={drawerAction}
-                  drawerScreen={drawerScreen}
-                  {...(drawerInitialValues !== undefined && { drawerInitialValues })}
-                  {...(drawerRecordId !== undefined && { drawerRecordId })}
-                  drawerHeadingValues={drawerHeadingValues}
-                  {...(renderDetail !== undefined && { renderDetail })}
-                  userRoles={userRoles}
-                  {...(translate !== undefined && { translate })}
                   onDirtyChange={guard.setHasUnsavedInput}
                   onFormSuccess={() => {
                     guard.setHasUnsavedInput(false);
@@ -315,17 +281,8 @@ export function DrawerActionContent({
   onDirtyChange,
   onFormSuccess,
   showCancel,
-}: {
-  readonly schema: FeatureSchema;
+}: DrawerContentProps & {
   readonly drawerAction: DrawerLikeAction;
-  readonly drawerScreen: DrawerTargetScreen | undefined;
-  readonly drawerInitialValues?: Readonly<Record<string, unknown>>;
-  readonly drawerRecordId?: string;
-  /** Feeds the `{name}` placeholders of a `{ key, params }` action label used as submit label. */
-  readonly drawerHeadingValues?: Readonly<Record<string, unknown>> | undefined;
-  readonly renderDetail?: DrawerDetailRenderer;
-  readonly userRoles: readonly string[] | undefined;
-  readonly translate?: Translate;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly onFormSuccess: () => void;
   /** The form always offers Cancel (through the host's close request), not only with `cancelInDrawer`. */
@@ -374,15 +331,11 @@ export function DrawerActionContent({
       onSuccess={onFormSuccess}
       onDirtyChange={onDirtyChange}
       {...(showCancel === true && { showCancel })}
-      submitLabelFallback={
-        typeof drawerAction.label === "string"
-          ? (translate ?? hookTranslate)(drawerAction.label)
-          : resolveRowText(
-              drawerAction.label,
-              translate ?? hookTranslate,
-              drawerHeadingValues ?? {},
-            )
-      }
+      submitLabelFallback={drawerLabelText(
+        drawerAction.label,
+        translate ?? hookTranslate,
+        drawerHeadingValues,
+      )}
     />
   );
 }
@@ -428,45 +381,6 @@ function submitVariantProps(
 ): { readonly submitVariant?: SubmitStyle } {
   const submitVariant = previewStyle ?? screenStyle;
   return submitVariant === undefined ? {} : { submitVariant };
-}
-
-// Without a message of its own, a form that resets, redirects or declares success content still confirms the write.
-function showsDefaultSuccess(screen: ActionFormScreenDefinition, resultData: unknown): boolean {
-  return (
-    (screen.successLinks?.length ?? 0) > 0 ||
-    (screen.successFacts?.length ?? 0) > 0 ||
-    screen.successItems !== undefined ||
-    screen.resetOnSuccess === true ||
-    screen.redirect !== undefined ||
-    parseActionFormDownloads(resultData).length > 0
-  );
-}
-
-function successStateOf(
-  text: string,
-  screen: ActionFormScreenDefinition,
-  data: unknown,
-  {
-    schema,
-    appFeatures,
-    nav,
-    translate,
-    locale,
-  }: {
-    readonly schema: FeatureSchema;
-    readonly appFeatures: readonly FeatureSchema[];
-    readonly nav: NavApi;
-    readonly translate: Translate;
-    readonly locale: string;
-  },
-): ActionFormSuccessState {
-  return {
-    text,
-    links: resolveSuccessLinks(screen.successLinks, data, schema, appFeatures, nav, translate),
-    facts: resolveSuccessFacts(screen.successFacts, data, translate, locale),
-    items: resolveSuccessItems(screen.successItems, data, schema, appFeatures, nav, translate),
-    downloads: parseActionFormDownloads(data),
-  };
 }
 
 // Same suppression rules as the label star of a required field: hidden by `hideRequiredMarker` and
@@ -528,24 +442,15 @@ export function ActionFormBody({
   readonly submitLabelFallback?: string;
 }): ReactNode {
   const nav = useNav();
-  const appFeatures = useAppFeatures();
   const insideDrawer = useInsideDrawer();
   const requestDrawerClose = useDrawerCloseRequest();
   const locale = useLocale().locale();
   const { Banner, StatusBadge } = usePrimitives();
   // Unused when drawer-hosted — onSuccess wins below first.
   const returnTarget = useReturnTarget(screen.id);
-  const submittableFields = useMemo(() => actionFormSubmittableFields(screen), [screen]);
-  const synthEntity = useMemo(
-    () => synthesizeActionFormEntity(submittableFields),
-    [submittableFields],
-  );
-  const synthScreen = useMemo(() => synthesizeActionFormScreen(screen), [screen]);
   const pendingHandoff = useHandoffForScreen(screen.id);
   // A drawer-hosted form is not a navigation target, so it never takes a handoff.
   const handoff = onSuccess === undefined ? pendingHandoff : undefined;
-  const handoffValues = handoff?.values;
-  const carriedInput = useCarriedReturnInput(useReturnHost());
   // The handoff wraps one submit; a form that stays open afterwards writes to its own handler again.
   const [consumedHandoff, setConsumedHandoff] = useState<typeof handoff>(undefined);
   const submitThrough =
@@ -559,94 +464,18 @@ export function ActionFormBody({
         : { ...submitThrough.wrap, [submitThrough.valuesKey]: shapedValues },
     [submitThrough],
   );
-  // This screen has no entity, so a money field here declares its own currency
-  // source (boot-enforced) — without one the form would seed a bare
-  // `0` the handler's schema rejects. When a tenant-declared field's config
-  // query errors or holds no value there is no entity default to use, and
-  // submitting a guessed currency would mis-book the amount — block instead.
-  const tenantCurrencyFieldNames = useMemo(
-    () => tenantCurrencyMoneyFieldNames(screen.fields),
-    [screen.fields],
-  );
   const {
-    overrides: moneyCurrencyOverrides,
-    loading: currencyLoading,
-    unresolved: currencyUnresolved,
-  } = useMoneyCurrencyOverrides(screen.fields, tenantCurrencyFieldNames, undefined);
-  const loadableFieldNames = useMemo(
-    () =>
-      Object.entries(submittableFields)
-        .filter(([, field]) => !isSecretFormField(field))
-        .map(([name]) => name),
-    [submittableFields],
-  );
-  const loadPrefill = initialOverrides ?? handoffValues;
-  const loadRecordId =
-    screen.load !== undefined
-      ? resolveActionFormRecordId({
-          routeEntityId: entityId,
-          prefill: loadPrefill,
-          searchParams: nav.searchParams,
-          idParam: screen.load.idParam,
-        })
-      : undefined;
-  const loadState = useActionFormLoad(
-    screen.load,
-    loadRecordId,
-    loadableFieldNames,
-    screen.summary?.paramsFromLoad,
-    loadPrefill,
-  );
-  // What an aiAssist query gets besides its chip params: the same context the form loads with.
-  const aiAssistPayload = useMemo((): Readonly<Record<string, unknown>> => {
-    if (screen.load === undefined) return loadPrefill ?? {};
-    const idPart =
-      screen.load.singleton === true
-        ? {}
-        : { [screen.load.idParam ?? DEFAULT_LOAD_ID_PARAM]: loadRecordId };
-    return { ...(screen.load.passPrefill === true && loadPrefill), ...idPart };
-  }, [screen.load, loadPrefill, loadRecordId]);
-  const loadedValues = loadState?.status === "ready" ? loadState.values : undefined;
-  const summaryLoadValues = loadState?.status === "ready" ? loadState.summaryValues : undefined;
-  const refetchLoadedValues = loadState?.status === "ready" ? loadState.refetch : undefined;
-  const initial = useMemo(() => {
-    // With `load` the loaded record is the only source of values: a crafted link
-    // or a row's params must not seed fields the record would otherwise own.
-    const prefillSources =
-      screen.load !== undefined
-        ? { searchParams: {}, urlPrefillFields: undefined }
-        : {
-            searchParams: nav.searchParams,
-            urlPrefillFields: screen.urlPrefillFields,
-            ...(initialOverrides !== undefined && { drawerOverrides: initialOverrides }),
-            ...(handoffValues !== undefined && { handoffValues }),
-          };
-    return {
-      ...mergeSearchParamsIntoInitial(submittableFields, {
-        ...prefillSources,
-        renderableFields: layoutFieldNames(synthScreen),
-        ...(moneyCurrencyOverrides !== undefined && { moneyCurrencyOverrides }),
-      }),
-      ...loadedValues,
-      // Typed by the user before a returnTo round trip, so it wins over the record.
-      ...carriedInput,
-    };
-  }, [
-    carriedInput,
-    submittableFields,
-    screen.load,
-    screen.urlPrefillFields,
-    nav.searchParams,
+    synthEntity,
     synthScreen,
-    moneyCurrencyOverrides,
-    initialOverrides,
-    handoffValues,
-    loadedValues,
-  ]);
-  const derivedInitial = useMemo(
-    () => withDerivedValues(initial, screen.derive !== undefined ? screen : undefined),
-    [initial, screen],
-  );
+    carriedInput,
+    currencyLoading,
+    currencyUnresolved,
+    loadState,
+    aiAssistPayload,
+    initial,
+    derivedInitial,
+  } = useActionFormValues(screen, { entityId, initialOverrides, handoffValues: handoff?.values });
+  const summaryLoadValues = loadState?.status === "ready" ? loadState.summaryValues : undefined;
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
   const summary = useMemo(
@@ -659,12 +488,6 @@ export function ActionFormBody({
       ),
     [screen.summary, summaryLoadValues, initialOverrides, effectiveTranslate, locale],
   );
-  const dispatcher = useDispatcher();
-  const [success, setSuccess] = useState<ActionFormSuccessState | undefined>(undefined);
-  // Bumped after a successful submit with resetOnSuccess: remounts RenderEdit, which
-  // re-seeds the form from `initial` (prefill kept, typed values cleared).
-  const [formEpoch, setFormEpoch] = useState(0);
-  const [previewReloadCount, setPreviewReloadCount] = useState(0);
   const [previewGate, setPreviewGate] = useState<PreviewSubmitGate | undefined>(undefined);
   const [previewSubmitLabel, setPreviewSubmitLabel] = useState<string | undefined>(undefined);
   const [previewSubmitStyle, setPreviewSubmitStyle] = useState<SubmitStyle | undefined>(undefined);
@@ -673,121 +496,19 @@ export function ActionFormBody({
     schema.featureName,
     effectiveTranslate,
   );
-  const { resetConfirmation } = confirmAndLabels;
-  // A slow label lookup of an earlier submit must not overwrite the banner of a later one.
-  const successSequence = useRef(0);
-  useEffect(
-    () => () => {
-      successSequence.current += 1;
-    },
-    [],
-  );
-  const { notify } = useClientActionRuntime();
-  const handleSubmitted = useCallback(
-    (result: SubmitResult<unknown>, values: FormValues) => {
-      successSequence.current += 1;
-      const sequence = successSequence.current;
-      setSuccess(undefined);
-      if (!result.isSuccess) return;
-      resetConfirmation();
-      // An onlyWith redirect whose payload field is missing keeps the form open on its success box.
-      const redirect =
-        screen.redirect !== undefined && redirectTargetAvailable(screen.redirect, result.data)
-          ? screen.redirect
-          : undefined;
-      setConsumedHandoff(handoff);
-      // A failed placeholder lookup still delivers the message, with the raw submitted values.
-      const resolveMessage = (deliver: (text: string) => void): void => {
-        const messageKey = screen.successMessage;
-        if (messageKey === undefined) return;
-        const show = (params: Record<string, string>): void =>
-          deliver(effectiveTranslate(messageKey, params));
-        void resolveSuccessMessageParams(screen, schema.featureName, values, dispatcher, locale)
-          .then(show)
-          .catch(() => show(formatSummaryParams(values, locale)));
-      };
-      // A redirect or a closing drawer leaves the form, so the success box would never be seen: toast the message.
-      if (redirect !== undefined || onSuccess !== undefined) {
-        resolveMessage((text) => notify?.({ tone: "success", text }));
-      }
-      if (onSuccess !== undefined) {
-        onSuccess();
-        navigateAfterDrawerSubmit({
-          nav,
-          redirect,
-          resultData: result.data,
-          schema,
-          appFeatures,
-        });
-        return;
-      }
-      if (redirect === undefined) {
-        const publish = (text: string): void => {
-          if (successSequence.current !== sequence) return;
-          setSuccess(
-            successStateOf(text, screen, result.data, {
-              schema,
-              appFeatures,
-              nav,
-              translate: effectiveTranslate,
-              locale,
-            }),
-          );
-        };
-        if (screen.successMessage !== undefined) {
-          resolveMessage(publish);
-        } else if (showsDefaultSuccess(screen, result.data)) {
-          publish(effectiveTranslate("kumiko.actionForm.success"));
-        }
-        if (screen.resetOnSuccess === true) {
-          // A loaded record is stale after the write: reseed the form from the fresh one.
-          const remountForm = (): void => setFormEpoch((epoch) => epoch + 1);
-          if (refetchLoadedValues === undefined) remountForm();
-          else void refetchLoadedValues().finally(remountForm);
-        } else {
-          setPreviewReloadCount((count) => count + 1);
-        }
-      }
-      // Without a redirect the form stays put; returnTo only replaces an existing
-      // navigation, and never one to a record screen (see redirectTargetsRecord).
-      if (redirect !== undefined) {
-        if (returnToWinsOverRedirect(returnTarget, redirect, schema, appFeatures)) {
-          navigateToReturn(nav, returnTarget);
-        } else {
-          navigateToRedirectTarget(
-            nav,
-            resolveRedirectTarget(redirect, result.data, schema, appFeatures),
-          );
-        }
-      }
-    },
-    [
-      nav,
-      screen,
-      onSuccess,
+  const { success, formEpoch, previewReloadCount, handleSubmitted, handleDirtyChange } =
+    useActionFormSubmit({
       schema,
-      appFeatures,
+      screen,
+      translate: effectiveTranslate,
       returnTarget,
-      dispatcher,
-      locale,
-      effectiveTranslate,
-      notify,
-      refetchLoadedValues,
       handoff,
-      resetConfirmation,
-    ],
-  );
-  // The success box disappears with the next edit; a submit clears it itself.
-  const handleDirtyChange = useCallback(
-    (dirty: boolean) => {
-      if (dirty) {
-        successSequence.current += 1;
-        setSuccess(undefined);
-      }
-      onDirtyChange?.(dirty);
-    },
-    [onDirtyChange],
-  );
+      setConsumedHandoff,
+      refetchLoadedValues: loadState?.status === "ready" ? loadState.refetch : undefined,
+      resetConfirmation: confirmAndLabels.resetConfirmation,
+      onSuccess,
+      onDirtyChange,
+    });
   // Cancel only makes sense when a navigation target exists, otherwise the
   // button would have nowhere to navigate. cancelTarget wins over redirect;
   // `false` switches the button off explicitly (single-action screens where

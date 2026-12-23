@@ -91,7 +91,7 @@ function templateStaticText(tpl: Node): string {
 }
 
 function isCompileTimeKnownType(type: Type): boolean {
-  if (
+  const isKnownScalar =
     type.isNumber() ||
     type.isBoolean() ||
     type.isBooleanLiteral() ||
@@ -99,14 +99,9 @@ function isCompileTimeKnownType(type: Type): boolean {
     type.isStringLiteral() ||
     type.isEnumLiteral() ||
     type.isUndefined() ||
-    type.isNull()
-  ) {
-    return true;
-  }
-  if (type.isUnion()) {
-    return type.getUnionTypes().every(isCompileTimeKnownType);
-  }
-  return false;
+    type.isNull();
+  if (isKnownScalar) return true;
+  return type.isUnion() && type.getUnionTypes().every(isCompileTimeKnownType);
 }
 
 function endsWithHtmlConvention(expr: Node): boolean {
@@ -138,27 +133,27 @@ function localDeclarations(ident: Identifier, sf: SourceFile): Node[] {
   return allLocal ? decls : [];
 }
 
+function isFunctionValue(node: Node | undefined): node is ArrowFunction | FunctionExpression {
+  return Node.isArrowFunction(node) || Node.isFunctionExpression(node);
+}
+
+function isSafeDeclaration(declaration: Node, sf: SourceFile, depth: number): boolean {
+  if (
+    declaration.isKind(SyntaxKind.FunctionDeclaration) ||
+    declaration.isKind(SyntaxKind.ClassDeclaration) ||
+    declaration.isKind(SyntaxKind.EnumDeclaration)
+  ) {
+    return true;
+  }
+  if (!declaration.isKind(SyntaxKind.VariableDeclaration)) return false;
+  const init = declaration.getInitializer();
+  if (!init) return false;
+  return isFunctionValue(init) || isSafeExpression(init, sf, depth + 1);
+}
+
 function isSafeLocalIdentifier(ident: Identifier, sf: SourceFile, depth: number): boolean {
   const decls = localDeclarations(ident, sf);
-  if (decls.length === 0) return false;
-  return decls.every((d) => {
-    if (
-      d.isKind(SyntaxKind.FunctionDeclaration) ||
-      d.isKind(SyntaxKind.ClassDeclaration) ||
-      d.isKind(SyntaxKind.EnumDeclaration)
-    ) {
-      return true;
-    }
-    if (d.isKind(SyntaxKind.VariableDeclaration)) {
-      const init = d.getInitializer();
-      if (!init) return false;
-      if (init.isKind(SyntaxKind.ArrowFunction) || init.isKind(SyntaxKind.FunctionExpression)) {
-        return true;
-      }
-      return isSafeExpression(init, sf, depth + 1);
-    }
-    return false;
-  });
+  return decls.length > 0 && decls.every((d) => isSafeDeclaration(d, sf, depth));
 }
 
 function isSafeTemplateTag(tag: Node): boolean {
@@ -170,38 +165,31 @@ function isSafeTemplateTag(tag: Node): boolean {
 
 type LocalFunction = FunctionDeclaration | ArrowFunction | FunctionExpression;
 
+function functionDeclaredBy(declaration: Node): LocalFunction | undefined {
+  if (declaration.isKind(SyntaxKind.FunctionDeclaration)) return declaration;
+  const init = declaration.asKind(SyntaxKind.VariableDeclaration)?.getInitializer();
+  return isFunctionValue(init) ? init : undefined;
+}
+
+// `undefined` unless every declaration of the callee is a local function.
 function localFunctionsOf(callee: Node, sf: SourceFile): LocalFunction[] | undefined {
   if (!callee.isKind(SyntaxKind.Identifier)) return undefined;
   const decls = localDeclarations(callee, sf);
-  if (decls.length === 0) return undefined;
-  const fns: LocalFunction[] = [];
-  for (const d of decls) {
-    if (d.isKind(SyntaxKind.FunctionDeclaration)) {
-      fns.push(d);
-      continue;
-    }
-    const init = d.isKind(SyntaxKind.VariableDeclaration) ? d.getInitializer() : undefined;
-    if (init?.isKind(SyntaxKind.ArrowFunction) || init?.isKind(SyntaxKind.FunctionExpression)) {
-      fns.push(init);
-      continue;
-    }
-    return undefined;
-  }
-  return fns;
+  const fns = decls.map(functionDeclaredBy).filter((fn) => fn !== undefined);
+  return decls.length > 0 && fns.length === decls.length ? fns : undefined;
 }
 
 function returnExpressionsOf(fn: LocalFunction): Node[] | undefined {
   const body = fn.getBody();
   if (!body) return undefined;
   if (!Node.isBlock(body)) return [body];
-  const out: Node[] = [];
-  for (const ret of body.getDescendantsOfKind(SyntaxKind.ReturnStatement)) {
-    // Returns of nested functions belong to those, not to `fn`.
-    if (ret.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) !== fn) continue;
-    const expr = ret.getExpression();
-    if (expr) out.push(expr);
-  }
-  return out;
+  return (
+    body
+      .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+      // Returns of nested functions belong to those, not to `fn`.
+      .filter((ret) => ret.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === fn)
+      .flatMap((ret) => ret.getExpression() ?? [])
+  );
 }
 
 // A call to a directly named local function is trusted only when everything
@@ -217,14 +205,23 @@ function isSafeLocalCall(callee: Node, sf: SourceFile, depth: number): boolean {
   });
 }
 
-function isLiteralSafeKind(expr: Node): boolean {
-  return (
-    expr.isKind(SyntaxKind.StringLiteral) ||
-    expr.isKind(SyntaxKind.NumericLiteral) ||
-    expr.isKind(SyntaxKind.TrueKeyword) ||
-    expr.isKind(SyntaxKind.FalseKeyword) ||
-    expr.isKind(SyntaxKind.NoSubstitutionTemplateLiteral)
-  );
+const LITERAL_KINDS: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NumericLiteral,
+  SyntaxKind.TrueKeyword,
+  SyntaxKind.FalseKeyword,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+]);
+
+// `??`, `||`, `&&`: the result is one of the operands.
+const OPERAND_PICKING_OPERATORS: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.QuestionQuestionToken,
+  SyntaxKind.BarBarToken,
+  SyntaxKind.AmpersandAmpersandToken,
+]);
+
+function areAllSafe(exprs: readonly Node[], sf: SourceFile, depth: number): boolean {
+  return exprs.every((expr) => isSafeExpression(expr, sf, depth + 1));
 }
 
 // A template with an HTML tag is scanned as its own candidate (incl. its
@@ -236,31 +233,16 @@ function isSafeTemplateExpression(
   depth: number,
 ): boolean {
   if (HTML_TAG.test(templateStaticText(expr))) return true;
-  return expr
-    .getTemplateSpans()
-    .every((span) => isSafeExpression(span.getExpression(), sf, depth + 1));
+  const interpolations = expr.getTemplateSpans().map((span) => span.getExpression());
+  return areAllSafe(interpolations, sf, depth);
 }
 
 function isSafeBinaryExpression(expr: BinaryExpression, sf: SourceFile, depth: number): boolean {
   const op = expr.getOperatorToken().getKind();
-  if (
-    op === SyntaxKind.QuestionQuestionToken ||
-    op === SyntaxKind.BarBarToken ||
-    op === SyntaxKind.AmpersandAmpersandToken
-  ) {
-    return (
-      isSafeExpression(expr.getLeft(), sf, depth + 1) &&
-      isSafeExpression(expr.getRight(), sf, depth + 1)
-    );
-  }
+  const operands = [expr.getLeft(), expr.getRight()];
+  if (OPERAND_PICKING_OPERATORS.has(op)) return areAllSafe(operands, sf, depth);
   // String concatenation is safe when both operands are.
-  if (
-    op === SyntaxKind.PlusToken &&
-    isSafeExpression(expr.getLeft(), sf, depth + 1) &&
-    isSafeExpression(expr.getRight(), sf, depth + 1)
-  ) {
-    return true;
-  }
+  if (op === SyntaxKind.PlusToken && areAllSafe(operands, sf, depth)) return true;
   // Arithmetic (`${width / 2}`) is safe as long as the result type is number.
   return isCompileTimeKnownType(expr.getType());
 }
@@ -271,19 +253,10 @@ function calleeName(callee: Node): string {
     : callee.getText();
 }
 
-function isSafeMapCallbackResult(
-  mapCallback: ArrowFunction | FunctionExpression,
-  sf: SourceFile,
-  depth: number,
-): boolean {
-  const body = mapCallback.getBody();
-  if (Node.isBlock(body)) {
-    const stmts = body.getStatements();
-    const only = stmts.length === 1 ? stmts[0] : undefined;
-    const ret = only && Node.isReturnStatement(only) ? only.getExpression() : undefined;
-    return ret !== undefined && isSafeExpression(ret, sf, depth + 1);
-  }
-  return isSafeExpression(body, sf, depth + 1);
+function onlyResultOf(body: Node): Node | undefined {
+  if (!Node.isBlock(body)) return body;
+  const [first, ...rest] = body.getStatements();
+  return rest.length === 0 ? first?.asKind(SyntaxKind.ReturnStatement)?.getExpression() : undefined;
 }
 
 // `.join(...)` is only safe when the joined array itself consists of
@@ -296,16 +269,9 @@ function isSafeJoinOfMappedFragments(callee: Node, sf: SourceFile, depth: number
   if (!receiver.isKind(SyntaxKind.CallExpression)) return false;
   if (calleeName(receiver.getExpression()) !== "map") return false;
   const mapCallback = receiver.getArguments()[0];
-  if (
-    !mapCallback ||
-    !(
-      mapCallback.isKind(SyntaxKind.ArrowFunction) ||
-      mapCallback.isKind(SyntaxKind.FunctionExpression)
-    )
-  ) {
-    return false;
-  }
-  return isSafeMapCallbackResult(mapCallback, sf, depth);
+  if (!isFunctionValue(mapCallback)) return false;
+  const result = onlyResultOf(mapCallback.getBody());
+  return result !== undefined && isSafeExpression(result, sf, depth + 1);
 }
 
 function isSafeCallExpression(expr: CallExpression, sf: SourceFile, depth: number): boolean {
@@ -329,14 +295,11 @@ function isSafeExpression(expr: Node, sf: SourceFile, depth: number): boolean {
   if (expr.isKind(SyntaxKind.ParenthesizedExpression)) {
     return isSafeExpression(expr.getExpression(), sf, depth + 1);
   }
-  if (isLiteralSafeKind(expr)) return true;
+  if (LITERAL_KINDS.has(expr.getKind())) return true;
   if (expr.isKind(SyntaxKind.TemplateExpression)) return isSafeTemplateExpression(expr, sf, depth);
   if (expr.isKind(SyntaxKind.TaggedTemplateExpression)) return isSafeTemplateTag(expr.getTag());
   if (expr.isKind(SyntaxKind.ConditionalExpression)) {
-    return (
-      isSafeExpression(expr.getWhenTrue(), sf, depth + 1) &&
-      isSafeExpression(expr.getWhenFalse(), sf, depth + 1)
-    );
+    return areAllSafe([expr.getWhenTrue(), expr.getWhenFalse()], sf, depth);
   }
   if (expr.isKind(SyntaxKind.BinaryExpression)) return isSafeBinaryExpression(expr, sf, depth);
   if (endsWithHtmlConvention(expr)) return true;
@@ -383,13 +346,19 @@ interface UnsafeSite {
   snippet: string;
 }
 
+function isRenderedHtml(tpl: TemplateExpression): boolean {
+  return (
+    HTML_TAG.test(templateStaticText(tpl)) &&
+    !isInsideSafeTag(tpl) &&
+    !isInsideErrorConstruction(tpl)
+  );
+}
+
 function scanFile(sf: SourceFile): UnsafeSite[] {
   const sites: UnsafeSite[] = [];
   let lines: string[] | undefined;
   for (const tpl of sf.getDescendantsOfKind(SyntaxKind.TemplateExpression)) {
-    if (!HTML_TAG.test(templateStaticText(tpl))) continue;
-    if (isInsideSafeTag(tpl)) continue;
-    if (isInsideErrorConstruction(tpl)) continue;
+    if (!isRenderedHtml(tpl)) continue;
     for (const span of tpl.getTemplateSpans()) {
       const expr = span.getExpression();
       if (isSafeExpression(expr, sf, 0)) continue;
@@ -411,17 +380,14 @@ export const guard: AstGuard = {
   scan: SCAN,
   hint: "Escape interpolation in an HTML template literal: escapeHtml()/escapeHtmlAttr() from @cosmicdrift/kumiko-renderer/headless. Mark pre-rendered HTML with a `*Html` name; type static copy tables `as const`; deliberate exception with `// html-ok: <why>`.",
   run(files) {
-    const violations: Array<{ file: string; line: number; message: string }> = [];
-    for (const sf of files) {
-      if (EXCLUDE.test(sf.getFilePath())) continue;
-      for (const site of scanFile(sf)) {
-        violations.push({
-          file: site.file,
-          line: site.line,
-          message: `unescaped interpolation in HTML template — \${${site.snippet}}`,
-        });
-      }
-    }
+    const violations = files
+      .filter((sf) => !EXCLUDE.test(sf.getFilePath()))
+      .flatMap(scanFile)
+      .map(({ file, line, snippet }) => ({
+        file,
+        line,
+        message: `unescaped interpolation in HTML template — \${${snippet}}`,
+      }));
     return { violations };
   },
 };

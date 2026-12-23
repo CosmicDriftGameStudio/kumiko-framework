@@ -1,11 +1,14 @@
 import type { ReferenceDataDef } from "@cosmicdrift/kumiko-types/config";
+import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { fetchOne } from "../db/query.ts";
 import type { Registry } from "../engine/index.ts";
+import { isUnchangedValue } from "../engine/screen-helpers.ts";
 import { createSystemUser } from "../engine/system-user.ts";
-
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { reraiseAsKumikoError } from "../errors/index.ts";
 import { getStreamVersion } from "../event-store/event-store.ts";
+import { flattenCompoundTypes, rehydrateCompoundTypes } from "./compound-types.ts";
 import type { DbConnection } from "./connection.ts";
 import { entityTableFromRegistry } from "./entity-table-from-registry.ts";
 import { createEventStoreExecutor } from "./event-store-executor.ts";
@@ -13,6 +16,41 @@ import { deleteRowsWithoutReplayableStream } from "./queries/event-store-orphan-
 import { createTenantDb } from "./tenant-db.ts";
 
 type ExistingRow = Record<string, unknown> & { id: string; version: number };
+
+// The structural comparison cannot serialize bigint.
+function toComparable(value: unknown): unknown {
+  return typeof value === "bigint" ? Number(value) : value;
+}
+
+function isSameValue(
+  field: FieldDefinition | undefined,
+  stored: unknown,
+  seeded: unknown,
+): boolean {
+  // One instant has many spellings, so timestamps compare as points in time.
+  if (field?.type === "timestamp" && stored && seeded) {
+    return Temporal.Instant.from(String(stored)).equals(String(seeded));
+  }
+  if (typeof seeded !== "object") return toComparable(stored) === toComparable(seeded);
+  return isUnchangedValue(toComparable(stored), seeded);
+}
+
+// The row is in DB form and the seed in API form, so both go through the read shape first.
+function changedSeedValues(
+  entity: EntityDefinition,
+  existing: Record<string, unknown>,
+  row: Record<string, unknown>,
+  upsertKey: string,
+): Record<string, unknown> {
+  const stored = rehydrateCompoundTypes(existing, entity);
+  const seeded = rehydrateCompoundTypes(flattenCompoundTypes(row, entity), entity);
+  return Object.fromEntries(
+    Object.entries(row).filter(
+      ([field]) =>
+        field !== upsertKey && !isSameValue(entity.fields[field], stored[field], seeded[field]),
+    ),
+  );
+}
 
 /**
  * Seed reference data at boot time.
@@ -30,7 +68,7 @@ export async function seedReferenceData(
   let inserted = 0;
   let updated = 0;
   const by = createSystemUser(SYSTEM_TENANT_ID);
-  const tdb = createTenantDb({
+  const systemDb = createTenantDb({
     db,
     tenantId: SYSTEM_TENANT_ID,
     mode: "system",
@@ -40,11 +78,7 @@ export async function seedReferenceData(
   for (const def of defs) {
     const entity = registry.getEntity(def.entityName);
     if (!entity) continue;
-    if (def.data.length === 0) continue;
-
-    const firstRow = def.data[0];
-    if (!firstRow) continue;
-    const firstKey = Object.keys(firstRow)[0];
+    const firstKey = Object.keys(def.data[0] ?? {})[0];
     if (!firstKey) continue;
     const upsertKey = def.upsertKey ?? firstKey;
 
@@ -56,7 +90,7 @@ export async function seedReferenceData(
       if (keyValue === undefined) continue;
 
       // Soft-deleted rows are invisible to executor.update, so treat them as missing and re-create.
-      const existingRow = await fetchOne<ExistingRow>(db, table, {
+      const existing = await fetchOne<ExistingRow>(db, table, {
         [upsertKey]: keyValue,
         tenantId: SYSTEM_TENANT_ID,
         ...(entity.softDelete && { isDeleted: false }),
@@ -65,40 +99,32 @@ export async function seedReferenceData(
       // Rows seeded before reference data went through the executor have no events: update would
       // hit a stream-version conflict and a rebuild would drop them. Drop the row and re-create
       // it under the same id so its stream starts now.
-      let existing = existingRow;
-      let recreateId: string | undefined;
-      if (existingRow && (await getStreamVersion(db, existingRow.id, SYSTEM_TENANT_ID)) === 0) {
-        await deleteRowsWithoutReplayableStream(tdb, { table, ids: [existingRow.id] });
-        existing = undefined;
-        recreateId = existingRow.id;
+      const hasNoStream =
+        existing !== undefined && (await getStreamVersion(db, existing.id, SYSTEM_TENANT_ID)) === 0;
+
+      if (existing && !hasNoStream) {
+        const changes = changedSeedValues(entity, existing, row, upsertKey);
+        if (Object.keys(changes).length === 0) continue;
+        const result = await executor.update(
+          { id: existing.id, version: existing.version, changes },
+          by,
+          systemDb,
+        );
+        if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
+        updated++;
+        continue;
       }
 
       if (existing) {
-        const changes: Record<string, unknown> = {};
-        for (const [field, value] of Object.entries(row)) {
-          if (field === upsertKey) continue;
-          if (existing[field] !== value) {
-            changes[field] = value;
-          }
-        }
-        if (Object.keys(changes).length > 0) {
-          const result = await executor.update(
-            { id: existing.id, version: existing.version, changes },
-            by,
-            tdb,
-          );
-          if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
-          updated++;
-        }
-      } else {
-        const result = await executor.create(
-          { ...row, ...(recreateId && { id: recreateId }), tenantId: SYSTEM_TENANT_ID },
-          by,
-          tdb,
-        );
-        if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
-        inserted++;
+        await deleteRowsWithoutReplayableStream(systemDb, { table, ids: [existing.id] });
       }
+      const result = await executor.create(
+        { ...row, ...(existing && { id: existing.id }), tenantId: SYSTEM_TENANT_ID },
+        by,
+        systemDb,
+      );
+      if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
+      inserted++;
     }
   }
 

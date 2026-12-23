@@ -13,7 +13,7 @@
 // data-retention hardDelete cleanup — moved here so neither copies the logic.
 
 import type { FileContext } from "@cosmicdrift/kumiko-types/file-handle-types";
-import { assertSafeStorageKey } from "../files/types.ts";
+import { assertSafeStorageKey } from "../files/storage-keys.ts";
 import { errorKindOf } from "../logging/error-kind.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { derivativeListPrefix, isDerivativeKeyOf } from "./variant-key.ts";

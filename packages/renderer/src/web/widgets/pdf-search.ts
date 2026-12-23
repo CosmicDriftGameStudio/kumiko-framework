@@ -50,6 +50,35 @@ export type MatchSegment = { readonly item: number; readonly start: number; read
 
 const WHITESPACE = /\s/;
 
+type CharOrigin = { readonly item: number; readonly offset: number };
+
+/** The items as one lowercase string without whitespace; `origins` maps each of its characters back. */
+function searchableText(items: readonly string[]) {
+  let haystack = "";
+  const origins: CharOrigin[] = [];
+  items.forEach((text, item) => {
+    for (let offset = 0; offset < text.length; offset++) {
+      const char = text.charAt(offset);
+      if (WHITESPACE.test(char)) continue;
+      for (const lowered of char.toLowerCase()) {
+        haystack += lowered;
+        origins.push({ item, offset });
+      }
+    }
+  });
+  return { haystack, origins };
+}
+
+function segmentsOf(origins: readonly CharOrigin[]): MatchSegment[] {
+  const segments: MatchSegment[] = [];
+  for (const { item, offset } of origins) {
+    const last = segments.at(-1);
+    if (last?.item === item) segments[segments.length - 1] = { ...last, end: offset + 1 };
+    else segments.push({ item, start: offset, end: offset + 1 });
+  }
+  return segments;
+}
+
 /**
  * Case-insensitive, non-overlapping occurrences of `term` across the concatenated items, so a
  * phrase wrapping over several text-layer lines still matches. Whitespace is ignored on both
@@ -63,34 +92,14 @@ export function findTextMatches(
     .filter((char) => !WHITESPACE.test(char))
     .join("");
   if (needle === "") return [];
-  let haystack = "";
-  const origins: { item: number; offset: number }[] = [];
-  items.forEach((text, item) => {
-    for (let offset = 0; offset < text.length; offset++) {
-      const char = text.charAt(offset);
-      if (WHITESPACE.test(char)) continue;
-      for (const lowered of char.toLowerCase()) {
-        haystack += lowered;
-        origins.push({ item, offset });
-      }
-    }
-  });
+  const { haystack, origins } = searchableText(items);
   const matches: MatchSegment[][] = [];
   for (
     let from = haystack.indexOf(needle);
     from >= 0;
     from = haystack.indexOf(needle, from + needle.length)
   ) {
-    const segments: MatchSegment[] = [];
-    for (const origin of origins.slice(from, from + needle.length)) {
-      const last = segments.at(-1);
-      if (last !== undefined && last.item === origin.item) {
-        segments[segments.length - 1] = { ...last, end: origin.offset + 1 };
-      } else {
-        segments.push({ item: origin.item, start: origin.offset, end: origin.offset + 1 });
-      }
-    }
-    matches.push(segments);
+    matches.push(segmentsOf(origins.slice(from, from + needle.length)));
   }
   return matches;
 }
@@ -114,16 +123,10 @@ export function clampPage(page: number, pageCount: number): number {
 
 /** Page with the largest visible share; ties go to the lower page. */
 export function mostVisiblePage(ratios: ReadonlyMap<number, number>): number | null {
-  let best: number | null = null;
-  let bestRatio = 0;
-  for (const page of [...ratios.keys()].sort((left, right) => left - right)) {
-    const ratio = ratios.get(page) ?? 0;
-    if (ratio > bestRatio) {
-      best = page;
-      bestRatio = ratio;
-    }
-  }
-  return best;
+  const [best] = [...ratios]
+    .filter(([, ratio]) => ratio > 0)
+    .sort(([pageA, ratioA], [pageB, ratioB]) => ratioB - ratioA || pageA - pageB);
+  return best?.[0] ?? null;
 }
 
 type SpanSegment = {
@@ -157,42 +160,64 @@ function renderMarkedText(span: HTMLSpanElement, segments: readonly SpanSegment[
   span.replaceChildren(...nodes);
 }
 
+function hitRectsByOrdinal(container: HTMLElement) {
+  const hits = new Map<string, { active: boolean; rects: HitRect[] }>();
+  for (const mark of container.querySelectorAll<HTMLElement>("mark")) {
+    const ordinal = mark.getAttribute("data-hit-ordinal") ?? "";
+    const hit = hits.get(ordinal) ?? { active: false, rects: [] };
+    hit.active ||= mark.classList.contains(ACTIVE_HIT_CLASS);
+    hit.rects.push(...[...mark.getClientRects()].filter((rect) => rect.width > 0));
+    hits.set(ordinal, hit);
+  }
+  return [...hits.values()];
+}
+
+function hitBand(doc: Document, line: HitRect, layer: DOMRect, active: boolean): HTMLElement {
+  const band = doc.createElement("div");
+  band.className = active ? `${HIT_BAND_CLASS} ${ACTIVE_HIT_BAND_CLASS}` : HIT_BAND_CLASS;
+  band.style.cssText = [
+    "position:absolute",
+    "pointer-events:none",
+    `left:${(100 * (line.left - layer.left)) / layer.width}%`,
+    `top:${(100 * (line.top - layer.top)) / layer.height}%`,
+    `width:${(100 * (line.right - line.left)) / layer.width}%`,
+    `height:${(100 * (line.bottom - line.top)) / layer.height}%`,
+  ].join(";");
+  return band;
+}
+
+function removeHitBands(container: HTMLElement): void {
+  for (const band of container.querySelectorAll(`.${HIT_BAND_CLASS}`)) band.remove();
+}
+
 /**
  * Bands are positioned in percent of the layer so they follow the sheet's fit-to-width transform
  * without re-measuring; a layer without layout (zero size) gets none.
  */
 function renderHitBands(container: HTMLElement): void {
-  for (const band of container.querySelectorAll(`.${HIT_BAND_CLASS}`)) band.remove();
+  removeHitBands(container);
   const layer = container.getBoundingClientRect();
   // skip: a layer without layout yet has nothing to place the bands on
   if (layer.width === 0 || layer.height === 0) return;
-  const rectsByOrdinal = new Map<string, { active: boolean; rects: HitRect[] }>();
-  for (const mark of container.querySelectorAll<HTMLElement>("mark")) {
-    const ordinal = mark.getAttribute("data-hit-ordinal") ?? "";
-    const entry = rectsByOrdinal.get(ordinal) ?? { active: false, rects: [] };
-    entry.active ||= mark.classList.contains(ACTIVE_HIT_CLASS);
-    for (const rect of mark.getClientRects()) {
-      if (rect.width > 0) entry.rects.push(rect);
-    }
-    rectsByOrdinal.set(ordinal, entry);
-  }
-  const bands: HTMLElement[] = [];
-  for (const { active, rects } of rectsByOrdinal.values()) {
-    for (const line of mergeLineRects(rects)) {
-      const band = container.ownerDocument.createElement("div");
-      band.className = active ? `${HIT_BAND_CLASS} ${ACTIVE_HIT_BAND_CLASS}` : HIT_BAND_CLASS;
-      band.style.cssText = [
-        "position:absolute",
-        "pointer-events:none",
-        `left:${(100 * (line.left - layer.left)) / layer.width}%`,
-        `top:${(100 * (line.top - layer.top)) / layer.height}%`,
-        `width:${(100 * (line.right - line.left)) / layer.width}%`,
-        `height:${(100 * (line.bottom - line.top)) / layer.height}%`,
-      ].join(";");
-      bands.push(band);
-    }
-  }
+  const bands = hitRectsByOrdinal(container).flatMap(({ active, rects }) =>
+    mergeLineRects(rects).map((line) => hitBand(container.ownerDocument, line, layer, active)),
+  );
   container.prepend(...bands);
+}
+
+function segmentsBySpanOf(
+  matches: ReturnType<typeof findTextMatches>,
+  activeOrdinal: number | null,
+): ReadonlyMap<number, readonly SpanSegment[]> {
+  const bySpan = new Map<number, SpanSegment[]>();
+  matches.forEach((segments, ordinal) => {
+    for (const { item, start, end } of segments) {
+      const forSpan = bySpan.get(item) ?? [];
+      forSpan.push({ start, end, active: ordinal === activeOrdinal, ordinal });
+      bySpan.set(item, forSpan);
+    }
+  });
+  return bySpan;
 }
 
 /** Wraps exactly the matched characters in <mark>; the active match also gets the stronger class. */
@@ -201,23 +226,16 @@ export function markTextLayer(
   term: string,
   activeOrdinal: number | null,
 ): void {
-  for (const band of container.querySelectorAll(`.${HIT_BAND_CLASS}`)) band.remove();
+  removeHitBands(container);
   const spans = textLeafSpans(container);
   for (const span of spans) {
     if (span.querySelector("mark") !== null) span.replaceChildren(span.textContent ?? "");
   }
-  const segmentsBySpan = new Map<number, SpanSegment[]>();
-  findTextMatches(
+  const matches = findTextMatches(
     spans.map((span) => span.textContent ?? ""),
     term,
-  ).forEach((segments, ordinal) => {
-    for (const { item, start, end } of segments) {
-      const forSpan = segmentsBySpan.get(item) ?? [];
-      forSpan.push({ start, end, active: ordinal === activeOrdinal, ordinal });
-      segmentsBySpan.set(item, forSpan);
-    }
-  });
-  for (const [item, segments] of segmentsBySpan) {
+  );
+  for (const [item, segments] of segmentsBySpanOf(matches, activeOrdinal)) {
     const span = spans[item];
     if (span !== undefined) renderMarkedText(span, segments);
   }

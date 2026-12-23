@@ -57,35 +57,30 @@ function droppedTableNames(line: string): readonly string[] {
     .filter((name): name is string => name !== undefined);
 }
 
+type TableStateChange = readonly [tableName: string, state: TableLifecycleState];
+
+function stateChangesOfLine(line: string): readonly TableStateChange[] {
+  const commentedDrop = COMMENTED_DROP_TABLE_RE.exec(line)?.[1];
+  if (commentedDrop !== undefined) return [[commentedDrop, "commented-drop"]];
+  if (line.startsWith("--")) return [];
+  const created = CREATE_TABLE_RE.exec(line)?.[1];
+  if (created !== undefined) return [[created, "created"]];
+  const [, oldName, newName] = RENAME_TABLE_RE.exec(line) ?? [];
+  if (oldName !== undefined && newName !== undefined) {
+    return [
+      [oldName, "dropped"],
+      [newName, "created"],
+    ];
+  }
+  return droppedTableNames(line).map((dropped): TableStateChange => [dropped, "dropped"]);
+}
+
 // Last known state per table across all migrations, in order — so a
 // DROP followed by a re-CREATE (managed-projection recreate) counts as
 // "created", and a commented drop followed by an executable one as "dropped".
 function scanTableLifecycle(sqlTexts: readonly string[]): ReadonlyMap<string, TableLifecycleState> {
-  const states = new Map<string, TableLifecycleState>();
-  for (const text of sqlTexts) {
-    for (const rawLine of text.split("\n")) {
-      const line = rawLine.trim();
-      const commentedDrop = COMMENTED_DROP_TABLE_RE.exec(line)?.[1];
-      if (commentedDrop !== undefined) {
-        states.set(commentedDrop, "commented-drop");
-        continue;
-      }
-      if (line.startsWith("--")) continue;
-      const created = CREATE_TABLE_RE.exec(line)?.[1];
-      if (created !== undefined) {
-        states.set(created, "created");
-        continue;
-      }
-      const renamed = RENAME_TABLE_RE.exec(line);
-      if (renamed?.[1] !== undefined && renamed[2] !== undefined) {
-        states.set(renamed[1], "dropped");
-        states.set(renamed[2], "created");
-        continue;
-      }
-      for (const dropped of droppedTableNames(line)) states.set(dropped, "dropped");
-    }
-  }
-  return states;
+  const lines = sqlTexts.flatMap((text) => text.split("\n"));
+  return new Map(lines.flatMap((line) => stateChangesOfLine(line.trim())));
 }
 
 function snapshotHasTable(snapshot: Snapshot | null, tableName: string): boolean {

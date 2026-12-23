@@ -146,13 +146,16 @@ type SendJobPayload = z.infer<typeof sendJobPayloadSchema>;
 type LegacyRenderJobPayload = z.infer<typeof legacyRenderJobPayloadSchema>;
 type LegacyRendered = z.infer<typeof legacySendJobPayloadSchema>["rendered"];
 
-// One job run: its payload and everything the steps work with.
-type JobRun<TPayload extends JobBase = JobBase> = {
-  readonly p: TPayload;
-  readonly ctx: JobContext;
+export type TenantScope = {
   readonly db: DbConnection;
   readonly registry: Registry;
   readonly tenantId: TenantId;
+};
+
+// One job run: its payload and everything the steps work with.
+type JobRun<TPayload extends JobBase = JobBase> = TenantScope & {
+  readonly p: TPayload;
+  readonly ctx: JobContext;
 };
 
 export function requireTenantScopedDeps(
@@ -220,15 +223,9 @@ async function withCatalogFooterNote(
     return withCollectedMailFooterNote(message);
   }
   const entry = catalogEntryOf(registry, p.notificationType);
-  // skip: not a catalog mail to a user, nothing to explain
-  if (
-    entry === undefined ||
-    p.channelName !== EMAIL_CHANNEL_NAME ||
-    p.recipientIsUser !== true ||
-    p.recipientId === null
-  ) {
-    return message;
-  }
+  // Only a catalog mail to a user has something to explain.
+  if (entry === undefined || p.recipientId === null) return message;
+  if (p.channelName !== EMAIL_CHANNEL_NAME || p.recipientIsUser !== true) return message;
   const settingsUrl = message.data?.[MAIL_SETTINGS_URL_DATA_KEY];
   const substituteNames = message.data?.[SUBSTITUTE_NAMES_DATA_KEY];
   const note = await mailFooterNoteFor({
@@ -420,11 +417,8 @@ type GateSubject = Pick<
   | "recipientId"
 >;
 
-type GateCheck = {
+type GateCheck = TenantScope & {
   readonly subject: GateSubject;
-  readonly db: DbConnection;
-  readonly registry: Registry;
-  readonly tenantId: TenantId;
   readonly canWait: boolean;
 };
 
@@ -433,22 +427,18 @@ const HOLD_RECHECK_MS = 10 * 60 * 1000;
 // A message with no in-app counterpart (channel not mounted, skipped or failed) counts as unread:
 // a notification must never be lost.
 export async function wasReadInApp(
-  db: DbConnection,
-  registry: Registry,
-  p: Pick<JobBase, "notifyCallId">,
-  tenantId: TenantId,
+  { db, registry, tenantId }: TenantScope,
+  notifyCallId: string | undefined,
   userId: string,
 ): Promise<boolean> {
-  if (p.notifyCallId === undefined) return false;
+  if (notifyCallId === undefined) return false;
   const inApp = collectChannels(registry).find((channel) => channel.name === IN_APP_CHANNEL_NAME);
-  const read = await inApp?.wasRead?.(db, { tenantId, userId, notifyCallId: p.notifyCallId });
+  const read = await inApp?.wasRead?.(db, { tenantId, userId, notifyCallId });
   return read === true;
 }
 
 export async function recipientBlockReason(
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  { db, registry, tenantId }: TenantScope,
   recipientId: string,
   entry: NotificationCatalogEntry | undefined,
 ): Promise<SendSkipReason | undefined> {
@@ -512,10 +502,11 @@ export async function deliveryModeNow(
 }
 
 async function preferenceGate(
-  { p, ctx, db, registry, tenantId }: JobRun,
+  run: JobRun,
   recipientId: string,
   entry: NotificationCatalogEntry,
 ): Promise<SendGate> {
+  const { p, ctx, db, registry, tenantId } = run;
   const mode = await deliveryModeNow(p, db, registry, tenantId, recipientId, entry);
   if (mode === "never") return "preference_disabled";
   if (mode === "immediate") return undefined;
@@ -525,7 +516,7 @@ async function preferenceGate(
   if (waitedMs < WHEN_UNREAD_WAIT_MS && ctx.canDefer) {
     return { waitMs: Math.ceil(WHEN_UNREAD_WAIT_MS - waitedMs) };
   }
-  return (await wasReadInApp(db, registry, p, tenantId, recipientId)) ? "already_read" : undefined;
+  return (await wasReadInApp(run, p.notifyCallId, recipientId)) ? "already_read" : undefined;
 }
 
 // An operator hold keeps the mail waiting, but never longer than its own lifetime: the expiry
@@ -618,7 +609,7 @@ export async function judgeBeforeSend<TVerdict>(
     ) => Promise<SendSkipReason | undefined>;
   },
 ): Promise<SendGate | TVerdict> {
-  const { subject, db, registry, tenantId, userId } = args;
+  const { subject, registry, userId } = args;
   const entry = catalogEntryOf(registry, subject.notificationType);
   const { queuedAt } = subject;
   if (entry !== undefined && queuedAt !== undefined && isExpired(entry, queuedAt, Date.now())) {
@@ -634,7 +625,7 @@ export async function judgeBeforeSend<TVerdict>(
   // skip: no user recipient (route address) or payload from before the re-check
   if (userId === undefined) return undefined;
   const blocked = await (args.blockReason?.(entry, userId) ??
-    recipientBlockReason(db, registry, tenantId, userId, entry));
+    recipientBlockReason(args, userId, entry));
   if (blocked !== undefined || entry === undefined) return blocked;
   return args.preference(entry, userId);
 }
@@ -660,9 +651,7 @@ async function reasonToSkipBeforeSend(run: JobRun): Promise<SendGate> {
 
 // Waiting notices end only once the mail that carries them is known to be out.
 export async function settleCollectedItems(
-  db: DbConnection,
-  registry: Registry,
-  tenantId: TenantId,
+  { db, registry, tenantId }: TenantScope,
   mailKey: string,
   collectedIntoAttemptId: string | undefined,
 ): Promise<void> {
@@ -868,10 +857,11 @@ async function sendStep(
 }
 
 // Never throws, the mail is out: items left behind are closed by the next collection run.
-async function settleAfterSend({ p, ctx, db, registry, tenantId }: JobRun): Promise<void> {
+async function settleAfterSend(run: JobRun): Promise<void> {
+  const { p, ctx } = run;
   if (p.notifyIdempotencyKey === undefined) return;
   try {
-    await settleCollectedItems(db, registry, tenantId, p.notifyIdempotencyKey, p.deliveryAttemptId);
+    await settleCollectedItems(run, p.notifyIdempotencyKey, p.deliveryAttemptId);
   } catch (err) {
     ctx.obs.log.error(`delivery: collected items not closed: ${errorKindOf(err)}`, {
       notificationType: p.notificationType,

@@ -9,18 +9,19 @@ import {
 import type { EditSectionSpec, EntityEditScreenDefinition } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
-import { validateRedirectTarget } from "./screens-actions.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
 import {
   validateEditFieldExtras,
-  validateFieldsXorGroups,
   validateNoWidgetRequiredField,
-  validateWizardLayout,
-} from "./screens-forms.ts";
+} from "./screens-forms-entity-fields.ts";
 import { validateFieldFormRefs, validateFillActionTarget } from "./screens-forms-field-extras.ts";
+import {
+  assertExtensionHasComponent,
+  validateFieldsXorGroups,
+  validateWizardLayout,
+} from "./screens-forms-layout.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
-  assertExtensionSectionHasComponent,
   buildUnknownFieldMessage,
   rejectEmptySections,
   rejectProjectionDetailOnlyCardsOptions,
@@ -30,93 +31,76 @@ import {
   validateRecordHeaderAction,
   validateRecordSectionActions,
 } from "./screens-kind-shared.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
+import { validateRedirectTarget } from "./screens-redirect.ts";
+
+type EditedEntity = { name: string; def: EntityDefinition; fieldNames: ReadonlySet<string> };
 
 function validateEntityEditField(
-  featureName: string,
-  screenId: string,
-  entityName: string,
-  entityDef: EntityDefinition,
-  fieldNames: ReadonlySet<string>,
+  site: ScreenSite<"entityEdit">,
+  entity: EditedEntity,
   fieldSpec: Parameters<typeof normalizeEditField>[0],
 ): void {
+  const { def, fieldNames } = entity;
   const normalized = normalizeEditField(fieldSpec);
   if (!fieldNames.has(normalized.field)) {
     throw bootRuleError(SCREEN_KIND_RULES.unknownFieldReference, {
-      message: buildUnknownFieldMessage(
-        featureName,
-        screenId,
-        normalized.field,
-        entityName,
-        fieldNames,
-      ),
+      message: buildUnknownFieldMessage(site, normalized.field, entity.name, fieldNames),
     });
   }
-  rejectFieldActions(featureName, screenId, "entityEdit", normalized);
-  validateNoWidgetRequiredField(featureName, screenId, entityDef, normalized);
-  validateEditFieldExtras(featureName, screenId, entityDef, normalized);
-  const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (entityEdit) field "${normalized.field}"`;
+  rejectFieldActions(site, "entityEdit", normalized);
+  validateNoWidgetRequiredField(site, def, normalized);
+  validateEditFieldExtras(site, def, normalized);
+  const fieldWhere = `${site.where} field "${normalized.field}"`;
   validateFieldFormRefs(fieldWhere, normalized, fieldNames);
-  validateFillActionTarget(fieldWhere, normalized, entityDef.fields[normalized.field]);
+  validateFillActionTarget(fieldWhere, normalized, def.fields[normalized.field]);
 }
 
 function validateEntityEditSection(
   ctx: ScreenValidationContext,
-  screenId: string,
-  screen: EntityEditScreenDefinition,
-  entityDef: EntityDefinition,
-  fieldNames: ReadonlySet<string>,
+  site: ScreenSite<"entityEdit">,
+  entity: EditedEntity,
   section: EditSectionSpec,
 ): void {
-  const featureName = ctx.feature.name;
-  validateRecordSectionActions(ctx, screenId, "entityEdit", section);
+  validateRecordSectionActions(ctx, site, section);
   if (isExtensionEditSection(section)) {
-    assertExtensionSectionHasComponent(featureName, screenId, "entityEdit", section);
+    assertExtensionHasComponent(site.where, section);
   } else {
-    rejectProjectionDetailOnlySection(featureName, screenId, "entityEdit", section);
-    validateFieldsXorGroups(`[Feature ${featureName}] Screen "${screenId}" (entityEdit)`, section);
+    rejectProjectionDetailOnlySection(site, section);
+    validateFieldsXorGroups(site.where, section);
     for (const fieldSpec of sectionFieldSpecs(section)) {
-      validateEntityEditField(
-        featureName,
-        screenId,
-        screen.entity,
-        entityDef,
-        fieldNames,
-        fieldSpec,
-      );
+      validateEntityEditField(site, entity, fieldSpec);
     }
   }
 }
 
 export function validateEntityEditScreen(
   ctx: ScreenValidationContext,
-  screenId: string,
+  site: ScreenSite<"entityEdit">,
   screen: EntityEditScreenDefinition,
 ): void {
-  const featureName = ctx.feature.name;
-  const entityDef = resolveScreenEntity(ctx, screenId, screen.entity);
+  const entityDef = resolveScreenEntity(ctx, site, screen.entity);
   const fieldNames = new Set(Object.keys(entityDef.fields));
-  rejectEmptySections(featureName, screenId, "entityEdit", screen.layout.sections.length);
-  rejectProjectionDetailOnlyCardsOptions(featureName, screenId, "entityEdit", screen.layout);
+  const entity = { name: screen.entity, def: entityDef, fieldNames };
+  rejectEmptySections(site, screen.layout.sections.length);
+  rejectProjectionDetailOnlyCardsOptions(site, screen.layout);
   for (const section of screen.layout.sections) {
-    validateEntityEditSection(ctx, screenId, screen, entityDef, fieldNames, section);
+    validateEntityEditSection(ctx, site, entity, section);
   }
-  validateWizardLayout(featureName, screenId, "entityEdit", screen.layout, ctx.featureMap);
+  validateWizardLayout(ctx, site, screen.layout);
   for (const action of screen.actions ?? []) {
-    validateRecordHeaderAction(ctx, screenId, "entityEdit", screen.entity, action);
+    validateRecordHeaderAction(ctx, site, screen.entity, action);
   }
   if (screen.recordTitleField !== undefined && !fieldNames.has(screen.recordTitleField)) {
     throw bootRuleError(SCREEN_KIND_RULES.entityEditRecordTitleFieldUnknown, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityEdit) recordTitleField ` +
+        `${site.where} recordTitleField ` +
         `"${screen.recordTitleField}" is not a field of entity "${screen.entity}" ` +
         `(known: ${[...fieldNames].sort(compareByCodepoint).join(", ")}).`,
     });
   }
   if (screen.readOnly !== undefined) {
-    assertConditionShape(
-      `[Feature ${featureName}] Screen "${screenId}" (entityEdit) readOnly`,
-      screen.readOnly,
-    );
+    assertConditionShape(`${site.where} readOnly`, screen.readOnly);
   }
   const unknownReadOnlyField =
     typeof screen.readOnly === "object"
@@ -125,12 +109,12 @@ export function validateEntityEditScreen(
   if (unknownReadOnlyField !== undefined) {
     throw bootRuleError(SCREEN_KIND_RULES.entityEditReadOnlyFieldUnknown, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityEdit) readOnly condition field ` +
+        `${site.where} readOnly condition field ` +
         `"${unknownReadOnlyField}" is not a field of entity "${screen.entity}" ` +
         `(known: ${[...fieldNames].sort(compareByCodepoint).join(", ")}).`,
     });
   }
   if (screen.redirect !== undefined) {
-    validateRedirectTarget(ctx.feature, screenId, "entityEdit", screen.redirect, ctx);
+    validateRedirectTarget(ctx, site, screen.redirect);
   }
 }

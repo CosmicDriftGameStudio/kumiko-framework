@@ -111,3 +111,19 @@ describe("parallel seeds", () => {
     expect(await storedRows(TENANT_ID, slug, TEXT_BLOCK_KIND)).toHaveLength(1);
   });
 });
+
+describe("seedTextBlock :: content format", () => {
+  test("a re-seed applies a changed format and keeps it when none is given", async () => {
+    const slug = `format-${crypto.randomUUID()}`;
+    const block = { tenantId: TENANT_ID, slug, locale: "de", title: "Impressum", content: "x" };
+    const storedFormat = async () =>
+      (await storedRows(TENANT_ID, slug, TEXT_BLOCK_KIND))[0]?.["contentFormat"];
+
+    await seedTextBlock(stack.db, block);
+    await seedTextBlock(stack.db, { ...block, contentFormat: "html", ifExists: "update" });
+    expect(await storedFormat()).toBe("html");
+
+    await seedTextBlock(stack.db, { ...block, content: "y", ifExists: "update" });
+    expect(await storedFormat()).toBe("html");
+  });
+});

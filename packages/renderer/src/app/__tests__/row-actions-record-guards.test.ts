@@ -7,7 +7,7 @@ import type {
 import { stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
 import { createStubNav } from "../../testing.ts";
 import { compactHeaderPrimary, primaryHeaderAction } from "../header-actions.ts";
-import { buildRecordActions } from "../row-actions.ts";
+import { buildRecordActions } from "../record-actions.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
 const nav = createStubNav();

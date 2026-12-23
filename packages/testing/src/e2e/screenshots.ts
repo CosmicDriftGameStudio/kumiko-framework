@@ -1,21 +1,32 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, statSync } from "node:fs";
-import { dirname } from "node:path";
-import { expect, type Page, errors as playwrightErrors, type Request } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { E2E_TIMEOUT_MS } from "../e2e-timeouts";
 import { isRealProviderRun } from "../helpers/real-providers.ts";
-import { DESKTOP_VIEWPORT } from "./constants";
+import {
+  countInFlightDataRequests,
+  DEFAULT_REDUCED_MOTION,
+  type ReducedMotionOption,
+  waitForSettledPage,
+} from "./page-settle";
 import { pinEnglishLocale } from "./pin-english-locale";
 import {
   assertPresentableMappings,
   type PresentIdentity,
   presentIdentitiesOnPage,
-  restoreIdentitiesOnPage,
 } from "./present-identities";
-import { requireScreenshotDir, SCREENSHOT_DIR_ENV } from "./screenshot-dir";
+import { requireScreenshotDir } from "./screenshot-dir";
+import {
+  axis,
+  findIdenticalThemeScreenshots,
+  resolveLocaleTag,
+  resolveMatrixViewports,
+  resolveViewports,
+  type ThemeScreenshotDigest,
+  VIEWPORT_IDS,
+  type ViewportId,
+} from "./screenshot-matrix-plan";
 import { type SeedTenantFixture, test } from "./seeded-tenant-fixture";
-
-export const DEFAULT_REDUCED_MOTION = "reduce" as const;
 
 // runScreenshots: one image per scenario → $SCREENSHOT_DIR/<name>.png.
 // runMatrix: every scenario × locale × theme × viewport in ONE run →
@@ -73,99 +84,6 @@ export interface Scenario {
   readonly themeInvariant?: boolean;
 }
 
-// EventSource (hot-reload, live events) has its own resource type, so a
-// never-ending stream does not count as an in-flight data request.
-const DATA_REQUEST_TYPES: ReadonlySet<string> = new Set(["fetch", "xhr"]);
-const STABLE_POLLS = 2;
-
-function isMainFrameNavigationRequest(page: Page, request: Request): boolean {
-  if (!request.isNavigationRequest() || request.serviceWorker() !== null) return false;
-  try {
-    return request.frame() === page.mainFrame();
-  } catch {
-    return false;
-  }
-}
-
-// Chromium drops the old document's fetches on a cross-document navigation
-// (reload, goto, location.href) without requestfinished or requestfailed, so
-// they would stay in flight forever. framenavigated alone can't tell that commit
-// apart from a pushState in the still-live old document, which must keep them:
-// only a framenavigated after the navigation request's response is a new
-// document (a delayed navigation response leaves the old document running).
-function countInFlightDataRequests(page: Page): () => number {
-  const inFlight = new Set<Request>();
-  let pendingDocumentNavigation: Request | undefined;
-  let pendingNavigationResponded = false;
-  page.on("request", (request) => {
-    if (DATA_REQUEST_TYPES.has(request.resourceType())) inFlight.add(request);
-    else if (isMainFrameNavigationRequest(page, request)) {
-      pendingDocumentNavigation = request;
-      pendingNavigationResponded = false;
-    }
-  });
-  page.on("response", (response) => {
-    if (response.request() === pendingDocumentNavigation) pendingNavigationResponded = true;
-  });
-  page.on("framenavigated", (frame) => {
-    if (
-      frame === page.mainFrame() &&
-      pendingDocumentNavigation !== undefined &&
-      pendingNavigationResponded
-    ) {
-      pendingDocumentNavigation = undefined;
-      pendingNavigationResponded = false;
-      inFlight.clear();
-    }
-  });
-  page.on("requestfinished", (request) => {
-    inFlight.delete(request);
-  });
-  page.on("requestfailed", (request) => {
-    inFlight.delete(request);
-    // A navigation that never commits (204, download) leaves the old document alive.
-    if (request === pendingDocumentNavigation) {
-      pendingDocumentNavigation = undefined;
-      pendingNavigationResponded = false;
-    }
-  });
-  return () => inFlight.size;
-}
-
-function pageFingerprint(): string {
-  return [
-    document.fonts.status,
-    document.documentElement.scrollWidth,
-    document.documentElement.scrollHeight,
-    document.body.getElementsByTagName("*").length,
-    document.getAnimations().filter((animation) => animation.playState === "running").length,
-  ].join(":");
-}
-
-// Replaces fixed sleeps: settled = no data request in flight and an unchanged
-// DOM/scroll-size/animation fingerprint over STABLE_POLLS consecutive polls.
-export async function waitForSettledPage(
-  page: Page,
-  inFlightDataRequests: () => number,
-): Promise<void> {
-  let previous: string | undefined;
-  let stablePolls = 0;
-  await expect
-    .poll(
-      async () => {
-        const current = await page.evaluate(pageFingerprint);
-        stablePolls = current === previous && inFlightDataRequests() === 0 ? stablePolls + 1 : 0;
-        previous = current;
-        return stablePolls;
-      },
-      {
-        message: "page never settled (data requests in flight or DOM still changing)",
-        intervals: [100],
-      },
-    )
-    .toBeGreaterThanOrEqual(STABLE_POLLS);
-}
-
 // Order matters: beforeCapture first (it may hide/mask), identities after, so
 // the replaced text is what the screenshot sees. Exported for unit tests.
 export async function captureScenario(
@@ -183,31 +101,25 @@ export async function captureScenario(
   });
 }
 
-function collectPresentIdentities(): {
-  readonly mappings: readonly PresentIdentity[];
-  readonly register: (mappings: readonly PresentIdentity[]) => void;
-} {
-  const collected: PresentIdentity[] = [];
-  return {
-    mappings: collected,
-    register: (mappings) => {
-      assertPresentableMappings(mappings);
-      collected.push(...mappings);
-    },
-  };
-}
-
 export function scenarioWaitForTimeout(realProviderRun: boolean): number {
   return realProviderRun ? E2E_TIMEOUT_MS.realWait : E2E_TIMEOUT_MS.navigation;
 }
 
+// Watches the page's data requests from before the first resize or navigation on.
 async function openScenario(
   page: Page,
   s: Scenario,
-  inFlightDataRequests: () => number,
-  fixtures: ScenarioFixtures,
-): Promise<void> {
-  if (s.flow) await s.flow(page, fixtures);
+  fixtures: Pick<ScenarioFixtures, "seedTenant" | "locale">,
+  viewport?: Scenario["viewport"],
+) {
+  const inFlightDataRequests = countInFlightDataRequests(page);
+  const mappings: PresentIdentity[] = [];
+  const presentIdentities = (added: readonly PresentIdentity[]) => {
+    assertPresentableMappings(added);
+    mappings.push(...added);
+  };
+  if (viewport) await page.setViewportSize(viewport);
+  if (s.flow) await s.flow(page, { ...fixtures, presentIdentities });
   else if (s.url) await page.goto(s.url);
   else throw new Error(`Scenario "${s.name}" needs either url or flow`);
 
@@ -218,9 +130,8 @@ async function openScenario(
     });
   }
   await waitForSettledPage(page, inFlightDataRequests);
+  return { inFlightDataRequests, mappings };
 }
-
-export type ReducedMotionOption = "reduce" | "no-preference";
 
 export interface FlatOptions {
   readonly pinLocale?: boolean;
@@ -269,77 +180,16 @@ export function runScreenshots(scenarios: readonly Scenario[], opts: FlatOptions
           // which this runner cannot set per scenario), so it's applied per-page like the rest of emulateMedia.
           await page.emulateMedia({ reducedMotion: opts.reducedMotion ?? DEFAULT_REDUCED_MOTION });
           if (opts.pinLocale) await pinEnglishLocale(page);
-          const inFlightDataRequests = countInFlightDataRequests(page);
-          const identities = collectPresentIdentities();
-          if (s.viewport) await page.setViewportSize(s.viewport);
-          await openScenario(page, s, inFlightDataRequests, {
-            seedTenant,
-            presentIdentities: identities.register,
-          });
+          const { mappings } = await openScenario(page, s, { seedTenant }, s.viewport);
           const path = `${outDir}/${s.name}.png`;
           // Same as runMatrix: a theme toggle in the flow starts transition-all fades that
           // the settle fingerprint cannot see, so finish them at capture time.
-          await captureScenario(page, s, identities.mappings, { path, animations: "disabled" });
+          await captureScenario(page, s, mappings, { path, animations: "disabled" });
           expect.soft(statSync(path).size).toBeGreaterThan(MIN_BYTES);
         },
       );
     }
   });
-}
-
-const VIEWPORT_IDS = ["desktop", "tablet", "mobile"] as const;
-export type ViewportId = (typeof VIEWPORT_IDS)[number];
-const SCREENSHOT_DESKTOP_WIDTH_ENV = "SCREENSHOT_DESKTOP_WIDTH";
-
-// Design reviews at a narrower desktop (e.g. 1440) set SCREENSHOT_DESKTOP_WIDTH;
-// the height stays DESKTOP_VIEWPORT's. Throws on junk instead of silently
-// falling back to 1920 and producing screenshots at the wrong width.
-export function resolveDesktopViewport(rawWidth: string | undefined): {
-  readonly width: number;
-  readonly height: number;
-} {
-  if (rawWidth === undefined || rawWidth.trim() === "") return DESKTOP_VIEWPORT;
-  const width = Number(rawWidth);
-  if (!Number.isInteger(width) || width <= 0) {
-    throw new Error(
-      `${SCREENSHOT_DESKTOP_WIDTH_ENV}="${rawWidth}" is not a positive integer pixel width.`,
-    );
-  }
-  return { width, height: DESKTOP_VIEWPORT.height };
-}
-
-function resolveViewports(): Record<
-  ViewportId,
-  { readonly width: number; readonly height: number }
-> {
-  return {
-    desktop: resolveDesktopViewport(process.env[SCREENSHOT_DESKTOP_WIDTH_ENV]),
-    // Landscape: portrait tablet shots collapsed two-column layouts into the mobile stack.
-    tablet: { width: 1112, height: 834 },
-    mobile: { width: 390, height: 844 },
-  };
-}
-
-// Narrow the axis from env (CSV) or take the default. Filters instead of
-// casting: a typo in the env var (e.g. SCREENSHOT_VIEWPORTS=typo) would
-// otherwise either crash at runtime (page.setViewportSize(undefined)) or,
-// worse, silently produce wrong screenshots (applyTheme with an unknown
-// theme value just toggles nothing).
-function axis<T extends string>(env: string | undefined, all: readonly T[]): readonly T[] {
-  const picked = env
-    ?.split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (!picked || picked.length === 0) return all;
-  // ponytail: filter-instead-of-cast — unknown values are silently ignored
-  const known = new Set<string>(all);
-  const matched = picked.filter((p): p is T => known.has(p));
-  if (matched.length === 0) {
-    throw new Error(
-      `axis(): env filter "${env}" matched none of [${all.join(", ")}] — 0 registered tests.`,
-    );
-  }
-  return matched;
 }
 
 export interface MatrixOptions<T extends string> {
@@ -350,130 +200,40 @@ export interface MatrixOptions<T extends string> {
   readonly reducedMotion?: ReducedMotionOption;
 }
 
-// App locale codes ("en"/"de") -> BCP47 tags for Playwright's browser-context
-// `locale` option, pinning JS-side Intl/navigator.language regardless of the
-// host's own locale — without it, a screenshot regen on a non-en-US host bakes
-// in the host's Intl-driven formatting regardless of SCREENSHOT_LOCALES.
-const DEFAULT_LOCALE_TAGS: Readonly<Record<string, string>> = { en: "en-US", de: "de-DE" };
-
-// Intl.Locale.maximize() derives a region for a bare language code (es -> es-ES)
-// the same way DEFAULT_LOCALE_TAGS was hand-picked for en/de — apps with a
-// locale that needs a different region (e.g. a Swiss "de" build) pass their
-// own `localeTags` instead of relying on the derived default.
-function deriveLocaleTag(locale: string): string | undefined {
-  try {
-    const parsed = new Intl.Locale(locale);
-    if (parsed.region !== undefined) return parsed.toString();
-    const region = parsed.maximize().region;
-    return region === undefined ? undefined : `${parsed.language}-${region}`;
-  } catch {
-    return undefined;
-  }
-}
-
-export function resolveLocaleTag(
-  locale: string,
-  localeTags: Readonly<Record<string, string>> | undefined,
-): string {
-  const tag = localeTags?.[locale] ?? DEFAULT_LOCALE_TAGS[locale] ?? deriveLocaleTag(locale);
-  if (tag === undefined) {
-    throw new Error(
-      `runMatrix(): no BCP47 tag for locale "${locale}" — pass it in opts.localeTags`,
-    );
-  }
-  return tag;
-}
-
-export interface ThemeScreenshotDigest<T extends string> {
-  readonly viewport: string;
-  readonly theme: T;
-  readonly hash: string;
-}
-
-// Catches a renamed CSS class or an overridden theme provider that leaves every
-// theme rendering identically — MIN_BYTES alone can't (a valid PNG is a valid
-// PNG regardless of which theme produced it). Keyed by viewport so a failure
-// names the exact viewport and colliding theme pair, not just the scenario.
-export function findIdenticalThemeScreenshots<T extends string>(
-  digests: readonly ThemeScreenshotDigest<T>[],
-): string[] {
-  const seenByViewport = new Map<string, Map<string, T>>();
-  const violations: string[] = [];
-  for (const { viewport, theme, hash } of digests) {
-    let seenHashes = seenByViewport.get(viewport);
-    if (seenHashes === undefined) {
-      seenHashes = new Map();
-      seenByViewport.set(viewport, seenHashes);
-    }
-    const collidingTheme = seenHashes.get(hash);
-    if (collidingTheme !== undefined) {
-      violations.push(
-        `viewport "${viewport}": themes "${collidingTheme}" and "${theme}" produced byte-identical screenshots`,
-      );
-    } else {
-      seenHashes.set(hash, theme);
+async function captureThemesAndViewports<T extends string>(
+  page: Page,
+  s: Scenario,
+  opened: Awaited<ReturnType<typeof openScenario>>,
+  matrix: {
+    readonly themes: readonly T[];
+    readonly applyTheme: MatrixOptions<T>["applyTheme"];
+    readonly viewports: readonly ViewportId[];
+    // Undefined for device projects: setViewportSize would destroy their emulation.
+    readonly sizes: ReturnType<typeof resolveViewports> | undefined;
+    readonly scenarioDir: string;
+  },
+): Promise<ThemeScreenshotDigest<T>[]> {
+  const digests: ThemeScreenshotDigest<T>[] = [];
+  for (const theme of matrix.themes) {
+    await matrix.applyTheme(page, theme);
+    for (const vp of matrix.viewports) {
+      if (matrix.sizes) await page.setViewportSize(matrix.sizes[vp]);
+      await waitForSettledPage(page, opened.inFlightDataRequests);
+      const dir = `${matrix.scenarioDir}/${theme}`;
+      mkdirSync(dir, { recursive: true });
+      // animations: "disabled" jumps to end-state at the engine level — immune to CSS specificity, unlike an addStyleTag injection.
+      // screenshot() returns the same bytes it writes to `path` — reuse
+      // them for both checks instead of a statSync/read-back roundtrip.
+      const buffer = await captureScenario(page, s, opened.mappings, {
+        path: `${dir}/${vp}.png`,
+        animations: "disabled",
+      });
+      expect.soft(buffer.length).toBeGreaterThan(MIN_BYTES);
+      const hash = createHash("sha256").update(buffer).digest("hex");
+      digests.push({ viewport: vp, theme, hash });
     }
   }
-  return violations;
-}
-
-export interface MatrixProjectInfo {
-  readonly name: string;
-  readonly isMobile: boolean;
-}
-
-export type MatrixViewportPlan =
-  | { readonly mode: "device"; readonly viewports: readonly [ViewportId] }
-  // A device project whose name is NOT a ViewportId (e.g. offlot's "phone",
-  // devices["iPhone 13"]) writes under its own <baseDir>/<projectName>/ subtree
-  // instead of the shared matrix directory, so it never collides with the
-  // desktop pass's own "mobile" viewport file for the same scenario.
-  | {
-      readonly mode: "namedDevice";
-      readonly viewports: readonly [ViewportId];
-      readonly outputPrefix: string;
-    }
-  | { readonly mode: "desktop"; readonly viewports: readonly ViewportId[] }
-  | { readonly mode: "skip"; readonly reason: string };
-
-function isViewportId(name: string): name is ViewportId {
-  return VIEWPORT_IDS.some((id) => id === name);
-}
-
-// A device project (name === a ViewportId, use.isMobile === true) already
-// renders at its emulated device size, so setViewportSize would destroy that
-// emulation — it captures exactly its own viewport instead of looping. Every
-// other project runs the desktop pass, skipping ids a device project already
-// covers so the same image isn't produced twice.
-export function resolveMatrixViewports(
-  projectName: string,
-  isMobileProject: boolean,
-  projects: readonly MatrixProjectInfo[],
-  allowedViewports: readonly ViewportId[],
-): MatrixViewportPlan {
-  if (isMobileProject && isViewportId(projectName)) {
-    if (!allowedViewports.includes(projectName)) {
-      return {
-        mode: "skip",
-        reason: `SCREENSHOT_VIEWPORTS excludes device project "${projectName}"`,
-      };
-    }
-    return { mode: "device", viewports: [projectName] };
-  }
-  if (isMobileProject) {
-    return { mode: "namedDevice", viewports: ["mobile"], outputPrefix: projectName };
-  }
-  const deviceProjectIds = new Set(
-    projects.filter((p) => p.isMobile && isViewportId(p.name)).map((p) => p.name),
-  );
-  const viewports = allowedViewports.filter((id) => !deviceProjectIds.has(id));
-  if (viewports.length === 0) {
-    return {
-      mode: "skip",
-      reason: `no viewports left for project "${projectName}": SCREENSHOT_VIEWPORTS [${allowedViewports.join(", ")}] all covered by device projects`,
-    };
-  }
-  return { mode: "desktop", viewports };
+  return digests;
 }
 
 export function runMatrix<T extends string>(
@@ -522,41 +282,16 @@ export function runMatrix<T extends string>(
             localStorage.setItem("kumiko:locale", lng);
             localStorage.removeItem("kumiko:theme");
           }, locale);
-          const inFlightDataRequests = countInFlightDataRequests(page);
-          const identities = collectPresentIdentities();
-          await openScenario(page, s, inFlightDataRequests, {
-            seedTenant,
-            locale,
-            presentIdentities: identities.register,
-          });
-
-          const digests: ThemeScreenshotDigest<T>[] = [];
+          const opened = await openScenario(page, s, { seedTenant, locale });
           const projectBaseDir =
             plan.mode === "namedDevice" ? `${baseDir}/${plan.outputPrefix}` : baseDir;
-
-          for (const theme of themes) {
-            await opts.applyTheme(page, theme);
-            for (const vp of plan.viewports) {
-              if (plan.mode === "desktop") await page.setViewportSize(viewportSizes[vp]);
-              await waitForSettledPage(page, inFlightDataRequests);
-              const dir = `${projectBaseDir}/${s.name}/${locale}/${theme}`;
-              mkdirSync(dir, { recursive: true });
-              const path = `${dir}/${vp}.png`;
-              // animations: "disabled" jumps to end-state at the engine level — immune to CSS specificity, unlike an addStyleTag injection.
-              // screenshot() returns the same bytes it writes to `path` — reuse
-              // them for both checks instead of a statSync/read-back roundtrip.
-              const buffer = await captureScenario(page, s, identities.mappings, {
-                path,
-                animations: "disabled",
-              });
-              expect.soft(buffer.length).toBeGreaterThan(MIN_BYTES);
-              digests.push({
-                viewport: vp,
-                theme,
-                hash: createHash("sha256").update(buffer).digest("hex"),
-              });
-            }
-          }
+          const digests = await captureThemesAndViewports(page, s, opened, {
+            themes,
+            applyTheme: opts.applyTheme,
+            viewports: plan.viewports,
+            sizes: plan.mode === "desktop" ? viewportSizes : undefined,
+            scenarioDir: `${projectBaseDir}/${s.name}/${locale}`,
+          });
 
           if (!s.themeInvariant) {
             expect
@@ -569,166 +304,5 @@ export function runMatrix<T extends string>(
         });
       }
     });
-  }
-}
-
-const inFlightTrackersByPage = new WeakMap<Page, () => number>();
-
-/**
- * Starts counting in-flight data requests (fetch/xhr) on `page`; idempotent per
- * page. Call it before the first navigation (a fixture or beforeEach) so that
- * captureScreenshot() also sees requests started by the initial page load.
- * Requests that began before registration are invisible to it.
- */
-export function trackInFlightRequests(page: Page): () => number {
-  const existing = inFlightTrackersByPage.get(page);
-  if (existing !== undefined) return existing;
-  const tracker = countInFlightDataRequests(page);
-  inFlightTrackersByPage.set(page, tracker);
-  return tracker;
-}
-
-// Bounded because a page holding an EventSource (dev hot-reload) never goes network-idle.
-const UNTRACKED_PAGE_IDLE_TIMEOUT_MS = 3_000;
-
-async function waitForNetworkIdleBestEffort(page: Page): Promise<void> {
-  try {
-    await page.waitForLoadState("networkidle", { timeout: UNTRACKED_PAGE_IDLE_TIMEOUT_MS });
-  } catch (error) {
-    if (!(error instanceof playwrightErrors.TimeoutError)) throw error;
-  }
-}
-
-// "viewport": what the window shows. "fullPage": Playwright's document-height
-// capture, which renders a sticky sidebar floating mid-page. "content": grows the
-// viewport until nothing overflows, including WorkspaceShell's internally
-// scrolling `overflow-auto` containers that document.scrollHeight never sees.
-export type CaptureFit = "viewport" | "fullPage" | "content";
-
-export interface CaptureScreenshotOptions {
-  readonly reducedMotion?: ReducedMotionOption;
-  readonly fit?: CaptureFit;
-  readonly presentIdentities?: readonly PresentIdentity[];
-}
-
-const CONTENT_FIT_MAX_ROUNDS = 4;
-
-type ScrollMeasurement = {
-  readonly documentDeficit: number;
-  // [index in document.querySelectorAll("*"), overflow px] per scrolling container.
-  readonly containers: readonly (readonly [number, number])[];
-};
-
-// Runs in the browser: the document's vertical overflow plus that of every
-// visible scrolling container. Serialized into the page, so it may not reference
-// module scope. A 1px container deficit is sub-pixel rounding, not content: an
-// `overflow-x-auto` table wrapper computes overflow-y to `auto` as well and
-// reported scrollHeight one pixel above clientHeight in solon at 1280px, so
-// growth never converged.
-function scrollDeficit(): ScrollMeasurement {
-  const containers: [number, number][] = [];
-  [...document.querySelectorAll("*")].forEach((el, index) => {
-    const style = getComputedStyle(el);
-    if (
-      (style.overflowY === "auto" || style.overflowY === "scroll") &&
-      el.scrollHeight - el.clientHeight > 1 &&
-      el.getClientRects().length > 0 &&
-      style.visibility !== "hidden"
-    ) {
-      containers.push([index, el.scrollHeight - el.clientHeight]);
-    }
-  });
-  return {
-    documentDeficit: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
-    containers,
-  };
-}
-
-// Growing the viewport re-flows flex-1 regions under an h-svh shell, which can
-// reveal more content, hence rounds. A container whose overflow is unchanged
-// after a growth round (a textarea, a fixed-height log pane, a max-h list) does
-// not depend on the viewport, so it is ignored from then on instead of
-// inflating the viewport until the round budget runs out; this costs one
-// wasted growth step. A deficit left after the last round throws instead of
-// writing a silently cropped screenshot.
-async function growViewportToContent(page: Page, name: string, width: number): Promise<void> {
-  const ignored = new Set<number>();
-  let previous = new Map<number, number>();
-  for (let round = 0; ; round++) {
-    const measurement = await page.evaluate(scrollDeficit);
-    for (const [index, deficit] of measurement.containers) {
-      if (previous.get(index) === deficit) ignored.add(index);
-    }
-    previous = new Map(measurement.containers);
-    const deficit = Math.max(
-      measurement.documentDeficit,
-      ...measurement.containers.filter(([index]) => !ignored.has(index)).map(([, d]) => d),
-    );
-    // skip: everything fits, no further growth needed
-    if (deficit === 0) return;
-    if (round === CONTENT_FIT_MAX_ROUNDS) {
-      throw new Error(
-        `captureScreenshot(${name}): viewport growth did not converge after ${CONTENT_FIT_MAX_ROUNDS} rounds, ${deficit}px still overflow`,
-      );
-    }
-    const height = page.viewportSize()?.height ?? 0;
-    await page.setViewportSize({ width, height: height + deficit });
-  }
-}
-
-// Inline mid-flow screenshot for a single point in an existing e2e/real-provider
-// spec (solon's `shot(page, id)`, offlot's inline docs/screenshots/e2e/* writes) —
-// reuses the runner's settle logic and reduced-motion default, and is a no-op
-// when SCREENSHOT_DIR is unset so a plain e2e run never writes into the repo.
-// Limitation: without an earlier trackInFlightRequests(page) the tracker attaches
-// on the first call, so requests already running then are invisible to it; that
-// first call only waits for network idle (best effort, skipped on timeout for
-// pages with a never-ending stream). Register the tracker before navigating, or
-// `await expect(...)` the loaded state after a click.
-export async function captureScreenshot(
-  page: Page,
-  name: string,
-  opts: CaptureScreenshotOptions = {},
-): Promise<void> {
-  const dir = process.env[SCREENSHOT_DIR_ENV];
-  // skip: a plain e2e run without SCREENSHOT_DIR must not write screenshots.
-  if (dir === undefined || dir === "") return;
-  const fit = opts.fit ?? "viewport";
-  const identities = opts.presentIdentities ?? [];
-  assertPresentableMappings(identities);
-  await page.emulateMedia({ reducedMotion: opts.reducedMotion ?? DEFAULT_REDUCED_MOTION });
-  const alreadyTracked = inFlightTrackersByPage.has(page);
-  const tracker = trackInFlightRequests(page);
-  if (!alreadyTracked) await waitForNetworkIdleBestEffort(page);
-  await waitForSettledPage(page, tracker);
-  const path = `${dir}/${name}.png`;
-  mkdirSync(dirname(path), { recursive: true });
-  // Before the content fit too: a presented value of another length can change the overflow.
-  await presentIdentitiesOnPage(page, identities);
-  try {
-    if (fit === "content") await captureGrownToContent(page, name, path, identities);
-    else await page.screenshot({ path, animations: "disabled", fullPage: fit === "fullPage" });
-  } finally {
-    await restoreIdentitiesOnPage(page, identities);
-  }
-}
-
-async function captureGrownToContent(
-  page: Page,
-  name: string,
-  path: string,
-  identities: readonly PresentIdentity[],
-): Promise<void> {
-  const viewport = page.viewportSize();
-  if (viewport === null) {
-    throw new Error(`captureScreenshot(${name}): fit "content" needs a page with a viewport`);
-  }
-  try {
-    await growViewportToContent(page, name, viewport.width);
-    await presentIdentitiesOnPage(page, identities);
-    await page.screenshot({ path, animations: "disabled" });
-  } finally {
-    // Later assertions in the same test must run against the original window.
-    await page.setViewportSize(viewport);
   }
 }

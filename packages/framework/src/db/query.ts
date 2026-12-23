@@ -177,17 +177,11 @@ export async function runInSavepoint<T, TRunner extends DbRunner>(
 // since there's no BEGIN left to nest into. That is now a programming error, not something
 // to paper over by re-running `fn` without the savepoint's isolation.
 const CONNECTION_CLOSED_CODE = "ERR_POSTGRES_CONNECTION_CLOSED";
-const SAVEPOINT_ON_COMMITTED_CODES: ReadonlySet<string> = new Set([
+const DEAD_TRANSACTION_SAVEPOINT_CODES: ReadonlySet<string> = new Set([
+  CONNECTION_CLOSED_CODE,
   "25P01",
   "ERR_POSTGRES_INVALID_TRANSACTION_STATE",
 ]);
-
-function isSavepointOnDeadTransactionCode(code: string | undefined): boolean {
-  return (
-    code !== undefined &&
-    (code === CONNECTION_CLOSED_CODE || SAVEPOINT_ON_COMMITTED_CODES.has(code))
-  );
-}
 
 export function runInSavepointIfSupported<T>(
   db: ExecutorManagedRunner,
@@ -212,7 +206,7 @@ export async function runInSavepointIfSupported<T, TRunner extends DbRunner>(
     });
   } catch (e) {
     const code = extractPgError(e)?.code;
-    if (!fnStarted && isSavepointOnDeadTransactionCode(code)) {
+    if (!fnStarted && code !== undefined && DEAD_TRANSACTION_SAVEPOINT_CODES.has(code)) {
       throw new InternalError({
         message:
           code === CONNECTION_CLOSED_CODE
@@ -257,17 +251,21 @@ type TenantDbDelegate = {
   ): Promise<readonly AggregateRow[]>;
 };
 
+const TENANT_DB_METHODS = [
+  "selectMany",
+  "fetchOne",
+  "insertOne",
+  "updateMany",
+  "deleteMany",
+] as const;
+
 // Duck-types TenantDb: five scoped methods + tenantId, no `.unsafe` of its own.
 // A throwing systemScope guard Proxy fails closed here too — intended, not a bug.
 function isTenantDbShape(db: unknown): db is TenantDbDelegate {
   if (typeof db !== "object" || db === null) return false;
   if (typeof propertyOf(db, "unsafe") === "function") return false;
   return (
-    typeof propertyOf(db, "selectMany") === "function" &&
-    typeof propertyOf(db, "fetchOne") === "function" &&
-    typeof propertyOf(db, "insertOne") === "function" &&
-    typeof propertyOf(db, "updateMany") === "function" &&
-    typeof propertyOf(db, "deleteMany") === "function" &&
+    TENANT_DB_METHODS.every((method) => typeof propertyOf(db, method) === "function") &&
     "tenantId" in db
   );
 }
@@ -323,6 +321,33 @@ function coerceRows<TOut>(
   return rows.map((r) => coerceRow<TOut>(r, info));
 }
 
+function assertUnmanagedOrExecutor(db: WriteDb, table: EntityTableMeta, operation: string): void {
+  const managedDenied = executorManagedWriteDenied(db, table, operation);
+  if (managedDenied) throw managedDenied;
+}
+
+// Literals are spliced into the statement; everything else takes the next positional parameter.
+function bindValue(prepared: PreparedValue, params: unknown[]): string {
+  if (prepared.kind === "literal") return prepared.literal;
+  params.push(prepared.bound);
+  return `$${params.length}${prepared.sql}`;
+}
+
+function assignments(
+  info: TableInfo,
+  changes: Record<string, unknown>,
+  params: unknown[],
+): string[] {
+  return Object.entries(changes).map(([field, value]) => {
+    const col = info.columnOf(field);
+    return `${quoteIdent(col)} = ${bindValue(prepareValue(value, info.pgTypeOf(col)), params)}`;
+  });
+}
+
+function quotedColumnList(columns: readonly string[]): string {
+  return columns.map((column) => quoteIdent(column)).join(", ");
+}
+
 // Write and other non-retried paths: log when a closed-connection error leaves
 // the db layer, rethrow unchanged.
 // A plain statement on a transaction waits for savepoints opened before it, see transaction-serialization.
@@ -351,6 +376,20 @@ export async function unsafeLoggingClosedConnection<TRow = unknown>(
   }
 }
 
+async function writeReturningRows<TRow>(
+  db: WriteDb,
+  info: TableInfo,
+  sqlText: string,
+  params: readonly unknown[],
+  operation: string,
+): Promise<readonly TRow[]> {
+  const raw = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, params, {
+    operation,
+    table: info.name,
+  });
+  return coerceRows<TRow>(raw, info);
+}
+
 // Exported so raw-SQL query modules outside the db layer (e.g. bundled-features'
 // db/queries/*.ts) can opt into the same closed-connection and stale-plan retry instead of
 // calling asRawClient(db).unsafe(...) directly and losing it.
@@ -361,29 +400,17 @@ export async function unsafeReadRetrying<TRow>(
   params: readonly unknown[],
 ): Promise<readonly TRow[]> {
   const raw = asRawClient(db);
-  try {
-    return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
-  } catch (err) {
-    if (!isPooledClient(raw) || !isRetryableReadError(err)) {
-      logClosedConnection(raw, err, 1);
+  for (let call = 1; ; call++) {
+    try {
+      return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
+    } catch (err) {
+      // Enough retries to flush every dead pooled connection plus one fresh one; total calls = pool max + 2.
+      const canRetry =
+        isPooledClient(raw) && isRetryableReadError(err) && call <= poolMaxOf(raw) + 1;
+      if (canRetry) continue;
+      logClosedConnection(raw, err, call);
       throw err;
     }
-    // Enough retries to flush every dead pooled connection plus one fresh one; total calls = maxRetries + 1.
-    const maxRetries = poolMaxOf(raw) + 1;
-    let lastErr: unknown = err;
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-      try {
-        return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
-      } catch (retryErr) {
-        lastErr = retryErr;
-        if (!isRetryableReadError(retryErr)) {
-          logClosedConnection(raw, retryErr, attempt + 2);
-          throw retryErr;
-        }
-      }
-    }
-    logClosedConnection(raw, lastErr, maxRetries + 1);
-    throw lastErr;
   }
 }
 
@@ -444,6 +471,51 @@ function requireJoinColumn(info: TableInfo, field: string, role: string): string
   return info.columnOf(field);
 }
 
+type JoinColumn = { readonly side: "left" | "right"; readonly column: string };
+
+function joinColumns(spec: InnerJoinSpec, left: TableInfo, right: TableInfo): JoinColumn[] {
+  const leftColumns = (
+    spec.leftFields ??
+    requireEntityTableMeta(spec.left, "selectInnerJoin").columns.map((c) => c.name)
+  ).map((field) => requireJoinColumn(left, field, "leftFields entry"));
+  const rightColumns = (spec.rightFields ?? []).map((field) =>
+    requireJoinColumn(right, field, "rightFields entry"),
+  );
+  return [
+    ...leftColumns.map((column) => ({ side: "left" as const, column })),
+    ...rightColumns.map((column) => ({ side: "right" as const, column })),
+  ];
+}
+
+function joinOnClause(on: InnerJoinSpec["on"], left: TableInfo, right: TableInfo): string {
+  const pairs = on.map((pair) => {
+    const leftColumn = requireJoinColumn(left, pair.left, "on.left");
+    const rightColumn = requireJoinColumn(right, pair.right, "on.right");
+    const leftRef = `${quoteIdent(JOIN_LEFT_ALIAS)}.${quoteIdent(leftColumn)}`;
+    const rightRef = `${quoteIdent(JOIN_RIGHT_ALIAS)}.${quoteIdent(rightColumn)}`;
+    return left.pgTypeOf(leftColumn) === right.pgTypeOf(rightColumn)
+      ? `${leftRef} = ${rightRef}`
+      : `${leftRef}::text = ${rightRef}::text`;
+  });
+  return pairs.join(" AND ");
+}
+
+function joinWhere(spec: InnerJoinSpec, left: TableInfo, right: TableInfo) {
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+  for (const [info, where, alias] of [
+    [left, spec.leftWhere, JOIN_LEFT_ALIAS],
+    [right, spec.rightWhere, JOIN_RIGHT_ALIAS],
+  ] as const) {
+    if (!where || Object.keys(where).length === 0) continue;
+    const w = buildWhereClause(info, where, values.length + 1, alias);
+    conditions.push(w.sqlText);
+    values.push(...w.values);
+  }
+  const sqlText = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+  return { sqlText, values };
+}
+
 export async function selectInnerJoin<
   TLeft = Record<string, unknown>,
   TRight = Record<string, unknown>,
@@ -455,20 +527,9 @@ export async function selectInnerJoin<
     throw new Error(`selectInnerJoin: limit must be a non-negative integer, got ${spec.limit}`);
   }
 
-  const leftColumns = (
-    spec.leftFields ??
-    requireEntityTableMeta(spec.left, "selectInnerJoin").columns.map((c) => c.name)
-  ).map((field) => requireJoinColumn(leftInfo, field, "leftFields entry"));
-  const rightColumns = (spec.rightFields ?? []).map((field) =>
-    requireJoinColumn(rightInfo, field, "rightFields entry"),
-  );
-
   // Positional aliases: a `<side>__<column>` scheme would hit Postgres' 63-byte
   // identifier truncation for long column names.
-  const projected = [
-    ...leftColumns.map((column) => ({ side: "left" as const, column })),
-    ...rightColumns.map((column) => ({ side: "right" as const, column })),
-  ];
+  const projected = joinColumns(spec, leftInfo, rightInfo);
   if (projected.length === 0) {
     throw new Error("selectInnerJoin: no columns selected");
   }
@@ -478,37 +539,14 @@ export async function selectInnerJoin<
         `${quoteIdent(side === "left" ? JOIN_LEFT_ALIAS : JOIN_RIGHT_ALIAS)}.${quoteIdent(column)} AS "c${index}"`,
     )
     .join(", ");
-
-  const onPairs = spec.on.map((pair) => {
-    const leftColumn = requireJoinColumn(leftInfo, pair.left, "on.left");
-    const rightColumn = requireJoinColumn(rightInfo, pair.right, "on.right");
-    const leftRef = `${quoteIdent(JOIN_LEFT_ALIAS)}.${quoteIdent(leftColumn)}`;
-    const rightRef = `${quoteIdent(JOIN_RIGHT_ALIAS)}.${quoteIdent(rightColumn)}`;
-    return leftInfo.pgTypeOf(leftColumn) === rightInfo.pgTypeOf(rightColumn)
-      ? `${leftRef} = ${rightRef}`
-      : `${leftRef}::text = ${rightRef}::text`;
-  });
-
-  let sqlText =
+  const onClause = joinOnClause(spec.on, leftInfo, rightInfo);
+  const where = joinWhere(spec, leftInfo, rightInfo);
+  const limit = spec.limit === undefined ? "" : ` LIMIT ${spec.limit}`;
+  const sqlText =
     `SELECT ${selectList} FROM ${quoteIdent(leftInfo.name)} AS ${quoteIdent(JOIN_LEFT_ALIAS)} ` +
-    `INNER JOIN ${quoteIdent(rightInfo.name)} AS ${quoteIdent(JOIN_RIGHT_ALIAS)} ON ${onPairs.join(" AND ")}`;
+    `INNER JOIN ${quoteIdent(rightInfo.name)} AS ${quoteIdent(JOIN_RIGHT_ALIAS)} ON ${onClause}${where.sqlText}${limit}`;
 
-  const conditions: string[] = [];
-  const values: unknown[] = [];
-  if (spec.leftWhere && Object.keys(spec.leftWhere).length > 0) {
-    const w = buildWhereClause(leftInfo, spec.leftWhere, values.length + 1, JOIN_LEFT_ALIAS);
-    conditions.push(w.sqlText);
-    values.push(...w.values);
-  }
-  if (spec.rightWhere && Object.keys(spec.rightWhere).length > 0) {
-    const w = buildWhereClause(rightInfo, spec.rightWhere, values.length + 1, JOIN_RIGHT_ALIAS);
-    conditions.push(w.sqlText);
-    values.push(...w.values);
-  }
-  if (conditions.length > 0) sqlText += ` WHERE ${conditions.join(" AND ")}`;
-  if (spec.limit !== undefined) sqlText += ` LIMIT ${spec.limit}`;
-
-  const raw = await unsafeReadRetrying<Record<string, unknown>>(db, sqlText, values);
+  const raw = await unsafeReadRetrying<Record<string, unknown>>(db, sqlText, where.values);
   return raw.map((row) => {
     const leftRow: Record<string, unknown> = {};
     const rightRow: Record<string, unknown> = {};
@@ -541,8 +579,7 @@ export async function insertMany<TRow = AnyRow>(
 ): Promise<readonly TRow[]> {
   if (rows.length === 0) return [];
   assertNotTenantScoped(db, "insertMany");
-  const managedDenied = executorManagedWriteDenied(db, table, "insertMany");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "insertMany");
   const info = extractTableInfo(table);
   // Union of all rows' keys, so a field only a later row sets is not dropped; rows that omit it
   // get DEFAULT, like a single insertOne without that key. Keys that aren't table columns are
@@ -572,32 +609,16 @@ async function insertRowBlock<TRow>(
 ): Promise<readonly TRow[]> {
   const cols = fields.map((k) => quoteIdent(info.columnOf(k))).join(", ");
   const params: unknown[] = [];
-  const valuesClauses: string[] = [];
-  for (const row of rows) {
-    const placeholders: string[] = [];
-    for (const f of fields) {
-      if (!Object.hasOwn(row, f)) {
-        placeholders.push("DEFAULT");
-        continue;
-      }
-      const col = info.columnOf(f);
-      const pgType = info.pgTypeOf(col);
-      const p = prepareValue(row[f], pgType);
-      if (p.kind === "literal") {
-        placeholders.push(p.literal);
-      } else {
-        params.push(p.bound);
-        placeholders.push(`$${params.length}${p.sql}`);
-      }
-    }
-    valuesClauses.push(`(${placeholders.join(", ")})`);
-  }
-  const sqlText = `INSERT INTO ${quoteIdent(info.name)} (${cols}) VALUES ${valuesClauses.join(", ")} RETURNING *`;
-  const raw = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, params, {
-    operation: "insertMany",
-    table: info.name,
+  const valuesClauses = rows.map((row) => {
+    const placeholders = fields.map((field) => {
+      if (!Object.hasOwn(row, field)) return "DEFAULT";
+      const pgType = info.pgTypeOf(info.columnOf(field));
+      return bindValue(prepareValue(row[field], pgType), params);
+    });
+    return `(${placeholders.join(", ")})`;
   });
-  return coerceRows<TRow>(raw, info);
+  const sqlText = `INSERT INTO ${quoteIdent(info.name)} (${cols}) VALUES ${valuesClauses.join(", ")} RETURNING *`;
+  return writeReturningRows<TRow>(db, info, sqlText, params, "insertMany");
 }
 
 export function insertOne<TRow = AnyRow>(
@@ -619,20 +640,14 @@ export async function insertOne<TRow = AnyRow>(
   if (scoped) {
     return scoped.insertOne<TRow>(table, values);
   }
-  const managedDenied = executorManagedWriteDenied(db, table, "insertOne");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "insertOne");
   const info = extractTableInfo(table);
   const entries = insertEntries(info, values);
   if (entries.length === 0) throw new Error("insertOne: empty values object");
   const { sqlPrefix, params } = buildInsertSql(info, entries);
   const sqlText = `${sqlPrefix} RETURNING *`;
-  const rows = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, params, {
-    operation: "insertOne",
-    table: info.name,
-  });
-  const first = rows[0];
-  if (!first) return undefined;
-  return coerceRow<TRow>(first, info);
+  const rows = await writeReturningRows<TRow>(db, info, sqlText, params, "insertOne");
+  return rows[0];
 }
 
 export function updateMany<TRow = AnyRow>(
@@ -657,38 +672,19 @@ export async function updateMany<TRow = AnyRow>(
   if (scoped) {
     return scoped.updateMany<TRow>(table, set, where);
   }
-  const managedDenied = executorManagedWriteDenied(db, table, "updateMany");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "updateMany");
   const info = extractTableInfo(table);
-  const setEntries = Object.entries(set).map(([k, v]) => {
-    const col = info.columnOf(k);
-    const pgType = info.pgTypeOf(col);
-    return { col, prepared: prepareValue(v, pgType) };
-  });
-  if (setEntries.length === 0) throw new Error("updateMany: empty set object");
+  if (Object.keys(set).length === 0) throw new Error("updateMany: empty set object");
   const values: unknown[] = [];
-  let idx = 1;
-  const setParts: string[] = [];
-  for (const e of setEntries) {
-    if (e.prepared.kind === "literal") {
-      setParts.push(`${quoteIdent(e.col)} = ${e.prepared.literal}`);
-    } else {
-      setParts.push(`${quoteIdent(e.col)} = $${idx++}${e.prepared.sql}`);
-      values.push(e.prepared.bound);
-    }
-  }
-  const w = buildWhereClause(info, where, idx);
+  const setParts = assignments(info, set, values);
+  const w = buildWhereClause(info, where, values.length + 1);
   let sqlText = `UPDATE ${quoteIdent(info.name)} SET ${setParts.join(", ")}`;
   if (w.sqlText) {
     sqlText += ` WHERE ${w.sqlText}`;
-    for (const v of w.values) values.push(v);
+    values.push(...w.values);
   }
   sqlText += " RETURNING *";
-  const raw = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, values, {
-    operation: "updateMany",
-    table: info.name,
-  });
-  return coerceRows<TRow>(raw, info);
+  return writeReturningRows<TRow>(db, info, sqlText, values, "updateMany");
 }
 
 export function deleteMany(db: AnyDb, table: WritableTable, where: WhereObject): Promise<number>;
@@ -706,8 +702,7 @@ export async function deleteMany(
   if (scoped) {
     return scoped.deleteMany(table, where);
   }
-  const managedDenied = executorManagedWriteDenied(db, table, "deleteMany");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "deleteMany");
   const info = extractTableInfo(table);
   const w = buildWhereClause(info, where, 1);
   let sqlText = `DELETE FROM ${quoteIdent(info.name)}`;
@@ -768,25 +763,10 @@ export function conflictUpdateParts(
   skipCols: ReadonlySet<string>,
   params: unknown[],
 ): string[] {
-  const parts: string[] = [];
-  if (update === undefined) {
-    for (const e of entries) {
-      if (skipCols.has(e.col)) continue;
-      parts.push(`${quoteIdent(e.col)} = EXCLUDED.${quoteIdent(e.col)}`);
-    }
-    return parts;
-  }
-  for (const [field, value] of Object.entries(update)) {
-    const col = info.columnOf(field);
-    const p = prepareValue(value, info.pgTypeOf(col));
-    if (p.kind === "literal") {
-      parts.push(`${quoteIdent(col)} = ${p.literal}`);
-    } else {
-      params.push(p.bound);
-      parts.push(`${quoteIdent(col)} = $${params.length}${p.sql}`);
-    }
-  }
-  return parts;
+  if (update !== undefined) return assignments(info, update, params);
+  return entries
+    .filter((e) => !skipCols.has(e.col))
+    .map((e) => `${quoteIdent(e.col)} = EXCLUDED.${quoteIdent(e.col)}`);
 }
 
 export function buildInsertSql(
@@ -796,13 +776,7 @@ export function buildInsertSql(
   if (entries.length === 0) throw new Error("insert: empty values object");
   const cols = entries.map((e) => quoteIdent(e.col)).join(", ");
   const params: unknown[] = [];
-  const placeholders = entries
-    .map((e) => {
-      if (e.prepared.kind === "literal") return e.prepared.literal;
-      params.push(e.prepared.bound);
-      return `$${params.length}${e.prepared.sql}`;
-    })
-    .join(", ");
+  const placeholders = entries.map((e) => bindValue(e.prepared, params)).join(", ");
   const sqlPrefix = `INSERT INTO ${quoteIdent(info.name)} (${cols}) VALUES (${placeholders})`;
   return { sqlPrefix, params };
 }
@@ -909,8 +883,7 @@ async function upsertOnConflictChecked<TRow>(
   options: UpsertOnConflictOptions,
 ): Promise<TRow | undefined> {
   assertNotTenantScoped(db, "upsertOnConflict");
-  const managedDenied = executorManagedWriteDenied(db, table, "upsertOnConflict");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "upsertOnConflict");
   const info = extractTableInfo(table);
   const entries = insertEntries(info, values);
   const conflictCols = resolveConflictColumns(table, info, options.conflictKeys);
@@ -923,15 +896,9 @@ async function upsertOnConflictChecked<TRow>(
     throw new Error("upsertOnConflict: nothing to update on conflict");
   }
 
-  const conflictList = conflictCols.map((c) => quoteIdent(c)).join(", ");
-  const sqlText = `${sqlPrefix} ON CONFLICT (${conflictList}) DO UPDATE SET ${updateParts.join(", ")} RETURNING *`;
-  const rows = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, params, {
-    operation: "upsertOnConflict",
-    table: info.name,
-  });
-  const first = rows[0];
-  if (!first) return undefined;
-  return coerceRow<TRow>(first, info);
+  const sqlText = `${sqlPrefix} ON CONFLICT (${quotedColumnList(conflictCols)}) DO UPDATE SET ${updateParts.join(", ")} RETURNING *`;
+  const rows = await writeReturningRows<TRow>(db, info, sqlText, params, "upsertOnConflict");
+  return rows[0];
 }
 
 export function upsertByPk<TRow = AnyRow>(
@@ -952,8 +919,7 @@ export async function upsertByPk<TRow = AnyRow>(
   values: Record<string, unknown>,
   updateOnConflict?: Record<string, unknown>,
 ): Promise<TRow | undefined> {
-  const managedDenied = executorManagedWriteDenied(db, table, "upsertByPk");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "upsertByPk");
   const info = extractTableInfo(table);
   const conflictKeys = resolveConflictColumns(table, info, undefined);
   const fieldKeys = conflictKeys.map((col) => info.fieldOf(col));
@@ -984,21 +950,20 @@ export async function insertOnConflictDoNothing<TRow = AnyRow>(
   options?: InsertOnConflictDoNothingOptions,
 ): Promise<TRow | undefined> {
   assertNotTenantScoped(db, "insertOnConflictDoNothing");
-  const managedDenied = executorManagedWriteDenied(db, table, "insertOnConflictDoNothing");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "insertOnConflictDoNothing");
   const info = extractTableInfo(table);
   const entries = insertEntries(info, values);
   const conflictCols = resolveConflictColumns(table, info, options?.conflictKeys);
   const { sqlPrefix, params } = buildInsertSql(info, entries);
-  const conflictList = conflictCols.map((c) => quoteIdent(c)).join(", ");
-  const sqlText = `${sqlPrefix} ON CONFLICT (${conflictList}) DO NOTHING RETURNING *`;
-  const rows = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, params, {
-    operation: "insertOnConflictDoNothing",
-    table: info.name,
-  });
-  const first = rows[0];
-  if (!first) return undefined;
-  return coerceRow<TRow>(first, info);
+  const sqlText = `${sqlPrefix} ON CONFLICT (${quotedColumnList(conflictCols)}) DO NOTHING RETURNING *`;
+  const rows = await writeReturningRows<TRow>(
+    db,
+    info,
+    sqlText,
+    params,
+    "insertOnConflictDoNothing",
+  );
+  return rows[0];
 }
 
 export type IncrementCounterOptions = {
@@ -1006,6 +971,32 @@ export type IncrementCounterOptions = {
   /** Extra SET clauses on conflict (e.g. lastUpdatedAt: sql\`NOW()\`). */
   readonly set?: Record<string, unknown>;
 };
+
+// Binds in SET order: increments, then `set`. EXCLUDED columns bind nothing.
+function counterUpdateParts(
+  info: TableInfo,
+  entries: readonly InsertEntry[],
+  conflictSet: ReadonlySet<string>,
+  params: unknown[],
+  changes: {
+    readonly increments: Record<string, number>;
+    readonly set: Record<string, unknown> | undefined;
+  },
+): string[] {
+  const { increments, set = {} } = changes;
+  const tableQ = quoteIdent(info.name);
+  const incremented = Object.entries(increments).map(([field, delta]) => {
+    const column = quoteIdent(info.columnOf(field));
+    params.push(delta);
+    return `${column} = ${tableQ}.${column} + $${params.length}`;
+  });
+  const assigned = assignments(info, set, params);
+  const untouched = entries.filter(
+    (e) => !Object.hasOwn(increments, e.field) && !Object.hasOwn(set, e.field),
+  );
+  const excluded = conflictUpdateParts(info, untouched, undefined, conflictSet, params);
+  return [...incremented, ...assigned, ...excluded];
+}
 
 export function incrementCounter<TRow = AnyRow>(
   db: AnyDb,
@@ -1029,57 +1020,24 @@ export async function incrementCounter<TRow = AnyRow>(
   options: IncrementCounterOptions = {},
 ): Promise<TRow | undefined> {
   assertNotTenantScoped(db, "incrementCounter");
-  const managedDenied = executorManagedWriteDenied(db, table, "incrementCounter");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "incrementCounter");
   const info = extractTableInfo(table);
   const entries = insertEntries(info, values);
   const conflictCols = resolveConflictColumns(table, info, options.conflictKeys);
   const conflictSet = new Set(conflictCols);
   const { sqlPrefix, params } = buildInsertSql(info, entries);
-  const tableQ = quoteIdent(info.name);
-
-  const updateParts: string[] = [];
-  let idx = params.length + 1;
-
-  for (const [field, delta] of Object.entries(increments)) {
-    const col = info.columnOf(field);
-    updateParts.push(`${quoteIdent(col)} = ${tableQ}.${quoteIdent(col)} + $${idx++}`);
-    params.push(delta);
-  }
-
-  if (options.set !== undefined) {
-    for (const [field, value] of Object.entries(options.set)) {
-      const col = info.columnOf(field);
-      const p = prepareValue(value, info.pgTypeOf(col));
-      if (p.kind === "literal") {
-        updateParts.push(`${quoteIdent(col)} = ${p.literal}`);
-      } else {
-        updateParts.push(`${quoteIdent(col)} = $${idx++}${p.sql}`);
-        params.push(p.bound);
-      }
-    }
-  }
-
-  for (const e of entries) {
-    if (conflictSet.has(e.col)) continue;
-    if (Object.hasOwn(increments, e.field)) continue;
-    if (options.set !== undefined && Object.hasOwn(options.set, e.field)) continue;
-    updateParts.push(`${quoteIdent(e.col)} = EXCLUDED.${quoteIdent(e.col)}`);
-  }
+  const updateParts = counterUpdateParts(info, entries, conflictSet, params, {
+    increments,
+    set: options.set,
+  });
 
   if (updateParts.length === 0) {
     throw new Error("incrementCounter: nothing to update on conflict");
   }
 
-  const conflictList = conflictCols.map((c) => quoteIdent(c)).join(", ");
-  const sqlText = `${sqlPrefix} ON CONFLICT (${conflictList}) DO UPDATE SET ${updateParts.join(", ")} RETURNING *`;
-  const rows = await unsafeLoggingClosedConnection<Record<string, unknown>>(db, sqlText, params, {
-    operation: "incrementCounter",
-    table: info.name,
-  });
-  const first = rows[0];
-  if (!first) return undefined;
-  return coerceRow<TRow>(first, info);
+  const sqlText = `${sqlPrefix} ON CONFLICT (${quotedColumnList(conflictCols)}) DO UPDATE SET ${updateParts.join(", ")} RETURNING *`;
+  const rows = await writeReturningRows<TRow>(db, info, sqlText, params, "incrementCounter");
+  return rows[0];
 }
 
 export function deleteManyBatched(
@@ -1100,8 +1058,7 @@ export async function deleteManyBatched(
   where: WhereObject,
   options: DeleteManyBatchedOptions,
 ): Promise<DeleteManyBatchedResult> {
-  const managedDenied = executorManagedWriteDenied(db, table, "deleteManyBatched");
-  if (managedDenied) throw managedDenied;
+  assertUnmanagedOrExecutor(db, table, "deleteManyBatched");
   const info = extractTableInfo(table);
   const w = buildWhereClause(info, where, 1);
   if (!w.sqlText) {

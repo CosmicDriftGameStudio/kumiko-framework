@@ -17,6 +17,10 @@ export type DirectoryWatchEvents = (
   options: { readonly recursive: true; readonly signal: AbortSignal },
 ) => AsyncIterable<{ readonly filename: string | null }>;
 
+function isAbortError(err: unknown): boolean {
+  return typeof err === "object" && err !== null && "name" in err && err.name === "AbortError";
+}
+
 async function watchDir(
   dir: string,
   onChange: (filename: string) => void,
@@ -36,8 +40,7 @@ async function watchDir(
     // signal.abort() causes the async iterator to throw AbortError during
     // expected teardown; other errors must propagate.
     // skip: AbortSignal fired the abort, this is expected teardown not a real error
-    if (typeof err === "object" && err !== null && "name" in err && err.name === "AbortError")
-      return;
+    if (isAbortError(err)) return;
     throw err;
   }
 }
@@ -108,33 +111,31 @@ export function classifyWatchedChange(
     : classifyChange(filename);
 }
 
+function isReadableDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false; // unreadable match, typically a broken symlink
+  }
+}
+
+function matchingDirectories(pattern: string): string[] {
+  // Only reachable under Bun (createKumikoServer is Bun-only); without Bun the
+  // call stack fails fast in Bun.serve anyway.
+  if (typeof Bun === "undefined") throw new Error("expandWatchPatterns requires Bun.Glob");
+  const glob = new Bun.Glob(pattern);
+  return Array.from(glob.scanSync({ onlyFiles: false, cwd: process.cwd() }))
+    .map((match) => resolve(match))
+    .filter(isReadableDirectory);
+}
+
 // Expands watchDirs patterns into concrete directories. Entries without
 // `*` are resolved as ordinary paths; entries with `*` are glob-expanded
 // and only directory matches are retained, so `"../../../packages/*/src"`
 // replaces a list of hard-coded paths. Expansion runs once at boot,
 // not while the watcher is running.
 function expandWatchPatterns(patterns: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const p of patterns) {
-    if (!p.includes("*")) {
-      out.push(resolve(p));
-      continue;
-    }
-    // Only reachable under Bun (createKumikoServer is Bun-only); without Bun the
-    // call stack fails fast in Bun.serve anyway.
-    if (typeof Bun === "undefined") throw new Error("expandWatchPatterns requires Bun.Glob");
-    const glob = new Bun.Glob(p);
-    const matches = Array.from(glob.scanSync({ onlyFiles: false, cwd: process.cwd() }));
-    for (const m of matches) {
-      const abs = resolve(m);
-      try {
-        if (statSync(abs).isDirectory()) out.push(abs);
-      } catch {
-        // ignore unreadable matches, typically broken symlinks
-      }
-    }
-  }
-  return out;
+  return patterns.flatMap((p) => (p.includes("*") ? matchingDirectories(p) : [resolve(p)]));
 }
 
 export type DevFileWatcherDeps = {
@@ -214,8 +215,7 @@ async function handleWatchedChange(
 export function startDevFileWatchers(deps: DevFileWatcherDeps): void {
   // skip: without a client entry there is no bundle to rebuild, so watchDirs stay unwatched too
   if (deps.entries.length === 0) return;
-  const entryDirs = new Set<string>();
-  for (const e of deps.entries) entryDirs.add(resolve(e.sourceFile, ".."));
+  const entryDirs = new Set(deps.entries.map((e) => resolve(e.sourceFile, "..")));
   const entrySourceFiles = new Set(deps.entries.map((e) => resolve(e.sourceFile)));
   const dirs = [...entryDirs, ...expandWatchPatterns(deps.watchDirs ?? [])];
   // The probe sits on the watched filesystem: tmpdir() may be another mount with another clock.

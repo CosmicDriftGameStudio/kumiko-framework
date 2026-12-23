@@ -51,14 +51,13 @@ function resolveColumnType(
   return LIST_ROW_META_COLUMNS[col.field] ?? "text";
 }
 
-function countOverflow(
-  feature: FeatureDefinition,
-  screen: string,
-  location: string | undefined,
+type MetaOverflow = Pick<CardMetaOverflow, "count" | "fields">;
+
+function metaOverflowOf(
   columns: readonly ListColumnSpec[],
   storedTypeOf: (field: string) => string | undefined,
   entity: EntityDefinition | undefined,
-): CardMetaOverflow | undefined {
+): MetaOverflow | undefined {
   // A hidden column starts out of the table and the card alike.
   const startVisible = columns.filter((spec) => normalizeListColumn(spec).hidden !== true);
   const cardColumns = startVisible.map((spec) => {
@@ -84,41 +83,65 @@ function countOverflow(
   const meta = cardColumnRoles(cardColumns).meta.filter((col) => col.cardAbove !== true);
   const lineCount = cardMetaLines(meta).length;
   if (lineCount <= CARD_META_MAX) return undefined;
-  return {
-    feature: feature.name,
-    screen,
-    ...(location !== undefined && { location }),
-    count: lineCount,
-    fields: meta.map((col) => col.field),
-  };
+  return { count: lineCount, fields: meta.map((col) => col.field) };
+}
+
+function refTargetOf(features: readonly FeatureDefinition[], ref: string, fromFeature: string) {
+  const { featureName, entityName } = parseRefTarget(ref, fromFeature);
+  const owner = features.find((feature) => feature.name === featureName);
+  return { featureName, entity: owner?.entities?.[entityName] };
 }
 
 function relatedListOverflow(
   features: readonly FeatureDefinition[],
-  feature: FeatureDefinition,
-  screen: string,
-  location: string,
+  featureName: string,
   section: Pick<EditRelatedListSection, "columns" | "entity">,
-): CardMetaOverflow | undefined {
-  let source: EntityDefinition | undefined;
-  if (section.entity !== undefined) {
-    const target = parseRefTarget(section.entity, feature.name);
-    source = features.find((f) => f.name === target.featureName)?.entities?.[target.entityName];
-  }
+): MetaOverflow | undefined {
+  const source =
+    section.entity === undefined
+      ? undefined
+      : refTargetOf(features, section.entity, featureName).entity;
   const synthesizedTypes = new Map(
     section.columns.map((spec) => {
       const col = normalizeListColumn(spec);
       return [col.field, col.valueType ?? "text"] as const;
     }),
   );
-  return countOverflow(
-    feature,
-    screen,
-    location,
+  return metaOverflowOf(
     section.columns,
     (field) => source?.fields[field]?.type ?? synthesizedTypes.get(field),
     source,
   );
+}
+
+type CardList = { readonly location?: string; readonly overflow: MetaOverflow | undefined };
+
+function cardListsOf(
+  features: readonly FeatureDefinition[],
+  feature: FeatureDefinition,
+  screen: FeatureDefinition["screens"][string],
+): readonly CardList[] {
+  const relatedList = (
+    location: string,
+    section: Pick<EditRelatedListSection, "columns" | "entity">,
+  ): CardList => ({ location, overflow: relatedListOverflow(features, feature.name, section) });
+  if (screen.type === "entityList") {
+    const entity = feature.entities?.[screen.entity];
+    const storedTypeOf = (field: string) => entity?.fields[field]?.type;
+    const own = { overflow: metaOverflowOf(screen.columns, storedTypeOf, entity) };
+    const row = screen.expandableRow;
+    return row === undefined ? [own] : [own, relatedList(`expandableRow "${row.title}"`, row)];
+  }
+  // The projection shim types every column "text"; only refEntity changes it.
+  if (screen.type === "projectionList") {
+    return [{ overflow: metaOverflowOf(screen.columns, () => "text", undefined) }];
+  }
+  if (screen.type !== "projectionDetail") return [];
+  const isTabs = screen.layout.mode === "tabs";
+  return relatedListSectionsOf(screen).map((section) => {
+    const tab = isTabs ? `tab "${section.id ?? section.title}" ` : "";
+    return relatedList(`${tab}section "${section.title}"`, section);
+  });
 }
 
 // Every declaration whose columns the narrow layout draws as a DataTable card.
@@ -126,61 +149,25 @@ function relatedListOverflow(
 export function collectCardMetaOverflow(
   features: readonly FeatureDefinition[],
 ): readonly CardMetaOverflow[] {
-  const found: CardMetaOverflow[] = [];
-  const add = (overflow: CardMetaOverflow | undefined) => {
-    if (overflow !== undefined) found.push(overflow);
-  };
-  for (const feature of features) {
-    for (const screen of Object.values(feature.screens)) {
-      if (screen.type === "entityList") {
-        const entity = feature.entities?.[screen.entity];
-        add(
-          countOverflow(
-            feature,
-            screen.id,
-            undefined,
-            screen.columns,
-            (field) => entity?.fields[field]?.type,
-            entity,
-          ),
-        );
-        if (screen.expandableRow !== undefined) {
-          add(
-            relatedListOverflow(
-              features,
-              feature,
-              screen.id,
-              `expandableRow "${screen.expandableRow.title}"`,
-              screen.expandableRow,
-            ),
-          );
-        }
-      } else if (screen.type === "projectionList") {
-        // The projection shim types every column "text"; only refEntity changes it.
-        add(countOverflow(feature, screen.id, undefined, screen.columns, () => "text", undefined));
-      } else if (screen.type === "projectionDetail") {
-        const isTabs = screen.layout.mode === "tabs";
-        for (const section of screen.layout.sections) {
-          if (!("kind" in section) || section.kind !== "relatedList") continue;
-          const location = isTabs
-            ? `tab "${section.id ?? section.title}" section "${section.title}"`
-            : `section "${section.title}"`;
-          add(relatedListOverflow(features, feature, screen.id, location, section));
-        }
-      }
-    }
-  }
-  return found;
+  return features.flatMap((feature) =>
+    Object.values(feature.screens).flatMap((screen) =>
+      cardListsOf(features, feature, screen).flatMap(({ location, overflow }) => {
+        if (overflow === undefined) return [];
+        const place = { feature: feature.name, screen: screen.id };
+        return [{ ...place, ...(location !== undefined && { location }), ...overflow }];
+      }),
+    ),
+  );
 }
 
 export function validateCardMetaOverflow(features: readonly FeatureDefinition[]): void {
   const overflows = collectCardMetaOverflow(features);
   // skip: nothing overflows, so there is nothing to report
   if (overflows.length === 0) return;
-  const lines = overflows.map(
-    (o) =>
-      `  - Feature "${o.feature}" screen "${o.screen}"${o.location !== undefined ? ` ${o.location}` : ""}: ${o.count} meta lines from the columns ${o.fields.join(", ")}`,
-  );
+  const lines = overflows.map((o) => {
+    const location = o.location === undefined ? "" : ` ${o.location}`;
+    return `  - Feature "${o.feature}" screen "${o.screen}"${location}: ${o.count} meta lines from the columns ${o.fields.join(", ")}`;
+  });
   throw bootRuleError(CARD_META_OVERFLOW_RULES.overflow, {
     message: `List cards show at most ${CARD_META_MAX} meta lines (all columns except title, status select and hideOnNarrow ones, consecutive narrowInline columns sharing one line); more would be cut off on narrow screens:\n${lines.join("\n")}\nReduce each to ${CARD_META_MAX} lines or mark the other columns hideOnNarrow: true.`,
   });
@@ -243,9 +230,7 @@ function referenceColumnLinksFile(
   if (col.renderer !== undefined) return false;
   const target = singleReferenceTargetOf(col, fieldDef);
   if (target === undefined) return false;
-  const { featureName: refFeature, entityName } = parseRefTarget(target, featureName);
-  const targetEntity = features.find((f) => f.name === refFeature)?.entities?.[entityName];
-  return referencedFileFieldOf(targetEntity) !== undefined;
+  return referencedFileFieldOf(refTargetOf(features, target, featureName).entity) !== undefined;
 }
 
 type ListFileColumn = { readonly field: string; readonly viaReference: boolean };
@@ -279,19 +264,15 @@ function relatedListHiddenFileFields(
   section: EditRelatedListSection,
 ): readonly string[] {
   if (section.rowClick !== undefined || hasRowClickAction(section.rowActions)) return [];
-  let source: EntityDefinition | undefined;
-  let listFeatureName = featureName;
-  if (section.entity !== undefined) {
-    const target = parseRefTarget(section.entity, featureName);
-    source = features.find((f) => f.name === target.featureName)?.entities?.[target.entityName];
-    if (source !== undefined) listFeatureName = target.featureName;
-  }
-  return hiddenFileColumnsOf(features, listFeatureName, section.columns, source).map(
+  const target =
+    section.entity === undefined ? undefined : refTargetOf(features, section.entity, featureName);
+  const listFeatureName = target?.entity === undefined ? featureName : target.featureName;
+  return hiddenFileColumnsOf(features, listFeatureName, section.columns, target?.entity).map(
     (col) => col.field,
   );
 }
 
-function relatedListSectionsOf(
+export function relatedListSectionsOf(
   screen: FeatureDefinition["screens"][string],
 ): readonly EditRelatedListSection[] {
   if (screen.type !== "projectionDetail" && screen.type !== "entityEdit") return [];

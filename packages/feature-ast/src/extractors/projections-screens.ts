@@ -4,7 +4,7 @@ import {
   type RunIn,
 } from "@cosmicdrift/kumiko-types/config";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
-import type { CallExpression, Node, SourceFile } from "ts-morph";
+import type { CallExpression, Node, ObjectLiteralExpression, SourceFile } from "ts-morph";
 import { SyntaxKind } from "ts-morph";
 import type {
   MultiStreamProjectionPattern,
@@ -17,37 +17,39 @@ import type { SourceLocation } from "../source-location.ts";
 import { sourceLocationFromNode } from "../source-location.ts";
 import {
   type ExtractOutput,
-  fail,
+  failFor,
   findFunctionLiteral,
+  findPropertyByKey,
   isPlainObject,
   isRawRefSentinel,
   ok,
+  readAssignedEntries,
+  readAssignedInitializer,
   readDataLiteralNode,
   readNameOrRefOrList,
   readPropertyKey,
 } from "./shared.ts";
 
+function readStringProperty(obj: ObjectLiteralExpression, key: string): string | undefined {
+  return readAssignedInitializer(obj, key)?.asKind(SyntaxKind.StringLiteral)?.getLiteralValue();
+}
+
 export function readApplyBodies(
   defObj: ReturnType<Node["asKind"]>,
   sourceFile: SourceFile,
 ): Record<string, SourceLocation> | undefined {
-  if (!defObj) return undefined;
-  const obj = defObj.asKind?.(SyntaxKind.ObjectLiteralExpression);
+  const obj = defObj?.asKind?.(SyntaxKind.ObjectLiteralExpression);
   if (!obj) return undefined;
-  const applyObj = obj
-    .getProperty("apply")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.ObjectLiteralExpression);
+  const applyObj = readAssignedInitializer(obj, "apply")?.asKind(
+    SyntaxKind.ObjectLiteralExpression,
+  );
   if (!applyObj) return undefined;
   const out: Record<string, SourceLocation> = {};
   for (const prop of applyObj.getProperties()) {
     const propAssign = prop.asKind(SyntaxKind.PropertyAssignment);
-    if (!propAssign) return undefined;
-    const init = propAssign.getInitializer();
-    if (!init) return undefined;
-    const fn = findFunctionLiteral(init);
-    if (!fn) return undefined;
+    const init = propAssign?.getInitializer();
+    const fn = init && findFunctionLiteral(init);
+    if (!propAssign || !fn) return undefined;
     out[readPropertyKey(propAssign)] = sourceLocationFromNode(fn, sourceFile);
   }
   return out;
@@ -57,57 +59,23 @@ export function extractProjection(
   call: CallExpression,
   sourceFile: SourceFile,
 ): ExtractOutput<ProjectionPattern> {
+  const failCall = failFor("projection", call, sourceFile);
   const arg = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!arg) {
-    return fail(
-      "projection",
-      sourceLocationFromNode(call, sourceFile),
-      "argument must be an inline ProjectionDefinition object",
-    );
-  }
-  const nameLit = arg
-    .getProperty("name")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
-  if (!nameLit) {
-    return fail(
-      "projection",
-      sourceLocationFromNode(call, sourceFile),
-      "name must be a string literal",
-    );
-  }
-  const sourceInit = arg
-    .getProperty("source")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
-  if (!sourceInit) {
-    return fail(
-      "projection",
-      sourceLocationFromNode(call, sourceFile),
-      "missing `source` property",
-    );
-  }
+  if (!arg) return failCall("argument must be an inline ProjectionDefinition object");
+  const name = readStringProperty(arg, "name");
+  if (name === undefined) return failCall("name must be a string literal");
+  const sourceInit = readAssignedInitializer(arg, "source");
+  if (!sourceInit) return failCall("missing `source` property");
   const sourceEntity = readNameOrRefOrList(sourceInit);
   if (!sourceEntity) {
-    return fail(
-      "projection",
-      sourceLocationFromNode(call, sourceFile),
-      "source must be a string literal or array of string literals",
-    );
+    return failCall("source must be a string literal or array of string literals");
   }
   const applyBodies = readApplyBodies(arg, sourceFile);
-  if (!applyBodies) {
-    return fail(
-      "projection",
-      sourceLocationFromNode(call, sourceFile),
-      "apply must be an inline object map of event-type → function",
-    );
-  }
+  if (!applyBodies) return failCall("apply must be an inline object map of event-type → function");
   return ok({
     kind: "projection",
     source: sourceLocationFromNode(call, sourceFile),
-    name: nameLit.getLiteralValue(),
+    name,
     sourceEntity,
     applyBodies,
   });
@@ -117,81 +85,34 @@ export function extractMultiStreamProjection(
   call: CallExpression,
   sourceFile: SourceFile,
 ): ExtractOutput<MultiStreamProjectionPattern> {
+  const failCall = failFor("multiStreamProjection", call, sourceFile);
   const arg = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!arg) {
-    return fail(
-      "multiStreamProjection",
-      sourceLocationFromNode(call, sourceFile),
-      "argument must be an inline MultiStreamProjectionDefinition object",
-    );
-  }
-  const nameLit = arg
-    .getProperty("name")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
-  if (!nameLit) {
-    return fail(
-      "multiStreamProjection",
-      sourceLocationFromNode(call, sourceFile),
-      "name must be a string literal",
-    );
-  }
+  if (!arg) return failCall("argument must be an inline MultiStreamProjectionDefinition object");
+  const name = readStringProperty(arg, "name");
+  if (name === undefined) return failCall("name must be a string literal");
   const applyBodies = readApplyBodies(arg, sourceFile);
-  if (!applyBodies) {
-    return fail(
-      "multiStreamProjection",
-      sourceLocationFromNode(call, sourceFile),
-      "apply must be an inline object map of event-type → function",
-    );
-  }
-  const errorModeInit = arg
-    .getProperty("errorMode")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
-  const errorMode = errorModeInit ? readDataLiteralNode(errorModeInit) : undefined;
-  const runInLit = arg
-    .getProperty("runIn")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
-  const runIn = runInLit ? (runInLit.getLiteralValue() as RunIn) : undefined;
-  const deliveryLit = arg
-    .getProperty("delivery")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
-  const delivery = deliveryLit
-    ? (deliveryLit.getLiteralValue() as "shared" | "per-instance")
-    : undefined;
-  const irreversibleProperty = arg.getProperty("irreversibleWithoutEntryHandler");
-  const irreversibleValue = irreversibleProperty
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral)
-    ?.getLiteralValue();
-  const irreversibleWithoutEntryHandler = isOneOf(
-    IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES,
-    irreversibleValue,
-  )
-    ? irreversibleValue
-    : undefined;
-  if (irreversibleProperty !== undefined && irreversibleWithoutEntryHandler === undefined) {
-    return fail(
-      "multiStreamProjection",
-      sourceLocationFromNode(call, sourceFile),
+  if (!applyBodies) return failCall("apply must be an inline object map of event-type → function");
+  const errorModeInit = readAssignedInitializer(arg, "errorMode");
+  const errorMode = errorModeInit && readDataLiteralNode(errorModeInit);
+  const runIn = readStringProperty(arg, "runIn") as RunIn | undefined;
+  const delivery = readStringProperty(arg, "delivery") as "shared" | "per-instance" | undefined;
+  const irreversible = readStringProperty(arg, "irreversibleWithoutEntryHandler");
+  const isKnownCase = isOneOf(IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES, irreversible);
+  // A present but unreadable or unknown value fails instead of being dropped.
+  if (findPropertyByKey(arg, "irreversibleWithoutEntryHandler") !== undefined && !isKnownCase) {
+    return failCall(
       `irreversibleWithoutEntryHandler must be one of ${IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES.join(", ")}`,
     );
   }
   return ok({
     kind: "multiStreamProjection",
     source: sourceLocationFromNode(call, sourceFile),
-    name: nameLit.getLiteralValue(),
+    name,
     applyBodies,
     ...(isPlainObject(errorMode) && { errorMode: errorMode as MspErrorMode }),
     ...(runIn !== undefined && { runIn }),
     ...(delivery !== undefined && { delivery }),
-    ...(irreversibleWithoutEntryHandler !== undefined && { irreversibleWithoutEntryHandler }),
+    ...(isKnownCase && { irreversibleWithoutEntryHandler: irreversible }),
   });
 }
 
@@ -205,14 +126,8 @@ export function collectScreenOpaqueProps(
   if (fn) {
     out[path] = sourceLocationFromNode(fn, sourceFile);
   } else if (node.isKind(SyntaxKind.ObjectLiteralExpression)) {
-    for (const prop of node.getProperties()) {
-      const propAssign = prop.asKind(SyntaxKind.PropertyAssignment);
-      if (!propAssign) continue;
-      const init = propAssign.getInitializer();
-      if (!init) continue;
-      const key = readPropertyKey(propAssign);
-      const childPath = path ? `${path}.${key}` : key;
-      collectScreenOpaqueProps(init, childPath, sourceFile, out);
+    for (const [key, init] of readAssignedEntries(node)) {
+      collectScreenOpaqueProps(init, path ? `${path}.${key}` : key, sourceFile, out);
     }
   } else if (node.isKind(SyntaxKind.ArrayLiteralExpression)) {
     node.getElements().forEach((el, idx) => {
@@ -226,46 +141,26 @@ export function readScreenStatic(node: Node): unknown {
   const obj = node.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj) {
     const out: Record<string, unknown> = {};
-    for (const prop of obj.getProperties()) {
-      const propAssign = prop.asKind(SyntaxKind.PropertyAssignment);
-      if (!propAssign) continue;
-      const init = propAssign.getInitializer();
-      if (!init) continue;
-      out[readPropertyKey(propAssign)] = readScreenStatic(init);
-    }
+    for (const [key, init] of readAssignedEntries(obj)) out[key] = readScreenStatic(init);
     return out;
   }
   const arr = node.asKind(SyntaxKind.ArrayLiteralExpression);
-  if (arr) {
-    return arr.getElements().map(readScreenStatic);
-  }
+  if (arr) return arr.getElements().map(readScreenStatic);
   const value = readDataLiteralNode(node);
-  if (value === undefined) return SCREEN_OPAQUE_MARKER;
-  return value;
+  return value === undefined ? SCREEN_OPAQUE_MARKER : value;
 }
 
 export function extractScreen(
   call: CallExpression,
   sourceFile: SourceFile,
 ): ExtractOutput<ScreenPattern> {
+  const failCall = failFor("screen", call, sourceFile);
   const arg = call.getArguments()[0];
-  if (!arg) {
-    return fail(
-      "screen",
-      sourceLocationFromNode(call, sourceFile),
-      "expected a ScreenDefinition object as first argument",
-    );
-  }
+  if (!arg) return failCall("expected a ScreenDefinition object as first argument");
   const obj = arg.asKind(SyntaxKind.ObjectLiteralExpression);
   if (!obj) {
     const raw = readDataLiteralNode(arg);
-    if (!isRawRefSentinel(raw)) {
-      return fail(
-        "screen",
-        sourceLocationFromNode(call, sourceFile),
-        "argument must be an inline object literal",
-      );
-    }
+    if (!isRawRefSentinel(raw)) return failCall("argument must be an inline object literal");
     return ok({
       kind: "screen",
       source: sourceLocationFromNode(call, sourceFile),
@@ -276,13 +171,7 @@ export function extractScreen(
   const opaqueProps: Record<string, SourceLocation> = {};
   collectScreenOpaqueProps(obj, "", sourceFile, opaqueProps);
   const definition = readScreenStatic(obj);
-  if (!isPlainObject(definition)) {
-    return fail(
-      "screen",
-      sourceLocationFromNode(call, sourceFile),
-      "definition could not be read structurally",
-    );
-  }
+  if (!isPlainObject(definition)) return failCall("definition could not be read structurally");
   return ok({
     kind: "screen",
     source: sourceLocationFromNode(call, sourceFile),

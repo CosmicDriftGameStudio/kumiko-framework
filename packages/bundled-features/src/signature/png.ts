@@ -60,14 +60,7 @@ function collectImageData(bytes: Uint8Array, view: DataView): Uint8Array | null 
     if (type === "IEND") break;
     offset = dataStart + length + 4;
   }
-  if (parts.length === 0) return null;
-  const joined = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let written = 0;
-  for (const part of parts) {
-    joined.set(part, written);
-    written += part.length;
-  }
-  return joined;
+  return parts.length === 0 ? null : Buffer.concat(parts);
 }
 
 function paeth(left: number, up: number, upLeft: number): number {
@@ -123,33 +116,33 @@ function unfilterRows(raw: Uint8Array, header: Header): boolean {
   return true;
 }
 
-function countInkPixels(raw: Uint8Array, header: Header): number {
-  const bytesPerPixel = header.bytesPerPixel;
-  const stride = header.width * bytesPerPixel + 1;
-  const pixelStart = (row: number, column: number): number =>
-    row * stride + 1 + column * bytesPerPixel;
-  const alphaOf = (start: number): number => raw[start + bytesPerPixel - 1] ?? 0;
-  const pixelKey = (start: number): string => raw.subarray(start, start + bytesPerPixel).join(",");
-
-  const borderStarts: number[] = [];
+function borderStartsOf(header: Header, pixelStart: (row: number, column: number) => number) {
+  const starts: number[] = [];
   for (let column = 0; column < header.width; column++) {
-    borderStarts.push(pixelStart(0, column), pixelStart(header.height - 1, column));
+    starts.push(pixelStart(0, column), pixelStart(header.height - 1, column));
   }
   for (let row = 1; row < header.height - 1; row++) {
-    borderStarts.push(pixelStart(row, 0), pixelStart(row, header.width - 1));
+    starts.push(pixelStart(row, 0), pixelStart(row, header.width - 1));
   }
-  const opaqueBorderStarts = borderStarts.filter((start) => alphaOf(start) > 0);
-  const colorCounts = new Map<string, { count: number; start: number }>();
-  for (const start of opaqueBorderStarts) {
-    const key = pixelKey(start);
-    const entry = colorCounts.get(key);
-    if (entry === undefined) colorCounts.set(key, { count: 1, start });
-    else entry.count++;
-  }
+  return starts;
+}
+
+// Tells whether the pixel at `start` belongs to a solid canvas, judged by the image border.
+function backgroundMatcher(
+  raw: Uint8Array,
+  bytesPerPixel: number,
+  borderStarts: readonly number[],
+): (start: number) => boolean {
+  const opaqueBorderStarts = borderStarts.filter(
+    (start) => (raw[start + bytesPerPixel - 1] ?? 0) > 0,
+  );
+  const byColor = Map.groupBy(opaqueBorderStarts, (start) =>
+    raw.subarray(start, start + bytesPerPixel).join(","),
+  );
   // Every color that fills a real share of the border is background, so a two-tone canvas is not ink.
-  const backgrounds = [...colorCounts.values()]
-    .filter((entry) => entry.count * MIN_BACKGROUND_BORDER_SHARE_DENOMINATOR >= borderStarts.length)
-    .map((entry) => entry.start);
+  const backgrounds = [...byColor.values()]
+    .filter((same) => same.length * MIN_BACKGROUND_BORDER_SHARE_DENOMINATOR >= borderStarts.length)
+    .flatMap((same) => same.slice(0, 1));
   const matchesColor = (start: number, background: number): boolean => {
     for (let i = 0; i < bytesPerPixel; i++) {
       const difference = Math.abs((raw[start + i] ?? 0) - (raw[background + i] ?? 0));
@@ -157,18 +150,25 @@ function countInkPixels(raw: Uint8Array, header: Header): number {
     }
     return true;
   };
-  const colorMatchesBackground = (start: number): boolean =>
+  const matchesBackground = (start: number): boolean =>
     backgrounds.some((background) => matchesColor(start, background));
   // Most of the border must be opaque and alike for a solid background; a few opaque border pixels
   // on a transparent canvas could be a stroke.
-  const nearBackgroundCount = opaqueBorderStarts.filter(colorMatchesBackground).length;
-  const hasSolidBackground = nearBackgroundCount * 2 > borderStarts.length;
+  const nearBackgroundCount = opaqueBorderStarts.filter(matchesBackground).length;
+  return nearBackgroundCount * 2 > borderStarts.length ? matchesBackground : () => false;
+}
+
+function countInkPixels(raw: Uint8Array, header: Header): number {
+  const bytesPerPixel = header.bytesPerPixel;
+  const stride = header.width * bytesPerPixel + 1;
+  const pixelStart = (row: number, column: number): number =>
+    row * stride + 1 + column * bytesPerPixel;
+  const isBackground = backgroundMatcher(raw, bytesPerPixel, borderStartsOf(header, pixelStart));
   let ink = 0;
   for (let row = 0; row < header.height; row++) {
     for (let column = 0; column < header.width; column++) {
       const start = pixelStart(row, column);
-      const isInk = alphaOf(start) > 0 && (!hasSolidBackground || !colorMatchesBackground(start));
-      if (isInk) ink++;
+      if ((raw[start + bytesPerPixel - 1] ?? 0) > 0 && !isBackground(start)) ink++;
     }
   }
   return ink;

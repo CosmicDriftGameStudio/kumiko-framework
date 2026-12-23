@@ -21,8 +21,8 @@ import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import "../react-css-custom-properties.ts";
 import { STAT_CARD_GRID_CLASSES } from "../widgets/stat.tsx";
 import { dashboardNavigationLink } from "./dashboard-navigation-link.ts";
-import { StatPanelBody, useStatNavigateAllowed } from "./dashboard-panels.tsx";
 import { PanelShell, type ScreenParams } from "./dashboard-shared.tsx";
+import { StatPanelBody, useStatNavigateAllowed } from "./dashboard-stat-panel.tsx";
 
 type StatGroupProps = {
   readonly panel: DashboardStatGroupPanel;

@@ -9,7 +9,10 @@
 
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { findIdenticalThemeScreenshots, type ThemeScreenshotDigest } from "../e2e/screenshots";
+import {
+  findIdenticalThemeScreenshots,
+  type ThemeScreenshotDigest,
+} from "../e2e/screenshot-matrix-plan";
 
 function hashOf(bytes: string): string {
   return createHash("sha256").update(bytes).digest("hex");

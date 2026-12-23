@@ -11,8 +11,8 @@ import {
   clampDateRange,
   readDateRange,
   resolveDateRangeFacets,
-  resolveProjectionFacetSpecs,
-} from "../list-facets.ts";
+} from "../list-date-range-facets.ts";
+import { resolveProjectionFacetSpecs } from "../list-facets.ts";
 
 const VIENNA = "Europe/Vienna";
 

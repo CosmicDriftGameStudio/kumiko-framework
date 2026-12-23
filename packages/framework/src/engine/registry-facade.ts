@@ -42,13 +42,13 @@ import type { EntityRelations } from "@cosmicdrift/kumiko-types/relations";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
 import type { TreeActionDef } from "@cosmicdrift/kumiko-types/tree-node";
 import type { WorkspaceDefinition } from "@cosmicdrift/kumiko-types/workspace";
+import { filterByPhase, filterOwned } from "./registry-hooks.ts";
 import type {
   IncomingRelation,
   RegistryState,
   SearchableReferenceField,
   SortableReferenceField,
 } from "./registry-state.ts";
-import { filterByPhase, filterOwned } from "./registry-state.ts";
 import type { FeatureDefinition, Registry } from "./types/index.ts";
 import {
   createWebhookContractResolver,

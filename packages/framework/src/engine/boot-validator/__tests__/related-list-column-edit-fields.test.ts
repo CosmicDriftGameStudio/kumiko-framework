@@ -84,4 +84,12 @@ describe("relatedList column edit reads row values from the section query", () =
       validateBoot([featureWith(["id", "status"], { when: { field: "phase", ne: "a" } })]),
     ).toThrow(/column "status" edit\.when references field "phase"/);
   });
+
+  test("an unregistered handler names the feature once", () => {
+    expect(() =>
+      validateBoot([featureWith(["id", "status"], { handler: "shop:write:ghost" })]),
+    ).toThrow(
+      /unregistered\] \[Feature shop\] Screen [^[]*column "status" edit handler "shop:write:ghost" is not/,
+    );
+  });
 });

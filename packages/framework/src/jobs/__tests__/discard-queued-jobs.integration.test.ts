@@ -9,7 +9,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue, Worker } from "bullmq";
 import { discardQueuedJobs } from "../discard-queued-jobs.ts";
-import { parseRedisOpts } from "../job-runner-helpers.ts";
+import { parseRedisOpts } from "../job-redis-connection.ts";
 import { obliterateJobQueues } from "../obliterate-job-queues.ts";
 
 let testRedis: TestRedis;

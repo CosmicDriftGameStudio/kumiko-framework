@@ -108,6 +108,8 @@ import { wireProdAuth } from "./run-prod-app-auth.ts";
 import type { ConfigOverridesInput } from "./run-prod-app-boot-context.ts";
 import {
   composeProdFeatures,
+  type ProdBootConfig,
+  type ProdComposedFeatures,
   type RegisterBootAbortCleanup,
   resolveProdBootConfig,
   runWithBootAbortCleanups,
@@ -116,6 +118,8 @@ import { assertProdSchemaCurrent, connectProdDependencies } from "./run-prod-app
 import {
   buildProdEntrypointOptions,
   createProdEntrypoint,
+  type ProdBoot,
+  type ProdEntrypoint,
   registerProdShutdownHooks,
   runProdWireHook,
   startProdBackgroundWork,
@@ -792,19 +796,97 @@ export async function runProdApp(options: RunProdAppOptions): Promise<ProdAppHan
   return runWithBootAbortCleanups((register) => bootProdApp(options, register));
 }
 
+function withProdDefaults(rawOptions: RunProdAppOptions): RunProdAppOptions {
+  const defaultsEnv = rawOptions.envSource ?? process.env;
+  const kmsMode = prodKmsModeDefault(rawOptions, defaultsEnv);
+  const staticDir = prodStaticDirDefault(rawOptions.staticDir, defaultsEnv);
+  return {
+    ...rawOptions,
+    ...(kmsMode !== undefined && { kmsMode }),
+    ...(staticDir !== undefined && { staticDir }),
+  };
+}
+
+// C1 boot-mode exit: validators ran + registry built; no DB/Redis client is constructed at
+// all on this path (an eager `new Redis(...)` would open a TCP connect just to drop it).
+async function finishBootModeRun(
+  options: RunProdAppOptions,
+  config: ProdBootConfig,
+  composed: ProdComposedFeatures,
+): Promise<ProdAppHandle> {
+  // biome-ignore lint/suspicious/noConsole: boot-mode output IS the deliverable
+  console.log(
+    `[runProdApp] boot validation OK (${composed.features.length} features, ${composed.registry.features.size} registry entries)`,
+  );
+  await config.bootKms.close();
+  uninstallProcessLogger();
+  if (options.envSource === undefined) {
+    process.exit(0);
+  }
+  return makeDryRunHandle();
+}
+
+async function checkProdDatabase(
+  { options, config, composed, connections }: ProdBoot,
+  log: ReturnType<typeof installProcessLogger>,
+) {
+  const { features, registry } = composed;
+  // Tier-composition auto-wire: if a feature carries a tenantTierResolver extension, the
+  // resolver is built here, before the dispatcher exists. The app author only mounts
+  // `createTierEngineFeature(opts)`; the framework does the wiring.
+  const effectiveFeatures = await buildEffectiveFeaturesResolver({
+    features,
+    featureToggles: config.bootOptionWiring.featureToggles,
+    db: connections.db,
+    registry,
+    cacheSync: connections.cacheSync,
+  });
+  await assertProdSchemaCurrent(connections.db, options.migrations, log, features, registry);
+  await assertRowLevelSecurityBootState(
+    connections.db,
+    config.rowLevelSecurity,
+    knownTablesOf(features),
+  );
+  warnIfRowLevelSecurityOff(config.rowLevelSecurity, log);
+  return effectiveFeatures;
+}
+
+async function startProdEntrypoint(
+  boot: ProdBoot,
+  effectiveFeatures: Awaited<ReturnType<typeof checkProdDatabase>>,
+): Promise<ProdEntrypoint> {
+  const { options, config, composed, connections } = boot;
+  const requestContext = await buildProdRequestContext(options, config, composed, connections);
+  const authWiring = await wireProdAuth(
+    config,
+    composed,
+    connections,
+    effectiveFeatures,
+    (options.observability ?? getFallbackProvider()).meter,
+  );
+  const entrypointOptions = buildProdEntrypointOptions(boot, {
+    requestContext,
+    authWiring,
+    effectiveFeatures,
+  });
+  const entrypoint = createProdEntrypoint(boot, entrypointOptions);
+  registerProdShutdownHooks(entrypoint, connections.cacheSync, requestContext.ownedRedisSseBroker);
+  await runProdWireHook(boot, entrypoint);
+  await runProdBootSeeds(
+    { ...boot, requestContext },
+    entrypoint,
+    entrypointOptions.dispatcherOptions,
+  );
+  await startProdBackgroundWork(entrypoint, boot, requestContext.extraContext);
+  return entrypoint;
+}
+
 async function bootProdApp(
   rawOptions: RunProdAppOptions,
   registerAbortCleanup: RegisterBootAbortCleanup,
 ): Promise<ProdAppHandle> {
   assertSeedModeNotInProduction();
-  const defaultsEnv = rawOptions.envSource ?? process.env;
-  const kmsMode = prodKmsModeDefault(rawOptions, defaultsEnv);
-  const staticDir = prodStaticDirDefault(rawOptions.staticDir, defaultsEnv);
-  const options: RunProdAppOptions = {
-    ...rawOptions,
-    ...(kmsMode !== undefined && { kmsMode }),
-    ...(staticDir !== undefined && { staticDir }),
-  };
+  const options = withProdDefaults(rawOptions);
   // 0. Env-Schema validation + dry-run modes. Runs FIRST so:
   //    - operators can introspect env-requirements without a real boot
   //      (no DB connection needed, KUMIKO_DRY_RUN_ENV=… → render + exit)
@@ -834,89 +916,20 @@ async function bootProdApp(
     registerAbortCleanup,
   );
   const composed = composeProdFeatures(options, config, log);
-  const { bootKms } = config;
-  const { features, registry } = composed;
 
-  // C1 boot-mode exit: validators ran + registry built; no DB/Redis client
-  // is constructed at all in this branch (the eager `new Redis(...)` below
-  // would otherwise open a TCP connect just to immediately disconnect it).
-  if (runMode === "boot") {
-    // biome-ignore lint/suspicious/noConsole: boot-mode output IS the deliverable
-    console.log(
-      `[runProdApp] boot validation OK (${features.length} features, ${registry.features.size} registry entries)`,
-    );
-    await bootKms.close();
-    uninstallProcessLogger();
-    if (options.envSource === undefined) {
-      process.exit(0);
-    }
-    return makeDryRunHandle();
-  }
+  if (runMode === "boot") return finishBootModeRun(options, config, composed);
 
   const connections = await connectProdDependencies(
     config,
-    registry,
+    composed.registry,
     log,
     registerAbortCleanup,
     options.databaseWait,
     options.redisReadyTimeoutMs,
   );
-  // Tier-composition auto-wire: if a feature carries a tenantTierResolver extension, the
-  // resolver is built here, before the dispatcher exists. The app author only mounts
-  // `createTierEngineFeature(opts)`; the framework does the wiring.
-  const effectiveFeatures = await buildEffectiveFeaturesResolver({
-    features,
-    featureToggles: config.bootOptionWiring.featureToggles,
-    db: connections.db,
-    registry,
-    cacheSync: connections.cacheSync,
-  });
-  await assertProdSchemaCurrent(connections.db, options.migrations, log, features, registry);
-  await assertRowLevelSecurityBootState(
-    connections.db,
-    config.rowLevelSecurity,
-    knownTablesOf(features),
-  );
-  warnIfRowLevelSecurityOff(config.rowLevelSecurity, log);
-
-  const requestContext = await buildProdRequestContext(options, config, composed, connections);
-  const authWiring = await wireProdAuth(
-    config,
-    composed,
-    connections,
-    effectiveFeatures,
-    (options.observability ?? getFallbackProvider()).meter,
-  );
-  const entrypointOptions = buildProdEntrypointOptions(
-    options,
-    config,
-    composed,
-    connections,
-    requestContext,
-    authWiring,
-    effectiveFeatures,
-  );
-  const entrypoint = createProdEntrypoint(
-    options,
-    config,
-    composed,
-    connections,
-    entrypointOptions,
-  );
-  registerProdShutdownHooks(entrypoint, connections.cacheSync, requestContext.ownedRedisSseBroker);
-  await runProdWireHook(options, config, composed, connections, entrypoint);
-  await runProdBootSeeds(
-    { options, config, composed, connections, requestContext },
-    entrypoint,
-    entrypointOptions.dispatcherOptions,
-  );
-  await startProdBackgroundWork(
-    entrypoint,
-    config,
-    composed,
-    connections,
-    requestContext.extraContext,
-  );
+  const boot: ProdBoot = { options, config, composed, connections };
+  const effectiveFeatures = await checkProdDatabase(boot, log);
+  const entrypoint = await startProdEntrypoint(boot, effectiveFeatures);
 
   const fetch = await buildProdFetchHandler(options, config, entrypoint);
 

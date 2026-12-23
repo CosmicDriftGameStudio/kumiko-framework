@@ -8,7 +8,8 @@ import { runAppWidePhase, runEnvironmentPhase } from "./boot-phases-app.ts";
 import { createBootReport } from "./boot-report.ts";
 import type { BootValidationResult, BootWarning, BootWarningSink } from "./boot-warning.ts";
 import { emitBootWarnings } from "./boot-warnings.ts";
-import { collectNavQns, validateNavCycles, validateNavs } from "./nav.ts";
+import { collectNavQns } from "./nav.ts";
+import { validateNavCycles, validateNavs } from "./nav-entries.ts";
 import { collectScreenQns } from "./screens.ts";
 import { collectWorkspaceQns, validateWorkspaces } from "./workspaces.ts";
 

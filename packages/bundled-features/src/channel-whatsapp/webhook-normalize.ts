@@ -123,10 +123,8 @@ function optionalBsuid(raw: string | undefined): string | null {
 
 function toIso(unixSeconds: string | undefined, fallbackIso: string): string {
   const seconds = Number(unixSeconds);
-  return unixSeconds !== undefined &&
-    Number.isFinite(seconds) &&
-    seconds > 0 &&
-    seconds <= MAX_EPOCH_SECONDS
+  // NaN and Infinity fail these two bounds as well.
+  return seconds > 0 && seconds <= MAX_EPOCH_SECONDS
     ? Temporal.Instant.fromEpochMilliseconds(Math.floor(seconds) * 1000).toString()
     : fallbackIso;
 }
@@ -153,33 +151,25 @@ function optionalClip(value: string | undefined, maxChars: number): string | nul
 }
 
 // A truncated id would point at another object, so an oversized one is dropped, not clipped.
-function optionalId(value: string | undefined): string | null {
-  return value === undefined || value.length > WAMID_MAX_CHARS ? null : value;
+function optionalWhole(value: string | undefined, maxChars: number): string | null {
+  return value === undefined || value.length > maxChars ? null : value;
 }
 
-// A clipped value would point at another attempt, so an oversized one is dropped.
-function optionalCallbackData(value: string | undefined): string | null {
-  return value === undefined || value.length > WHATSAPP_CALLBACK_DATA_MAX_CHARS ? null : value;
+function buttonContent(title: string | undefined, payload: string): MessageContent {
+  return {
+    ...NO_CONTENT,
+    messageType: "interactive_button",
+    text: optionalClip(title, WHATSAPP_TEXT_MAX_CHARS),
+    buttonPayload: clip(payload, WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS),
+  };
 }
 
 function buttonContentOf(message: MetaMessage): MessageContent | null {
   const reply = message.interactive?.button_reply;
-  if (message.type === "interactive" && reply) {
-    return {
-      ...NO_CONTENT,
-      messageType: "interactive_button",
-      text: optionalClip(reply.title, WHATSAPP_TEXT_MAX_CHARS),
-      buttonPayload: clip(reply.id, WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS),
-    };
-  }
+  if (message.type === "interactive" && reply) return buttonContent(reply.title, reply.id);
   // Quick-reply buttons of a template arrive as type "button".
   if (message.type === "button" && message.button?.payload !== undefined) {
-    return {
-      ...NO_CONTENT,
-      messageType: "interactive_button",
-      text: optionalClip(message.button.text, WHATSAPP_TEXT_MAX_CHARS),
-      buttonPayload: clip(message.button.payload, WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS),
-    };
+    return buttonContent(message.button.text, message.button.payload);
   }
   return null;
 }
@@ -191,7 +181,7 @@ function mediaContentOf(message: MetaMessage): MessageContent | null {
   return {
     ...NO_CONTENT,
     messageType: message.type,
-    mediaId: optionalId(media.id),
+    mediaId: optionalWhole(media.id, WAMID_MAX_CHARS),
     mimeType: optionalClip(media.mime_type, MIME_TYPE_MAX_CHARS),
   };
 }
@@ -250,7 +240,7 @@ function normalizeMessage(
     from,
     fromUserId,
     timestampIso: toIso(message.timestamp, nowIso),
-    contextWamid: optionalId(message.context?.id),
+    contextWamid: optionalWhole(message.context?.id, WAMID_MAX_CHARS),
     ...contentOf(message),
   };
 }
@@ -282,31 +272,32 @@ function normalizeStatus(
     recipient,
     recipientUserId,
     errorCode: status.errors?.[0]?.code ?? null,
-    callbackData: optionalCallbackData(status.biz_opaque_callback_data),
+    callbackData: optionalWhole(status.biz_opaque_callback_data, WHATSAPP_CALLBACK_DATA_MAX_CHARS),
   };
 }
 
 export function normalizeWhatsappWebhook(body: unknown, nowIso: string): NormalizedWebhook {
   const parsed = webhookSchema.safeParse(body);
-  const messages: ReceiveMessageInput[] = [];
-  const statuses: RecordStatusInput[] = [];
-  let skipped = 0;
-  if (!parsed.success) return { messages, statuses, skipped };
-  for (const entry of parsed.data.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      const value = change.value;
+  const entries = parsed.success ? (parsed.data.entry ?? []) : [];
+  const values = entries.flatMap((entry) => entry.changes ?? []).map((change) => change.value);
+
+  // One result per raw item, null for those that are skipped.
+  const normalizeEach = <T>(
+    kind: "messages" | "statuses",
+    normalize: (raw: unknown, phoneNumberId: string, nowIso: string) => T | null,
+  ) =>
+    values.flatMap((value) => {
       const phoneNumberId = value?.metadata?.phone_number_id;
-      for (const raw of value?.messages ?? []) {
-        const normalized = phoneNumberId ? normalizeMessage(raw, phoneNumberId, nowIso) : null;
-        if (normalized) messages.push(normalized);
-        else skipped += 1;
-      }
-      for (const raw of value?.statuses ?? []) {
-        const normalized = phoneNumberId ? normalizeStatus(raw, phoneNumberId, nowIso) : null;
-        if (normalized) statuses.push(normalized);
-        else skipped += 1;
-      }
-    }
-  }
-  return { messages, statuses, skipped };
+      return (value?.[kind] ?? []).map((raw) =>
+        phoneNumberId ? normalize(raw, phoneNumberId, nowIso) : null,
+      );
+    });
+  const messages = normalizeEach("messages", normalizeMessage);
+  const statuses = normalizeEach("statuses", normalizeStatus);
+
+  return {
+    messages: messages.filter((message) => message !== null),
+    statuses: statuses.filter((status) => status !== null),
+    skipped: [...messages, ...statuses].filter((item) => item === null).length,
+  };
 }

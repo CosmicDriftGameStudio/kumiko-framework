@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, type Mock, spyOn, test } from "bun:test";
 import { createTestStoredEvent } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { stubHandlerContext } from "../../engine/__tests__/handler-context-stub.ts";
@@ -62,7 +62,7 @@ function systemHook<Fn>(
   return { name, priority, fn, ...options };
 }
 
-async function withMutedConsoleError(run: (errorSpy: () => void) => Promise<void>) {
+async function withMutedConsoleError(run: (errorSpy: Mock<typeof console.error>) => Promise<void>) {
   const errorSpy = spyOn(console, "error").mockImplementation(() => {});
   try {
     await run(errorSpy);
@@ -533,6 +533,21 @@ describe("runPostSaveBatch / runPostDeleteBatch", () => {
       await run(createLifecycleHooks(userRegistry(), systemHooks));
       expect(calls).toEqual(["ok-ran"]);
       expect(errorSpy).toHaveBeenCalled();
+    });
+  });
+
+  test("a failing batch hook is logged under its own name when priority reorders the hooks", async () => {
+    await withMutedConsoleError(async (errorSpy) => {
+      const pipeline = createLifecycleHooks(userRegistry(), {
+        postSaveBatch: [
+          systemHook("late-ok", 1001, async () => {}),
+          systemHook("early-failing", 1000, fails("batch-hook-boom")),
+        ],
+      });
+      await pipeline.runPostSaveBatch([savectx], stubHandlerContext());
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      expect(logged).toContain("early-failing: Error: batch-hook-boom");
+      expect(logged).not.toContain("late-ok");
     });
   });
 });

@@ -8,7 +8,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ExportedDeclarations, type JSDocableNode, Node, type Project } from "ts-morph";
 import { renderApiDocs } from "./agent-docs-api";
 import { renderBootRules } from "./agent-docs-boot-rules";
@@ -18,7 +19,6 @@ import {
   createAgentDocsProject,
   finishFile,
   firstSentence,
-  isRecord,
   parseJsonFile,
   table,
 } from "./agent-docs-shared";
@@ -88,15 +88,14 @@ function renderWidgets(repoRoot: string, project: Project): string {
     if (group === undefined) continue;
     grouped.get(group)?.push([name, descriptionOf(declarations)]);
   }
-  const sections: string[] = [];
-  for (const group of WIDGET_GROUP_ORDER) {
+  const sections = WIDGET_GROUP_ORDER.flatMap((group) => {
     const entries = (grouped.get(group) ?? []).sort(([left], [right]) =>
       compareCodepoint(left, right),
     );
-    if (entries.length === 0) continue;
+    if (entries.length === 0) return [];
     const rows = entries.map(([name, description]) => [`\`${name}\``, description]);
-    sections.push(`## ${group}\n\n${table(["Name", "Description"], rows)}`);
-  }
+    return [`## ${group}\n\n${table(["Name", "Description"], rows)}`];
+  });
   const intro = "Value exports of `@cosmicdrift/kumiko-renderer/web`.";
   return finishFile(RENDERER_WEB_INDEX_REL, `# Widgets\n\n${intro}\n\n${sections.join("\n\n")}`);
 }
@@ -125,7 +124,7 @@ function readRecipes(repoRoot: string): readonly Recipe[] {
       `${RECIPES_REL}/${entry.name}/package.json`,
       readFileSync(packageJsonPath, "utf-8"),
     );
-    const description = isRecord(parsed) ? parsed["description"] : undefined;
+    const description = isPlainObject(parsed) ? parsed["description"] : undefined;
     recipes.push({
       slug: entry.name,
       dir,
@@ -150,22 +149,27 @@ function renderExamplesIndex(recipes: readonly Recipe[]): string {
 const RECIPE_SKIPPED_DIRS = new Set(["node_modules", "screenshots", "dist"]);
 const GENERATED_FILE = /\.generated\./;
 
-function listSourceFiles(dir: string, prefix = ""): string[] {
+function listFiles(
+  dir: string,
+  skippedDirs: ReadonlySet<string> = new Set(),
+  prefix = "",
+): string[] {
   if (!existsSync(dir)) return [];
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      if (!RECIPE_SKIPPED_DIRS.has(entry.name))
-        found.push(...listSourceFiles(join(dir, entry.name), rel));
-    } else if (
-      SOURCE_EXTENSIONS.some((extension) => entry.name.endsWith(extension)) &&
-      !GENERATED_FILE.test(entry.name)
-    ) {
-      found.push(rel);
-    }
-  }
-  return found.sort(compareCodepoint);
+  return readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => {
+      const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      if (!entry.isDirectory()) return [rel];
+      if (skippedDirs.has(entry.name)) return [];
+      return listFiles(join(dir, entry.name), skippedDirs, rel);
+    })
+    .sort(compareCodepoint);
+}
+
+function isRecipeSource(rel: string): boolean {
+  return (
+    SOURCE_EXTENSIONS.some((extension) => rel.endsWith(extension)) &&
+    !GENERATED_FILE.test(basename(rel))
+  );
 }
 
 function fenceFor(content: string): string {
@@ -180,7 +184,8 @@ function renderRecipe(recipe: Recipe): string {
   if (existsSync(readmePath)) {
     parts.push(`## README\n\n${readFileSync(readmePath, "utf-8").replace(/\r\n/g, "\n").trim()}`);
   }
-  const sourceBlocks = listSourceFiles(recipe.dir).map((rel) => {
+  const sources = listFiles(recipe.dir, RECIPE_SKIPPED_DIRS).filter(isRecipeSource);
+  const sourceBlocks = sources.map((rel) => {
     const content = readFileSync(join(recipe.dir, rel), "utf-8").replace(/\r\n/g, "\n").trimEnd();
     const fence = fenceFor(content);
     const language = rel.endsWith(".tsx") ? "tsx" : "ts";
@@ -205,22 +210,9 @@ export function renderAgentDocs(repoRoot: string): ReadonlyMap<string, string> {
   return files;
 }
 
-function listFilesRecursive(dir: string, prefix = ""): string[] {
-  if (!existsSync(dir)) return [];
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) found.push(...listFilesRecursive(join(dir, entry.name), rel));
-    else found.push(rel);
-  }
-  return found.sort(compareCodepoint);
-}
-
 export function readAgentDocsOnDisk(repoRoot: string): ReadonlyMap<string, string> {
   const dir = join(repoRoot, AGENT_DOCS_DIR);
-  return new Map(
-    listFilesRecursive(dir).map((rel) => [rel, readFileSync(join(dir, rel), "utf-8")]),
-  );
+  return new Map(listFiles(dir).map((rel) => [rel, readFileSync(join(dir, rel), "utf-8")]));
 }
 
 function removeEmptyDirs(dir: string): void {
@@ -238,7 +230,7 @@ export function writeAgentDocs(repoRoot: string): number {
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content, "utf-8");
   }
-  for (const rel of listFilesRecursive(outDir)) {
+  for (const rel of listFiles(outDir)) {
     if (!files.has(rel)) unlinkSync(join(outDir, rel));
   }
   if (existsSync(outDir) && statSync(outDir).isDirectory()) removeEmptyDirs(outDir);

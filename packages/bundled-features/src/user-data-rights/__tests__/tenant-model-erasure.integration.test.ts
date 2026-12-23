@@ -41,8 +41,9 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { buildEnvConfigOverrides } from "../../config/app-overrides.ts";
 import { createConfigFeature } from "../../config/index.ts";
-import { buildEnvConfigOverrides, createConfigResolver } from "../../config/resolver.ts";
+import { createConfigResolver } from "../../config/resolver.ts";
 import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";

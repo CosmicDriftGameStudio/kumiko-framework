@@ -44,9 +44,8 @@ import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../use
 import {
   EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
   EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
-  type RunExportJobsArgs,
-  runExportJobs,
-} from "../run-export-jobs.ts";
+} from "../export-storage-cleanup.ts";
+import { type RunExportJobsArgs, runExportJobs } from "../run-export-jobs.ts";
 import { exportDownloadTokensTable } from "../schema/download-token.ts";
 import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { hashDownloadToken } from "../token-helpers.ts";

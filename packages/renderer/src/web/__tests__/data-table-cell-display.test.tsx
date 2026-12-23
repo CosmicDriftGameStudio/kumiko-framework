@@ -4,12 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
-import {
-  cardToneClass,
-  DataTableCell,
-  LINK_BUTTON_CLASS,
-  rowToneClass,
-} from "../primitives/data-table-cell.tsx";
+import { DataTableCell, LINK_BUTTON_CLASS } from "../primitives/data-table-cell.tsx";
+import { cardToneClass, rowToneClass } from "../primitives/row-tone-classes.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import { render, screen } from "./test-utils.tsx";
 

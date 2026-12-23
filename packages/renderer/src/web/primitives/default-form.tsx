@@ -53,43 +53,14 @@ function FormSummaryBox({ summary, testId }: Pick<FormProps, "summary" | "testId
   );
 }
 
-function DrawerFormLayout({
-  onSubmit,
-  focusFirstErrorKey,
-  subtitle,
-  actions,
-  secondaryActions,
-  summary,
-  topBanner,
-  liveNotice,
-  headerRegion,
-  testId,
-  children,
-}: Pick<
-  FormProps,
-  | "onSubmit"
-  | "focusFirstErrorKey"
-  | "subtitle"
-  | "actions"
-  | "secondaryActions"
-  | "testId"
-  | "summary"
-  | "topBanner"
-  | "liveNotice"
-  | "headerRegion"
-> & {
-  readonly children: ReactNode;
-}): ReactNode {
+function DrawerFormLayout(props: FormProps): ReactNode {
+  const { subtitle, actions, secondaryActions, summary, testId, children } = props;
+  const { topBanner, liveNotice, headerRegion } = props;
   // A drawer stacks its fields; a form shown in place of a detail's tab content has the width of a page.
   const stacksFields = !useInPlaceForm();
   const flush = useFlushDrawerBody();
   return (
-    <FormRoot
-      onSubmit={onSubmit}
-      focusFirstErrorKey={focusFirstErrorKey}
-      testId={testId}
-      className="flex h-full min-h-0 w-full flex-col"
-    >
+    <FormRoot {...rootProps(props)} className="flex h-full min-h-0 w-full flex-col">
       <div
         data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
         className={cn(
@@ -146,35 +117,11 @@ function LiveNoticeSlot({ notice }: { readonly notice: ReactNode }): ReactNode {
   return <div className="shrink-0 px-6 py-2 max-sm:px-4">{notice}</div>;
 }
 
-function EmbeddedFormLayout({
-  onSubmit,
-  focusFirstErrorKey,
-  actions,
-  secondaryActions,
-  unsavedCount,
-  liveNotice,
-  testId,
-  children,
-}: Pick<
-  FormProps,
-  | "onSubmit"
-  | "focusFirstErrorKey"
-  | "actions"
-  | "secondaryActions"
-  | "unsavedCount"
-  | "liveNotice"
-  | "testId"
-> & {
-  readonly children: ReactNode;
-}): ReactNode {
+function EmbeddedFormLayout(props: FormProps): ReactNode {
+  const { actions, secondaryActions, unsavedCount, liveNotice, testId, children } = props;
   const t = useTranslation();
   return (
-    <FormRoot
-      onSubmit={onSubmit}
-      focusFirstErrorKey={focusFirstErrorKey}
-      testId={testId}
-      className="flex w-full flex-col gap-6"
-    >
+    <FormRoot {...rootProps(props)} className="flex w-full flex-col gap-6">
       <FormSections chromeless stickyActions={undefined} fillHeight={false} screenForm>
         {children}
       </FormSections>
@@ -210,255 +157,152 @@ function FormSidebarColumn({ sidebar }: { readonly sidebar: ReactNode }): ReactN
   return <aside className="min-w-0 flex-1 xl:sticky xl:top-0 xl:self-start">{sidebar}</aside>;
 }
 
-export function DefaultForm({
-  onSubmit,
-  focusFirstErrorKey,
-  children,
-  title,
-  subtitle,
-  actions,
-  secondaryActions,
-  testId,
-  width,
-  stickyActions,
-  headerRegion,
-  titleAction,
-  fillHeight,
-  chromeless,
-  screenForm,
-  unsavedCount,
-  sectionNav,
-  sideRail,
-  sidebar,
-  summary,
-  topBanner,
-  liveNotice,
-}: FormProps): ReactNode {
-  const insideDrawer = useInsideDrawer();
-  const bodyWithTopBanner =
-    topBanner === undefined ? (
-      children
-    ) : (
-      <>
-        {topBanner}
-        {children}
-      </>
-    );
-  const isEmbeddedForm = useContext(EmbeddedFormContext);
-  const contextWidth = useContext(ScreenWidthContext);
-  // Embedded (AuthCard etc.): bare <form>, stacked fields with gap; the
-  // container carries card/title itself, otherwise card-in-card.
-  if (useContext(BareFormContext)) {
-    return (
-      <FormRoot
-        onSubmit={onSubmit}
-        focusFirstErrorKey={focusFirstErrorKey}
-        testId={testId}
-        className={cn(
-          "flex flex-col gap-4",
-          // Bare forms stack sections without a card; without a divider a
-          // section boundary reads as a layout gap, not structure.
-          "[&>section:not(:first-child)]:border-t",
-        )}
-      >
-        {headerRegion}
-        <InsideFormContext.Provider value={true}>{bodyWithTopBanner}</InsideFormContext.Provider>
-        {liveNotice}
-        {(secondaryActions !== undefined || actions !== undefined) && (
-          <div className="flex items-center justify-end gap-2">
-            {secondaryActions}
-            {actions}
-          </div>
-        )}
-      </FormRoot>
-    );
-  }
+function rootProps({ onSubmit, focusFirstErrorKey, testId }: FormProps) {
+  return { onSubmit, focusFirstErrorKey, testId };
+}
 
-  if (insideDrawer) {
-    return (
-      <DrawerFormLayout
-        onSubmit={onSubmit}
-        focusFirstErrorKey={focusFirstErrorKey}
-        subtitle={subtitle}
-        actions={actions}
-        secondaryActions={secondaryActions}
-        summary={summary}
-        topBanner={topBanner}
-        liveNotice={liveNotice}
-        headerRegion={headerRegion}
-        testId={testId}
-      >
-        {children}
-      </DrawerFormLayout>
-    );
-  }
+function titleProps({ title, subtitle, titleAction, testId }: FormProps) {
+  return { title, subtitle, titleAction, testId };
+}
 
-  if (isEmbeddedForm) {
-    return (
-      <EmbeddedFormLayout
-        onSubmit={onSubmit}
-        focusFirstErrorKey={focusFirstErrorKey}
-        actions={actions}
-        secondaryActions={secondaryActions}
-        unsavedCount={unsavedCount}
-        liveNotice={liveNotice}
-        testId={testId}
-      >
-        {bodyWithTopBanner}
-      </EmbeddedFormLayout>
-    );
-  }
+type FormParts = { readonly sections: ReactNode; readonly footer: ReactNode };
 
-  const isScreenForm = screenForm === true && fillHeight === true && chromeless !== true;
-  const screenFormWidth = width ?? contextWidth;
-  const sections = (
-    <FormSections
-      chromeless={chromeless === true}
-      stickyActions={stickyActions}
-      fillHeight={fillHeight}
-      screenForm={isScreenForm}
+// Embedded (AuthCard etc.): bare <form>, stacked fields with gap; the
+// container carries card/title itself, otherwise card-in-card.
+function bareFormLayout(props: FormProps, body: ReactNode): ReactNode {
+  const { headerRegion, liveNotice, actions, secondaryActions } = props;
+  return (
+    <FormRoot
+      {...rootProps(props)}
+      className={cn(
+        "flex flex-col gap-4",
+        // Bare forms stack sections without a card; without a divider a
+        // section boundary reads as a layout gap, not structure.
+        "[&>section:not(:first-child)]:border-t",
+      )}
     >
-      {isScreenForm ? children : bodyWithTopBanner}
-    </FormSections>
+      {headerRegion}
+      <InsideFormContext.Provider value={true}>{body}</InsideFormContext.Provider>
+      {liveNotice}
+      {(secondaryActions !== undefined || actions !== undefined) && (
+        <div className="flex items-center justify-end gap-2">
+          {secondaryActions}
+          {actions}
+        </div>
+      )}
+    </FormRoot>
   );
-  const footer = (
-    <>
-      <LiveNoticeSlot notice={liveNotice} />
-      <FormFooter
-        actions={actions}
-        secondaryActions={secondaryActions}
-        testId={testId}
-        chromeless={chromeless === true}
-        stickyActions={stickyActions}
-        fillHeight={fillHeight}
-        {...(unsavedCount !== undefined && { unsavedCount })}
-        railed={sideRail !== undefined}
-      />
-    </>
-  );
+}
 
-  // Screen form: no card. A padded scroll surface holds the form column and,
-  // from xl, the section navigation; the footer stays pinned below it.
-  if (isScreenForm) {
-    const hasSidebar = sidebar !== undefined;
-    const showsSectionNav =
-      !hasSidebar && sectionNav !== undefined && sectionNav.length >= SECTION_NAV_MIN_ITEMS;
-    return (
-      <FormRoot
-        onSubmit={onSubmit}
-        focusFirstErrorKey={focusFirstErrorKey}
-        testId={testId}
-        className="flex h-full min-h-0 w-full flex-col"
-      >
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          {sideRail}
-          <div
-            data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
-            // relative: the hidden inputs of switches and radios are absolutely positioned; without an anchor here they stretch the document itself.
-            className={cn("relative min-h-0 flex-1 overflow-y-auto", screenPaddingClassName)}
-          >
-            <div className={cn("flex gap-18", hasSidebar && "flex-col xl:flex-row")}>
-              <div
-                className={cn(
-                  "flex w-full min-w-0 flex-col gap-9",
-                  screenFormWidth !== undefined
-                    ? screenFormColumnWidthClassName[screenFormWidth]
-                    : "max-w-[640px]",
-                  hasSidebar && "xl:max-w-[50%]",
-                )}
-              >
-                {headerRegion !== undefined && (
-                  // Own flex container: the header parts carry `order` classes that must not reach the sections.
-                  <div className="flex flex-col gap-9">
-                    <InsideScreenFormColumnContext.Provider value={true}>
-                      {headerRegion}
-                    </InsideScreenFormColumnContext.Provider>
-                  </div>
-                )}
-                <FormTitleBlock
-                  title={title}
-                  subtitle={subtitle}
-                  titleAction={titleAction}
-                  testId={testId}
-                  bordered={false}
-                  fillHeight={false}
-                />
-                {topBanner}
-                <FormSummaryBox summary={summary} testId={testId} />
-                {sections}
-              </div>
-              <FormSidebarColumn sidebar={sidebar} />
-              {showsSectionNav && <FormSectionNav items={sectionNav} />}
+// Screen form: no card. A padded scroll surface holds the form column and,
+// from xl, the section navigation; the footer stays pinned below it.
+function screenFormLayout(
+  props: FormProps,
+  { sections, footer }: FormParts,
+  screenFormWidth: FormProps["width"],
+): ReactNode {
+  const { testId, sectionNav, sideRail, sidebar, summary, topBanner, headerRegion } = props;
+  const hasSidebar = sidebar !== undefined;
+  const showsSectionNav =
+    !hasSidebar && sectionNav !== undefined && sectionNav.length >= SECTION_NAV_MIN_ITEMS;
+  return (
+    <FormRoot {...rootProps(props)} className="flex h-full min-h-0 w-full flex-col">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {sideRail}
+        <div
+          data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
+          // relative: the hidden inputs of switches and radios are absolutely positioned; without an anchor here they stretch the document itself.
+          className={cn("relative min-h-0 flex-1 overflow-y-auto", screenPaddingClassName)}
+        >
+          <div className={cn("flex gap-18", hasSidebar && "flex-col xl:flex-row")}>
+            <div
+              className={cn(
+                "flex w-full min-w-0 flex-col gap-9",
+                screenFormWidth !== undefined
+                  ? screenFormColumnWidthClassName[screenFormWidth]
+                  : "max-w-[640px]",
+                hasSidebar && "xl:max-w-[50%]",
+              )}
+            >
+              {headerRegion !== undefined && (
+                // Own flex container: the header parts carry `order` classes that must not reach the sections.
+                <div className="flex flex-col gap-9">
+                  <InsideScreenFormColumnContext.Provider value={true}>
+                    {headerRegion}
+                  </InsideScreenFormColumnContext.Provider>
+                </div>
+              )}
+              <FormTitleBlock {...titleProps(props)} bordered={false} fillHeight={false} />
+              {topBanner}
+              <FormSummaryBox summary={summary} testId={testId} />
+              {sections}
             </div>
+            <FormSidebarColumn sidebar={sidebar} />
+            {showsSectionNav && <FormSectionNav items={sectionNav} />}
           </div>
         </div>
-        {footer}
-      </FormRoot>
-    );
-  }
+      </div>
+      {footer}
+    </FormRoot>
+  );
+}
 
+// Tab content: the head card is the ONLY card on the
+// screen, so a tabbed projectionDetail's tab content must render as a
+// sibling of that card, not nest another one around itself — chromeless
+// skips the card wrapper and its border/padding so sections and footer
+// sit directly on the page background, same edge as a standalone list
+// screen. Title/subtitle still render unbordered: RenderEdit's tabs
+// caller already blanks the per-section title via hideSectionTitles, but
+// the screen-level subtitle (screen.description) is independent of that
+// and must survive tabs mode.
+function chromelessFormLayout(props: FormProps, { sections, footer }: FormParts): ReactNode {
+  const { testId, fillHeight, stickyActions, headerRegion } = props;
   // Pinned footer (fillHeight + stickyActions): the footer is a full-bleed
   // sibling BELOW the padded shell, so the shell's bottom inset does not float
   // it above the viewport edge; the shell shrinks (`flex-1`) to make room.
   const pinnedFooter = isPinnedFooter(stickyActions, fillHeight);
   const pinnedShellClassName = pinnedFooter ? "h-auto flex-1 pb-6" : undefined;
-
-  // Tab content: the head card is the ONLY card on the
-  // screen, so a tabbed projectionDetail's tab content must render as a
-  // sibling of that card, not nest another one around itself — chromeless
-  // skips the card wrapper and its border/padding so sections and footer
-  // sit directly on the page background, same edge as a standalone list
-  // screen. Title/subtitle still render unbordered: RenderEdit's tabs
-  // caller already blanks the per-section title via hideSectionTitles, but
-  // the screen-level subtitle (screen.description) is independent of that
-  // and must survive tabs mode.
-  if (chromeless === true) {
-    return (
-      <FormRoot
-        onSubmit={onSubmit}
-        focusFirstErrorKey={focusFirstErrorKey}
-        testId={testId}
-        className={cn("flex flex-col w-full", fillHeight === true && "h-full min-h-0")}
-      >
-        <FormScreenShell
-          maxWidth="full"
-          {...(fillHeight === true && { fillHeight: true })}
-          className={cn("!p-0", pinnedShellClassName)}
-        >
-          {headerRegion !== undefined && (
-            // The list toolbar under the tab strip brings ~10px of its own; pb-1.5 tops that up to the 16px content gap.
-            <div
-              data-testid={testId !== undefined ? `${testId}-header-region` : undefined}
-              className={cn("flex flex-col pb-1.5", fillHeight === true && "shrink-0")}
-            >
-              {headerRegion}
-            </div>
-          )}
-          <FormTitleBlock
-            title={title}
-            subtitle={subtitle}
-            titleAction={titleAction}
-            testId={testId}
-            bordered={false}
-            fillHeight={fillHeight}
-          />
-          {sections}
-          {!pinnedFooter && footer}
-        </FormScreenShell>
-        {pinnedFooter && footer}
-      </FormRoot>
-    );
-  }
-
-  // One card form: title as header (no divider under it), sections divided
-  // between each other, muted action footer. Shell width comes from
-  // FormScreenShell (layout.width, else the app-wide screenWidth default, else
-  // 4xl).
   return (
     <FormRoot
-      onSubmit={onSubmit}
-      focusFirstErrorKey={focusFirstErrorKey}
-      testId={testId}
+      {...rootProps(props)}
+      className={cn("flex flex-col w-full", fillHeight === true && "h-full min-h-0")}
+    >
+      <FormScreenShell
+        maxWidth="full"
+        {...(fillHeight === true && { fillHeight: true })}
+        className={cn("!p-0", pinnedShellClassName)}
+      >
+        {headerRegion !== undefined && (
+          // The list toolbar under the tab strip brings ~10px of its own; pb-1.5 tops that up to the 16px content gap.
+          <div
+            data-testid={testId !== undefined ? `${testId}-header-region` : undefined}
+            className={cn("flex flex-col pb-1.5", fillHeight === true && "shrink-0")}
+          >
+            {headerRegion}
+          </div>
+        )}
+        <FormTitleBlock {...titleProps(props)} bordered={false} fillHeight={fillHeight} />
+        {sections}
+        {!pinnedFooter && footer}
+      </FormScreenShell>
+      {pinnedFooter && footer}
+    </FormRoot>
+  );
+}
+
+// One card form: title as header (no divider under it), sections divided
+// between each other, muted action footer. Shell width comes from
+// FormScreenShell (layout.width, else the app-wide screenWidth default, else
+// 4xl).
+function cardFormLayout(props: FormProps, { sections, footer }: FormParts): ReactNode {
+  const { width, fillHeight, stickyActions, headerRegion } = props;
+  // Pinned like in chromelessFormLayout: the footer leaves the padded shell.
+  const pinnedFooter = isPinnedFooter(stickyActions, fillHeight);
+  const pinnedShellClassName = pinnedFooter ? "h-auto flex-1 pb-6" : undefined;
+  return (
+    <FormRoot
+      {...rootProps(props)}
       className={cn("flex flex-col w-full", fillHeight === true && "h-full min-h-0")}
     >
       <FormScreenShell
@@ -489,14 +333,7 @@ export function DefaultForm({
             pinnedFooter && "flex-1",
           )}
         >
-          <FormTitleBlock
-            title={title}
-            subtitle={subtitle}
-            titleAction={titleAction}
-            testId={testId}
-            bordered={true}
-            fillHeight={fillHeight}
-          />
+          <FormTitleBlock {...titleProps(props)} bordered={true} fillHeight={fillHeight} />
           {sections}
           {!pinnedFooter && footer}
         </div>
@@ -504,4 +341,57 @@ export function DefaultForm({
       {pinnedFooter && footer}
     </FormRoot>
   );
+}
+
+export function DefaultForm(props: FormProps): ReactNode {
+  const { children, topBanner, fillHeight, chromeless, stickyActions, unsavedCount } = props;
+  const insideDrawer = useInsideDrawer();
+  const bodyWithTopBanner =
+    topBanner === undefined ? (
+      children
+    ) : (
+      <>
+        {topBanner}
+        {children}
+      </>
+    );
+  const isEmbeddedForm = useContext(EmbeddedFormContext);
+  const contextWidth = useContext(ScreenWidthContext);
+  const isBareForm = useContext(BareFormContext);
+  if (isBareForm) return bareFormLayout(props, bodyWithTopBanner);
+  if (insideDrawer) return <DrawerFormLayout {...props} />;
+  if (isEmbeddedForm) {
+    return <EmbeddedFormLayout {...props}>{bodyWithTopBanner}</EmbeddedFormLayout>;
+  }
+
+  const isScreenForm = props.screenForm === true && fillHeight === true && chromeless !== true;
+  const sections = (
+    <FormSections
+      chromeless={chromeless === true}
+      stickyActions={stickyActions}
+      fillHeight={fillHeight}
+      screenForm={isScreenForm}
+    >
+      {isScreenForm ? children : bodyWithTopBanner}
+    </FormSections>
+  );
+  const footer = (
+    <>
+      <LiveNoticeSlot notice={props.liveNotice} />
+      <FormFooter
+        actions={props.actions}
+        secondaryActions={props.secondaryActions}
+        testId={props.testId}
+        chromeless={chromeless === true}
+        stickyActions={stickyActions}
+        fillHeight={fillHeight}
+        {...(unsavedCount !== undefined && { unsavedCount })}
+        railed={props.sideRail !== undefined}
+      />
+    </>
+  );
+  const parts = { sections, footer };
+  if (isScreenForm) return screenFormLayout(props, parts, props.width ?? contextWidth);
+  if (chromeless === true) return chromelessFormLayout(props, parts);
+  return cardFormLayout(props, parts);
 }

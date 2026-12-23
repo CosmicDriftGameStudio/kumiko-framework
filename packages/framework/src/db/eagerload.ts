@@ -25,7 +25,7 @@ import {
   configuredPiiSubjectKms,
   decryptPiiFieldValues,
 } from "../crypto/index.ts";
-import { readEachSubjectKeyOnce, type SubjectKeyReader } from "../crypto/pii-field-encryption.ts";
+import { readEachSubjectKeyOnce } from "../crypto/pii-field-encryption.ts";
 import { coerceRow, selectMany } from "../db/query.ts";
 import { filterReadFields } from "../engine/field-access.ts";
 import { shiftParams, tableNameOf } from "../engine/ownership.ts";
@@ -84,16 +84,11 @@ function isReferenceField(field: FieldDefinition): field is ReferenceFieldDef {
 }
 
 export function collectReferenceFields(entity: EntityDefinition): readonly ReferenceFieldEntry[] {
-  const out: ReferenceFieldEntry[] = [];
-  for (const [fieldName, fieldDef] of Object.entries(entity.fields)) {
-    if (!isReferenceField(fieldDef)) continue;
-    out.push({
-      fieldName,
-      refEntityName: parseRefTargetEntityName(fieldDef.entity),
-      multiple: fieldDef.multiple === true,
-    });
-  }
-  return out;
+  return Object.entries(entity.fields).flatMap(([fieldName, fieldDef]) => {
+    if (!isReferenceField(fieldDef)) return [];
+    const refEntityName = parseRefTargetEntityName(fieldDef.entity);
+    return [{ fieldName, refEntityName, multiple: fieldDef.multiple === true }];
+  });
 }
 
 export type EagerLoadViewer = {
@@ -103,48 +98,18 @@ export type EagerLoadViewer = {
   readonly resolveTable?: (entityName: string) => ReturnType<typeof buildEntityTable>;
 };
 
-// Referenced rows are read via a raw selectMany, not the referenced entity's
-// own executor context (that would need table/searchAdapter wiring
-// per ref). Access is enforced separately by readableRefIds. Mirrors
-// event-store-executor-context's decryptForRead ordering: PII is the outer
-// layer, peel it before the envelope-encrypted fields, or the envelope
-// cipher chokes on a still-PII-wrapped string.
-async function decryptReferencedRow(
-  row: Record<string, unknown>,
-  piiFields: readonly string[],
-  encryptedFields: ReadonlySet<string>,
-  kms: SubjectKeyReader | undefined,
-): Promise<Record<string, unknown>> {
-  let out = row;
-  if (piiFields.length > 0 && kms) {
-    out = await decryptPiiFieldValues(out, piiFields, kms, {
-      requestId: requestContext.get()?.requestId ?? "eagerload",
-    });
-  }
-  if (encryptedFields.size > 0) {
-    out = await decryptEntityFieldValues(out, encryptedFields, resolveEntityFieldEncryption());
-  }
-  return out;
-}
-
-type RefAccessScope =
-  | { readonly kind: "none" }
-  | { readonly kind: "unrestricted" }
-  | { readonly kind: "restricted"; readonly readableRows: ReadonlyArray<Record<string, unknown>> };
-
-// One lookup per ref field. Unrestricted targets load rows by id later; for
-// restricted ones the access clause is part of this same SELECT so unreadable
-// rows are never loaded. Raw SQL because ownership/parentRef clauses are SQL
-// fragments; the table is unaliased since where-rules qualify columns with the
+// The rows among `ids` the viewer may read. The access clause is part of the SELECT for a
+// restricted target, so unreadable rows are never loaded. Raw SQL because ownership/parentRef
+// clauses are SQL fragments; the table is unaliased since where-rules qualify columns with the
 // table name.
-async function resolveRefAccessScope(
+async function selectReadableRows(
   refEntity: EntityDefinition,
   refTable: ReturnType<typeof buildEntityTable>,
-  refTableName: string,
   ids: readonly string[],
   db: TenantDb,
   viewer: EagerLoadViewer,
-): Promise<RefAccessScope> {
+): Promise<ReadonlyArray<Record<string, unknown>>> {
+  const refTableName = tableNameOf(refTable);
   const access = resolveReadOwnership(
     { entity: refEntity, table: refTable },
     refTableName,
@@ -153,10 +118,12 @@ async function resolveRefAccessScope(
     viewer.parentVisibility,
     { includeDeleted: false, narrowTypes: undefined },
   );
-  if (access.kind === "empty") return { kind: "none" };
-  if (access.kind === "pass") return { kind: "unrestricted" };
+  if (access.kind === "empty") return [];
+  if (access.kind === "pass") {
+    return selectMany<Record<string, unknown>>(db, refTable, { id: ids });
+  }
   // No read path exists for non-uuid ids, so nothing can be access-checked.
-  if (refEntity.idType !== undefined && refEntity.idType !== "uuid") return { kind: "none" };
+  if (refEntity.idType !== undefined && refEntity.idType !== "uuid") return [];
 
   const params: unknown[] = [toPostgresArrayLiteral(ids)];
   let tenantClause = "";
@@ -174,7 +141,7 @@ async function resolveRefAccessScope(
   // The raw SELECT * rows carry driver column names; coerce like selectMany so field-level
   // read rules and PII decryption see the camelCase entity row.
   const info = extractTableInfo(refTable);
-  return { kind: "restricted", readableRows: rows.map((row) => coerceRow(row, info)) };
+  return rows.map((row) => coerceRow(row, info));
 }
 
 // Per-row, not Promise.all: a single legacy/backfilled row without a valid
@@ -187,28 +154,32 @@ async function resolveRefAccessScope(
 // executor's read order: the field-level read check knows `price`, not the
 // `priceCurrency` column, which would otherwise pass as a base column.
 //
-// piiFields/encryptedFields/kms are constant per refEntity — the
-// caller computes them once and passes them in instead of recomputing per row.
+// Decrypt mirrors the executor's decryptForRead: PII is the
+// outer layer, peel it before the envelope-encrypted fields, or the envelope
+// cipher chokes on a still-PII-wrapped string.
 async function buildRefLookupMap(
   rawRefRows: ReadonlyArray<Record<string, unknown>>,
   refEntity: EntityDefinition,
   refEntityName: string,
   viewer: EagerLoadViewer,
-  piiFields: readonly string[],
-  encryptedFields: ReadonlySet<string>,
-  kms: ReturnType<typeof configuredPiiSubjectKms>,
 ): Promise<Map<string, Record<string, unknown>>> {
-  const map = new Map<string, Record<string, unknown>>();
+  const piiFields = collectPiiSubjectFields(refEntity);
+  const encryptedFields = collectEncryptedFieldNames(refEntity);
+  const kms = configuredPiiSubjectKms();
   const subjectKeys = kms && readEachSubjectKeyOnce(kms);
+  const map = new Map<string, Record<string, unknown>>();
   for (const r of rawRefRows) {
-    let decrypted: Record<string, unknown>;
+    let row: Record<string, unknown>;
     try {
-      decrypted = await decryptReferencedRow(
-        rehydrateCompoundTypes(r, refEntity),
-        piiFields,
-        encryptedFields,
-        subjectKeys,
-      );
+      row = rehydrateCompoundTypes(r, refEntity);
+      if (piiFields.length > 0 && subjectKeys) {
+        row = await decryptPiiFieldValues(row, piiFields, subjectKeys, {
+          requestId: requestContext.get()?.requestId ?? "eagerload",
+        });
+      }
+      if (encryptedFields.size > 0) {
+        row = await decryptEntityFieldValues(row, encryptedFields, resolveEntityFieldEncryption());
+      }
     } catch (e) {
       log.warn("failed to read referenced row", {
         entity: refEntityName,
@@ -217,10 +188,43 @@ async function buildRefLookupMap(
       });
       continue;
     }
-    const id = decrypted["id"];
-    if (typeof id === "string") map.set(id, filterReadFields(refEntity, decrypted, viewer.user));
+    const id = row["id"];
+    if (typeof id === "string") map.set(id, filterReadFields(refEntity, row, viewer.user));
   }
   return map;
+}
+
+async function loadRefLookup(
+  refEntityName: string,
+  ids: ReadonlySet<string>,
+  source: {
+    readonly resolveEntity: EagerLoadEntityResolver;
+    readonly db: TenantDb;
+    readonly viewer: EagerLoadViewer;
+  },
+): Promise<Map<string, Record<string, unknown>>> {
+  const { resolveEntity, db, viewer } = source;
+  if (ids.size === 0) return new Map();
+  const refEntity = resolveEntity(refEntityName);
+  // Authoring error or race condition (the entity was renamed without a
+  // registry reload). The boot validator normally catches this;
+  // as a runtime safeguard, an empty map makes the renderer fall back
+  // to the UUID instead of crashing.
+  if (refEntity === undefined) return new Map();
+  const refTable =
+    viewer.resolveTable?.(refEntityName) ?? buildEntityTable({ ...refEntity, name: refEntityName });
+  const usesUuidIds = refEntity.idType === undefined || refEntity.idType === "uuid";
+  // A malformed ref value must not 500 the whole list via the uuid cast.
+  const idArray = usesUuidIds ? [...ids].filter(isUuid) : [...ids];
+  if (idArray.length === 0) return new Map();
+  const readableRows = await selectReadableRows(refEntity, refTable, idArray, db, viewer);
+  return buildRefLookupMap(readableRows, refEntity, refEntityName, viewer);
+}
+
+function refValuesOf(row: Record<string, unknown>, rf: ReferenceFieldEntry): readonly unknown[] {
+  const value = row[rf.fieldName];
+  if (!rf.multiple) return [value];
+  return Array.isArray(value) ? value : [];
 }
 
 function collectRefIds(
@@ -229,13 +233,22 @@ function collectRefIds(
 ): Set<string> {
   const ids = new Set<string>();
   for (const row of rows) {
-    const v = row[rf.fieldName];
-    const values = rf.multiple ? (Array.isArray(v) ? v : []) : [v];
-    for (const item of values) {
+    for (const item of refValuesOf(row, rf)) {
       if (typeof item === "string" && item.length > 0) ids.add(item);
     }
   }
   return ids;
+}
+
+function resolvedRefOf(
+  row: Record<string, unknown>,
+  rf: ReferenceFieldEntry,
+  rowsById: ReadonlyMap<string, Record<string, unknown>>,
+) {
+  const resolved = refValuesOf(row, rf)
+    .map((id) => (typeof id === "string" ? rowsById.get(id) : undefined))
+    .filter((r) => r !== undefined);
+  return rf.multiple ? resolved : resolved[0];
 }
 
 /** Eagerloads a list of rows without mutating them; returns shallow copies
@@ -252,77 +265,20 @@ export async function enrichWithReferences(
     return rows.map((r) => ({ ...r }));
   }
 
-  // For each reference field, collect IDs in a deduplicated Set, then run one
-  // SELECT WHERE id IN (...). Build the maps in parallel so the lookups do
-  // not run serially (Promise.all).
-  const lookupMaps = await Promise.all(
-    refFields.map(async (rf) => {
-      const ids = collectRefIds(rows, rf);
-      if (ids.size === 0) return { fieldName: rf.fieldName, multiple: rf.multiple, map: new Map() };
-      const refEntity = resolveEntity(rf.refEntityName);
-      if (refEntity === undefined) {
-        // Authoring error or race condition (the entity was renamed without a
-        // registry reload). The boot validator normally catches this;
-        // as a runtime safeguard, an empty map makes the renderer fall back
-        // to the UUID instead of crashing.
-        return { fieldName: rf.fieldName, multiple: rf.multiple, map: new Map() };
-      }
-      const refTable =
-        viewer.resolveTable?.(rf.refEntityName) ??
-        buildEntityTable({ ...refEntity, name: rf.refEntityName });
-      const refTableName = tableNameOf(refTable);
-      const usesUuidIds = refEntity.idType === undefined || refEntity.idType === "uuid";
-      // A malformed ref value must not 500 the whole list via the uuid cast.
-      const idArray = usesUuidIds ? [...ids].filter(isUuid) : [...ids];
-      const emptyLookup = { fieldName: rf.fieldName, multiple: rf.multiple, map: new Map() };
-      if (idArray.length === 0) return emptyLookup;
-      const scope = await resolveRefAccessScope(
-        refEntity,
-        refTable,
-        refTableName,
-        idArray,
-        db,
-        viewer,
-      );
-      if (scope.kind === "none") return emptyLookup;
-      const rawRefRows =
-        scope.kind === "restricted"
-          ? scope.readableRows
-          : await selectMany<Record<string, unknown>>(db, refTable, { id: idArray });
-      const piiFields = collectPiiSubjectFields(refEntity);
-      const encryptedFields = collectEncryptedFieldNames(refEntity);
-      const kms = configuredPiiSubjectKms();
-      const map = await buildRefLookupMap(
-        rawRefRows,
-        refEntity,
-        rf.refEntityName,
-        viewer,
-        piiFields,
-        encryptedFields,
-        kms,
-      );
-      return { fieldName: rf.fieldName, multiple: rf.multiple, map };
-    }),
+  const source = { resolveEntity, db, viewer };
+  const lookups = await Promise.all(
+    refFields.map(async (rf) => ({
+      rf,
+      rowsById: await loadRefLookup(rf.refEntityName, collectRefIds(rows, rf), source),
+    })),
   );
 
-  return rows.map((row) => {
-    const refs: Record<string, unknown> = {};
-    for (const lookup of lookupMaps) {
-      const v = row[lookup.fieldName];
-      if (lookup.multiple) {
-        const ids = Array.isArray(v) ? v : [];
-        const resolved = ids
-          .map((id) => (typeof id === "string" ? lookup.map.get(id) : undefined))
-          .filter((r) => r !== undefined);
-        refs[lookup.fieldName] = resolved;
-      } else if (typeof v === "string" && v.length > 0) {
-        refs[lookup.fieldName] = lookup.map.get(v);
-      } else {
-        refs[lookup.fieldName] = undefined;
-      }
-    }
-    return { ...row, _refs: refs };
-  });
+  return rows.map((row) => ({
+    ...row,
+    _refs: Object.fromEntries(
+      lookups.map(({ rf, rowsById }) => [rf.fieldName, resolvedRefOf(row, rf, rowsById)]),
+    ),
+  }));
 }
 
 /** Single-row variant for detail calls. */

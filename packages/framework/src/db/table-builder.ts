@@ -17,6 +17,9 @@ import type { LocatedTimestampRead } from "./located-timestamp.ts";
 import type { MoneyRead } from "./money.ts";
 import { asEntityTableMeta, columnHandleName } from "./table-introspection.ts";
 
+// Accepts both camelCase (`tenantMembership`) and kebab-case (`tenant-membership`)
+// entity / field names. Implementation lives in utils/case — re-exported here
+// for backwards-compatible imports from db/table-builder.
 export { toSnakeCase } from "../utils/case.ts";
 
 import {
@@ -242,9 +245,15 @@ function fieldToColumns(
   return emitFieldColumns(field.type, name, field, entity);
 }
 
-// Accepts both camelCase (`tenantMembership`) and kebab-case (`tenant-membership`)
-// entity / field names. Implementation lives in utils/case — re-exported here
-// for backwards-compatible imports from db/table-builder.
+const ES_PLURAL_SUFFIXES = ["s", "sh", "ch", "x"] as const;
+
+export const READ_MODEL_PREFIX = "read_";
+
+function pluralOf(word: string): string {
+  if (word.endsWith("y") && !/[aeiou]y$/.test(word)) return `${word.slice(0, -1)}ies`;
+  if (ES_PLURAL_SUFFIXES.some((suffix) => word.endsWith(suffix))) return `${word}es`;
+  return `${word}s`;
+}
 
 /**
  * Derives a table name from an entity name:
@@ -257,21 +266,8 @@ function fieldToColumns(
  *    prefixes; ordinary app-side tables without event-sourcing have none.
  *    The three categories are therefore distinguishable in the table browser.
  */
-const ES_PLURAL_SUFFIXES = ["s", "sh", "ch", "x"] as const;
-
-export const READ_MODEL_PREFIX = "read_";
-
 export function toTableName(entityName: string): string {
-  const snake = toSnakeCase(entityName);
-  let plural: string;
-  if (snake.endsWith("y") && !/[aeiou]y$/.test(snake)) {
-    plural = `${snake.slice(0, -1)}ies`;
-  } else if (ES_PLURAL_SUFFIXES.some((suffix) => snake.endsWith(suffix))) {
-    plural = `${snake}es`;
-  } else {
-    plural = `${snake}s`;
-  }
-  return `${READ_MODEL_PREFIX}${plural}`;
+  return `${READ_MODEL_PREFIX}${pluralOf(toSnakeCase(entityName))}`;
 }
 
 // The table is built at runtime from the EntityDefinition, so its columns cannot be inferred
@@ -643,15 +639,13 @@ function foreignKeyFieldNames(
   entity: EntityDefinition,
   relations: EntityRelations | undefined,
 ): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const [name, field] of Object.entries(entity.fields)) {
-    if (field.type === "file" || field.type === "image") names.add(name);
-  }
-  for (const name of autoIndexedReferenceFieldNames(entity)) names.add(name);
-  for (const rel of Object.values(relations ?? {})) {
-    if (rel.type === "belongsTo") names.add(rel.foreignKey);
-  }
-  return names;
+  const fileFieldNames = Object.entries(entity.fields)
+    .filter(([, field]) => field.type === "file" || field.type === "image")
+    .map(([name]) => name);
+  const belongsToKeys = Object.values(relations ?? {}).flatMap((rel) =>
+    rel.type === "belongsTo" ? [rel.foreignKey] : [],
+  );
+  return new Set([...fileFieldNames, ...autoIndexedReferenceFieldNames(entity), ...belongsToKeys]);
 }
 
 export function buildEntityTable<E extends EntityDefinition>(

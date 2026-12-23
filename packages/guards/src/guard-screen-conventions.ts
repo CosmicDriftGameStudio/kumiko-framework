@@ -25,92 +25,77 @@ const SCREEN_TYPE_SUFFIX = "ScreenDefinition";
 // `metrics` property) is deliberately left unchecked — a missed spot beats a
 // false positive here.
 function findScreenObjectLiterals(sf: SourceFile): ObjectLiteralExpression[] {
-  const roots: ObjectLiteralExpression[] = [];
-  for (const decl of variableDeclarationsOf(sf)) {
-    const typeNode = decl.getTypeNode();
-    if (!typeNode?.getText().endsWith(SCREEN_TYPE_SUFFIX)) continue;
-    const init = decl.getInitializer();
-    if (init?.isKind(SyntaxKind.ObjectLiteralExpression)) roots.push(init);
-  }
-  for (const call of callExpressionsOf(sf)) {
-    const expr = call.getExpression();
-    if (!expr.isKind(SyntaxKind.PropertyAccessExpression)) continue;
-    if (expr.getName() !== "screen") continue;
-    const arg = call.getArguments()[0];
-    if (arg?.isKind(SyntaxKind.ObjectLiteralExpression)) roots.push(arg);
-  }
-  return roots;
+  const declared = variableDeclarationsOf(sf)
+    .filter((decl) => decl.getTypeNode()?.getText().endsWith(SCREEN_TYPE_SUFFIX))
+    .map((decl) => decl.getInitializer());
+  const registered = callExpressionsOf(sf)
+    .filter(
+      (call) =>
+        call.getExpression().asKind(SyntaxKind.PropertyAccessExpression)?.getName() === "screen",
+    )
+    .map((call) => call.getArguments()[0]);
+  return [...declared, ...registered].flatMap(
+    (node) => node?.asKind(SyntaxKind.ObjectLiteralExpression) ?? [],
+  );
+}
+
+function initializerOf(obj: ObjectLiteralExpression, name: string) {
+  return obj.getProperty(name)?.asKind(SyntaxKind.PropertyAssignment)?.getInitializer();
 }
 
 function stringLiteralValue(obj: ObjectLiteralExpression, name: string): string | undefined {
-  const prop = obj.getProperty(name);
-  if (!prop?.isKind(SyntaxKind.PropertyAssignment)) return undefined;
-  const init = prop.getInitializer();
-  return init?.isKind(SyntaxKind.StringLiteral) ? init.getLiteralValue() : undefined;
-}
-
-function booleanLiteralValue(obj: ObjectLiteralExpression, name: string): boolean | undefined {
-  const prop = obj.getProperty(name);
-  if (!prop?.isKind(SyntaxKind.PropertyAssignment)) return undefined;
-  const init = prop.getInitializer();
-  if (init?.isKind(SyntaxKind.TrueKeyword)) return true;
-  return init?.isKind(SyntaxKind.FalseKeyword) ? false : undefined;
+  return initializerOf(obj, name)?.asKind(SyntaxKind.StringLiteral)?.getLiteralValue();
 }
 
 function hasDeclaredProperty(obj: ObjectLiteralExpression, name: string): boolean {
-  const prop = obj.getProperty(name);
-  if (!prop?.isKind(SyntaxKind.PropertyAssignment)) return false;
-  const init = prop.getInitializer();
+  const init = initializerOf(obj, name);
   return init !== undefined && init.getKind() !== SyntaxKind.UndefinedKeyword;
+}
+
+function isDeadEndRelatedList(obj: ObjectLiteralExpression): boolean {
+  if (stringLiteralValue(obj, "kind") !== "relatedList") return false;
+  if (initializerOf(obj, "readOnly")?.getKind() === SyntaxKind.TrueKeyword) return false;
+  return !hasDeclaredProperty(obj, "rowClick") && !hasDeclaredProperty(obj, "rowActions");
 }
 
 // R2: a relatedList section with neither rowClick, rowActions nor readOnly renders a
 // list nobody can act on.
-function checkRelatedListSections(
-  root: ObjectLiteralExpression,
-  sf: SourceFile,
-  violations: GuardViolation[],
-): void {
-  for (const obj of root.getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)) {
-    if (stringLiteralValue(obj, "kind") !== "relatedList") continue;
-    if (booleanLiteralValue(obj, "readOnly") === true) continue;
-    if (hasDeclaredProperty(obj, "rowClick") || hasDeclaredProperty(obj, "rowActions")) continue;
-    if (hasIgnoreTag(obj, IGNORE_TAG)) continue;
-    violations.push({
+function relatedListViolations(root: ObjectLiteralExpression, sf: SourceFile): GuardViolation[] {
+  return root
+    .getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)
+    .filter((obj) => isDeadEndRelatedList(obj) && !hasIgnoreTag(obj, IGNORE_TAG))
+    .map((obj) => ({
       file: sf.getFilePath(),
       line: obj.getStartLineNumber(),
       message: "relatedList section without `rowClick`/`rowActions` — the row leads nowhere.",
-    });
-  }
+    }));
 }
 
 // R3: a rowAction whose id isn't "edit" but whose label resolves to an
 // ".action.edit" i18n key promises "Bearbeiten" while doing something else.
-function checkRowActions(
-  root: ObjectLiteralExpression,
-  sf: SourceFile,
-  violations: GuardViolation[],
-): void {
-  for (const prop of root.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
-    const name = prop.getName();
-    if (name !== "rowActions" && name !== "actions") continue;
-    const init = prop.getInitializer();
-    if (!init?.isKind(SyntaxKind.ArrayLiteralExpression)) continue;
-    for (const el of init.getElements()) {
-      if (!el.isKind(SyntaxKind.ObjectLiteralExpression)) continue;
-      const id = stringLiteralValue(el, "id");
-      const label = stringLiteralValue(el, "label");
-      if (id === undefined || label === undefined) continue;
-      if (id !== "edit" && label.endsWith(".action.edit")) {
-        if (hasIgnoreTag(el, IGNORE_TAG)) continue;
-        violations.push({
+function rowActionViolations(root: ObjectLiteralExpression, sf: SourceFile): GuardViolation[] {
+  return root
+    .getDescendantsOfKind(SyntaxKind.PropertyAssignment)
+    .filter((prop) => prop.getName() === "rowActions" || prop.getName() === "actions")
+    .flatMap(
+      (prop) =>
+        prop.getInitializer()?.asKind(SyntaxKind.ArrayLiteralExpression)?.getElements() ?? [],
+    )
+    .flatMap((el) => {
+      const action = el.asKind(SyntaxKind.ObjectLiteralExpression);
+      if (!action) return [];
+      const id = stringLiteralValue(action, "id");
+      const label = stringLiteralValue(action, "label");
+      const soundsLikeEdit = id !== undefined && id !== "edit" && label?.endsWith(".action.edit");
+      if (!soundsLikeEdit || hasIgnoreTag(action, IGNORE_TAG)) return [];
+      return [
+        {
           file: sf.getFilePath(),
-          line: el.getStartLineNumber(),
+          line: action.getStartLineNumber(),
           message: `rowAction "${id}" has label "${label}" (sounds like edit), but id is not "edit" — label/action mismatch.`,
-        });
-      }
-    }
-  }
+        },
+      ];
+    });
 }
 
 export const guard: AstGuard = {
@@ -123,14 +108,14 @@ export const guard: AstGuard = {
     'when the `id` is not "edit". ' +
     `Justified exception: // ${IGNORE_TAG} <reason>`,
   run(files: readonly SourceFile[]) {
-    const violations: GuardViolation[] = [];
-    for (const sf of files) {
-      if (EXCLUDE.test(sf.getFilePath())) continue;
-      for (const root of findScreenObjectLiterals(sf)) {
-        checkRelatedListSections(root, sf, violations);
-        checkRowActions(root, sf, violations);
-      }
-    }
+    const violations = files
+      .filter((sf) => !EXCLUDE.test(sf.getFilePath()))
+      .flatMap((sf) =>
+        findScreenObjectLiterals(sf).flatMap((root) => [
+          ...relatedListViolations(root, sf),
+          ...rowActionViolations(root, sf),
+        ]),
+      );
     return { violations };
   },
 };

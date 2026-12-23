@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AccessRule } from "@cosmicdrift/kumiko-types/handlers";
-import { buildAppSchema, findNonJsonSafePath } from "../build-app-schema.ts";
+import { findNonJsonSafePath } from "../app-schema-json-safety.ts";
+import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";

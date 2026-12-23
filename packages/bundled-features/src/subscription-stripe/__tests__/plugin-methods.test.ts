@@ -20,10 +20,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import Stripe from "stripe";
 import { SUBSCRIPTION_STRIPE_FEATURE } from "../constants.ts";
+import { createStripePlanSwitchSession } from "../plan-switch-session.ts";
 import {
   createStripeCancelSubscription,
   createStripeCheckoutSession,
-  createStripePlanSwitchSession,
   createStripePortalSession,
   createStripePriceCache,
   createStripeRetrievePrices,
@@ -828,7 +828,7 @@ describe("createStripePlanSwitchSession", () => {
     const { stripe, planSwitch } = planSwitchSetup();
     ownProducts(stripe);
     // Content-addressed hash: same algorithm as priceSetHash() in
-    // plugin-methods.ts (not exported), computed here so the mocked list()
+    // plan-switch-session.ts (not exported), computed here so the mocked list()
     // response can carry a metadata value the code will actually match on.
     const productPricePairs = [
       "prod_switch_a:price_switch_current",

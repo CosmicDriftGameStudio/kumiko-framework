@@ -57,6 +57,28 @@ describe("Chart native", () => {
     expect(screen.queryByTestId("chart-plot")).toBeNull();
   });
 
+  test.each([{ days: 7 }, { months: 3 }])(
+    "a preselected range %o without points shows the empty text and keeps the switch",
+    (window) => {
+      renderChart(
+        {
+          chart: "timeseries",
+          ranges: {
+            default: "short",
+            options: [
+              { value: "short", label: "Short", ...window },
+              { value: "all", label: "All" },
+            ],
+          },
+        },
+        { points: [] },
+      );
+      expect(screen.queryByTestId("chart-plot")).toBeNull();
+      screen.getByText("No entries.");
+      screen.getByTestId("chart-range-all");
+    },
+  );
+
   test("series of a stacked chart are named in the legend and the summary", () => {
     renderChart(
       { chart: "stacked-bars" },

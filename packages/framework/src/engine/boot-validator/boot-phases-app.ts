@@ -26,15 +26,13 @@ import {
   validateTranslationLocaleConsistency,
 } from "./i18n-keys.ts";
 import { validateListSortAndSummary } from "./list-sort-summary.ts";
-import { validateNavCycles } from "./nav.ts";
+import { validateNavCycles } from "./nav-entries.ts";
 import { validatePageHelp } from "./page-help.ts";
-import {
-  validateProjectionListScreens,
-  validateRelatedListSectionQueries,
-} from "./projection-list-screens.ts";
+import { validateProjectionListScreens } from "./projection-list-screens.ts";
 import { validateQueryOutputColumns } from "./query-output-columns.ts";
+import { validateRelatedListSectionQueries } from "./related-list-section-queries.ts";
 import { validateExtensionSelectorPanels } from "./selector-owner-panels.ts";
-import { validateSubmitPrefilledHiddenFields } from "./url-prefill-fields.ts";
+import { validateSubmitPrefilledHiddenFields } from "./url-prefill-submit.ts";
 import { validateDefaultWorkspaceUniqueness } from "./workspaces.ts";
 
 type AppCheck = {

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { baselineRatchet, compareToBaseline } from "../_lib/guard-kit";
+import { baselineRatchet } from "../_lib/baseline-ratchet";
+import { compareToBaseline } from "../_lib/guard-kit";
 
 describe("compareToBaseline", () => {
   test("passes when every file stays at its baseline", () => {

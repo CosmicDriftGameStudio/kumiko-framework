@@ -1,5 +1,7 @@
-import type { Queue } from "bullmq";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { ErrorCode, type Queue } from "bullmq";
 import type { JobRunIn } from "../engine/types/index.ts";
+import { createFallbackLogger } from "../logging/index.ts";
 
 // Queue-name convention: <prefix>-<lane>. The prefix is fixed in prod
 // ("kumiko-jobs") — it must match between enqueuers and consumers, and an
@@ -13,7 +15,7 @@ export function queueNameFor(prefix: string, lane: JobRunIn): string {
 }
 
 // perTenant jobs need a source of truth for "which tenants are active" —
-// see createJobRunner's defaultGetActiveTenantIds below. The tenant feature
+// see defaultGetActiveTenantIds in job-runner-gates.ts. The tenant feature
 // (bundled-features package) registers a query under this exact name when
 // mounted. framework must not depend on bundled-features (wrong direction —
 // bundled-features already depends on framework), so this is a name-only
@@ -73,7 +75,7 @@ export async function listJobSchedulerIds(queue: Queue): Promise<string[]> {
   const existingKeys: string[] = [];
   for (let start = 0; ; start += SCHEDULER_PAGE_SIZE) {
     const page = await queue.getJobSchedulers(start, start + SCHEDULER_PAGE_SIZE - 1);
-    for (const scheduler of page) existingKeys.push(scheduler.key);
+    existingKeys.push(...page.map((scheduler) => scheduler.key));
     if (page.length < SCHEDULER_PAGE_SIZE) break;
   }
   return existingKeys;
@@ -109,8 +111,7 @@ export async function removeOrphanJobSchedulers(
         await client.hset(schedulerSeenKey(queue), { [key]: String(now) });
         continue;
       }
-      const lastSeen = Number(seenAt[key]);
-      const isWithinGrace = key in seenAt && now - lastSeen < ORPHAN_SCHEDULER_GRACE_MS;
+      const isWithinGrace = key in seenAt && now - Number(seenAt[key]) < ORPHAN_SCHEDULER_GRACE_MS;
       if (isWithinGrace && !supersededSchedulerIds.has(key)) continue;
       // false when a concurrent runner removed it first
       const removedHere = await queue.removeJobScheduler(key);
@@ -118,10 +119,7 @@ export async function removeOrphanJobSchedulers(
       if (removedHere) log.info("removed orphan job scheduler", { schedulerId: key, lane });
     }
   } catch (err) {
-    log.warn("orphan job scheduler cleanup failed", {
-      lane,
-      error: err instanceof Error ? err.message : String(err),
-    });
+    log.warn("orphan job scheduler cleanup failed", { lane, error: errorMessageOf(err) });
   }
 }
 
@@ -172,7 +170,7 @@ export async function removeRecreatedSchedulersBesideOtherFlag(
 // duplicates — safe only as long as the child job hash outlives the
 // wrapper's retry window, enforced at construction against
 // COMPLETED_JOB_RETENTION_AGE_SEC (see the invariant check in
-// createJobRunner). The wrapper id already contains ":", so strip
+// job-runner-redis.ts). The wrapper id already contains ":", so strip
 // separators from both halves before joining instead of interpolating raw.
 export function perTenantChildJobId(wrapperJobId: string, tenantId: string): string {
   const sanitize = (value: string) => value.replace(/[.:]/g, "-");
@@ -204,4 +202,52 @@ export async function claimSchedulerRecreate(queue: Queue, jobName: string): Pro
     SCHEDULER_RECREATE_LOCK_MS,
   ]);
   return claimed === "OK";
+}
+
+const SCHEDULER_COLLISION_RETRY_MS = 1000;
+
+function isSchedulerJobIdCollision(err: unknown): boolean {
+  return err instanceof Error && "code" in err && err.code === ErrorCode.SchedulerJobIdCollision;
+}
+
+// Concurrent runners (API + worker, replicas) upsert the same scheduler id at boot. A
+// collision means the slot job already exists and the scheduler was not stored; retrying
+// after a second resolves a slot that is due now. A second collision is harmless only if
+// another runner stored the same schedule; otherwise it throws.
+export async function upsertJobSchedulerRetryOnCollision(
+  queue: Pick<Queue, "upsertJobScheduler" | "getJobScheduler">,
+  schedulerId: string,
+  repeat: Parameters<Queue["upsertJobScheduler"]>[1],
+  template: Parameters<Queue["upsertJobScheduler"]>[2],
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<void> {
+  const upsert = () => queue.upsertJobScheduler(schedulerId, repeat, template);
+  try {
+    await upsert();
+    // skip: stored on the first try
+    return;
+  } catch (err) {
+    if (!isSchedulerJobIdCollision(err)) throw err;
+  }
+  await wait(SCHEDULER_COLLISION_RETRY_MS);
+  try {
+    await upsert();
+  } catch (retryErr) {
+    if (!isSchedulerJobIdCollision(retryErr)) throw retryErr;
+    const stored = await queue.getJobScheduler(schedulerId);
+    if (stored === undefined || !hasSameSchedule(stored, repeat)) throw retryErr;
+    createFallbackLogger("job-runner").warn(
+      "scheduler already stored by another runner, keeping it",
+      { schedulerId },
+    );
+  }
+}
+
+function hasSameSchedule(
+  stored: { readonly pattern?: string; readonly every?: number; readonly tz?: string },
+  wanted: Parameters<Queue["upsertJobScheduler"]>[1],
+): boolean {
+  return (
+    stored.pattern === wanted.pattern && stored.every === wanted.every && stored.tz === wanted.tz
+  );
 }

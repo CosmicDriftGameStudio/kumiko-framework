@@ -49,12 +49,16 @@ function isDocStatus(value: string): value is DocStatus {
   return DOC_STATUSES.some((status) => status === value);
 }
 
+function unquote(value: string): string {
+  return value.replace(/^["']|["']$/g, "");
+}
+
 function parseInlineList(raw: string | undefined): readonly string[] | undefined {
   if (!raw) return undefined;
   const inner = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
   const items = inner
     .split(",")
-    .map((item) => item.trim().replace(/^["']|["']$/g, ""))
+    .map((item) => unquote(item.trim()))
     .filter((item) => item.length > 0);
   return items.length > 0 ? items : undefined;
 }
@@ -86,12 +90,7 @@ function readFields(
         return `block list item under '${lastKey ?? "<no field>"}', only 'depends' takes a list: ${trimmed}`;
       }
       dependsItems ??= [];
-      dependsItems.push(
-        trimmed
-          .slice(2)
-          .trim()
-          .replace(/^["']|["']$/g, ""),
-      );
+      dependsItems.push(unquote(trimmed.slice(2).trim()));
       continue;
     }
     const sep = line.indexOf(":");
@@ -172,12 +171,12 @@ export function statusDocHygieneWarnings(
   const fm = doc.frontmatter;
   if (!fm) return [];
   const warnings: string[] = [];
-  if (isActiveStatus(fm.status) && !fm.issue?.trim()) {
-    warnings.push(
-      `status '${fm.status}' without issue: an active spec names its issue in the frontmatter`,
-    );
-  }
   if (isActiveStatus(fm.status)) {
+    if (!fm.issue?.trim()) {
+      warnings.push(
+        `status '${fm.status}' without issue: an active spec names its issue in the frontmatter`,
+      );
+    }
     const age = daysSince(fm.verified, today);
     if (age !== undefined && age > STALE_ACTIVE_PLAN_DAYS) {
       warnings.push(
@@ -191,45 +190,39 @@ export function statusDocHygieneWarnings(
   ) {
     warnings.push("shipped/superseded doc in docs/plans/: move it to docs/archive/plans/");
   }
-  for (const ref of fm.depends ?? []) {
-    if (!isDependsRef(ref)) {
-      warnings.push(`depends '${ref}' is neither 'repo#issue' nor 'repo:path.md'`);
-    }
-  }
+  const badRefs = (fm.depends ?? []).filter((ref) => !isDependsRef(ref));
+  warnings.push(
+    ...badRefs.map((ref) => `depends '${ref}' is neither 'repo#issue' nor 'repo:path.md'`),
+  );
   return warnings;
 }
 
-function collectMarkdownFiles(dir: string, walkRoot: string, out: string[]): void {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+// Segments below the walk root only: a checkout under ~/marketing/ must not hide every doc.
+function isExcluded(walkRoot: string, abs: string): boolean {
+  const segments = relative(walkRoot, abs).split("/");
+  return segments.some((segment) => EXCLUDED_SEGMENTS.includes(segment));
+}
+
+function markdownFiles(dir: string, walkRoot: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const abs = join(dir, entry.name);
     // A symlink to a parent directory would recurse forever.
-    if (entry.isSymbolicLink()) continue;
-    const name = entry.name;
-    const abs = join(dir, name);
-    // Segments below the walk root only: a checkout under ~/marketing/ must not hide every doc.
-    if (
-      relative(walkRoot, abs)
-        .split("/")
-        .some((segment) => EXCLUDED_SEGMENTS.includes(segment))
-    ) {
-      continue;
-    }
-    if (entry.isDirectory()) collectMarkdownFiles(abs, walkRoot, out);
-    else if (name.endsWith(".md")) out.push(abs);
-  }
+    if (entry.isSymbolicLink() || isExcluded(walkRoot, abs)) return [];
+    if (entry.isDirectory()) return markdownFiles(abs, walkRoot);
+    return entry.name.endsWith(".md") ? [abs] : [];
+  });
 }
 
 export function discoverStatusDocs(root: RepoRoot): StatusDoc[] {
-  const docs: StatusDoc[] = [];
-  for (const docDir of DOC_DIRS) {
-    const absDir = join(root.absPath, docDir);
-    if (!existsSync(absDir)) continue;
-    const files: string[] = [];
-    collectMarkdownFiles(absDir, absDir, files);
-    for (const absPath of files) {
-      const relPath = relative(root.absPath, absPath);
-      if (GENERATED_PLAN_INDEXES.has(relPath)) continue;
-      docs.push({ relPath, ...parseStatusFrontmatter(readFileSync(absPath, "utf-8")) });
-    }
-  }
-  return docs;
+  const absDirs = DOC_DIRS.map((docDir) => join(root.absPath, docDir)).filter((dir) =>
+    existsSync(dir),
+  );
+  return absDirs
+    .flatMap((absDir) => markdownFiles(absDir, absDir))
+    .map((absPath) => ({ absPath, relPath: relative(root.absPath, absPath) }))
+    .filter(({ relPath }) => !GENERATED_PLAN_INDEXES.has(relPath))
+    .map(({ absPath, relPath }) => ({
+      relPath,
+      ...parseStatusFrontmatter(readFileSync(absPath, "utf-8")),
+    }));
 }

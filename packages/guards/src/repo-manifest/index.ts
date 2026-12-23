@@ -22,7 +22,7 @@ function patternViolation(value: string): string | undefined {
   }
   if (value.includes("\\")) return `must use forward slashes, not backslashes: "${value}"`;
   if (value.startsWith("!")) return `must not start with "!": "${value}"`;
-  if (value.split("/").some((segment) => segment === "..")) {
+  if (value.split("/").includes("..")) {
     return `must not traverse outside the repo root: "${value}"`;
   }
   return undefined;
@@ -92,61 +92,50 @@ function segmentMatcher(segment: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-// Walks the pattern segment by segment: a symlink can escape before the full path exists on disk (e.g. "linked/src" whose target has no "src"), and a wildcard segment ("packages/*/src") can match a symlinked directory. Segments below a "**" are not walked, so a symlink inside such a tree is the glob consumer's responsibility.
-function assertSegmentsWithinRoot(
-  manifestPath: string,
-  rootReal: string,
-  pattern: string,
-  dirAbs: string,
-  segments: readonly string[],
-): void {
-  for (const [index, segment] of segments.entries()) {
-    // skip: segments below "**" are the glob consumer's responsibility (see above)
-    if (segment === GLOBSTAR_SEGMENT) return;
-    if (!GLOB_METACHARACTER_RE.test(segment)) {
-      dirAbs = join(dirAbs, segment);
-      // skip: a path that does not exist yet cannot be a symlink out of the root
-      if (!existsSync(dirAbs)) return;
-      if (!isWithinRoot(realpathSync(dirAbs), rootReal)) {
-        throw new RepoManifestError(manifestPath, `"${pattern}" resolves outside the repo root`);
-      }
-      continue;
-    }
-    const matcher = segmentMatcher(segment);
-    // skip: a wildcard below a non-directory matches nothing
-    if (!isDirectory(dirAbs)) return;
-    const rest = segments.slice(index + 1);
-    for (const entry of readdirSync(dirAbs)) {
-      if (!matcher.test(entry)) continue;
-      const entryAbs = join(dirAbs, entry);
-      if (!existsSync(entryAbs)) continue;
-      if (!isWithinRoot(realpathSync(entryAbs), rootReal)) {
-        throw new RepoManifestError(manifestPath, `"${pattern}" resolves outside the repo root`);
-      }
-      if (rest.length > 0 && isDirectory(entryAbs)) {
-        assertSegmentsWithinRoot(manifestPath, rootReal, pattern, entryAbs, rest);
-      }
-    }
-    // The wildcard branch recursed into the remaining segments itself.
-    break;
-  }
-}
-
+// Walks each pattern segment by segment: a symlink can escape before the full path exists on disk (e.g. "linked/src" whose target has no "src"), and a wildcard segment ("packages/*/src") can match a symlinked directory. Segments below a "**" are not walked, so a symlink inside such a tree is the glob consumer's responsibility.
 function assertPatternsResolveWithinRoot(
   manifestPath: string,
   rootAbs: string,
   rootReal: string,
   manifest: RepoManifest,
 ): void {
+  function assertEntryWithinRoot(entryAbs: string, pattern: string): void {
+    if (!isWithinRoot(realpathSync(entryAbs), rootReal)) {
+      throw new RepoManifestError(manifestPath, `"${pattern}" resolves outside the repo root`);
+    }
+  }
+
+  function walk(pattern: string, dirAbs: string, [segment, ...rest]: readonly string[]): void {
+    // skip: segments below "**" are the glob consumer's responsibility (see above)
+    if (segment === undefined || segment === GLOBSTAR_SEGMENT) return;
+    if (!GLOB_METACHARACTER_RE.test(segment)) {
+      const nextAbs = join(dirAbs, segment);
+      // skip: a path that does not exist yet cannot be a symlink out of the root
+      if (!existsSync(nextAbs)) return;
+      assertEntryWithinRoot(nextAbs, pattern);
+      walk(pattern, nextAbs, rest);
+      // skip: the remaining segments were walked by the recursion
+      return;
+    }
+    const matcher = segmentMatcher(segment);
+    // skip: a wildcard below a non-directory matches nothing
+    if (!isDirectory(dirAbs)) return;
+    for (const entry of readdirSync(dirAbs)) {
+      if (!matcher.test(entry)) continue;
+      const entryAbs = join(dirAbs, entry);
+      if (!existsSync(entryAbs)) continue;
+      assertEntryWithinRoot(entryAbs, pattern);
+      if (rest.length > 0 && isDirectory(entryAbs)) walk(pattern, entryAbs, rest);
+    }
+  }
+
   const patterns = [
     ...manifest.sourceRoots,
     ...manifest.testGlobs,
     ...(manifest.uiRoots ?? []),
     ...(manifest.excludes ?? []),
   ];
-  for (const value of patterns) {
-    assertSegmentsWithinRoot(manifestPath, rootReal, value, rootAbs, value.split("/"));
-  }
+  for (const value of patterns) walk(value, rootAbs, value.split("/"));
 }
 
 function loadManifestFile(

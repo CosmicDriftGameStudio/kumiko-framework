@@ -36,13 +36,9 @@ import {
   AppFeaturesProvider,
   type AppSchema,
   BasePathProvider,
-  type ClientActionHandler,
   ClientActionsProvider,
-  type ColumnRendererComponent,
   ColumnRenderersProvider,
-  type ContentEditorComponent,
   ContentEditorsProvider,
-  type ContentPreviewsMap,
   ContentPreviewsProvider,
   CustomScreensProvider,
   createFreshSignInChannel,
@@ -52,7 +48,6 @@ import {
   type DraftStorage,
   DraftStorageProvider,
   ErrorBoundary,
-  type ExtensionSectionComponent,
   ExtensionSectionsProvider,
   type FeatureSchema,
   type FormWidth,
@@ -255,15 +250,7 @@ type KumikoAppRootProps = {
   readonly options: CreateKumikoAppOptions;
   readonly initialApp: AppSchema | undefined;
   readonly clientFeatures: readonly ClientFeatureDefinition[];
-  readonly providers: readonly ComponentType<{ readonly children: ReactNode }>[];
-  readonly gates: readonly ComponentType<{ readonly children: ReactNode }>[];
-  readonly customScreens: Readonly<Record<string, ComponentType>>;
-  readonly columnRenderers: Readonly<Record<string, ColumnRendererComponent>>;
-  readonly extensionSectionComponents: Readonly<Record<string, ExtensionSectionComponent>>;
-  readonly clientActions: Readonly<Record<string, ClientActionHandler>>;
-  readonly contentEditors: Readonly<Record<string, ContentEditorComponent>>;
-  readonly contentPreviews: ContentPreviewsMap;
-  readonly resolvers: ReadonlyMap<string, ResolverComponent>;
+  readonly extensions: ReturnType<typeof collectClientExtensions>;
   readonly dispatcher: Dispatcher;
   readonly sessionEndedSignal: SessionEndedSignal;
   readonly freshSignInChannel: FreshSignInChannel;
@@ -294,7 +281,7 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
   //   3. kumikoDefaultTranslations — framework defaults, the very last
   //      fallback.
   // biome-ignore lint/correctness/useExhaustiveDependencies: props.clientFeatures is stable for the app instance's lifetime (built once in createKumikoApp)
-  const { fallbackBundles, navProviders, navEntities } = useMemo(() => {
+  const { fallbackBundles, navMaps } = useMemo(() => {
     const schemaTranslations = (app?.features ?? EMPTY_FEATURES).reduce<TranslationsByLocale>(
       (acc, f) =>
         f.translations ? mergeTranslations(acc, translationsByLocaleFromKeys(f.translations)) : acc,
@@ -307,11 +294,11 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
       schemaTranslations,
       kumikoDefaultTranslations,
     ];
-    const { navProviders: providersByQn, navEntities: entitiesByQn } = buildNavProviderMaps(
-      props.clientFeatures,
-      app?.features.flatMap((f) => f.contentCollections ?? []) ?? EMPTY_COLLECTIONS,
-    );
-    return { fallbackBundles: bundles, navProviders: providersByQn, navEntities: entitiesByQn };
+    const collections = app?.features.flatMap((f) => f.contentCollections ?? []);
+    return {
+      fallbackBundles: bundles,
+      navMaps: buildNavProviderMaps(props.clientFeatures, collections ?? EMPTY_COLLECTIONS),
+    };
   }, [app]);
 
   // Sync path (initialApp given at construction) never resets — that
@@ -326,7 +313,7 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
       options={props.options}
       navAdapter={props.navAdapter}
       onAppLoaded={(loaded) => {
-        warnMissingCustomScreens(loaded, props.customScreens);
+        warnMissingCustomScreens(loaded, props.extensions.customScreens);
         setApp(loaded);
       }}
       schemaIsRoleProjected={isFetchMode}
@@ -346,52 +333,29 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
                   <DraftStorageProvider value={props.draftStorage}>
                     <LiveEventsProvider value={props.liveEvents}>
                       <DashboardBodyProvider value={WebDashboardBody}>
-                        <CustomScreensProvider value={props.customScreens}>
-                          <ColumnRenderersProvider value={props.columnRenderers}>
-                            <ContentEditorsProvider value={props.contentEditors}>
-                              <ContentPreviewsProvider value={props.contentPreviews}>
-                                <ExtensionSectionsProvider value={props.extensionSectionComponents}>
-                                  <ClientActionsProvider value={props.clientActions}>
-                                    <NavProvidersProvider
-                                      value={navProviders}
-                                      entities={navEntities}
-                                    >
-                                      <ResolversProvider resolvers={props.resolvers}>
-                                        <ToastProvider>
-                                          <ToastActionNotifier>
-                                            <UpdateChecker />
-                                            <OfflineBanner />
-                                            <PwaSupport />
-                                            <LeaveGuardDialog />
-                                            <SessionEndedSignalProvider
-                                              signal={props.sessionEndedSignal}
-                                            >
-                                              <FreshSignInChannelProvider
-                                                channel={props.freshSignInChannel}
-                                              >
-                                                {stackWrappers(
-                                                  props.providers,
-                                                  stackWrappers(
-                                                    props.gates,
-                                                    <TimelineBodyProvider value={WebTimelineBody}>
-                                                      <ListStateStoreBoot>
-                                                        {screenNode}
-                                                      </ListStateStoreBoot>
-                                                    </TimelineBodyProvider>,
-                                                  ),
-                                                )}
-                                              </FreshSignInChannelProvider>
-                                            </SessionEndedSignalProvider>
-                                          </ToastActionNotifier>
-                                        </ToastProvider>
-                                      </ResolversProvider>
-                                    </NavProvidersProvider>
-                                  </ClientActionsProvider>
-                                </ExtensionSectionsProvider>
-                              </ContentPreviewsProvider>
-                            </ContentEditorsProvider>
-                          </ColumnRenderersProvider>
-                        </CustomScreensProvider>
+                        <ClientExtensionProviders extensions={props.extensions} navMaps={navMaps}>
+                          <ToastProvider>
+                            <ToastActionNotifier>
+                              <UpdateChecker />
+                              <OfflineBanner />
+                              <PwaSupport />
+                              <LeaveGuardDialog />
+                              <SessionEndedSignalProvider signal={props.sessionEndedSignal}>
+                                <FreshSignInChannelProvider channel={props.freshSignInChannel}>
+                                  {stackWrappers(
+                                    props.extensions.providers,
+                                    stackWrappers(
+                                      props.extensions.gates,
+                                      <TimelineBodyProvider value={WebTimelineBody}>
+                                        <ListStateStoreBoot>{screenNode}</ListStateStoreBoot>
+                                      </TimelineBodyProvider>,
+                                    ),
+                                  )}
+                                </FreshSignInChannelProvider>
+                              </SessionEndedSignalProvider>
+                            </ToastActionNotifier>
+                          </ToastProvider>
+                        </ClientExtensionProviders>
                       </DashboardBodyProvider>
                     </LiveEventsProvider>
                   </DraftStorageProvider>
@@ -402,6 +366,35 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
         </PrimitivesProvider>
       </LocaleProvider>
     </TokensBoot>
+  );
+}
+
+// The component maps and resolvers clientFeatures contribute, each on its own context.
+function ClientExtensionProviders({
+  extensions,
+  navMaps,
+  children,
+}: {
+  readonly extensions: ReturnType<typeof collectClientExtensions>;
+  readonly navMaps: ReturnType<typeof buildNavProviderMaps>;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <CustomScreensProvider value={extensions.customScreens}>
+      <ColumnRenderersProvider value={extensions.columnRenderers}>
+        <ContentEditorsProvider value={extensions.contentEditors}>
+          <ContentPreviewsProvider value={extensions.contentPreviews}>
+            <ExtensionSectionsProvider value={extensions.extensionSectionComponents}>
+              <ClientActionsProvider value={extensions.clientActions}>
+                <NavProvidersProvider value={navMaps.navProviders} entities={navMaps.navEntities}>
+                  <ResolversProvider resolvers={extensions.resolvers}>{children}</ResolversProvider>
+                </NavProvidersProvider>
+              </ClientActionsProvider>
+            </ExtensionSectionsProvider>
+          </ContentPreviewsProvider>
+        </ContentEditorsProvider>
+      </ColumnRenderersProvider>
+    </CustomScreensProvider>
   );
 }
 
@@ -483,6 +476,56 @@ function useBrowserNavApiWithBasePath(navOptions?: Parameters<typeof useBrowserN
   return useBrowserNavApi({ ...navOptions, ...(basePath !== "" && { basePath }) });
 }
 
+// Feature plugins: providers stack outermost (every gate + screen sees every provider), gates
+// stack between the renderer providers and the shell/screen. Array order: first = outermost.
+function collectClientExtensions(
+  clientFeatures: readonly ClientFeatureDefinition[],
+  initialApp: AppSchema | undefined,
+) {
+  // Custom-screen component map merge: later features override earlier ones
+  // on screenId collision (last-wins). Lets an app override a bundled
+  // feature's screen with a local component.
+  const customScreens: Record<string, ComponentType> = {};
+  for (const f of clientFeatures) Object.assign(customScreens, f.components);
+  if (initialApp !== undefined) warnMissingCustomScreens(initialApp, customScreens);
+  return {
+    providers: clientFeatures.flatMap((f) => f.providers ?? []),
+    gates: clientFeatures.flatMap((f) => f.gates ?? []),
+    customScreens,
+    // Same last-wins semantics as customScreens — duplicate keys across features are rarely
+    // intentional, so a collision logs once instead of silently overriding a library's entry.
+    columnRenderers: mergeByKey(clientFeatures, (f) => f.columnRenderers, "columnRenderer"),
+    // RenderEdit resolves the component from the section's `__component` marker.
+    extensionSectionComponents: mergeByKey(
+      clientFeatures,
+      (f) => f.extensionSectionComponents,
+      "extensionSectionComponent",
+    ),
+    clientActions: mergeByKey(clientFeatures, (f) => f.clientActions, "clientAction"),
+    contentEditors: mergeContentEditors(clientFeatures),
+    contentPreviews: mergeContentPreviews(clientFeatures),
+    resolvers: mergeResolvers(clientFeatures),
+  };
+}
+
+// Editor resolvers, keyed by "featureId:action". Not mergeByKey: this warns on any repeat.
+function mergeResolvers(
+  clientFeatures: readonly ClientFeatureDefinition[],
+): ReadonlyMap<string, ResolverComponent> {
+  const resolvers = new Map<string, ResolverComponent>();
+  for (const f of clientFeatures) {
+    for (const [key, component] of Object.entries(f.resolvers ?? {})) {
+      if (resolvers.has(key)) {
+        rendererWarn(
+          `[kumiko] resolver "${key}" defined by multiple clientFeatures — last definition (from "${f.name}") wins.`,
+        );
+      }
+      resolvers.set(key, component);
+    }
+  }
+  return resolvers;
+}
+
 export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonly root: Root } {
   const rootId = options.rootId ?? "root";
   const container = document.getElementById(rootId);
@@ -522,52 +565,8 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
     onSessionEnded: () => sessionEndedSignal.notify(),
   });
 
-  // Feature plugins: providers stack outermost (every gate + screen sees
-  // every provider), gates stack between the renderer providers and the
-  // shell/screen. Array order: first element = outermost wrapper.
   const clientFeatures = options.clientFeatures ?? [];
-  const providers = clientFeatures.flatMap((f) => f.providers ?? []);
-  const gates = clientFeatures.flatMap((f) => f.gates ?? []);
-  // Custom-screen component map merge: later features override earlier ones
-  // on screenId collision (last-wins). Lets an app override a bundled
-  // feature's screen with a local component.
-  const customScreens: Record<string, ComponentType> = {};
-  for (const f of clientFeatures) {
-    if (f.components !== undefined) Object.assign(customScreens, f.components);
-  }
-  if (initialApp !== undefined) warnMissingCustomScreens(initialApp, customScreens);
-  // Column-renderer map, same last-wins semantics as customScreens —
-  // duplicate keys across features are rarely intentional, so a
-  // collision logs once instead of silently overriding a library's
-  // renderer.
-  const columnRenderers = mergeByKey(clientFeatures, (f) => f.columnRenderers, "columnRenderer");
-  // Extension-section components — same last-wins + warn semantics as
-  // columnRenderers. Mounted on ExtensionSectionsProvider; RenderEdit
-  // resolves the component from the section's `__component` marker.
-  const extensionSectionComponents = mergeByKey(
-    clientFeatures,
-    (f) => f.extensionSectionComponents,
-    "extensionSectionComponent",
-  );
-  const clientActions = mergeByKey(clientFeatures, (f) => f.clientActions, "clientAction");
-
-  const contentEditors = mergeContentEditors(clientFeatures);
-  const contentPreviews = mergeContentPreviews(clientFeatures);
-
-  // Aggregate editor resolvers — keyed by "featureId:action". Same
-  // last-wins semantics as columnRenderers. Warns on collision.
-  const resolvers = new Map<string, ResolverComponent>();
-  for (const f of clientFeatures) {
-    if (f.resolvers === undefined) continue;
-    for (const [key, component] of Object.entries(f.resolvers)) {
-      if (resolvers.has(key)) {
-        rendererWarn(
-          `[kumiko] resolver "${key}" defined by multiple clientFeatures — last definition (from "${f.name}") wins.`,
-        );
-      }
-      resolvers.set(key, component);
-    }
-  }
+  const extensions = collectClientExtensions(clientFeatures, initialApp);
 
   const localeResolver = options.locale ?? createBrowserLocaleResolver();
   const { basePath } = options;
@@ -604,15 +603,7 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
               options={{ ...options }}
               initialApp={initialApp}
               clientFeatures={clientFeatures}
-              providers={providers}
-              gates={gates}
-              customScreens={customScreens}
-              columnRenderers={columnRenderers}
-              extensionSectionComponents={extensionSectionComponents}
-              clientActions={clientActions}
-              contentEditors={contentEditors}
-              contentPreviews={contentPreviews}
-              resolvers={resolvers}
+              extensions={extensions}
               dispatcher={dispatcher}
               sessionEndedSignal={sessionEndedSignal}
               freshSignInChannel={freshSignInChannel}
@@ -683,41 +674,21 @@ function BrowserNavBoot({
   );
 }
 
-function RoutedScreen({
+function useEffectiveRowClick({
   app,
-  fallbackQn,
-  options,
+  activeScreen,
+  onRowClick,
+  qn,
+  entityId,
 }: {
   readonly app: AppSchema;
-  readonly fallbackQn: string;
-  readonly options: CreateKumikoAppOptions;
-}): ReactNode {
-  const { translate, onRowClick } = options;
+  readonly activeScreen: ScreenDef | undefined;
+  readonly onRowClick: CreateKumikoAppOptions["onRowClick"];
+  readonly qn: string;
+  readonly entityId: string | undefined;
+}): CreateKumikoAppOptions["onRowClick"] {
   const nav = useNav();
-  const onBoundaryError = useContext(BoundaryErrorHandlerContext);
-
-  // nav.route.screenId is the short URL form ("order-list"): the first feature declaring
-  // it owns it, else the feature of fallbackQn.
-  const { feature, qn, entityId, activeScreen } = useMemo(() => {
-    const shortId = nav.route?.screenId;
-    const feature =
-      app.features.find((f) => f.screens.some((s) => s.id === shortId)) ??
-      findOwnerFeature(app.features, fallbackQn);
-    let qn = fallbackQn;
-    if (shortId !== undefined) {
-      qn = feature ? qualifyScreenId(feature.featureName, shortId) : shortId;
-    }
-    const activeScreen: ScreenDef | undefined = feature?.screens.find(
-      (s) => qualifyScreenId(feature.featureName, s.id) === qn,
-    );
-    return { feature, qn, entityId: nav.route?.entityId, activeScreen };
-  }, [nav.route, app, fallbackQn]);
-
-  const allScreens = useMemo(() => app.features.flatMap((f) => f.screens), [app.features]);
-
-  const effectiveOnRowClick = useMemo<
-    ((row: ListRowViewModel, entityName: string) => void) | undefined
-  >(() => {
+  return useMemo<CreateKumikoAppOptions["onRowClick"]>(() => {
     if (!hasRowClickTarget(app, activeScreen, onRowClick)) return undefined;
     return (row, entityName) => {
       // No ReturnHostProvider out here — derive the host from this memo's own qn/entityId.
@@ -750,14 +721,17 @@ function RoutedScreen({
       }
     };
   }, [app, activeScreen, onRowClick, nav, qn, entityId]);
+}
 
+function useCopyLink(): (() => Promise<void> | void) | undefined {
+  const nav = useNav();
   // Copy-link action for entityEdit update screens. Builds
   // the absolute permalink URL from the current route + copies it —
   // `navigator`/`window` are allowed here (renderer/web, not a
   // platform-neutral package). No button without entityId (create-mode).
   // Silent-catch on clipboard error (non-secure context) mirrors the
   // existing pattern in pat-tokens-screen.tsx.
-  const effectiveOnCopyLink = useMemo<(() => Promise<void> | void) | undefined>(() => {
+  return useMemo<(() => Promise<void> | void) | undefined>(() => {
     const route = nav.route;
     if (route?.entityId === undefined) return undefined;
     return async () => {
@@ -769,6 +743,42 @@ function RoutedScreen({
       }
     };
   }, [nav]);
+}
+
+function RoutedScreen({
+  app,
+  fallbackQn,
+  options,
+}: {
+  readonly app: AppSchema;
+  readonly fallbackQn: string;
+  readonly options: CreateKumikoAppOptions;
+}): ReactNode {
+  const { translate, onRowClick } = options;
+  const nav = useNav();
+  const onBoundaryError = useContext(BoundaryErrorHandlerContext);
+
+  // nav.route.screenId is the short URL form ("order-list"): the first feature declaring
+  // it owns it, else the feature of fallbackQn.
+  const { feature, qn, entityId, activeScreen } = useMemo(() => {
+    const shortId = nav.route?.screenId;
+    const feature =
+      app.features.find((f) => f.screens.some((s) => s.id === shortId)) ??
+      findOwnerFeature(app.features, fallbackQn);
+    let qn = fallbackQn;
+    if (shortId !== undefined) {
+      qn = feature ? qualifyScreenId(feature.featureName, shortId) : shortId;
+    }
+    const activeScreen: ScreenDef | undefined = feature?.screens.find(
+      (s) => qualifyScreenId(feature.featureName, s.id) === qn,
+    );
+    return { feature, qn, entityId: nav.route?.entityId, activeScreen };
+  }, [nav.route, app, fallbackQn]);
+
+  const allScreens = useMemo(() => app.features.flatMap((f) => f.screens), [app.features]);
+
+  const effectiveOnRowClick = useEffectiveRowClick({ app, activeScreen, onRowClick, qn, entityId });
+  const effectiveOnCopyLink = useCopyLink();
 
   if (feature === undefined || activeScreen === undefined) {
     return <ScreenMissingState screenQn={nav.route?.screenId ?? qn} />;

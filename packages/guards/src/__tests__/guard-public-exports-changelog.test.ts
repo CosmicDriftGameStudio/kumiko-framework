@@ -3,11 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "ts-morph";
+import { readBaseBaseline } from "../_lib/public-exports-baseline";
 import {
   compareVersionsLocal,
-  diffExports,
-  evaluatePublicExportsChangelog,
-  exportNamesForEntry,
   isCoveredByChangelog,
   isCoveredByPendingChangeset,
   loadChangesetParser,
@@ -16,7 +14,11 @@ import {
   owningChangelogPath,
   pendingBreakingChangesIn,
   pendingFeaturesFor,
-  readBaseBaseline,
+} from "../_lib/public-exports-coverage";
+import {
+  diffExports,
+  evaluatePublicExportsChangelog,
+  exportNamesForEntry,
   runPublicExportsChangelogCli,
   writeBaseline,
 } from "../guard-public-exports-changelog";

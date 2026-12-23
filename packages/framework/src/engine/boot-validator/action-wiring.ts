@@ -15,6 +15,7 @@ import {
 import type { FeatureDefinition } from "../types/index.ts";
 import type { EditSectionSpec, ScreenDefinition } from "../types/screen.ts";
 import { type BootRule, bootRuleError } from "./boot-rule.ts";
+import { screenPlace } from "./place.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { SCREEN_RULES } from "./screens-rules.ts";
 
@@ -37,10 +38,11 @@ function throwIfFunction(value: unknown, rule: BootRule, message: string): void 
 // which this runtime check backstops.
 const ACTION_FUNCTION_FIELDS = ["payload", "params", "entityId", "visible"] as const;
 
+type ActionKind = "rowAction" | "toolbarAction" | "action";
+
 function validateActionNoFunctions(
-  featureName: string,
-  screenId: string,
-  actionKind: "rowAction" | "toolbarAction" | "action",
+  place: string,
+  actionKind: ActionKind,
   action: ListRowAction | ToolbarAction,
 ): void {
   const record = action as unknown as Record<string, unknown>;
@@ -48,7 +50,7 @@ function validateActionNoFunctions(
     throwIfFunction(
       record[field],
       SCREEN_RULES.actionFieldFunction,
-      `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${action.id}" ${field} ` +
+      `${place} ${actionKind} "${action.id}" ${field} ` +
         `is a function — ${FUNCTION_DROPPED_HINT} Use the declarative DSL ({ pick }, { map }, ` +
         `"fieldName", { field, eq }/{ field, in }) instead.`,
     );
@@ -64,13 +66,9 @@ function validateDisabledReason(where: string, action: { readonly id: string }):
   }
 }
 
-function validateSectionActionOptions(
-  featureName: string,
-  screenId: string,
-  section: EditSectionSpec,
-): void {
+function validateSectionActionOptions(place: string, section: EditSectionSpec): void {
   const groups: Array<{
-    readonly kind: "rowAction" | "toolbarAction" | "action";
+    readonly kind: ActionKind;
     readonly actions: readonly (ListRowAction | ToolbarAction)[];
   }> = [];
   if ("actions" in section && section.actions !== undefined) {
@@ -89,25 +87,23 @@ function validateSectionActionOptions(
   }
   for (const { kind, actions } of groups) {
     for (const action of actions) {
-      validateActionConfirmOptions(featureName, screenId, kind, action);
+      validateActionConfirmOptions(place, kind, action);
     }
   }
 }
 
 function validateLayoutActionDisabledReasons(featureName: string, screen: ScreenDefinition): void {
   if (!isEditLayoutScreen(screen)) return;
-  for (const section of screen.layout.sections) {
-    validateSectionActionOptions(featureName, screen.id, section);
-  }
+  const place = screenPlace(featureName, screen.id);
+  for (const section of screen.layout.sections) validateSectionActionOptions(place, section);
 }
 
 function validateActionConfirmOptions(
-  featureName: string,
-  screenId: string,
-  actionKind: "rowAction" | "toolbarAction" | "action",
+  place: string,
+  actionKind: ActionKind,
   action: ListRowAction | ToolbarAction,
 ): void {
-  const where = `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${action.id}"`;
+  const where = `${place} ${actionKind} "${action.id}"`;
   validateDisabledReason(where, action);
   if (actionKind === "rowAction" && typeof action.label !== "string") {
     throw bootRuleError(SCREEN_ACTION_RULES.rowActionLabelRef, {
@@ -137,14 +133,10 @@ function validateActionConfirmOptions(
   }
 }
 
-function validateNoHeadingFields(
-  featureName: string,
-  screenId: string,
-  action: ToolbarAction,
-): void {
+function validateNoHeadingFields(place: string, action: ToolbarAction): void {
   if (!("headingFields" in action) || action.headingFields === undefined) return;
   throw bootRuleError(SCREEN_ACTION_RULES.headingFieldsOutsideRelatedList, {
-    message: `[Feature ${featureName}] Screen "${screenId}" toolbarAction "${action.id}" sets headingFields on a list toolbar — there is no enclosing record, so the placeholders would render empty. Use it in a relatedList toolbar or remove headingFields.`,
+    message: `${place} toolbarAction "${action.id}" sets headingFields on a list toolbar — there is no enclosing record, so the placeholders would render empty. Use it in a relatedList toolbar or remove headingFields.`,
   });
 }
 
@@ -157,13 +149,14 @@ function validateDetailActionWiring(
   featureName: string,
   screen: ScreenOfType<"projectionDetail">,
 ): void {
+  const place = screenPlace(featureName, screen.id);
   for (const action of screen.actions ?? []) {
     if (action.kind === "download") continue;
-    validateActionNoFunctions(featureName, screen.id, "action", action);
-    validateActionConfirmOptions(featureName, screen.id, "action", action);
+    validateActionNoFunctions(place, "action", action);
+    validateActionConfirmOptions(place, "action", action);
   }
   for (const action of [...(screen.banner?.actions ?? []), ...(screen.steps?.actions ?? [])]) {
-    validateActionConfirmOptions(featureName, screen.id, "action", action);
+    validateActionConfirmOptions(place, "action", action);
   }
 }
 
@@ -171,17 +164,18 @@ function validateListActionWiring(
   featureName: string,
   screen: ScreenOfType<"entityList" | "projectionList">,
 ): void {
+  const place = screenPlace(featureName, screen.id);
   for (const action of screen.rowActions ?? []) {
-    validateActionNoFunctions(featureName, screen.id, "rowAction", action);
-    validateActionConfirmOptions(featureName, screen.id, "rowAction", action);
+    validateActionNoFunctions(place, "rowAction", action);
+    validateActionConfirmOptions(place, "rowAction", action);
   }
   for (const action of screen.toolbarActions ?? []) {
-    validateActionNoFunctions(featureName, screen.id, "toolbarAction", action);
-    validateActionConfirmOptions(featureName, screen.id, "toolbarAction", action);
-    validateNoHeadingFields(featureName, screen.id, action);
+    validateActionNoFunctions(place, "toolbarAction", action);
+    validateActionConfirmOptions(place, "toolbarAction", action);
+    validateNoHeadingFields(place, action);
   }
   if (screen.type === "entityList" && screen.expandableRow !== undefined) {
-    validateColumnsNoFunctions(featureName, screen.id, "entityList", screen.expandableRow.columns);
+    validateColumnsNoFunctions(`${place} (entityList)`, screen.expandableRow.columns);
   }
 }
 
@@ -199,19 +193,15 @@ export function validateActionWiring(feature: FeatureDefinition): void {
 // as rowActions — same footgun, different screen type (entityEdit layouts).
 const EDIT_FIELD_FUNCTION_FIELDS = ["visible", "readOnly", "required"] as const;
 
-function validateEditFieldNoFunctions(
-  featureName: string,
-  screenId: string,
-  screenType: string,
-  fieldSpec: EditFieldSpec,
-): void {
+// `where` is the screen plus its type: `[Feature x] Screen "y" (entityEdit)`.
+function validateEditFieldNoFunctions(where: string, fieldSpec: EditFieldSpec): void {
   const normalized = normalizeEditField(fieldSpec);
   const record = normalized as unknown as Record<string, unknown>;
   for (const key of EDIT_FIELD_FUNCTION_FIELDS) {
     throwIfFunction(
       record[key],
       SCREEN_RULES.editFieldConditionFunction,
-      `[Feature ${featureName}] Screen "${screenId}" (${screenType}) field "${normalized.field}" ` +
+      `${where} field "${normalized.field}" ` +
         `${key} is a function — ${FUNCTION_DROPPED_HINT} Use a FieldCondition ` +
         `(boolean or { field, eq }/{ field, ne }/{ field, in }/{ field, notIn }) instead.`,
     );
@@ -219,45 +209,35 @@ function validateEditFieldNoFunctions(
   throwIfFunction(
     normalized.renderer,
     SCREEN_RULES.rendererFunction,
-    `[Feature ${featureName}] Screen "${screenId}" (${screenType}) field "${normalized.field}" ` +
+    `${where} field "${normalized.field}" ` +
       `renderer is a function — ${FUNCTION_DROPPED_HINT} Use a FormatSpec ({ format: "..." }) instead.`,
   );
 }
 
-function validateColumnsNoFunctions(
-  featureName: string,
-  screenId: string,
-  screenType: string,
-  columns: readonly ListColumnSpec[],
-): void {
+function validateColumnsNoFunctions(where: string, columns: readonly ListColumnSpec[]): void {
   for (const col of columns) {
     const normalized = normalizeListColumn(col);
     throwIfFunction(
       normalized.renderer,
       SCREEN_RULES.rendererFunction,
-      `[Feature ${featureName}] Screen "${screenId}" (${screenType}) column ` +
+      `${where} column ` +
         `"${normalized.field}" renderer is a function — ${FUNCTION_DROPPED_HINT} ` +
         `Use a FormatSpec ({ format: "..." }) instead.`,
     );
   }
 }
 
-function validateEditLayoutNoFunctions(
-  featureName: string,
-  screenId: string,
-  screenType: string,
-  layout: EditLayout,
-): void {
+function validateEditLayoutNoFunctions(where: string, layout: EditLayout): void {
   for (const section of layout.sections) {
     // relatedList carries `columns` instead of `fields` — route it through
     // the same column check entityList/projectionList top-level columns use.
     if (section.kind === "relatedList") {
-      validateColumnsNoFunctions(featureName, screenId, screenType, section.columns);
+      validateColumnsNoFunctions(where, section.columns);
       continue;
     }
     if (!isFieldsEditSection(section)) continue;
     for (const fieldSpec of sectionFieldSpecs(section)) {
-      validateEditFieldNoFunctions(featureName, screenId, screenType, fieldSpec);
+      validateEditFieldNoFunctions(where, fieldSpec);
     }
   }
 }
@@ -270,23 +250,16 @@ function validateEditLayoutNoFunctions(
 // hosts it.
 export function validateFieldWiring(feature: FeatureDefinition): void {
   for (const screen of Object.values(feature.screens)) {
+    const where = `${screenPlace(feature.name, screen.id)} (${screen.type})`;
     if (screen.type === "entityList" || screen.type === "projectionList") {
-      validateColumnsNoFunctions(feature.name, screen.id, screen.type, screen.columns);
-      continue;
-    }
-    if (isEditLayoutScreen(screen)) {
-      validateEditLayoutNoFunctions(feature.name, screen.id, screen.type, screen.layout);
-      continue;
-    }
-    if (screen.type === "dashboard") {
+      validateColumnsNoFunctions(where, screen.columns);
+    } else if (isEditLayoutScreen(screen)) {
+      validateEditLayoutNoFunctions(where, screen.layout);
+    } else if (screen.type === "dashboard") {
       for (const panel of screen.panels) {
         if (panel.kind !== "list") continue;
-        validateColumnsNoFunctions(
-          feature.name,
-          `${screen.id}:${panel.id}`,
-          "dashboard-list",
-          panel.columns,
-        );
+        const panelPlace = screenPlace(feature.name, `${screen.id}:${panel.id}`);
+        validateColumnsNoFunctions(`${panelPlace} (dashboard-list)`, panel.columns);
       }
     }
   }

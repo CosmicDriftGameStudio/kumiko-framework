@@ -11,14 +11,9 @@ export type {
   StreamHandlerHeaderKey,
   WriteHandlerHeaderKey,
 } from "./patch.ts";
-export {
-  addPattern,
-  applyChanges,
-  removePattern,
-  replacePattern,
-  SINGLETON_KINDS,
-  updatePattern,
-} from "./patch.ts";
+export { addPattern, applyChanges, removePattern, replacePattern } from "./patch.ts";
+export { updatePattern } from "./patch-header-update.ts";
+export { SINGLETON_KINDS } from "./patch-locate.ts";
 export type {
   AddAuthClaimsArgs,
   AddClaimKeyArgs,

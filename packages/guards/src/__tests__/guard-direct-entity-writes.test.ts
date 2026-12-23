@@ -4,15 +4,14 @@
 import { describe, expect, test } from "bun:test";
 import { relative } from "node:path";
 import type { Project } from "ts-morph";
-import { scanFiles } from "../_lib/scan-scope";
 import {
   collectEntityProjectionTables,
   collectEsTables,
   collectProjectionTables,
-  guard,
   isExcludedFromDirectWriteScan,
-  scanDirectWrites,
-} from "../guard-direct-entity-writes";
+} from "../_lib/es-tables";
+import { scanFiles } from "../_lib/scan-scope";
+import { guard, scanDirectWrites } from "../guard-direct-entity-writes";
 import { fixtureRoot } from "./parent-workspace-fixture";
 import { memoryProject, useTempDirs } from "./source-fixtures";
 

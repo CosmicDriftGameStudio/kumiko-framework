@@ -29,7 +29,7 @@ export type FeatureSchema = {
   // Server-authored `r.translations({ keys })`, projected verbatim — byte-
   // identical keys, NOT re-prefixed with featureName (unlike the registry's
   // internal mergedTranslations, which double-prefixes features that
-  // already qualify their own keys — see registry-ingest.ts populate
+  // already qualify their own keys — see registry-ingest-ui.ts populate
   // Translations). Nav/screen labels resolve these keys directly via
   // `t(label)`, so shipping anything other than the raw authored string
   // would break the lookup. Omitted when a feature declares none. Without

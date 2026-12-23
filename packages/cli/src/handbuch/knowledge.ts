@@ -1,13 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Chapter, Model } from "./chapters";
 import type { HandbuchConfig } from "./config";
-import {
-  type BuildModelOptions,
-  buildModel,
-  type Chapter,
-  type Model,
-  PROCESS_ID_PREFIX,
-} from "./model";
+import { type BuildModelOptions, buildModel, PROCESS_ID_PREFIX } from "./model";
 
 export type KnowledgePageKind = "process" | "screen";
 

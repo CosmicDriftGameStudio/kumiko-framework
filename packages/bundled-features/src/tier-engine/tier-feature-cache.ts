@@ -10,8 +10,9 @@
 //   tier features for asynchronous event dispatch and operator tooling.
 //   See the DispatcherOptions.effectiveFeatures documentation.
 
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { type DbRunner, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
+  type FeatureDefinition,
   parseTenantId,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -35,54 +36,166 @@ import { isTrialActive, type TrialPolicy } from "./trial.ts";
 
 const log = createFallbackLogger("tier-engine");
 
-/**
- * Computes the union of features across all tiers for a
- * SYSTEM_TENANT_ID resolver call used by operator tooling and asynchronous
- * event dispatch. The operator UI sees every feature regardless of tier, and
- * asynchronous events run without tier restrictions.
- */
-function unionAllTierFeatures<TCaps extends Readonly<Record<string, unknown>>>(
-  tierMap: TierMap<TCaps>,
-): ReadonlySet<string> {
-  const all = new Set<string>();
-  for (const tier of Object.values(tierMap)) {
-    for (const f of tier.features) all.add(f);
-  }
-  return all;
-}
-
-/**
- * Computes the feature set for a tier name. An unknown tier returns an empty
- * Set defensively because tier names are not validated at boot; tier-engine is
- * generic over tier values.
- */
-function featuresForTier<TCaps extends Readonly<Record<string, unknown>>>(
-  tierMap: TierMap<TCaps>,
-  tierName: string,
-): ReadonlySet<string> {
-  const tier = tierMap[tierName];
-  if (!tier) return new Set();
-  return new Set(tier.features);
-}
-
-/**
- * Merges always-on features (non-toggleable framework base) with tier-specific
- * features (toggleable per tier). The dispatcher gate blocks only features
- * that explicitly register `r.toggleable()`; all others are always active.
- * The tier resolver must provide the same shape.
- */
-function mergeAlwaysOn(
-  alwaysOn: ReadonlySet<string>,
-  tierFeatures: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const merged = new Set<string>(alwaysOn);
-  for (const f of tierFeatures) merged.add(f);
-  return merged;
-}
-
 type AssignmentRow = { tenantId: string; tier: string };
+type TierCaps = Readonly<Record<string, unknown>>;
 
-export function createTierFeatureCache<TCaps extends Readonly<Record<string, unknown>>>(opts: {
+// The sets the resolver answers with. Always-on are all features that never call
+// `r.toggleable()` (auth, user, tenant, ...); without them the dispatcher would answer 403 on the
+// login handler. Only toggleable features are cut by tier.
+function buildTierFeatureSets<TCaps extends TierCaps>(
+  features: Iterable<FeatureDefinition>,
+  tierMap: TierMap<TCaps>,
+  defaultTier: string | undefined,
+) {
+  const alwaysOn = new Set(
+    [...features].filter((f) => f.toggleableDefault === undefined).map((f) => f.name),
+  );
+  const withAlwaysOn = (tierFeatures: readonly string[]): ReadonlySet<string> =>
+    new Set([...alwaysOn, ...tierFeatures]);
+  const byTier = new Map(
+    Object.entries(tierMap).map(([name, tier]) => [name, withAlwaysOn(tier.features)]),
+  );
+  return {
+    // SYSTEM_TENANT_ID (operator tooling, async event dispatch) runs without tier restrictions.
+    systemTenant: withAlwaysOn(Object.values(tierMap).flatMap((tier) => tier.features)),
+    // Cache miss (brand new tenant, defaultTier hook not fired yet): least privileged. The trial
+    // is not added here; the sync resolver cannot see time pass, the trialGate does that.
+    fallback: (defaultTier === undefined ? undefined : byTier.get(defaultTier)) ?? alwaysOn,
+    // Unknown tier name (tier names are not validated at boot): only the always-on features.
+    forTier: (tier: string): ReadonlySet<string> => byTier.get(tier) ?? alwaysOn,
+  };
+}
+
+async function loadAssignments(db: DbRunner): Promise<ReadonlyMap<TenantId, string>> {
+  const rows = await selectMany<AssignmentRow>(db, tierAssignmentTable);
+  return new Map(
+    rows.flatMap((row): [TenantId, string][] => {
+      const tenantId = parseTenantId(row.tenantId);
+      return tenantId === null ? [] : [[tenantId, row.tier]];
+    }),
+  );
+}
+
+// Per-tenant tier name, kept current by hooks. Out-of-order guard: every mutation or reload start
+// takes a ticket, and a database read is applied only while no newer ticket exists for the tenant.
+function createAssignmentCache() {
+  const cache = new Map<TenantId, string>();
+  let ticketCounter = 0;
+  const latestTicket = new Map<TenantId, number>();
+  const takeTicket = (tenantId: TenantId): number => {
+    const ticket = ++ticketCounter;
+    latestTicket.set(tenantId, ticket);
+    return ticket;
+  };
+  const isNewerThan = (tenantId: TenantId, ticket: number): boolean =>
+    (latestTicket.get(tenantId) ?? 0) > ticket;
+
+  return {
+    get: (tenantId: TenantId): string | undefined => cache.get(tenantId),
+    set: (tenantId: TenantId, tier: string): void => {
+      takeTicket(tenantId);
+      cache.set(tenantId, tier);
+    },
+    delete: (tenantId: TenantId): void => {
+      takeTicket(tenantId);
+      cache.delete(tenantId);
+    },
+
+    // One feature instance can serve several stacks in a process; rebuild state from this DB only.
+    // The cache is shared per instance, so this is safe only for sequential stack lifecycles
+    // (no request of an earlier stack still running): clear-then-refill would lock its tenants out.
+    // A single-pass scan is fine for <100k tenants; beyond that: lazy load + LRU.
+    preload: async (db: DbRunner): Promise<void> => {
+      cache.clear();
+      latestTicket.clear();
+      const preloadTicket = ++ticketCounter;
+      for (const [tenantId, tier] of await loadAssignments(db)) {
+        // A tier write committed while the snapshot was read has the newer entry.
+        if (!isNewerThan(tenantId, preloadTicket)) cache.set(tenantId, tier);
+      }
+    },
+
+    // Read first, then set — never clear-then-refill: a cache miss falls back
+    // to the default tier, which would lock paying tenants out meanwhile.
+    reloadTenant: async (db: DbRunner, tenantId: TenantId): Promise<void> => {
+      const ticket = takeTicket(tenantId);
+      const row = await fetchOne<AssignmentRow>(db, tierAssignmentTable, { tenantId });
+      // skip: a newer write or reload for this tenant started meanwhile and owns the entry
+      if (latestTicket.get(tenantId) !== ticket) return;
+      if (row) cache.set(tenantId, row.tier);
+      else cache.delete(tenantId);
+    },
+
+    reloadAll: async (db: DbRunner): Promise<void> => {
+      const snapshotTicket = ++ticketCounter;
+      const loaded = await loadAssignments(db);
+      // Recording the ticket makes a single reload that started before this snapshot discard its
+      // older result.
+      for (const tenantId of [...cache.keys()]) {
+        if (loaded.has(tenantId) || isNewerThan(tenantId, snapshotTicket)) continue;
+        cache.delete(tenantId);
+        latestTicket.set(tenantId, snapshotTicket);
+      }
+      for (const [tenantId, tier] of loaded) {
+        if (isNewerThan(tenantId, snapshotTicket)) continue;
+        cache.set(tenantId, tier);
+        latestTicket.set(tenantId, snapshotTicket);
+      }
+    },
+  };
+}
+
+function subscribeToOtherPods(
+  bus: CacheSyncBus,
+  assignments: ReturnType<typeof createAssignmentCache>,
+  db: DbRunner,
+): void {
+  bus.subscribe(CACHE_SYNC_TOPICS.tierAssignment, (message) => {
+    // skip: malformed message from another process
+    if (!isTierAssignmentSyncMessage(message)) return;
+    assignments.reloadTenant(db, message.tenantId).catch((err: unknown) => {
+      log.error("tier reload failed, keeping cached set", { tenantId: message.tenantId, err });
+    });
+  });
+  bus.onResync(() => {
+    assignments.reloadAll(db).catch((err: unknown) => {
+      log.error("tier resync failed, keeping cached sets", { err });
+    });
+  });
+}
+
+// The trial is derived from time since tenant.inserted_at (≈ signup; exists for every tenant,
+// unlike the tier-assignment row), so the boot-cached sync resolver cannot answer it. The
+// dispatcher consults this gate only on the disabled path.
+function createTrialGate(
+  db: DbRunner,
+  trialFeatures: ReadonlySet<string>,
+  durationHours: number,
+): TrialGate {
+  // inserted_at is immutable → read once per tenant. Memoizes the promise, not the value, so that
+  // concurrent requests of a fresh tenant await the same read.
+  const startedMemo = new Map<TenantId, Promise<number | undefined>>();
+  const readStartedMs = (tenantId: TenantId): Promise<number | undefined> => {
+    const read = fetchOne<{ insertedAt?: Temporal.Instant }>(db, tenantTable, {
+      id: tenantId,
+    }).then((row) => row?.insertedAt?.epochMilliseconds);
+    // A transient DB error must not poison every future call with the same cached rejection.
+    read.catch(() => startedMemo.delete(tenantId));
+    return read;
+  };
+  return async (tenantId, featureName) => {
+    if (!trialFeatures.has(featureName)) return false;
+    const startedMs = await startedMemo.getOrInsertComputed(tenantId, readStartedMs);
+    // Tenant row not projected yet (replay race) → re-read on the next request.
+    if (startedMs === undefined) {
+      startedMemo.delete(tenantId);
+      return false;
+    }
+    return isTrialActive(startedMs, getTemporal().Now.instant().epochMilliseconds, durationHours);
+  };
+}
+
+export function createTierFeatureCache<TCaps extends TierCaps>(opts: {
   readonly tierMap: TierMap<TCaps>;
   readonly defaultTier: string | undefined;
   readonly trial: TrialPolicy | undefined;
@@ -93,61 +206,35 @@ export function createTierFeatureCache<TCaps extends Readonly<Record<string, unk
   readonly plugin: TierResolverPlugin;
 } {
   const { tierMap, defaultTier, trial, restrictions } = opts;
-  const warnedDisallowed = new Set<string>();
-
-  // Per-tenant tier name. Hooks keep it current during the process lifetime;
-  // build() pre-loads existing assignments at boot.
-  const cache = new Map<TenantId, string>();
-  // Bus handed to build(); hooks fire outside build and publish through it.
-  const busHolder: { bus: CacheSyncBus | undefined } = { bus: undefined };
-  // Out-of-order guard: every cache mutation or reload start takes a ticket; a
-  // reload result is applied only while its ticket is still the tenant's latest.
-  let ticketCounter = 0;
-  const latestTicket = new Map<TenantId, number>();
-  const takeTicket = (tenantId: TenantId): number => {
-    ticketCounter += 1;
-    latestTicket.set(tenantId, ticketCounter);
-    return ticketCounter;
-  };
-  const publishAssignmentChange = (tenantId: TenantId): void => {
-    const message: TierAssignmentSyncMessage = { tenantId };
-    // The writer already updated its own cache; only other pods need to re-read.
-    busHolder.bus?.publish(CACHE_SYNC_TOPICS.tierAssignment, message, { remoteOnly: true });
-  };
-
-  // Trial: derived from time (tenant.inserted_at ≈ signup) and checked live
-  // at the feature gate — NOT in the resolver cache. The resolver is
-  // boot-cached and synchronous, so it sees neither fresh signups nor the
-  // passage of time; the trial status changes over time and applies from
-  // second 1 after signup. That is why it lives as an async trialGate
-  // (below, attached at the end of build) which the dispatcher consults
-  // only on the disabled path. trialFeatures = fixed feature set of the
-  // trial tier.
   if (trial && !tierMap[trial.tier]) {
     throw new Error(
       `tier-engine: trial.tier "${trial.tier}" is not a key in tierMap — trial would unlock no features`,
     );
   }
-  const trialFeatures: ReadonlySet<string> = trial
-    ? featuresForTier(tierMap, trial.tier)
-    : new Set();
-  const nowMs = (): number => getTemporal().Now.instant().epochMilliseconds;
+  const trialFeatures: ReadonlySet<string> = new Set(trial && tierMap[trial.tier]?.features);
 
-  // Immediate local visibility on the writing pod; other pods learn via the
-  // bus and re-read the row.
-  const applyAssignment = (tenantId: TenantId, tier: string): void => {
-    takeTicket(tenantId);
-    cache.set(tenantId, tier);
-    publishAssignmentChange(tenantId);
-  };
-  const removeAssignment = (tenantId: TenantId): void => {
-    takeTicket(tenantId);
-    cache.delete(tenantId);
-    publishAssignmentChange(tenantId);
+  const assignments = createAssignmentCache();
+  // Bus handed to build(); hooks fire outside build and publish through it.
+  let bus: CacheSyncBus | undefined;
+  const publishAssignmentChange = (tenantId: TenantId): void => {
+    const message: TierAssignmentSyncMessage = { tenantId };
+    // The writer already updated its own cache; only other pods need to re-read.
+    bus?.publish(CACHE_SYNC_TOPICS.tierAssignment, message, { remoteOnly: true });
   };
 
-  // Plugin-registration: framework's runDevApp/runProdApp picks this up
-  // post-stack-setup, calls build(deps), wires effectiveFeatures.
+  const warnedDisallowed = new Set<string>();
+  const reportReservedTier = (tenantId: TenantId, tier: string): void => {
+    // skip: already reported for this tenant and tier
+    if (warnedDisallowed.has(`${tenantId}:${tier}`)) return;
+    warnedDisallowed.add(`${tenantId}:${tier}`);
+    log.error("tier is reserved for other tenants, using the default tier's features", {
+      tenantId,
+      tier,
+    });
+  };
+
+  // runDevApp/runProdApp pick this up after stack setup, call build(deps) and wire
+  // effectiveFeatures.
   const plugin: TierResolverPlugin = {
     build: async (deps) => {
       // Preloads and bus-driven reloads run outside any request scope and read every
@@ -156,168 +243,40 @@ export function createTierFeatureCache<TCaps extends Readonly<Record<string, unk
         deps.db,
         "tier cache preloads and reloads assignments and tenant creation times of all tenants",
       );
-      // Always-on set: all non-toggleable features in the registry. Canonical
-      // Kumiko pattern (matches the feature-toggles resolver): only features
-      // that explicitly register `r.toggleable()` are tier-cuttable.
-      // Framework base features (auth-email-password, config, user, tenant,
-      // sessions, etc.) are non-toggleable → ALWAYS active for every tenant
-      // regardless of tier. Otherwise the dispatcher would answer 403 on the
-      // login handler because "feature auth-email-password disabled".
-      const alwaysOn = new Set<string>();
-      for (const feature of deps.registry.features.values()) {
-        if (feature.toggleableDefault === undefined) alwaysOn.add(feature.name);
-      }
-      const effectiveByTier = new Map<string, ReadonlySet<string>>(
-        Object.keys(tierMap).map((tier) => [
-          tier,
-          mergeAlwaysOn(alwaysOn, featuresForTier(tierMap, tier)),
-        ]),
-      );
-      // Operator-tooling + async-event-dispatch convention: SYSTEM_TENANT_ID
-      // gets the union of all tier features (see DispatcherOptions doc).
-      const systemTenantFeatures = mergeAlwaysOn(alwaysOn, unionAllTierFeatures(tierMap));
-      // Cache miss: the tenant is not in the cache yet (e.g. brand new after
-      // boot, or the defaultTier hook has not fired yet). The default set
-      // is least-privileged, secure by default: typically free-tier features.
-      // The trial is NOT added here (sync/boot-cached, cannot see the passage
-      // of time) — the trialGate below does that on the disabled-gate path.
-      const fallbackFeatures =
-        defaultTier === undefined ? alwaysOn : (effectiveByTier.get(defaultTier) ?? alwaysOn);
-
-      // One feature instance can serve several stacks in a process; rebuild state from this DB only.
-      // The cache is shared per instance, so this is safe only for sequential stack lifecycles
-      // (no request of an earlier stack still running): clear-then-refill would lock its tenants out.
-      cache.clear();
-      latestTicket.clear();
-
-      // Pre-load all existing assignments into the cache. SaaS apps typically
-      // have <100k tenants, so a single-pass scan is acceptable. The scaling
-      // path (lazy load + LRU) is planned once a real need arises.
-      ticketCounter += 1;
-      const preloadTicket = ticketCounter;
-      const rows = await selectMany<AssignmentRow>(systemDb, tierAssignmentTable);
-      for (const row of rows) {
-        const tenantId = parseTenantId(row.tenantId);
-        if (tenantId === null) continue;
-        // skip: a tier write committed while the snapshot was read; its cache entry is newer
-        if ((latestTicket.get(tenantId) ?? 0) > preloadTicket) continue;
-        cache.set(tenantId, row.tier);
-      }
-
-      // Read first, then set — never clear-then-refill: a cache miss falls back
-      // to the default tier, which would lock paying tenants out meanwhile.
-      const reloadTenant = async (tenantId: TenantId): Promise<void> => {
-        const ticket = takeTicket(tenantId);
-        const row = await fetchOne<AssignmentRow>(systemDb, tierAssignmentTable, { tenantId });
-        // skip: a newer write or reload for this tenant started meanwhile and owns the entry
-        if (latestTicket.get(tenantId) !== ticket) return;
-        if (row) {
-          cache.set(tenantId, row.tier);
-        } else {
-          cache.delete(tenantId);
-        }
-      };
-      const reloadAllTenants = async (): Promise<void> => {
-        ticketCounter += 1;
-        const startedAtTicket = ticketCounter;
-        const current = await selectMany<AssignmentRow>(systemDb, tierAssignmentTable);
-        const loaded = new Map<TenantId, string>();
-        for (const row of current) {
-          const tenantId = parseTenantId(row.tenantId);
-          if (tenantId === null) continue;
-          loaded.set(tenantId, row.tier);
-        }
-        const isNewerThanSnapshot = (tenantId: TenantId): boolean =>
-          (latestTicket.get(tenantId) ?? 0) > startedAtTicket;
-        for (const tenantId of [...cache.keys()]) {
-          if (!loaded.has(tenantId) && !isNewerThanSnapshot(tenantId)) {
-            cache.delete(tenantId);
-            latestTicket.set(tenantId, startedAtTicket);
-          }
-        }
-        for (const [tenantId, tier] of loaded) {
-          if (!isNewerThanSnapshot(tenantId)) {
-            cache.set(tenantId, tier);
-            // Makes a single reload that started before this snapshot discard its older result.
-            latestTicket.set(tenantId, startedAtTicket);
-          }
-        }
-      };
-
-      busHolder.bus = deps.cacheSync;
-      deps.cacheSync?.subscribe(CACHE_SYNC_TOPICS.tierAssignment, (message) => {
-        // skip: malformed message from another process
-        if (!isTierAssignmentSyncMessage(message)) return;
-        reloadTenant(message.tenantId).catch((err: unknown) => {
-          log.error("tier reload failed, keeping cached set", {
-            tenantId: message.tenantId,
-            err,
-          });
-        });
-      });
-      deps.cacheSync?.onResync(() => {
-        reloadAllTenants().catch((err: unknown) => {
-          log.error("tier resync failed, keeping cached sets", { err });
-        });
-      });
+      const sets = buildTierFeatureSets(deps.registry.features.values(), tierMap, defaultTier);
+      await assignments.preload(systemDb);
+      bus = deps.cacheSync;
+      if (bus) subscribeToOtherPods(bus, assignments, systemDb);
 
       // Synchronous resolver-callback for dispatcher hot-path.
       const resolver = (tenantId: TenantId): ReadonlySet<string> => {
-        if (tenantId === SYSTEM_TENANT_ID) return systemTenantFeatures;
-        const tier = cache.get(tenantId);
-        if (tier === undefined) return fallbackFeatures;
+        if (tenantId === SYSTEM_TENANT_ID) return sets.systemTenant;
+        const tier = assignments.get(tenantId);
+        if (tier === undefined) return sets.fallback;
         // A row stored before the binding existed must not keep a reserved tier.
         if (!isTierAllowedForTenant(restrictions, tenantId, tier)) {
-          if (!warnedDisallowed.has(`${tenantId}:${tier}`)) {
-            warnedDisallowed.add(`${tenantId}:${tier}`);
-            log.error("tier is reserved for other tenants, using the default tier's features", {
-              tenantId,
-              tier,
-            });
-          }
-          return fallbackFeatures;
+          reportReservedTier(tenantId, tier);
+          return sets.fallback;
         }
-        // Unknown tier name: only the always-on features.
-        return effectiveByTier.get(tier) ?? alwaysOn;
+        return sets.forTier(tier);
       };
 
       if (trial === undefined) return resolver;
-
-      // Live trial gate: reads tenant.inserted_at (≈ signup; exists for EVERY
-      // tenant incl. auth-signup via seedTenant — unlike the tier-assignment
-      // row, which the seed path does not create) and checks the window
-      // against the current time. Consulted only on the disabled-gate path.
-      // inserted_at is immutable → read once per tenant.
-      // Promise-memo (not a plain value cache): N concurrent requests for the
-      // same fresh tenant must await the SAME in-flight fetchOne, not each
-      // fire their own — a plain `Map<TenantId, number>` set AFTER the await
-      // lets every concurrent caller miss the cache and issue a redundant
-      // read (benign but wasteful on a signup burst).
-      const startedMemo = new Map<TenantId, Promise<number | undefined>>();
-      const trialGate: TrialGate = async (tenantId, featureName) => {
-        if (!trialFeatures.has(featureName)) return false;
-        let startedMsPromise = startedMemo.get(tenantId);
-        if (startedMsPromise === undefined) {
-          startedMsPromise = fetchOne<{ insertedAt?: Temporal.Instant }>(systemDb, tenantTable, {
-            id: tenantId,
-          }).then((row) => row?.insertedAt?.epochMilliseconds);
-          // Evict on rejection too — a transient DB error must not poison
-          // every future call for this tenant with the same cached rejection.
-          startedMsPromise.catch(() => startedMemo.delete(tenantId));
-          startedMemo.set(tenantId, startedMsPromise);
-        }
-        const startedMs = await startedMsPromise;
-        // Tenant row not projected yet (replay race) → do not memoize the
-        // miss, re-read on the next request.
-        if (startedMs === undefined) {
-          startedMemo.delete(tenantId);
-          return false;
-        }
-        return isTrialActive(startedMs, nowMs(), trial.durationHours);
-      };
+      const trialGate = createTrialGate(systemDb, trialFeatures, trial.durationHours);
       return Object.assign(resolver, { trialGate });
     },
   };
 
-  return { applyAssignment, removeAssignment, plugin };
+  return {
+    // Visible at once on the writing pod; other pods learn via the bus and re-read the row.
+    applyAssignment: (tenantId, tier) => {
+      assignments.set(tenantId, tier);
+      publishAssignmentChange(tenantId);
+    },
+    removeAssignment: (tenantId) => {
+      assignments.delete(tenantId);
+      publishAssignmentChange(tenantId);
+    },
+    plugin,
+  };
 }

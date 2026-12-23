@@ -23,6 +23,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type {
   Metadata,
   PaymentResponse as MolliePayment,
@@ -79,55 +80,23 @@ export function verifyAndParseMollieWebhook(
       throw new Error("subscription-mollie: webhook body has no `id` field");
     }
 
-    let subscription: MollieSubscription | null = null;
-    let triggerPayment: MolliePayment | null = null;
-
-    if (id.startsWith("tr_")) {
-      let payment: MolliePayment;
-      try {
-        payment = await client.payments.get(id);
-      } catch (error) {
-        // Garbage-id → Mollie 404 → Foundation 200 ignored. Anything else
-        // (network, response-validation drift) must surface so Mollie redelivers.
-        if (isMollieNotFound(error)) return null;
-        throw error;
-      }
-      triggerPayment = payment;
-      const customerId = payment.customerId;
-      if (!customerId) return null;
-
-      if (payment.subscriptionId) {
-        try {
-          subscription = await client.customerSubscriptions.get(payment.subscriptionId, customerId);
-        } catch (error) {
-          if (isMollieNotFound(error)) return null;
-          throw error;
-        }
-      } else if (payment.sequenceType === "first" && payment.status === "paid") {
-        subscription = await ensureSubscriptionForMandate(client, options, payment);
-        if (!subscription) return null;
-      } else {
-        // One-shot or first-payment-failed events are outside our domain.
-        return null;
-      }
-    } else if (id.startsWith("sub_")) {
-      // sub_xxx-events kommen indirekt via parallele tr_xxx-events.
-      return null;
-    } else {
-      return null;
-    }
+    // sub_xxx events arrive indirectly via the parallel tr_xxx events.
+    if (!id.startsWith("tr_")) return null;
+    const payment = await nullIfNotFound(() => client.payments.get(id));
+    if (!payment?.customerId) return null;
+    const subscription = await subscriptionOfPayment(client, options, payment, payment.customerId);
+    if (!subscription) return null;
 
     const tenantId = readStringMetadata(subscription.metadata, "tenantId");
-    if (!tenantId || tenantId.length === 0) return null;
+    if (!tenantId) return null;
     const priceId = readStringMetadata(subscription.metadata, "priceId");
     if (!priceId) return null;
     const tier = options.priceToTier[priceId];
     if (!tier) return null;
 
-    const type = mapMollieEventType(subscription, triggerPayment);
+    const type = mapMollieEventType(subscription, payment);
     if (!type) return null;
 
-    const status = mapMollieStatus(subscription.status);
     const periodEndSource = subscription.nextPaymentDate ?? subscription.startDate;
     if (!periodEndSource) {
       // Mollie API drift: valid subscriptions have at least startDate. Fail
@@ -136,24 +105,48 @@ export function verifyAndParseMollieWebhook(
         `subscription-mollie: subscription ${subscription.id} has neither nextPaymentDate nor startDate`,
       );
     }
-    const currentPeriodEnd = mollieDateStringToInstantIso(periodEndSource);
-
-    // The first payment is the checkout the foundation ledgered at createCheckoutSession.
-    const providerCheckoutId =
-      triggerPayment?.sequenceType === "first" ? triggerPayment.id : undefined;
     return {
       providerEventId: id,
       providerName: MOLLIE_PROVIDER_NAME,
       type,
       tenantId,
-      ...(providerCheckoutId !== undefined && { providerCheckoutId }),
+      // The first payment is the checkout the foundation ledgered at createCheckoutSession.
+      ...(payment.sequenceType === "first" && { providerCheckoutId: payment.id }),
       providerCustomerId: subscription.customerId,
       providerSubscriptionId: subscription.id,
-      status,
+      status: mapMollieStatus(subscription.status),
       tier,
-      currentPeriodEnd,
+      currentPeriodEnd: mollieDateStringToInstantIso(periodEndSource),
     };
   };
+}
+
+// Garbage-id → Mollie 404 → Foundation 200 ignored. Anything else (network,
+// response-validation drift) must surface so Mollie redelivers.
+async function nullIfNotFound<T>(request: () => Promise<T>): Promise<T | null> {
+  try {
+    return await request();
+  } catch (error) {
+    if (isMollieNotFound(error)) return null;
+    throw error;
+  }
+}
+
+async function subscriptionOfPayment(
+  client: MollieClientShape,
+  options: MollieWebhookOptions,
+  payment: MolliePayment,
+  customerId: string,
+): Promise<MollieSubscription | null> {
+  const { subscriptionId } = payment;
+  if (subscriptionId) {
+    return nullIfNotFound(() => client.customerSubscriptions.get(subscriptionId, customerId));
+  }
+  if (payment.sequenceType === "first" && payment.status === "paid") {
+    return ensureSubscriptionForMandate(client, options, payment, customerId);
+  }
+  // One-shot or first-payment-failed events are outside our domain.
+  return null;
 }
 
 // =============================================================================
@@ -167,9 +160,8 @@ async function ensureSubscriptionForMandate(
   client: MollieClientShape,
   options: MollieWebhookOptions,
   payment: MolliePayment,
+  customerId: string,
 ): Promise<MollieSubscription | null> {
-  const customerId = payment.customerId;
-  if (!customerId) return null;
   const tenantId = readStringMetadata(payment.metadata, "tenantId");
   const priceId = readStringMetadata(payment.metadata, "priceId");
   if (!tenantId || !priceId) return null;
@@ -249,10 +241,7 @@ export function extractMollieId(rawBody: string, headers: Record<string, string>
   if (contentType.includes("application/json")) {
     try {
       const parsed: unknown = JSON.parse(rawBody);
-      const id =
-        typeof parsed === "object" && parsed !== null && "id" in parsed
-          ? (parsed as Record<string, unknown>)["id"] // @cast-boundary engine-payload
-          : undefined;
+      const id = propertyOf(parsed, "id");
       return typeof id === "string" ? id : null;
     } catch {
       return null;
@@ -297,9 +286,8 @@ export function mapMollieStatus(mollieStatus: MollieSubscription["status"]): Sub
     case "suspended":
       // Invalid mandate / payment method failed → grace period.
       return SubscriptionStatuses.pastDue;
-    case "pending":
-      return SubscriptionStatuses.incomplete;
     default:
+      // "pending" and whatever Mollie adds later.
       return SubscriptionStatuses.incomplete;
   }
 }

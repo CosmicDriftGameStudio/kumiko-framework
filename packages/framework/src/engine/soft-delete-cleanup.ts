@@ -11,8 +11,7 @@
 // consumer-lag-guarded path.
 
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
-import type { FileContext } from "@cosmicdrift/kumiko-types/file-handle-types";
-import type { Logger } from "@cosmicdrift/kumiko-types/logger";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { createEventStoreExecutor, type EventStoreExecutor } from "../db/event-store-executor.ts";
 import { type AnyDb, asEntityTableMeta, selectMany, type WhereObject } from "../db/query.ts";
 import { hasFieldProperty } from "../db/table-introspection.ts";
@@ -26,7 +25,6 @@ import {
   type FileRefPurgeOutcome,
   planFileFields,
   purgeRowFileRefs,
-  type SingleFileHolder,
 } from "../files/purge-row-file-refs.ts";
 import { rebindFileRef } from "../files/rebind-file-ref.ts";
 import { FILE_REF_ENTITY_NAME } from "../files/types.ts";
@@ -112,30 +110,32 @@ export const softDeleteCleanupJob: JobHandlerFn = async (_payload, ctx) => {
   const graceDays = await resolveGraceDays(ctx, tenantId, db);
   const cutoff = ctx.tz.now().subtract({ hours: graceDays * 24 });
 
-  for (const proj of registry.getAllProjections().values()) {
-    if (proj.isImplicit !== true || typeof proj.source !== "string" || !proj.table) continue;
-    const entity = registry.getEntity(proj.source);
-    if (!entity?.softDelete) continue;
-    // System-global entities (tenancy "global" or no tenantId column, e.g. `user`) are NOT swept
-    // here: this handler runs once PER TENANT, so a tenant-scoped grace value
-    // would purge every OTHER tenant's still-within-grace rows too (effective
-    // grace = min() across all tenants). softDeleteCleanupSystemJob handles
-    // these separately, once, with a fixed grace period.
-    if (isSystemScopedSoftDeleteTable(proj.table, entity)) continue;
+  // System-global entities (tenancy "global" or no tenantId column, e.g. `user`) are NOT swept
+  // here: this handler runs once PER TENANT, so a tenant-scoped grace value
+  // would purge every OTHER tenant's still-within-grace rows too (effective
+  // grace = min() across all tenants). softDeleteCleanupSystemJob handles
+  // these separately, once, with a fixed grace period.
+  for (const { source, table, entity } of softDeleteTables(registry, "tenant")) {
     const where: WhereObject = { isDeleted: true, deletedAt: { lt: cutoff }, tenantId };
-    const executor = createEventStoreExecutor(proj.table, entity, { entityName: proj.source });
+    const executor = createEventStoreExecutor(table, entity, { entityName: source });
+    const writer = { db, executor, user: ctx.systemUser ?? createSystemUser(tenantId) };
     await purgeExpiredRows(
-      { db, executor, user: ctx.systemUser ?? createSystemUser(tenantId) },
-      proj.source,
-      proj.table,
-      where,
-      cutoff,
-      ctx,
-      db,
-      { purgeHeldFiles: true },
+      { writer, source, table, ctx },
+      { where, cutoff, readDb: db, purgeHeldFiles: true },
     );
   }
 };
+
+function softDeleteTables(registry: Registry, scope: "tenant" | "system") {
+  return [...registry.getAllProjections().values()].flatMap((proj) => {
+    const { source, table } = proj;
+    if (proj.isImplicit !== true || typeof source !== "string" || !table) return [];
+    const entity = registry.getEntity(source);
+    if (!entity?.softDelete) return [];
+    const isSystem = isSystemScopedSoftDeleteTable(table, entity);
+    return isSystem === (scope === "system") ? [{ source, table, entity }] : [];
+  });
+}
 
 type JobContext = Parameters<JobHandlerFn>[1];
 type PurgeTable = Parameters<typeof selectMany>[1];
@@ -153,55 +153,53 @@ async function forgetRow(writer: PurgeWriter, id: string): Promise<void> {
   if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
 }
 
-const KEEP_HELD_FILES = { purgeHeldFiles: false } as const;
+type PurgeTarget = {
+  readonly writer: PurgeWriter;
+  readonly source: string;
+  readonly table: PurgeTable;
+  readonly ctx: Pick<JobContext, "obs" | "services" | "registry">;
+};
 
-async function purgeExpiredRows(
-  writer: PurgeWriter,
-  source: string,
-  table: PurgeTable,
-  where: WhereObject,
-  cutoff: Temporal.Instant,
-  ctx: Pick<JobContext, "services" | "obs" | "registry">,
-  readDb: AnyDb = writer.db,
-  options: { readonly purgeHeldFiles: boolean } = KEEP_HELD_FILES,
-): Promise<void> {
+type ExpiredRows = {
+  readonly where: WhereObject;
+  readonly cutoff: Temporal.Instant;
+  readonly readDb: AnyDb;
+  readonly purgeHeldFiles: boolean;
+};
+
+async function purgeExpiredRows(target: PurgeTarget, expired: ExpiredRows): Promise<void> {
+  const { writer, source, table, ctx } = target;
   if (source === FILE_REF_ENTITY_NAME) {
     // The row is the only record of the storageKey, so its bytes go first.
     return await purgeExpiredFileRefsWithBytes({
       db: writer.db,
       table,
-      where,
-      expiredBefore: cutoff,
+      where: expired.where,
+      expiredBefore: expired.cutoff,
       files: ctx.services.files,
       log: ctx.obs.log,
       forgetRow: (id) => forgetRow(writer, id),
     });
   }
-  await forgetExpiredPages(writer, source, table, where, ctx, readDb, options.purgeHeldFiles);
+  await forgetExpiredPages(target, expired);
 }
 
 // Soft-deleted rows kept their files for a restore; once the row is forgotten nothing can
 // restore it, so bytes and fileRef go first (fail-closed: the row stays until they are gone).
-async function purgeRowFilesBeforeForget(args: {
-  readonly writer: PurgeWriter;
-  readonly source: string;
-  readonly entity: EntityDefinition;
-  readonly table: PurgeTable;
-  readonly fileHolders: readonly SingleFileHolder[];
-  readonly registry: Registry;
-  readonly files: FileContext | undefined;
-  readonly row: Record<string, unknown>;
-  readonly log: Pick<Logger, "warn">;
-}): Promise<FileRefPurgeOutcome> {
-  const { writer, files, registry } = args;
+async function purgeRowFilesBeforeForget(
+  { writer, source, table, ctx }: PurgeTarget,
+  { entity, registry, fileHolders }: RowFilePurgePlan,
+  row: Record<string, unknown>,
+): Promise<FileRefPurgeOutcome> {
+  const { files } = ctx.services;
   return await purgeRowFileRefs({
     db: tenantDbRunner(writer.db),
     tenantId: writer.user.tenantId,
-    entityName: args.source,
-    entity: args.entity,
-    table: args.table,
-    fileHolders: args.fileHolders,
-    row: args.row,
+    entityName: source,
+    entity,
+    table,
+    fileHolders,
+    row,
     deleteBytes: files
       ? (storageKey) => deleteFileRefBytes(files, { storageKey }, "soft-delete-cleanup:row")
       : undefined,
@@ -215,8 +213,8 @@ async function purgeRowFilesBeforeForget(args: {
         );
         return outcome === "rebound";
       } catch (err) {
-        args.log.warn(
-          `[soft-delete-cleanup] ${args.source} ${String(args.row["id"])} fileRef ${fileRefId} not rebound: ${err instanceof Error ? err.message : String(err)}`,
+        ctx.obs.log.warn(
+          `[soft-delete-cleanup] ${source} ${String(row["id"])} fileRef ${fileRefId} not rebound: ${errorMessageOf(err)}`,
         );
         return false;
       }
@@ -242,28 +240,15 @@ function planRowFilePurge(
   return { entity, registry, fileHolders: collectSingleFileHolders(registry) };
 }
 
-async function purgeAndForgetRow(args: {
-  readonly writer: PurgeWriter;
-  readonly source: string;
-  readonly table: PurgeTable;
-  readonly ctx: Pick<JobContext, "obs" | "services" | "registry">;
-  readonly filePlan: RowFilePurgePlan | undefined;
-  readonly row: Record<string, unknown> & { id: string };
-}): Promise<void> {
-  const { writer, source, table, ctx, filePlan, row } = args;
+async function purgeAndForgetRow(
+  target: PurgeTarget,
+  filePlan: RowFilePurgePlan | undefined,
+  row: Record<string, unknown> & { id: string },
+): Promise<void> {
+  const { writer, source, ctx } = target;
   try {
     if (filePlan) {
-      const outcome = await purgeRowFilesBeforeForget({
-        writer,
-        source,
-        entity: filePlan.entity,
-        table,
-        fileHolders: filePlan.fileHolders,
-        registry: filePlan.registry,
-        files: ctx.services.files,
-        row,
-        log: ctx.obs.log,
-      });
+      const outcome = await purgeRowFilesBeforeForget(target, filePlan, row);
       if (outcome !== "purged") {
         ctx.obs.log.warn(`[soft-delete-cleanup] ${source} ${row.id} kept: ${outcome}`);
         return;
@@ -272,7 +257,7 @@ async function purgeAndForgetRow(args: {
     await forgetRow(writer, row.id);
   } catch (err) {
     ctx.obs.log.warn(
-      `[soft-delete-cleanup] ${source} ${row.id} not purged: ${err instanceof Error ? err.message : String(err)}`,
+      `[soft-delete-cleanup] ${source} ${row.id} not purged: ${errorMessageOf(err)}`,
     );
   }
 }
@@ -280,15 +265,9 @@ async function purgeAndForgetRow(args: {
 // Keyset on id: a row whose forget fails is logged and skipped, it must not hide the rows behind it.
 // purgeHeldFiles is off for the system job: fileRefs of a global row sit in the uploader's tenant
 // and holder tables are invisible to a tenant-mode ctx.db there, so sharing cannot be judged.
-async function forgetExpiredPages(
-  writer: PurgeWriter,
-  source: string,
-  table: PurgeTable,
-  where: WhereObject,
-  ctx: Pick<JobContext, "obs" | "services" | "registry">,
-  readDb: AnyDb,
-  purgeHeldFiles: boolean,
-): Promise<void> {
+async function forgetExpiredPages(target: PurgeTarget, expired: ExpiredRows): Promise<void> {
+  const { source, table, ctx } = target;
+  const { where, readDb, purgeHeldFiles } = expired;
   const filePlan = planRowFilePurge(ctx.registry, source, purgeHeldFiles);
   let afterId: string | undefined;
   for (;;) {
@@ -301,7 +280,7 @@ async function forgetExpiredPages(
     const last = page[page.length - 1];
     if (last === undefined) break;
     for (const row of page) {
-      await purgeAndForgetRow({ writer, source, table, ctx, filePlan, row });
+      await purgeAndForgetRow(target, filePlan, row);
     }
     afterId = last.id;
   }
@@ -320,26 +299,18 @@ export const softDeleteCleanupSystemJob: JobHandlerFn = async (_payload, ctx) =>
     );
   }
   const cutoff = ctx.tz.now().subtract({ hours: DEFAULT_GRACE_DAYS * 24 });
-  for (const proj of registry.getAllProjections().values()) {
-    if (proj.isImplicit !== true || typeof proj.source !== "string" || !proj.table) continue;
-    const entity = registry.getEntity(proj.source);
-    if (!entity?.softDelete) continue;
-    if (!isSystemScopedSoftDeleteTable(proj.table, entity)) continue;
+  for (const { source, table, entity } of softDeleteTables(registry, "system")) {
     const where: WhereObject = { isDeleted: true, deletedAt: { lt: cutoff } };
     const writer: PurgeWriter = {
       db,
-      executor: createEventStoreExecutor(proj.table, entity, { entityName: proj.source }),
+      executor: createEventStoreExecutor(table, entity, { entityName: source }),
       user: ctx.systemUser ?? createSystemUser(SYSTEM_TENANT_ID),
     };
     // A global-tenancy table is invisible to a tenant-mode ctx.db, so its candidates are read unscoped.
+    const readDb = isGlobalTenancyTable(table) ? db.unsafeRawAllTenants() : db;
     await purgeExpiredRows(
-      writer,
-      proj.source,
-      proj.table,
-      where,
-      cutoff,
-      ctx,
-      isGlobalTenancyTable(proj.table) ? db.unsafeRawAllTenants() : db,
+      { writer, source, table, ctx },
+      { where, cutoff, readDb, purgeHeldFiles: false },
     );
   }
 };

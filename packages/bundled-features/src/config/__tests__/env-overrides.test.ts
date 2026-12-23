@@ -4,7 +4,7 @@ import {
   createSystemConfig,
   createTenantConfig,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { buildEnvConfigOverrides } from "../resolver.ts";
+import { buildEnvConfigOverrides } from "../app-overrides.ts";
 
 // Registry stub exposing the two methods buildEnvConfigOverrides reads:
 // getAllConfigKeys (iterate declared keys) + getConfigKey (validate).

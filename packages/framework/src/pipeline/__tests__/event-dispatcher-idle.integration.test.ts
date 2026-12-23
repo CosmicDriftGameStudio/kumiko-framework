@@ -2,7 +2,7 @@
 // FOR UPDATE SKIP LOCKED lock: that lock sets xmax on the row, requires an
 // xid, writes WAL, and forces a commit fsync — on every poll tick, forever,
 // even with zero events in the system. The pre-check in
-// selectIdleConsumerKeys (event-dispatcher-delivery.ts) must keep an idle
+// selectIdleConsumerKeys (event-consumer-row.ts) must keep an idle
 // consumer's row untouched entirely, verified here via the row's own
 // system column `xmax`: unchanged across an idle runOnce() means no lock
 // was ever taken on it.

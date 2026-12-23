@@ -88,6 +88,7 @@ export type TierSyncResult<TTier extends string> = {
   readonly event: SubscriptionEvent | PaymentEvent;
 };
 
+type SyncDispatch = Pick<SignatureExtraRouteDeps, "dispatchSystemQuery" | "dispatchSystemWrite">;
 type SyncError = { code: string; message: string };
 type SyncOutcome<TTier extends string> =
   | { readonly error: SyncError }
@@ -154,137 +155,147 @@ function findTierAssignment(
   };
 }
 
+// Undefined while the tenant has no subscription: there is nothing to sync from.
+async function readEffectiveTier<TTier extends string>(
+  { isTierName, defaultTier }: SubscriptionTierSyncDeps<TTier>,
+  tenantId: TenantId,
+  routeDeps: SyncDispatch,
+): Promise<TTier | undefined> {
+  const subscriptionId = subscriptionAggregateId(tenantId);
+  const rows = asRows(
+    await routeDeps.dispatchSystemQuery({
+      handlerQn: SubscriptionFoundationQueries.listSubscriptions,
+      payload: {},
+      tenantId,
+    }),
+  );
+  const sub = rows.find((row) => row["id"] === subscriptionId);
+  if (!sub) return undefined;
+  return effectiveTierFromSubscription(
+    typeof sub["status"] === "string" ? sub["status"] : undefined,
+    typeof sub["tier"] === "string" ? sub["tier"] : undefined,
+    isTierName,
+    defaultTier,
+  );
+}
+
+function createOrUpdateAssignment(
+  tenantId: TenantId,
+  routeDeps: SyncDispatch,
+  assignment: ExistingTierAssignment | undefined,
+  tier: string,
+) {
+  const source = TierAssignmentSources.billing;
+  if (!assignment) {
+    return routeDeps.dispatchSystemWrite({
+      handlerQn: TierEngineHandlers.create,
+      payload: { id: tierAssignmentAggregateId(tenantId), tier, source },
+      tenantId,
+    });
+  }
+  return routeDeps.dispatchSystemWrite({
+    handlerQn: TierEngineHandlers.update,
+    payload: { id: assignment.id, version: assignment.version, changes: { tier, source } },
+    tenantId,
+  });
+}
+
+function rejectedWrite(
+  error: { readonly code?: string; readonly details?: unknown } | undefined,
+  action: string,
+  tier: string,
+): SyncError {
+  if (hasRestrictionReason(error?.details)) {
+    return {
+      code: TIER_SYNC_TIER_RESTRICTED,
+      message: `tier "${tier}" is bound to other tenants and was not assigned to this tenant`,
+    };
+  }
+  return {
+    code: "tier_sync_failed",
+    message: `tier-engine ${action} "${tier}" failed: ${error?.code ?? "unknown"}`,
+  };
+}
+
+async function applySubscriptionTier<TTier extends string>(
+  deps: SubscriptionTierSyncDeps<TTier>,
+  tenantId: TenantId,
+  routeDeps: SyncDispatch,
+  afterVersionConflict: boolean,
+): Promise<SyncOutcome<TTier>> {
+  const effective = await readEffectiveTier(deps, tenantId, routeDeps);
+  if (effective === undefined) return { error: null };
+
+  const assignmentRows = asRows(
+    await routeDeps.dispatchSystemQuery({
+      handlerQn: TierEngineQueries.list,
+      payload: {},
+      tenantId,
+    }),
+  );
+  const assignment = findTierAssignment(assignmentRows, tenantId);
+  if (assignment?.tier === effective) {
+    return { error: null, applied: { tier: effective, changed: false } };
+  }
+  if (assignment?.source === TierAssignmentSources.manual) {
+    return {
+      error: {
+        code: TIER_SYNC_MANUAL_GRANT_SKIPPED,
+        message: `manual tier grant "${String(assignment.tier)}" kept although the subscription yields "${effective}"`,
+      },
+    };
+  }
+
+  const written = await createOrUpdateAssignment(tenantId, routeDeps, assignment, effective);
+  if (written.isSuccess) return { error: null, applied: { tier: effective, changed: true } };
+  if (written.error?.code === VERSION_CONFLICT_CODE && !afterVersionConflict) {
+    return runTierSync(deps, tenantId, routeDeps, true);
+  }
+  return {
+    error: rejectedWrite(written.error, assignment ? "update to" : "create with", effective),
+  };
+}
+
+// Two syncs of one tenant can run at once: the webhook's own sync and the event job, or the
+// jobs of two subscription events. A version_conflict on the assignment write means the other
+// one wrote first; one fresh read decides again (unchanged, manual grant kept, or a write on
+// the current version). This is optimistic concurrency, not a retry of a failed call.
+async function runTierSync<TTier extends string>(
+  deps: SubscriptionTierSyncDeps<TTier>,
+  tenantId: TenantId,
+  routeDeps: SyncDispatch,
+  afterVersionConflict = false,
+): Promise<SyncOutcome<TTier>> {
+  try {
+    return await applySubscriptionTier(deps, tenantId, routeDeps, afterVersionConflict);
+  } catch (error) {
+    // dispatchSystemQuery throws (AccessDenied/NotFound/Validation) rather
+    // than returning an error envelope — e.g. a consumer that mounts
+    // billing-foundation without tier-engine. Surface it the same way as
+    // a failed dispatchSystemWrite instead of letting it bubble into the
+    // webhook response as an unhandled 500.
+    return {
+      error: { code: "tier_sync_failed", message: `tier sync threw ${errorKindOf(error)}` },
+    };
+  }
+}
+
 export function createSubscriptionTierSync<TTier extends string>(
   deps: SubscriptionTierSyncDeps<TTier>,
 ) {
-  // Two syncs of one tenant can run at once: the webhook's own sync and the event job, or the
-  // jobs of two subscription events. A version_conflict on the assignment write means the other
-  // one wrote first; one fresh read decides again (unchanged, manual grant kept, or a write on
-  // the current version). This is optimistic concurrency, not a retry of a failed call.
-  async function runTierSync(
-    tenantId: TenantId,
-    routeDeps: Pick<SignatureExtraRouteDeps, "dispatchSystemQuery" | "dispatchSystemWrite">,
-    afterVersionConflict = false,
-  ): Promise<SyncOutcome<TTier>> {
-    const decidesAgain = (code: string | undefined): boolean =>
-      code === VERSION_CONFLICT_CODE && !afterVersionConflict;
-    const settleWrite = (
-      written: {
-        readonly isSuccess: boolean;
-        readonly error?: {
-          readonly code?: string;
-          readonly details?: unknown;
-        };
-      },
-      action: string,
-      effective: TTier,
-    ): Promise<SyncOutcome<TTier>> | SyncOutcome<TTier> => {
-      if (written.isSuccess) return { error: null, applied: { tier: effective, changed: true } };
-      if (decidesAgain(written.error?.code)) return runTierSync(tenantId, routeDeps, true);
-      if (hasRestrictionReason(written.error?.details)) {
-        return {
-          error: {
-            code: TIER_SYNC_TIER_RESTRICTED,
-            message: `tier "${effective}" is bound to other tenants and was not assigned to this tenant`,
-          },
-        };
-      }
-      return {
-        error: {
-          code: "tier_sync_failed",
-          message: `tier-engine ${action} "${effective}" failed: ${written.error?.code ?? "unknown"}`,
-        },
-      };
-    };
-    try {
-      const subscriptionId = subscriptionAggregateId(tenantId);
-      const subscriptionRows = asRows(
-        await routeDeps.dispatchSystemQuery({
-          handlerQn: SubscriptionFoundationQueries.listSubscriptions,
-          payload: {},
-          tenantId,
-        }),
-      );
-      const sub = subscriptionRows.find((row) => row["id"] === subscriptionId);
-      if (!sub) return { error: null };
-
-      const effective = effectiveTierFromSubscription(
-        typeof sub["status"] === "string" ? sub["status"] : undefined,
-        typeof sub["tier"] === "string" ? sub["tier"] : undefined,
-        deps.isTierName,
-        deps.defaultTier,
-      );
-
-      const tierAssignmentRows = asRows(
-        await routeDeps.dispatchSystemQuery({
-          handlerQn: TierEngineQueries.list,
-          payload: {},
-          tenantId,
-        }),
-      );
-      const assignment = findTierAssignment(tierAssignmentRows, tenantId);
-      if (!assignment) {
-        const created = await routeDeps.dispatchSystemWrite({
-          handlerQn: TierEngineHandlers.create,
-          payload: {
-            id: tierAssignmentAggregateId(tenantId),
-            tier: effective,
-            source: TierAssignmentSources.billing,
-          },
-          tenantId,
-        });
-        return settleWrite(created, "create with", effective);
-      }
-      if (assignment.tier === effective) {
-        return { error: null, applied: { tier: effective, changed: false } };
-      }
-      if (assignment.source === TierAssignmentSources.manual) {
-        return {
-          error: {
-            code: TIER_SYNC_MANUAL_GRANT_SKIPPED,
-            message: `manual tier grant "${String(assignment.tier)}" kept although the subscription yields "${effective}"`,
-          },
-        };
-      }
-
-      const result = await routeDeps.dispatchSystemWrite({
-        handlerQn: TierEngineHandlers.update,
-        payload: {
-          id: assignment.id,
-          version: assignment.version,
-          changes: { tier: effective, source: TierAssignmentSources.billing },
-        },
-        tenantId,
-      });
-      return settleWrite(result, "update to", effective);
-    } catch (error) {
-      // dispatchSystemQuery throws (AccessDenied/NotFound/Validation) rather
-      // than returning an error envelope — e.g. a consumer that mounts
-      // billing-foundation without tier-engine. Surface it the same way as
-      // a failed dispatchSystemWrite instead of letting it bubble into the
-      // webhook response as an unhandled 500.
-      return {
-        error: {
-          code: "tier_sync_failed",
-          message: `tier sync threw ${errorKindOf(error)}`,
-        },
-      };
-    }
-  }
-
   async function syncTierFromSubscription(
     tenantId: TenantId,
-    routeDeps: Pick<SignatureExtraRouteDeps, "dispatchSystemQuery" | "dispatchSystemWrite">,
+    routeDeps: SyncDispatch,
   ): Promise<SyncError | null> {
-    return (await runTierSync(tenantId, routeDeps)).error;
+    return (await runTierSync(deps, tenantId, routeDeps)).error;
   }
 
   async function syncAndNotify(
     tenantId: TenantId,
     event: SubscriptionEvent | PaymentEvent,
-    routeDeps: Pick<SignatureExtraRouteDeps, "dispatchSystemQuery" | "dispatchSystemWrite">,
+    routeDeps: SyncDispatch,
   ): Promise<SyncError | null> {
-    const outcome = await runTierSync(tenantId, routeDeps);
+    const outcome = await runTierSync(deps, tenantId, routeDeps);
     if (outcome.error !== null || outcome.applied === undefined || !deps.afterSync) {
       return outcome.error;
     }
@@ -312,7 +323,7 @@ export function createSubscriptionTierSync<TTier extends string>(
         access: { roles: [SYSTEM_ROLE] },
         handler: async (event, ctx) => {
           // ctx is already scoped to the tenant, so the adapter ignores the tenantId argument.
-          const outcome = await runTierSync(event.user.tenantId, {
+          const outcome = await runTierSync(deps, event.user.tenantId, {
             dispatchSystemQuery: ({ handlerQn, payload }) => ctx.dispatch.query(handlerQn, payload),
             dispatchSystemWrite: ({ handlerQn, payload }) => ctx.dispatch.write(handlerQn, payload),
           });

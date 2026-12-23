@@ -33,9 +33,9 @@
 
 import * as path from "node:path";
 import { Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   type GuardOutcome,

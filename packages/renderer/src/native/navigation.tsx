@@ -469,22 +469,22 @@ export function NativeNavigation({
               <Stack.Screen
                 name="screen"
                 {...(!startsWithSeveralPages && { initialParams: paramsOf(initialRoute) })}
-                options={({ route, navigation }) => ({
-                  ...(largeTitleFor?.(routeOf(route.params)) === true &&
-                    withHeadingFont(
-                      largeTitleOptions(titleFor(routeOf(route.params))),
-                      headingFontOf(theme),
-                    )),
-                  ...stackEntryOptions({
-                    title: titleFor(routeOf(route.params)),
-                    asSheet: presentationFor?.(routeOf(route.params)) === "sheet",
-                    cancelLabel: t("kumiko.actions.cancel"),
-                    onCancel: () => navigation.goBack(),
-                  }),
-                  ...(hidesBack(route.params, route.key, navigation.getState) && {
-                    headerBackVisible: false,
-                  }),
-                })}
+                options={({ route, navigation }) => {
+                  const page = routeOf(route.params);
+                  return {
+                    ...(largeTitleFor?.(page) === true &&
+                      withHeadingFont(largeTitleOptions(titleFor(page)), headingFontOf(theme))),
+                    ...stackEntryOptions({
+                      title: titleFor(page),
+                      asSheet: presentationFor?.(page) === "sheet",
+                      cancelLabel: t("kumiko.actions.cancel"),
+                      onCancel: () => navigation.goBack(),
+                    }),
+                    ...(hidesBack(route.params, route.key, navigation.getState) && {
+                      headerBackVisible: false,
+                    }),
+                  };
+                }}
               >
                 {(props) => (
                   <ScreenFrame>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ErrorCode } from "bullmq";
-import { upsertJobSchedulerRetryOnCollision } from "../job-runner-helpers.ts";
+import { upsertJobSchedulerRetryOnCollision } from "../job-runner-schedulers.ts";
 
 const REPEAT = { pattern: "* * * * * *" };
 const TEMPLATE = { name: "tick", data: {} };

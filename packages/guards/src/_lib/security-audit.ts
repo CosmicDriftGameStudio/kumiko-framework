@@ -7,7 +7,9 @@ import {
   matchesPackageName,
 } from "./dependency-exceptions";
 
-export type Severity = "critical" | "high" | "moderate" | "low" | "info";
+const SEVERITIES = ["critical", "high", "moderate", "low", "info"] as const;
+
+export type Severity = (typeof SEVERITIES)[number];
 
 export type RawAuditEntry = {
   readonly id?: number;
@@ -48,36 +50,27 @@ export type SecurityEvaluation = {
 const FAIL_SEVERITIES = new Set<Severity>(["critical", "high"]);
 
 export function parseAuditReport(raw: RawAuditReport): AuditAdvisory[] {
-  const advisories: AuditAdvisory[] = [];
-  for (const [pkg, entries] of Object.entries(raw)) {
-    for (const entry of entries) {
+  return Object.entries(raw).flatMap(([pkg, entries]) =>
+    entries.flatMap((entry) => {
       const severity = normalizeSeverity(entry.severity);
-      if (!severity) continue;
-      advisories.push({
-        package: pkg,
-        severity,
-        advisoryId: resolveAdvisoryId(entry),
-        url: entry.url ?? "",
-        title: entry.title ?? "",
-      });
-    }
-  }
-  return advisories;
+      if (!severity) return [];
+      return [
+        {
+          package: pkg,
+          severity,
+          advisoryId: resolveAdvisoryId(entry),
+          url: entry.url ?? "",
+          title: entry.title ?? "",
+        },
+      ];
+    }),
+  );
 }
 
 function normalizeSeverity(raw: string | undefined): Severity | null {
   if (!raw) return null;
   const lower = raw.toLowerCase();
-  if (
-    lower === "critical" ||
-    lower === "high" ||
-    lower === "moderate" ||
-    lower === "low" ||
-    lower === "info"
-  ) {
-    return lower;
-  }
-  return null;
+  return SEVERITIES.find((severity) => severity === lower) ?? null;
 }
 
 function resolveAdvisoryId(entry: RawAuditEntry): string {
@@ -179,14 +172,17 @@ export function stripAnsi(text: string): string {
   return text.replace(CSI_SEQUENCE, "");
 }
 
-/** Decode bun audit stdout/stderr — some CI runners get gzip bytes on the pipe. */
-export function decodeBunAuditPayload(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "";
-  // Always copy first — Bun.gunzipSync typings reject SharedArrayBuffer views,
-  // and a fresh Uint8Array also makes the gzip magic check reliable on CI.
+// Always copy first — Bun.gunzipSync typings reject SharedArrayBuffer views,
+// and a fresh Uint8Array also makes the gzip magic check reliable on CI.
+function decodeStreamText(bytes: Uint8Array): string {
   const copy = Uint8Array.from(bytes);
   const body = isGzipPayload(copy) ? Bun.gunzipSync(copy) : copy;
-  return stripLeadingNonJson(stripAnsi(new TextDecoder().decode(body)).trim());
+  return stripAnsi(new TextDecoder().decode(body)).trim();
+}
+
+/** Decode bun audit stdout/stderr — some CI runners get gzip bytes on the pipe. */
+export function decodeBunAuditPayload(bytes: Uint8Array): string {
+  return stripLeadingNonJson(decodeStreamText(bytes));
 }
 
 /** Bun may print `bun audit vX` banner on the same stream as `--json` body.
@@ -202,10 +198,7 @@ export function stripLeadingNonJson(text: string): string {
 
 /** Verbatim head of a stream, for the "no JSON anywhere" diagnostic. */
 function streamHead(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "(empty)";
-  const copy = Uint8Array.from(bytes);
-  const body = isGzipPayload(copy) ? Bun.gunzipSync(copy) : copy;
-  return stripAnsi(new TextDecoder().decode(body)).trim().slice(0, 200) || "(empty)";
+  return decodeStreamText(bytes).slice(0, 200) || "(empty)";
 }
 
 export class BunAuditUnavailableError extends Error {
@@ -254,28 +247,24 @@ export function parseBunAuditStreams(
   // Decode inside the loop — corrupt gzip on one stream must not kill the other
   // before we try JSON.parse.
   const errors: string[] = [];
-  let tried = 0;
   for (const raw of [stdoutBytes, stderrBytes]) {
     try {
       const payload = decodeBunAuditPayload(raw);
       if (!payload) continue;
       const parsed: unknown = JSON.parse(payload);
-      tried += 1;
-      if (!isAuditReport(parsed)) {
-        errors.push("JSON value is not a plain object of advisory arrays");
-        continue;
-      }
-      return parsed;
+      if (isAuditReport(parsed)) return parsed;
+      errors.push("JSON value is not a plain object of advisory arrays");
     } catch (err) {
-      tried += 1;
       errors.push(err instanceof Error ? err.message : String(err));
     }
   }
   // Nothing even looked like JSON — tool/network problem, not malformed data.
   // Distinct type so runBunAudit can retry it and the message can say so.
-  if (tried === 0) throw new BunAuditUnavailableError(stdoutBytes, stderrBytes, exitCode);
+  if (errors.length === 0) {
+    throw new BunAuditUnavailableError(stdoutBytes, stderrBytes, exitCode);
+  }
   throw new Error(
-    `bun audit returned non-JSON (tried ${tried} stream(s)):\n${errors.join("\n").slice(0, 400)}`,
+    `bun audit returned non-JSON (tried ${errors.length} stream(s)):\n${errors.join("\n").slice(0, 400)}`,
   );
 }
 
@@ -298,13 +287,7 @@ function spawnBunAudit(root: string): AuditProcess {
 
 const AUDIT_SIGKILL_GRACE_MS = 5_000;
 
-export async function runBunAuditOnce(
-  root: string,
-  timeoutMs: number,
-  spawnAudit: (root: string) => AuditProcess = spawnBunAudit,
-): Promise<RawAuditReport> {
-  const proc = spawnAudit(root);
-
+async function collectAuditOutput(proc: AuditProcess, timeoutMs: number) {
   let timedOut = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const timer = setTimeout(() => {
@@ -313,37 +296,44 @@ export async function runBunAuditOnce(
     // A child ignoring SIGTERM would keep `exited` pending forever.
     killTimer = setTimeout(() => proc.kill("SIGKILL"), AUDIT_SIGKILL_GRACE_MS);
   }, timeoutMs);
-  let stdoutBytes: Uint8Array;
-  let stderrBytes: Uint8Array;
-  let exitCode: number;
   try {
-    [stdoutBytes, stderrBytes, exitCode] = await Promise.all([
+    const [stdoutBytes, stderrBytes, exitCode] = await Promise.all([
       new Response(proc.stdout).bytes(),
       new Response(proc.stderr).bytes(),
       proc.exited,
     ]);
+    return { stdoutBytes, stderrBytes, exitCode, timedOut };
   } finally {
     clearTimeout(timer);
     clearTimeout(killTimer);
   }
+}
 
-  if (stdoutBytes.length === 0 && stderrBytes.length === 0) {
-    throw new BunAuditUnavailableError(
+export async function runBunAuditOnce(
+  root: string,
+  timeoutMs: number,
+  spawnAudit: (root: string) => AuditProcess = spawnBunAudit,
+): Promise<RawAuditReport> {
+  const { stdoutBytes, stderrBytes, exitCode, timedOut } = await collectAuditOutput(
+    spawnAudit(root),
+    timeoutMs,
+  );
+  const unavailable = (): BunAuditUnavailableError =>
+    new BunAuditUnavailableError(
       stdoutBytes,
       stderrBytes,
       exitCode,
       timedOut ? timeoutMs : undefined,
     );
-  }
+
+  if (stdoutBytes.length === 0 && stderrBytes.length === 0) throw unavailable();
   try {
     return parseBunAuditStreams(stdoutBytes, stderrBytes, exitCode);
   } catch (err) {
     // A self-inflicted kill can leave banner or truncated JSON instead of
     // empty streams — that is a timeout, not malformed data, so it must be
     // retried like any other unavailable result.
-    if (timedOut) {
-      throw new BunAuditUnavailableError(stdoutBytes, stderrBytes, exitCode, timeoutMs);
-    }
+    if (timedOut) throw unavailable();
     throw err;
   }
 }

@@ -57,8 +57,7 @@ function buildAdjacency(spec: FlowSpec): {
   inDegree: Map<string, number>;
 } {
   const children = new Map<string, FlowEdge[]>();
-  const inDegree = new Map<string, number>();
-  for (const node of spec.nodes) inDegree.set(node.id, 0);
+  const inDegree = new Map(spec.nodes.map((node) => [node.id, 0]));
   for (const edge of spec.edges) {
     children.set(edge.from, [...(children.get(edge.from) ?? []), edge]);
     inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1);
@@ -113,30 +112,29 @@ function layout(spec: FlowSpec): {
 } {
   const depthById = computeDepths(spec);
   const maxDepth = Math.max(0, ...[...depthById.values()]);
-  const rows: FlowNode[][] = Array.from({ length: maxDepth + 1 }, () => []);
-  for (const node of spec.nodes) rows[depthById.get(node.id) ?? 0]?.push(node);
+  const rows = Array.from({ length: maxDepth + 1 }, (_, depth) =>
+    spec.nodes.filter((node) => (depthById.get(node.id) ?? 0) === depth),
+  );
 
   // Siblings in the same row share one card size (the row's largest), so a
   // row of 3+ always lands symmetrically under its parent — an odd sibling
   // count with mismatched widths otherwise throws the middle card off-center.
   const sizedRows = rows.map((row) => {
     const sizes = row.map((n) => cardSize(n));
+    const width = Math.max(MIN_CARD_WIDTH, ...sizes.map((s) => s.width));
     return {
       row,
-      width: Math.max(MIN_CARD_WIDTH, ...sizes.map((s) => s.width)),
+      width,
       height: Math.max(0, ...sizes.map((s) => s.height)),
+      rowWidth: row.length * width + COL_GAP * Math.max(0, row.length - 1),
     };
   });
-  const rowWidths = sizedRows.map(
-    ({ row, width }) => row.length * width + COL_GAP * Math.max(0, row.length - 1),
-  );
-  const canvasWidth = Math.max(...rowWidths, MIN_CARD_WIDTH) + 40;
+  const canvasWidth = Math.max(...sizedRows.map((r) => r.rowWidth), MIN_CARD_WIDTH) + 40;
   const centerX = canvasWidth / 2;
 
   const placed = new Map<string, Placed>();
   let y = 20;
-  for (const { row, width, height } of sizedRows) {
-    const rowWidth = row.length * width + COL_GAP * Math.max(0, row.length - 1);
+  for (const { row, width, height, rowWidth } of sizedRows) {
     let x = centerX - rowWidth / 2;
     for (const node of row) {
       placed.set(node.id, { node, depth: depthById.get(node.id) ?? 0, x, y, width, height });
@@ -148,30 +146,14 @@ function layout(spec: FlowSpec): {
   return { placed, width: canvasWidth, height: canvasHeight, maxDepth };
 }
 
-interface EdgeTiming {
-  startFrac: number;
-  endFrac: number;
-}
-
-function computeTiming(placed: Map<string, Placed>, spec: FlowSpec, maxDepth: number) {
-  const totalSeconds = STEP_SECONDS * (maxDepth + 1) + STEP_SECONDS * 0.5;
-  const timingByEdge = new Map<FlowEdge, EdgeTiming>();
-  const arrivalByNode = new Map<string, number>();
-
-  for (const edge of spec.edges) {
-    const from = placed.get(edge.from);
-    const to = placed.get(edge.to);
-    if (!from || !to) continue;
-    const span = Math.max(1, to.depth - from.depth);
-    const startT = from.depth * STEP_SECONDS;
-    const travelT = STEP_SECONDS * 0.75 * span;
-    const startFrac = startT / totalSeconds;
-    const endFrac = Math.min(0.98, (startT + travelT) / totalSeconds);
-    timingByEdge.set(edge, { startFrac, endFrac });
-    arrivalByNode.set(edge.to, Math.max(arrivalByNode.get(edge.to) ?? 0, endFrac));
-  }
-
-  return { totalSeconds, timingByEdge, arrivalByNode };
+function edgeTiming(from: Placed, to: Placed, totalSeconds: number) {
+  const span = Math.max(1, to.depth - from.depth);
+  const startT = from.depth * STEP_SECONDS;
+  const travelT = STEP_SECONDS * 0.75 * span;
+  return {
+    startFrac: startT / totalSeconds,
+    endFrac: Math.min(0.98, (startT + travelT) / totalSeconds),
+  };
 }
 
 const CORNER_RADIUS = 8; // 10 * 0.8
@@ -196,79 +178,86 @@ function edgePath(from: Placed, to: Placed): { d: string; midX: number; midY: nu
   return { d, midX: (x1 + x2) / 2, midY };
 }
 
-/** Renders a FlowSpec (a small acyclic node/edge graph) to a self-contained, animated SVG diagram string for embedding in docs pages. */
-export function renderFlow(spec: FlowSpec): string {
-  const { placed, width, height, maxDepth } = layout(spec);
-  const { totalSeconds, timingByEdge, arrivalByNode } = computeTiming(placed, spec, maxDepth);
+function travellingDot(
+  d: string,
+  { startFrac, endFrac }: ReturnType<typeof edgeTiming>,
+  totalSeconds: number,
+): string {
+  const fadeIn = Math.min(startFrac + 0.02, endFrac);
+  const fadeOut = Math.min(endFrac + 0.02, 1);
+  return (
+    `<circle r="3.2" class="dot">` +
+    `<animateMotion dur="${totalSeconds}s" repeatCount="indefinite" calcMode="linear" ` +
+    `keyPoints="0;0;1;1" keyTimes="0;${startFrac};${endFrac};1" path="${d}"/>` +
+    `<animate attributeName="opacity" dur="${totalSeconds}s" repeatCount="indefinite" ` +
+    `values="0;0;1;1;0;0" keyTimes="0;${startFrac};${fadeIn};${endFrac};${fadeOut};1"/>` +
+    `</circle>`
+  );
+}
 
-  const wires: string[] = [];
-  const dots: string[] = [];
-  const labels: string[] = [];
+function badgeFill(node: FlowNode): string {
+  if (node.kind === "terminal") return "var(--flow-card)";
+  return node.icon === "check" ? "var(--flow-green)" : "var(--flow-badge)";
+}
 
-  for (const edge of spec.edges) {
-    const from = placed.get(edge.from);
-    const to = placed.get(edge.to);
-    if (!from || !to) continue;
-    const { d, midX, midY } = edgePath(from, to);
-    // html-ok: d is built in edgePath() from numeric coordinates only, never user input
-    wires.push(`<path class="wire" d="${d}"/>`);
-    if (edge.label) {
-      labels.push(
-        `<text class="edge-label" x="${midX}" y="${midY - 6}" text-anchor="middle">${escapeHtml(edge.label)}</text>`,
-      );
-    }
+function renderCard(node: FlowNode, p: Placed, arrival: number, totalSeconds: number): string {
+  const pulseEnd = Math.min(arrival + 0.05, 1);
+  const badgeX = p.x + PAD_X;
+  const badgeY = p.y + (p.height - BADGE) / 2;
+  const textX = badgeX + BADGE + GAP_BADGE_TEXT;
+  const isTerminal = node.kind === "terminal";
+  const badgeClass = isTerminal ? "flow-badge flow-badge-terminal" : "flow-badge";
+  const iconGroupClass = isTerminal ? "flow-icon-terminal" : "";
+  const iconInset = (BADGE - ICON_SIZE) / 2;
+  const iconInner =
+    node.icon === "ai"
+      ? `<text class="flow-ai-label" x="${BADGE / 2}" y="${BADGE / 2 + 3}" text-anchor="middle">AI</text>`
+      : // html-ok: ICONS is a static internal map keyed by the FlowIcon union, not user input
+        `<svg class="${iconGroupClass}" x="${iconInset}" y="${iconInset}" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24">${ICONS[node.icon ?? "box"]}</svg>`;
 
-    const timing = timingByEdge.get(edge);
-    if (!timing) continue;
-    const { startFrac, endFrac } = timing;
-    const fadeIn = Math.min(startFrac + 0.02, endFrac);
-    const fadeOut = Math.min(endFrac + 0.02, 1);
-    dots.push(
-      `<circle r="3.2" class="dot">` +
-        `<animateMotion dur="${totalSeconds}s" repeatCount="indefinite" calcMode="linear" ` +
-        `keyPoints="0;0;1;1" keyTimes="0;${startFrac};${endFrac};1" path="${d}"/>` +
-        `<animate attributeName="opacity" dur="${totalSeconds}s" repeatCount="indefinite" ` +
-        `values="0;0;1;1;0;0" keyTimes="0;${startFrac};${fadeIn};${endFrac};${fadeOut};1"/>` +
-        `</circle>`,
-    );
-  }
-
-  const cards = spec.nodes.map((node) => {
-    const p = placed.get(node.id);
-    if (!p) return "";
-    const arrival = arrivalByNode.get(node.id) ?? 0.02;
-    const pulseEnd = Math.min(arrival + 0.05, 1);
-    const badgeX = p.x + PAD_X;
-    const badgeY = p.y + (p.height - BADGE) / 2;
-    const textX = badgeX + BADGE + GAP_BADGE_TEXT;
-    const isTerminal = node.kind === "terminal";
-    const badgeFill = isTerminal
-      ? "var(--flow-card)"
-      : node.icon === "check"
-        ? "var(--flow-green)"
-        : "var(--flow-badge)";
-    const badgeClass = isTerminal ? "flow-badge flow-badge-terminal" : "flow-badge";
-    const iconGroupClass = isTerminal ? "flow-icon-terminal" : "";
-    const iconInset = (BADGE - ICON_SIZE) / 2;
-    const iconInner =
-      node.icon === "ai"
-        ? `<text class="flow-ai-label" x="${BADGE / 2}" y="${BADGE / 2 + 3}" text-anchor="middle">AI</text>`
-        : // html-ok: ICONS is a static internal map keyed by the FlowIcon union, not user input
-          `<svg class="${iconGroupClass}" x="${iconInset}" y="${iconInset}" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24">${ICONS[node.icon ?? "box"]}</svg>`;
-
-    return `<g>
+  return `<g>
       <rect class="flow-card" x="${p.x}" y="${p.y}" width="${p.width}" height="${p.height}" rx="9">
         <animate attributeName="stroke" dur="${totalSeconds}s" repeatCount="indefinite"
           values="var(--flow-card-border);var(--flow-card-border);var(--flow-violet);var(--flow-card-border);var(--flow-card-border)"
           keyTimes="0;${Math.max(0, arrival - 0.02)};${arrival};${pulseEnd};1"/>
       </rect>
       <g transform="translate(${badgeX}, ${badgeY})">
-        <rect class="${badgeClass}" width="${BADGE}" height="${BADGE}" rx="6" fill="${badgeFill}"/>
+        <rect class="${badgeClass}" width="${BADGE}" height="${BADGE}" rx="6" fill="${badgeFill(node)}"/>
         ${iconInner}
       </g>
       <text class="flow-title" x="${textX}" y="${node.sub ? p.y + p.height / 2 - 2 : p.y + p.height / 2 + 3.5}">${escapeHtml(node.title)}</text>
       ${node.sub ? `<text class="flow-sub" x="${textX}" y="${p.y + p.height / 2 + 11}">${escapeHtml(node.sub)}</text>` : ""}
     </g>`;
+}
+
+/** Renders a FlowSpec (a small acyclic node/edge graph) to a self-contained, animated SVG diagram string for embedding in docs pages. */
+export function renderFlow(spec: FlowSpec): string {
+  const { placed, width, height, maxDepth } = layout(spec);
+  const totalSeconds = STEP_SECONDS * (maxDepth + 1) + STEP_SECONDS * 0.5;
+  const edges = spec.edges.flatMap((edge) => {
+    const from = placed.get(edge.from);
+    const to = placed.get(edge.to);
+    if (!from || !to) return [];
+    return [{ edge, ...edgePath(from, to), timing: edgeTiming(from, to, totalSeconds) }];
+  });
+
+  // html-ok: d is built in edgePath() from numeric coordinates only, never user input
+  const wires = edges.map(({ d }) => `<path class="wire" d="${d}"/>`);
+  const dots = edges.map(({ d, timing }) => travellingDot(d, timing, totalSeconds));
+  const labels = edges.flatMap(({ edge, midX, midY }) =>
+    edge.label
+      ? [
+          `<text class="edge-label" x="${midX}" y="${midY - 6}" text-anchor="middle">${escapeHtml(edge.label)}</text>`,
+        ]
+      : [],
+  );
+
+  const cards = spec.nodes.map((node) => {
+    const p = placed.get(node.id);
+    if (!p) return "";
+    const arrivals = edges.filter((e) => e.edge.to === node.id).map((e) => e.timing.endFrac);
+    const arrival = arrivals.length > 0 ? Math.max(...arrivals) : 0.02;
+    return renderCard(node, p, arrival, totalSeconds);
   });
 
   // html-ok: wires/dots/labels/cards hold only fragments built from numeric

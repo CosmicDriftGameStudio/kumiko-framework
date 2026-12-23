@@ -80,15 +80,18 @@ function isEventSchemaFingerprints(value: unknown): value is EventSchemaFingerpr
   );
 }
 
+function isAbsentOr(value: unknown, isValid: (present: unknown) => boolean): boolean {
+  return value === undefined || isValid(value);
+}
+
 function isSnapshot(value: unknown): value is Snapshot {
+  if (!isPlainObject(value)) return false;
   return (
-    isPlainObject(value) &&
     value["version"] === SNAPSHOT_VERSION &&
-    (value["generatedAt"] === undefined || typeof value["generatedAt"] === "string") &&
     Array.isArray(value["tables"]) &&
-    (value["rowLevelSecurity"] === undefined ||
-      isTableRowLevelSecurityRecord(value["rowLevelSecurity"])) &&
-    (value["eventSchemas"] === undefined || isEventSchemaFingerprints(value["eventSchemas"]))
+    isAbsentOr(value["generatedAt"], (at) => typeof at === "string") &&
+    isAbsentOr(value["rowLevelSecurity"], isTableRowLevelSecurityRecord) &&
+    isAbsentOr(value["eventSchemas"], isEventSchemaFingerprints)
   );
 }
 
@@ -124,6 +127,10 @@ export type UnversionedEntityRename = {
   readonly newColumns: readonly string[];
 };
 
+function tablesByName(tables: readonly EntityTableMeta[]): Map<string, EntityTableMeta> {
+  return new Map(tables.map((table) => [table.tableName, table]));
+}
+
 // Replay skips event payload keys that are no longer entity fields (apply-entity-event), so a
 // field rename without an eventMigrations step loses every historical value on the next rebuild.
 // The generator cannot tell a rename from an unrelated drop + add, so both are refused in one
@@ -134,7 +141,7 @@ export function findUnversionedEntityRenames(
   diff: SchemaDiff,
 ): readonly UnversionedEntityRename[] {
   if (prev === null) return [];
-  const prevByName = new Map(prev.tables.map((table) => [table.tableName, table]));
+  const prevByName = tablesByName(prev.tables);
   return diff.changedTables.flatMap((tableDiff) => {
     const nextVersion = tableDiff.nextMeta.entityEventVersion;
     if (nextVersion === undefined) return [];
@@ -168,7 +175,7 @@ export function findRemovedSoftDeletes(diff: SchemaDiff): readonly string[] {
 // still record the version, or a later unversioned rename compares against the old one and passes.
 export function hasEntityEventVersionChanges(prev: Snapshot | null, next: Snapshot): boolean {
   if (prev === null) return false;
-  const prevByName = new Map(prev.tables.map((table) => [table.tableName, table]));
+  const prevByName = tablesByName(prev.tables);
   return next.tables.some((table) => {
     const previous = prevByName.get(table.tableName);
     if (previous === undefined || table.entityEventVersion === undefined) return false;
@@ -224,25 +231,12 @@ export function writeSnapshotJson(path: string, snapshot: Snapshot): void {
   writeFileSync(path, `${JSON.stringify(snapshot, null, 2)}\n`);
 }
 
-function indexMetaKey(idx: IndexMeta): string {
-  // Index identity is based on its name (PostgreSQL constraint: unique within the database).
-  return idx.name;
-}
-
 function indexColumnsEqual(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((col, i) => col === b[i]);
 }
 
-function columnsByName(meta: EntityTableMeta): Map<string, ColumnMeta> {
-  const m = new Map<string, ColumnMeta>();
-  for (const c of meta.columns) m.set(c.name, c);
-  return m;
-}
-
-function indexesByName(meta: EntityTableMeta): Map<string, IndexMeta> {
-  const m = new Map<string, IndexMeta>();
-  for (const i of meta.indexes) m.set(indexMetaKey(i), i);
-  return m;
+function byName<T extends { readonly name: string }>(items: readonly T[]): Map<string, T> {
+  return new Map(items.map((item) => [item.name, item]));
 }
 
 type FromTo<T> = { readonly from: T; readonly to: T };
@@ -352,9 +346,9 @@ function hasNoTableChanges(diff: TableDiff): boolean {
   );
 }
 
-function diffOneTable(prev: EntityTableMeta, next: EntityTableMeta): TableDiff | null {
-  const columns = diffByName(columnsByName(prev), columnsByName(next), compareColumns);
-  const indexes = diffByName(indexesByName(prev), indexesByName(next), compareIndexes);
+function diffOneTable(prev: EntityTableMeta, next: EntityTableMeta): TableDiff | undefined {
+  const columns = diffByName(byName(prev.columns), byName(next.columns), compareColumns);
+  const indexes = diffByName(byName(prev.indexes), byName(next.indexes), compareIndexes);
   const primaryKeyChanged = diffPrimaryKey(prev, next);
   const diff: TableDiff = {
     tableName: prev.tableName,
@@ -367,77 +361,50 @@ function diffOneTable(prev: EntityTableMeta, next: EntityTableMeta): TableDiff |
     ...(primaryKeyChanged && { primaryKeyChanged }),
     nextMeta: next,
   };
-  return hasNoTableChanges(diff) ? null : diff;
+  return hasNoTableChanges(diff) ? undefined : diff;
 }
 
 export function diffSnapshots(prev: Snapshot | null, next: Snapshot): SchemaDiff {
-  const prevByName = new Map<string, EntityTableMeta>();
-  if (prev) {
-    for (const t of prev.tables) prevByName.set(t.tableName, t);
-  }
-  const nextByName = new Map<string, EntityTableMeta>();
-  for (const t of next.tables) nextByName.set(t.tableName, t);
-
-  const newTables: EntityTableMeta[] = [];
-  const droppedTables: string[] = [];
-  const changedTables: TableDiff[] = [];
-
-  for (const [name, nextMeta] of nextByName) {
-    const prevMeta = prevByName.get(name);
-    if (!prevMeta) {
-      newTables.push(nextMeta);
-      continue;
-    }
-    const td = diffOneTable(prevMeta, nextMeta);
-    if (td) changedTables.push(td);
-  }
-  for (const name of prevByName.keys()) {
-    if (!nextByName.has(name)) droppedTables.push(name);
-  }
-
-  return { newTables, droppedTables, changedTables };
+  const tables = diffByName(
+    tablesByName(prev?.tables ?? []),
+    tablesByName(next.tables),
+    (_tableName, prevMeta, nextMeta) => diffOneTable(prevMeta, nextMeta),
+  );
+  return { newTables: tables.added, droppedTables: tables.dropped, changedTables: tables.changed };
 }
 
 // Managed projections are event-stream derivatives: in-place-unsafe changes (NOT NULL w/o default, UNIQUE, SET NOT NULL, type change, dropped col) → DROP+CREATE + replay; additive-safe changes stay cheap ALTERs.
 function describeRecreateReasons(td: TableDiff): readonly string[] {
-  const reasons: string[] = [];
-  if (td.droppedColumns.length > 0) {
-    reasons.push(`dropped column(s): ${td.droppedColumns.join(", ")}`);
-  }
-  const notNullNoDefault = td.newColumns
-    .filter((c) => c.notNull && c.defaultSql === undefined)
-    .map((c) => c.name);
-  if (notNullNoDefault.length > 0) {
-    reasons.push(`new NOT NULL column(s) without default: ${notNullNoDefault.join(", ")}`);
-  }
-  const newUniqueIndexes = td.newIndexes
-    .filter((idx) => idx.unique === true)
-    .map((idx) => idx.name);
-  if (newUniqueIndexes.length > 0) {
-    reasons.push(`new UNIQUE index(es): ${newUniqueIndexes.join(", ")}`);
-  }
   // A changed index that ends up UNIQUE (newly unique, new columns, widened WHERE) can fail on existing duplicates in place.
   const uniqueNextNames = new Set(
     td.nextMeta.indexes.filter((idx) => idx.unique === true).map((idx) => idx.name),
   );
-  const changedToUnique = td.changedIndexes
-    .filter((c) => uniqueNextNames.has(c.name))
-    .map((c) => c.name);
-  if (changedToUnique.length > 0) {
-    reasons.push(`changed UNIQUE index(es): ${changedToUnique.join(", ")}`);
-  }
-  const madeNotNull = td.changedColumns
-    .filter((c) => c.nullabilityChanged?.to === true)
-    .map((c) => c.name);
-  if (madeNotNull.length > 0) {
-    reasons.push(`column(s) set NOT NULL: ${madeNotNull.join(", ")}`);
-  }
-  const typeChanged = td.changedColumns
-    .filter((c) => c.typeChanged !== undefined)
-    .map((c) => c.name);
-  if (typeChanged.length > 0) {
-    reasons.push(`column type change: ${typeChanged.join(", ")}`);
-  }
+  const findings: readonly (readonly [string, readonly string[]])[] = [
+    ["dropped column(s)", td.droppedColumns],
+    [
+      "new NOT NULL column(s) without default",
+      td.newColumns.filter((c) => c.notNull && c.defaultSql === undefined).map((c) => c.name),
+    ],
+    [
+      "new UNIQUE index(es)",
+      td.newIndexes.filter((idx) => idx.unique === true).map((idx) => idx.name),
+    ],
+    [
+      "changed UNIQUE index(es)",
+      td.changedIndexes.filter((c) => uniqueNextNames.has(c.name)).map((c) => c.name),
+    ],
+    [
+      "column(s) set NOT NULL",
+      td.changedColumns.filter((c) => c.nullabilityChanged?.to === true).map((c) => c.name),
+    ],
+    [
+      "column type change",
+      td.changedColumns.filter((c) => c.typeChanged !== undefined).map((c) => c.name),
+    ],
+  ];
+  const reasons = findings
+    .filter(([, names]) => names.length > 0)
+    .map(([label, names]) => `${label}: ${names.join(", ")}`);
   if (td.primaryKeyChanged) {
     const { from, to } = td.primaryKeyChanged;
     reasons.push(`primary-key change: ${from.columns.join(", ")} → ${to.columns.join(", ")}`);
@@ -616,17 +583,17 @@ function renderRetiredDrops(retiredDrops: readonly RetiredFrameworkTable[]): str
   ];
 }
 
+function changesTenantColumn(td: TableDiff): boolean {
+  if (td.droppedColumns.includes(TENANT_COLUMN)) return true;
+  return td.changedColumns.some(
+    (change) => change.name === TENANT_COLUMN && change.typeChanged !== undefined,
+  );
+}
+
 function tablesChangingTenantColumn(changedTables: readonly TableDiff[]): Set<string> {
   return new Set(
     changedTables
-      .filter(
-        (td) =>
-          !isRecreatedManagedTable(td) &&
-          (td.droppedColumns.includes(TENANT_COLUMN) ||
-            td.changedColumns.some(
-              (change) => change.name === TENANT_COLUMN && change.typeChanged !== undefined,
-            )),
-      )
+      .filter((td) => !isRecreatedManagedTable(td) && changesTenantColumn(td))
       .map((td) => td.tableName),
   );
 }
@@ -699,20 +666,14 @@ export function assertValidMigrationName(name: string): void {
 }
 
 export function assertUniqueTableNames(metas: readonly EntityTableMeta[]): void {
-  const counts = new Map<string, number>();
-  for (const { tableName } of metas) counts.set(tableName, (counts.get(tableName) ?? 0) + 1);
-  const duplicates = [...counts].filter(([, count]) => count > 1);
-  if (duplicates.length > 0) {
-    throw new Error(
-      duplicates
-        .map(
-          // guard:dup-ok one template-literal line per row; only the shape matches other renderers
-          ([tableName, count]) =>
-            `ENTITY_METAS lists table "${tableName}" ${count} times — the migration diff would silently use only one definition. collectTableMetas(features) already includes every table a feature registers (r.storeTable, entities, projections); remove the duplicate entry for "${tableName}" (a hand-added meta, or two features registering the same table).`,
-        )
-        .join("\n"),
+  const duplicateLines = [...Map.groupBy(metas, (meta) => meta.tableName)]
+    .filter(([, sameName]) => sameName.length > 1)
+    .map(
+      // guard:dup-ok one template-literal line per row; only the shape matches other renderers
+      ([tableName, sameName]) =>
+        `ENTITY_METAS lists table "${tableName}" ${sameName.length} times — the migration diff would silently use only one definition. collectTableMetas(features) already includes every table a feature registers (r.storeTable, entities, projections); remove the duplicate entry for "${tableName}" (a hand-added meta, or two features registering the same table).`,
     );
-  }
+  if (duplicateLines.length > 0) throw new Error(duplicateLines.join("\n"));
 }
 
 export function generateMigration(input: GenerateMigrationInput): GenerateMigrationOutput {

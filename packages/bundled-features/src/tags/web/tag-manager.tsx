@@ -100,6 +100,22 @@ function ColorPicker({
   );
 }
 
+type TagDraft = {
+  readonly name: string;
+  readonly color: string;
+  readonly scope: string;
+};
+
+// Tag id -> number of assignments.
+function usageByTagId(aggregate: unknown): ReadonlyMap<string, number> {
+  const groups = isListAggregateResult(aggregate) ? aggregate.groups : [];
+  return new Map(
+    groups.flatMap((group) =>
+      typeof group.key === "string" ? [[group.key, group.count] as const] : [],
+    ),
+  );
+}
+
 export function TagManager({
   entityType,
   selection,
@@ -107,7 +123,7 @@ export function TagManager({
   readonly entityType?: string;
   readonly selection?: Selection;
 }): ReactNode {
-  const { Banner, Button, Field, Input, Dialog, Text } = usePrimitives();
+  const { Banner, Button, Dialog, Field, Input, Text } = usePrimitives();
   const t = useTranslation();
   const dispatcher = useDispatcher();
 
@@ -120,13 +136,8 @@ export function TagManager({
     batch: true,
   });
 
-  const [newName, setNewName] = useState("");
-  const [newColor, setNewColor] = useState("");
-  const [newScope, setNewScope] = useState(entityType ?? "");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editColor, setEditColor] = useState("");
-  const [editScope, setEditScope] = useState("");
+  const [newTag, setNewTag] = useState<TagDraft>({ name: "", color: "", scope: entityType ?? "" });
+  const [editing, setEditing] = useState<(TagDraft & { readonly id: string }) | null>(null);
   const [deleting, setDeleting] = useState<TagRow | null>(null);
   const refetch = async (): Promise<void> => {
     await Promise.all([catalog.refetch(), assignments.refetch()]);
@@ -149,11 +160,7 @@ export function TagManager({
     );
   }
 
-  const usage = new Map<string, number>();
-  const usageResult = isListAggregateResult(assignments.data) ? assignments.data : undefined;
-  for (const group of usageResult?.groups ?? [])
-    if (typeof group.key === "string") usage.set(group.key, group.count);
-
+  const usage = usageByTagId(assignments.data);
   const deletingUsage = usage.get(deleting?.id ?? "") ?? 0;
   const selecting = selection !== undefined;
   const allTags = catalog.data?.rows ?? [];
@@ -164,43 +171,45 @@ export function TagManager({
       })
     : allTags;
 
+  // Both build on the latest state: a late keystroke must not undo a reset or reopen a closed row.
+  const changeNewTag = (change: Partial<TagDraft>): void =>
+    setNewTag((current) => ({ ...current, ...change }));
+  const changeEditing = (change: Partial<TagDraft>): void =>
+    setEditing((current) => current && { ...current, ...change });
+
   const createTag = (): void => {
-    const name = newName.trim();
+    const name = newTag.name.trim();
     if (name === "") return;
     void apply(async () => {
       const created = await dispatcher.write<{ id: string }>(TagsHandlers.createTag, {
         name,
-        ...(newColor.trim() !== "" && { color: newColor.trim() }),
-        ...(newScope.trim() !== "" && { scope: newScope.trim() }),
+        ...(newTag.color.trim() !== "" && { color: newTag.color.trim() }),
+        ...(newTag.scope.trim() !== "" && { scope: newTag.scope.trim() }),
       });
       if (!created.isSuccess) {
         setErrorKey(created.error.i18nKey);
         return false;
       }
-      setNewName("");
-      setNewColor("");
+      changeNewTag({ name: "", color: "" });
       if (selection !== undefined) selection.onChange([...selection.value, created.data.id]);
       return true;
     });
   };
 
   const startEdit = (tag: TagRow): void => {
-    setEditingId(tag.id);
-    setEditName(tag.name);
-    setEditColor(tag.color ?? "");
-    setEditScope(tag.scope ?? "");
+    setEditing({ id: tag.id, name: tag.name, color: tag.color ?? "", scope: tag.scope ?? "" });
   };
 
-  const saveEdit = (tag: TagRow): void => {
-    const name = editName.trim();
+  const saveEdit = (tag: TagRow, draft: TagDraft): void => {
+    const name = draft.name.trim();
     if (name === "") return;
     void apply(async () => {
       const ok = await writeOk(TagsHandlers.updateTag, {
         id: tag.id,
         version: tag.version,
-        changes: { name, color: editColor.trim(), scope: editScope.trim() },
+        changes: { name, color: draft.color.trim(), scope: draft.scope.trim() },
       });
-      if (ok) setEditingId(null);
+      if (ok) setEditing(null);
       return ok;
     });
   };
@@ -218,50 +227,140 @@ export function TagManager({
     setDeleting(null);
   };
 
+  const isSelected = (id: string): boolean => selection?.value.includes(id) ?? false;
+
   const toggle = (id: string): void => {
     if (selection === undefined) return;
-    const has = selection.value.includes(id);
+    const has = isSelected(id);
     selection.onChange(has ? selection.value.filter((x) => x !== id) : [...selection.value, id]);
   };
 
-  return (
-    <div data-testid="tag-manager" className="flex flex-col gap-4">
-      {/* Create row */}
-      <div className="flex flex-col gap-2 rounded-md border p-3">
-        <Field id="tag-manager-new-name" label={t("tags.manage.newLabel")}>
+  const createForm = (
+    <div className="flex flex-col gap-2 rounded-md border p-3">
+      <Field id="tag-manager-new-name" label={t("tags.manage.newLabel")}>
+        <Input
+          kind="text"
+          id="tag-manager-new-name"
+          name="newTagName"
+          value={newTag.name}
+          onChange={(name: string) => changeNewTag({ name })}
+          placeholder={t("tags.manage.namePlaceholder")}
+        />
+      </Field>
+      <ColorPicker
+        value={newTag.color}
+        onChange={(color) => changeNewTag({ color })}
+        idPrefix="tag-manager-new-color"
+      />
+      {!selecting && (
+        <Field id="tag-manager-new-scope" label={t("tags.manage.scopeLabel")}>
           <Input
             kind="text"
-            id="tag-manager-new-name"
-            name="newTagName"
-            value={newName}
-            onChange={setNewName}
-            placeholder={t("tags.manage.namePlaceholder")}
+            id="tag-manager-new-scope"
+            name="newTagScope"
+            value={newTag.scope}
+            onChange={(scope: string) => changeNewTag({ scope })}
+            placeholder={t("tags.manage.scopePlaceholder")}
           />
         </Field>
-        <ColorPicker value={newColor} onChange={setNewColor} idPrefix="tag-manager-new-color" />
-        {!selecting && (
-          <Field id="tag-manager-new-scope" label={t("tags.manage.scopeLabel")}>
-            <Input
-              kind="text"
-              id="tag-manager-new-scope"
-              name="newTagScope"
-              value={newScope}
-              onChange={setNewScope}
-              placeholder={t("tags.manage.scopePlaceholder")}
-            />
-          </Field>
-        )}
-        <div>
-          <Button
-            variant="primary"
-            disabled={busy || newName.trim() === ""}
-            onClick={() => createTag()}
-            testId="tag-manager-create"
-          >
-            {busy ? t("tags.section.working") : t("tags.manage.create")}
-          </Button>
-        </div>
+      )}
+      <div>
+        <Button
+          variant="primary"
+          disabled={busy || newTag.name.trim() === ""}
+          onClick={createTag}
+          testId="tag-manager-create"
+        >
+          {busy ? t("tags.section.working") : t("tags.manage.create")}
+        </Button>
       </div>
+    </div>
+  );
+
+  const editRow = (tag: TagRow, draft: TagDraft): ReactNode => (
+    <div
+      key={tag.id}
+      data-testid={`tag-manager-edit-${tag.id}`}
+      className="flex flex-col gap-2 rounded-md border p-3"
+    >
+      <Input
+        kind="text"
+        id={`tag-edit-name-${tag.id}`}
+        name="editName"
+        value={draft.name}
+        onChange={(name: string) => changeEditing({ name })}
+      />
+      <ColorPicker
+        value={draft.color}
+        onChange={(color) => changeEditing({ color })}
+        idPrefix={`tag-edit-color-${tag.id}`}
+      />
+      <Input
+        kind="text"
+        id={`tag-edit-scope-${tag.id}`}
+        name="editScope"
+        value={draft.scope}
+        onChange={(scope: string) => changeEditing({ scope })}
+        placeholder={t("tags.manage.scopePlaceholder")}
+      />
+      <div className="flex gap-2">
+        <Button
+          variant="primary"
+          disabled={busy || draft.name.trim() === ""}
+          onClick={() => saveEdit(tag, draft)}
+          testId={`tag-manager-save-${tag.id}`}
+        >
+          {t("tags.manage.save")}
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => setEditing(null)}>
+          {t("tags.manage.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+
+  const viewRow = (tag: TagRow): ReactNode => (
+    <div
+      key={tag.id}
+      data-testid={`tag-manager-row-${tag.id}`}
+      className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted"
+    >
+      {selection && (
+        <Button
+          variant={isSelected(tag.id) ? "primary" : "secondary"}
+          onClick={() => toggle(tag.id)}
+          testId={`tag-manager-toggle-${tag.id}`}
+        >
+          {isSelected(tag.id) ? "✓" : "+"}
+        </Button>
+      )}
+      <TagChip name={tag.name} color={tag.color} />
+      {!selection && (tag.scope ?? "") !== "" && <Text variant="small">{`@${tag.scope}`}</Text>}
+      <Text variant="small">{t("tags.manage.usage", { count: usage.get(tag.id) ?? 0 })}</Text>
+      <div className="ml-auto flex gap-1">
+        <Button
+          variant="secondary"
+          disabled={busy}
+          onClick={() => startEdit(tag)}
+          testId={`tag-manager-edit-btn-${tag.id}`}
+        >
+          {t("tags.manage.edit")}
+        </Button>
+        <Button
+          variant="danger"
+          disabled={busy}
+          onClick={() => setDeleting(tag)}
+          testId={`tag-manager-delete-btn-${tag.id}`}
+        >
+          {t("tags.manage.delete")}
+        </Button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div data-testid="tag-manager" className="flex flex-col gap-4">
+      {createForm}
 
       {/* Catalog list */}
       {tags.length === 0 ? (
@@ -270,90 +369,7 @@ export function TagManager({
         </Banner>
       ) : (
         <div className="flex flex-col gap-1">
-          {tags.map((tag) =>
-            editingId === tag.id ? (
-              <div
-                key={tag.id}
-                data-testid={`tag-manager-edit-${tag.id}`}
-                className="flex flex-col gap-2 rounded-md border p-3"
-              >
-                <Input
-                  kind="text"
-                  id={`tag-edit-name-${tag.id}`}
-                  name="editName"
-                  value={editName}
-                  onChange={setEditName}
-                />
-                <ColorPicker
-                  value={editColor}
-                  onChange={setEditColor}
-                  idPrefix={`tag-edit-color-${tag.id}`}
-                />
-                <Input
-                  kind="text"
-                  id={`tag-edit-scope-${tag.id}`}
-                  name="editScope"
-                  value={editScope}
-                  onChange={setEditScope}
-                  placeholder={t("tags.manage.scopePlaceholder")}
-                />
-                <div className="flex gap-2">
-                  <Button
-                    variant="primary"
-                    disabled={busy || editName.trim() === ""}
-                    onClick={() => saveEdit(tag)}
-                    testId={`tag-manager-save-${tag.id}`}
-                  >
-                    {t("tags.manage.save")}
-                  </Button>
-                  <Button variant="secondary" disabled={busy} onClick={() => setEditingId(null)}>
-                    {t("tags.manage.cancel")}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div
-                key={tag.id}
-                data-testid={`tag-manager-row-${tag.id}`}
-                className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted"
-              >
-                {selecting && (
-                  <Button
-                    variant={selection?.value.includes(tag.id) ? "primary" : "secondary"}
-                    onClick={() => toggle(tag.id)}
-                    testId={`tag-manager-toggle-${tag.id}`}
-                  >
-                    {selection?.value.includes(tag.id) ? "✓" : "+"}
-                  </Button>
-                )}
-                <TagChip name={tag.name} color={tag.color} />
-                {!selecting && (tag.scope ?? "") !== "" && (
-                  <Text variant="small">{`@${tag.scope}`}</Text>
-                )}
-                <Text variant="small">
-                  {t("tags.manage.usage", { count: usage.get(tag.id) ?? 0 })}
-                </Text>
-                <div className="ml-auto flex gap-1">
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => startEdit(tag)}
-                    testId={`tag-manager-edit-btn-${tag.id}`}
-                  >
-                    {t("tags.manage.edit")}
-                  </Button>
-                  <Button
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => setDeleting(tag)}
-                    testId={`tag-manager-delete-btn-${tag.id}`}
-                  >
-                    {t("tags.manage.delete")}
-                  </Button>
-                </div>
-              </div>
-            ),
-          )}
+          {tags.map((tag) => (editing?.id === tag.id ? editRow(tag, editing) : viewRow(tag)))}
         </div>
       )}
 

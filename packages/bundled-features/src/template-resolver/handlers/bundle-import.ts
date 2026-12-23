@@ -16,11 +16,8 @@ import type { TemplateWriteScope } from "../layout-regions.ts";
 import type { LinkedResourceEntry } from "../linked-resources.ts";
 import type { PrepareContext } from "../store-template-resource.ts";
 import {
-  attachmentLimitFailure,
-  attachmentNeedsMailTemplate,
   createPreparedBundleResourceEntry,
   type PreparedTemplateFile,
-  prepareTemplateAttachmentBeforeTransaction,
   prepareTemplateResourceBeforeTransaction,
   type Release,
   readTemplateResourceMaxBytes,
@@ -28,6 +25,11 @@ import {
   releaseAll,
 } from "../store-template-resource.ts";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
+import {
+  attachmentLimitFailure,
+  attachmentNeedsMailTemplate,
+  prepareTemplateAttachmentBeforeTransaction,
+} from "../template-attachments.ts";
 import type { TemplateBundle } from "../template-bundle.ts";
 import { attachTemplateResources } from "../template-resources.ts";
 import { resolveTemplateVariables } from "../template-validation.ts";

@@ -1,5 +1,9 @@
-import { declaredRateLimitOptions } from "@cosmicdrift/kumiko-types/handlers";
-import { IP_BUCKETED_RATE_LIMIT_PER } from "../engine/boot-validator/entity-handler.ts";
+import {
+  declaredRateLimitOptions,
+  type QueryHandlerDef,
+  type WriteHandlerDef,
+} from "@cosmicdrift/kumiko-types/handlers";
+import { IP_BUCKETED_RATE_LIMIT_PER } from "../engine/boot-validator/entity-handler-rate-limit.ts";
 import { EXT_FILE_PROVIDER, EXT_PRINCIPAL_STATUS } from "../engine/extension-names.ts";
 import type { AppContext, Registry } from "../engine/types/index.ts";
 import { holdsFileRefs } from "../files/file-field-slots.ts";
@@ -10,22 +14,29 @@ import type { AuthRoutesConfig } from "./auth-routes.ts";
 
 export type BootLogger = ReturnType<typeof createFallbackLogger>;
 
+function handlerQnsWhere(
+  registry: Registry,
+  matches: (handler: WriteHandlerDef | QueryHandlerDef) => boolean,
+): string[] {
+  return [...registry.features.values()].flatMap((feature) => {
+    const qnsOf = (
+      kind: "write" | "query",
+      handlers: Readonly<Record<string, WriteHandlerDef | QueryHandlerDef>>,
+    ) =>
+      Object.entries(handlers)
+        .filter(([, handler]) => matches(handler))
+        .map(([name]) => `${feature.name}:${kind}:${name}`);
+    return [...qnsOf("write", feature.writeHandlers), ...qnsOf("query", feature.queryHandlers)];
+  });
+}
+
 // A payload-bucket handler without a resolver would answer every call with a
 // 500 at request time; fail at boot instead.
 export function assertNoPayloadRateLimitsWithoutResolver(registry: Registry): void {
-  const offenders: string[] = [];
-  for (const feature of registry.features.values()) {
-    for (const [name, handler] of Object.entries(feature.writeHandlers)) {
-      if (handler.additionalRateLimits !== undefined) {
-        offenders.push(`${feature.name}:write:${name}`);
-      }
-    }
-    for (const [name, handler] of Object.entries(feature.queryHandlers)) {
-      if (handler.additionalRateLimits !== undefined) {
-        offenders.push(`${feature.name}:query:${name}`);
-      }
-    }
-  }
+  const offenders = handlerQnsWhere(
+    registry,
+    (handler) => handler.additionalRateLimits !== undefined,
+  );
   // skip: every handler's payload buckets are covered by the resolver
   if (offenders.length === 0) return;
   throw new Error(
@@ -39,19 +50,11 @@ export function assertNoPayloadRateLimitsWithoutResolver(registry: Registry): vo
 // the first call would answer 500 (InternalError in enforceRateLimit). Only a warning: Redis-less
 // dev and self-hosting setups must still boot.
 export function warnNonIpRateLimitsWithoutResolver(registry: Registry, bootLog: BootLogger): void {
-  const hasNonIpBucket = (rateLimit: Parameters<typeof declaredRateLimitOptions>[0]): boolean =>
-    declaredRateLimitOptions(rateLimit).some(
+  const offenders = handlerQnsWhere(registry, (handler) =>
+    declaredRateLimitOptions(handler.rateLimit).some(
       (option) => !IP_BUCKETED_RATE_LIMIT_PER.has(option.per),
-    );
-  const offenders: string[] = [];
-  for (const feature of registry.features.values()) {
-    for (const [name, handler] of Object.entries(feature.writeHandlers)) {
-      if (hasNonIpBucket(handler.rateLimit)) offenders.push(`${feature.name}:write:${name}`);
-    }
-    for (const [name, handler] of Object.entries(feature.queryHandlers)) {
-      if (hasNonIpBucket(handler.rateLimit)) offenders.push(`${feature.name}:query:${name}`);
-    }
-  }
+    ),
+  );
   // skip: no handler has a tenant/user bucket
   if (offenders.length === 0) return;
   bootLog.warn(
@@ -99,17 +102,18 @@ export function warnSearchableScreensWithoutSearchAdapter(
   // list screens still work without search: only the search box is broken.
   // Several deployed apps (offlot-app, publicstatus, kumiko-studio,
   // kumiko-enterprise) currently run in exactly this state.
-  if (!context.searchAdapter) {
-    const unwiredEntities = entitiesWithSearchableScreen(registry);
-    if (unwiredEntities.length > 0) {
-      bootLog.warn(
-        `${unwiredEntities.length} entit${unwiredEntities.length === 1 ? "y" : "ies"} ` +
-          `have a searchable list screen but no SearchAdapter is wired on context.searchAdapter: ` +
-          `${unwiredEntities.join(", ")}. Search requests against ${unwiredEntities.length === 1 ? "it" : "them"} will fail with a 422 (search_adapter_not_wired) at runtime. ` +
-          "Wire a SearchAdapter (e.g. createMeilisearchAdapter) on context.searchAdapter, or remove `searchable: true` from the affected fields.",
-      );
-    }
-  }
+  // skip: a wired adapter serves every search box
+  if (context.searchAdapter) return;
+  const unwiredEntities = entitiesWithSearchableScreen(registry);
+  // skip: no list screen renders a search box
+  if (unwiredEntities.length === 0) return;
+  const isSingle = unwiredEntities.length === 1;
+  bootLog.warn(
+    `${unwiredEntities.length} entit${isSingle ? "y" : "ies"} ` +
+      `have a searchable list screen but no SearchAdapter is wired on context.searchAdapter: ` +
+      `${unwiredEntities.join(", ")}. Search requests against ${isSingle ? "it" : "them"} will fail with a 422 (search_adapter_not_wired) at runtime. ` +
+      "Wire a SearchAdapter (e.g. createMeilisearchAdapter) on context.searchAdapter, or remove `searchable: true` from the affected fields.",
+  );
 }
 
 export function resolveServerInstanceId(
@@ -196,18 +200,12 @@ export function assertSinglePrincipalStatusProvider(
   }
 }
 
-// Scans every feature's entities for a file/image/files/images field. Short-
-// circuits on the first hit — no need to build a full inventory, we only want
-// the yes/no answer for the boot check.
 function registryDeclaresFileFields(registry: Registry): boolean {
-  for (const feature of registry.features.values()) {
-    for (const entity of Object.values(feature.entities ?? {})) {
-      for (const field of Object.values(entity.fields)) {
-        if (holdsFileRefs(field)) return true;
-      }
-    }
-  }
-  return false;
+  return [...registry.features.values()].some((feature) =>
+    Object.values(feature.entities ?? {}).some((entity) =>
+      Object.values(entity.fields).some(holdsFileRefs),
+    ),
+  );
 }
 
 // Entities whose entityList screen WOULD render a search box based on
@@ -220,15 +218,15 @@ function registryDeclaresFileFields(registry: Registry): boolean {
 // (set from the same `!options.context.searchAdapter` check in mountSchemaRoute) so the
 // box is actually suppressed once this function finds a hit.
 function entitiesWithSearchableScreen(registry: Registry): readonly string[] {
-  const entities = new Set<string>();
-  for (const feature of registry.features.values()) {
-    for (const screen of Object.values(feature.screens)) {
-      if (screen.type !== "entityList") continue;
-      const isSearchable =
-        screen.searchable === true ||
-        (screen.searchable === undefined && registry.getSearchableFields(screen.entity).length > 0);
-      if (isSearchable) entities.add(screen.entity);
-    }
-  }
-  return [...entities];
+  const screens = [...registry.features.values()].flatMap((feature) =>
+    Object.values(feature.screens),
+  );
+  const entities = screens.flatMap((screen) => {
+    if (screen.type !== "entityList") return [];
+    const isSearchable =
+      screen.searchable === true ||
+      (screen.searchable === undefined && registry.getSearchableFields(screen.entity).length > 0);
+    return isSearchable ? [screen.entity] : [];
+  });
+  return [...new Set(entities)];
 }

@@ -53,10 +53,10 @@ import {
   SUBSCRIPTION_STRIPE_FEATURE,
 } from "./constants.ts";
 import { subscriptionStripeEnvSchema } from "./env.ts";
+import { createStripePlanSwitchSession } from "./plan-switch-session.ts";
 import {
   createStripeCancelSubscription,
   createStripeCheckoutSession,
-  createStripePlanSwitchSession,
   createStripePortalSession,
   createStripePriceCache,
   createStripeResumeSubscription,

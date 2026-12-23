@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isFinalAttempt } from "../job-runner-helpers.ts";
+import { isFinalAttempt } from "../job-retry-policy.ts";
 
 const queued = (attemptsMade: number, attempts?: number) => ({
   name: "shop:job:send",

@@ -1,6 +1,14 @@
 import type { FieldIssue } from "@cosmicdrift/kumiko-framework/errors";
 import type { JSONContent } from "@tiptap/core";
-import * as z from "zod";
+import type {
+  BlockInput,
+  DocumentBlockInputType,
+  Row,
+  Run,
+  RunOrBreak,
+  TextFormat,
+  TextStyle,
+} from "./document-block-schema.ts";
 import type { LayoutRegionName } from "./layout-regions.ts";
 import type { DocumentOpsKind } from "./web/constants.ts";
 import {
@@ -8,45 +16,14 @@ import {
   documentBlocksForKind,
   PDF_LAYOUT_DOCUMENT_BLOCKS,
 } from "./web/document-blocks.ts";
-import { DOCUMENT_FONTS } from "./web/document-fonts.ts";
 import {
-  CELL_PADDING_MM_RANGE,
-  COLWIDTH_PX_RANGE,
-  DIVIDER_WEIGHT_PT_RANGE,
-  DOCUMENT_IMAGE_ALIGNMENTS,
-  DOCUMENT_TABLE_ALIGNMENTS,
-  FRAME_MM_RANGE,
-  FRAME_PRESETS,
-  IMAGE_WIDTH_MM_RANGE,
-  LINE_HEIGHT_RANGE,
-  PARAGRAPH_SPACE_PT_RANGE,
-  TABLE_WIDTH_MM_RANGE,
-  TEXT_SIZE_PT_RANGE,
-} from "./web/document-print-style.ts";
-import {
-  DOCUMENT_DATE_STYLES,
-  DOCUMENT_TEXT_ALIGNMENTS,
   isDocumentPlaceholderHref,
   isDocumentReferenceName,
   isDocumentResourceKey,
 } from "./web/document-schema.ts";
-import { HEX_COLOR_PATTERN } from "./web/mail-layout-constants.ts";
 import { lineToContent, singleLine } from "./web/placeholder-text.ts";
 
 export const MAX_BODY_BLOCKS = 300;
-
-export const DOCUMENT_BLOCK_INPUT_TYPES = [
-  "paragraph",
-  "heading",
-  "list",
-  "table",
-  "frame",
-  "image",
-  "button",
-  "divider",
-  "pageBreak",
-] as const;
-export type DocumentBlockInputType = (typeof DOCUMENT_BLOCK_INPUT_TYPES)[number];
 
 type AllowedBlock = DocumentToolbarBlock | "frame";
 
@@ -89,155 +66,16 @@ export function patchIssue(
   };
 }
 
-const singleLineText = z.string().max(2000);
-const hexColor = z.string().regex(HEX_COLOR_PATTERN, "must be a #rrggbb color");
-const rangeNumber = (range: { readonly min: number; readonly max: number }) =>
-  z.number().min(range.min).max(range.max);
-const alignSchema = z.enum(DOCUMENT_TEXT_ALIGNMENTS);
-
-const textStyleSchema = z.object({
-  font: z.enum(DOCUMENT_FONTS).optional(),
-  sizePt: rangeNumber(TEXT_SIZE_PT_RANGE).optional(),
-  color: hexColor.optional(),
-});
-
-const runSchema = textStyleSchema.extend({
-  text: singleLineText,
-  bold: z.boolean().optional(),
-  italic: z.boolean().optional(),
-  underline: z.boolean().optional(),
-  dateStyle: z.enum(DOCUMENT_DATE_STYLES).optional(),
-});
-// A line break inside a paragraph or table cell; the lines around it keep their own formatting.
-const hardBreakSchema = z.object({ hardBreak: z.literal(true) });
-const runsSchema = z
-  .array(z.union([runSchema, hardBreakSchema]))
-  .min(1)
-  .max(50);
-
-const blockStyleSchema = z.object({
-  lineHeight: rangeNumber(LINE_HEIGHT_RANGE).optional(),
-  spaceBeforePt: rangeNumber(PARAGRAPH_SPACE_PT_RANGE).optional(),
-  spaceAfterPt: rangeNumber(PARAGRAPH_SPACE_PT_RANGE).optional(),
-});
-
-const textFormatShape = {
-  align: alignSchema.optional(),
-  style: blockStyleSchema.optional(),
-  textStyle: textStyleSchema.optional(),
-};
-
-// Either text or runs; the pair is checked when the node is built, because a refinement would hide the shape from a tool schema.
-const inlineShape = { text: singleLineText.optional(), runs: runsSchema.optional() };
-
-const cellSchema = z.object({
-  ...inlineShape,
-  background: hexColor.optional(),
-  align: alignSchema.optional(),
-});
-// A rule over or under a row, e.g. the dark line under a table header or above a total.
-const rowLineSchema = z.object({
-  color: hexColor,
-  weightPt: rangeNumber(DIVIDER_WEIGHT_PT_RANGE),
-});
-const rowSchema = z.object({
-  cells: z.array(cellSchema).min(1).max(20),
-  lineAbove: rowLineSchema.optional(),
-  lineBelow: rowLineSchema.optional(),
-});
-
-const paragraphSchema = z.object({
-  type: z.literal("paragraph"),
-  ...inlineShape,
-  ...textFormatShape,
-});
-const headingSchema = z.object({
-  type: z.literal("heading"),
-  level: z.number().int().min(1).max(3),
-  ...inlineShape,
-  ...textFormatShape,
-});
-const listSchema = z.object({
-  type: z.literal("list"),
-  ordered: z.boolean(),
-  items: z
-    .array(z.union([singleLineText, runsSchema]))
-    .min(1)
-    .max(100),
-  ...textFormatShape,
-});
-const tableSchema = z.object({
-  type: z.literal("table"),
-  borders: z.literal("none").optional(),
-  cellPaddingMm: rangeNumber(CELL_PADDING_MM_RANGE).optional(),
-  widthMm: rangeNumber(TABLE_WIDTH_MM_RANGE).optional(),
-  align: z.enum(DOCUMENT_TABLE_ALIGNMENTS).optional(),
-  columnWidthsPx: z.array(rangeNumber(COLWIDTH_PX_RANGE)).min(1).max(20).optional(),
-  header: rowSchema.optional(),
-  rows: z.array(rowSchema).max(100),
-  repeat: z.object({ each: z.string().min(1).max(100), row: rowSchema }).optional(),
-  rowsAfterRepeat: z.array(rowSchema).max(100).optional(),
-});
-const imageSchema = z.object({
-  type: z.literal("image"),
-  resource: z.string().min(1).max(200),
-  alt: z.string().max(500).optional(),
-  widthMm: rangeNumber(IMAGE_WIDTH_MM_RANGE).optional(),
-  align: z.enum(DOCUMENT_IMAGE_ALIGNMENTS).optional(),
-  bleed: z.boolean().optional(),
-});
-const dividerSchema = z.object({
-  type: z.literal("divider"),
-  color: hexColor.optional(),
-  weightPt: rangeNumber(DIVIDER_WEIGHT_PT_RANGE).optional(),
-});
-
-const frameSchema = z.object({
-  type: z.literal("frame"),
-  xMm: rangeNumber(FRAME_MM_RANGE),
-  yMm: rangeNumber(FRAME_MM_RANGE),
-  widthMm: rangeNumber(FRAME_MM_RANGE),
-  heightMm: rangeNumber(FRAME_MM_RANGE),
-  preset: z.enum(FRAME_PRESETS).optional(),
-  reserveFlow: z.boolean().optional(),
-  blocks: z
-    .array(
-      z.discriminatedUnion("type", [
-        paragraphSchema,
-        headingSchema,
-        listSchema,
-        tableSchema,
-        imageSchema,
-      ]),
-    )
-    .min(1)
-    .max(30),
-});
-
-export const blockInputSchema = z.discriminatedUnion("type", [
-  paragraphSchema,
-  headingSchema,
-  listSchema,
-  tableSchema,
-  frameSchema,
-  imageSchema,
-  z.object({ type: z.literal("button"), text: singleLineText, href: z.string().max(300) }),
-  dividerSchema,
-  z.object({ type: z.literal("pageBreak") }),
-]);
-
-export type BlockInput = z.infer<typeof blockInputSchema>;
-export const blockFormatSchema = z.object(textFormatShape);
-export type TextFormat = z.infer<typeof blockFormatSchema>;
 type Mark = NonNullable<JSONContent["marks"]>[number];
-type TextStyle = z.infer<typeof textStyleSchema>;
-type Run = z.infer<typeof runSchema>;
-type RunOrBreak = z.infer<typeof runsSchema>[number];
-type Row = z.infer<typeof rowSchema>;
 type InlineSource = {
   readonly text?: string | undefined;
   readonly runs?: readonly RunOrBreak[] | undefined;
 };
+type TextBlock = InlineSource &
+  TextFormat & {
+    readonly type: "paragraph" | "heading";
+    readonly level?: number;
+  };
 
 export type BuildContext = {
   readonly kind: DocumentOpsKind;
@@ -300,15 +138,14 @@ function definedStyle(style: TextStyle): TextStyle {
 function inlineNodes(
   ctx: BuildContext,
   path: string,
-  source: InlineSource,
-  blockStyle: TextStyle | undefined,
+  source: InlineSource & Pick<TextFormat, "textStyle">,
 ): JSONContent[] {
-  const { text, runs } = source;
+  const { text, runs, textStyle } = source;
   if ((text === undefined) === (runs === undefined)) {
     report(ctx, path, "text_or_runs_required");
     return [];
   }
-  const base = blockStyle === undefined ? {} : definedStyle(blockStyle);
+  const base = textStyle === undefined ? {} : definedStyle(textStyle);
   if (runs === undefined) {
     return withMarks(lineToContent(singleLine(text ?? "")), textStyleMarks(base));
   }
@@ -322,6 +159,16 @@ function inlineNodes(
   );
 }
 
+// An unset option stays out of the document instead of becoming an `undefined` attribute.
+function definedOnly(values: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+}
+
+function optionalAttrs(values: Record<string, unknown>): { attrs?: Record<string, unknown> } {
+  const attrs = definedOnly(values);
+  return Object.keys(attrs).length === 0 ? {} : { attrs };
+}
+
 function formatAttributes(
   ctx: BuildContext,
   path: string,
@@ -330,31 +177,19 @@ function formatAttributes(
   if (format.align !== undefined && !allowedBlocksFor(ctx.kind).includes("align")) {
     report(ctx, `${path}.align`, "block_not_allowed", { type: "align", kind: ctx.kind });
   }
-  const { style } = format;
-  return {
-    ...(format.align === undefined ? {} : { textAlign: format.align }),
-    ...(style?.lineHeight === undefined ? {} : { lineHeight: style.lineHeight }),
-    ...(style?.spaceBeforePt === undefined ? {} : { spaceBeforePt: style.spaceBeforePt }),
-    ...(style?.spaceAfterPt === undefined ? {} : { spaceAfterPt: style.spaceAfterPt }),
-  };
+  return definedOnly({
+    textAlign: format.align,
+    lineHeight: format.style?.lineHeight,
+    spaceBeforePt: format.style?.spaceBeforePt,
+    spaceAfterPt: format.style?.spaceAfterPt,
+  });
 }
 
-function textBlockNode(
-  ctx: BuildContext,
-  path: string,
-  type: "paragraph" | "heading",
-  source: InlineSource,
-  format: TextFormat,
-  level?: number,
-): JSONContent {
-  const attrs = {
-    ...(level === undefined ? {} : { level }),
-    ...formatAttributes(ctx, path, format),
-  };
+function textBlockNode(ctx: BuildContext, path: string, block: TextBlock): JSONContent {
   return {
-    type,
-    ...(Object.keys(attrs).length === 0 ? {} : { attrs }),
-    content: inlineNodes(ctx, path, source, format.textStyle),
+    type: block.type,
+    ...optionalAttrs({ level: block.level, ...formatAttributes(ctx, path, block) }),
+    content: inlineNodes(ctx, path, block),
   };
 }
 
@@ -363,9 +198,10 @@ function listNode(ctx: BuildContext, path: string, block: Extract<BlockInput, { 
     type: block.ordered ? "orderedList" : "bulletList",
     content: block.items.map((item, index): JSONContent => {
       const source: InlineSource = typeof item === "string" ? { text: item } : { runs: item };
+      const paragraph = { ...block, ...source, type: "paragraph" as const };
       return {
         type: "listItem",
-        content: [textBlockNode(ctx, `${path}.items.${index}`, "paragraph", source, block)],
+        content: [textBlockNode(ctx, `${path}.items.${index}`, paragraph)],
       };
     }),
   };
@@ -386,25 +222,19 @@ function rowNode(
       problem: "columnWidthsPx must match the cells per row",
     });
   }
-  const attrs = {
-    ...options.attrs,
-    ...(row.lineAbove === undefined ? {} : { lineAbove: row.lineAbove }),
-    ...(row.lineBelow === undefined ? {} : { lineBelow: row.lineBelow }),
-  };
   return {
     type: "tableRow",
-    ...(Object.keys(attrs).length === 0 ? {} : { attrs }),
+    ...optionalAttrs({ ...options.attrs, lineAbove: row.lineAbove, lineBelow: row.lineBelow }),
     content: row.cells.map((cell, index): JSONContent => {
       const width = options.widths?.[index];
-      const attrs = {
-        ...(cell.background === undefined ? {} : { background: cell.background }),
-        ...(width === undefined ? {} : { colwidth: [width] }),
-      };
-      const cellPath = `${path}.cells.${index}`;
+      const paragraph = { ...cell, type: "paragraph" as const };
       return {
         type: options.header ? "tableHeader" : "tableCell",
-        ...(Object.keys(attrs).length === 0 ? {} : { attrs }),
-        content: [textBlockNode(ctx, cellPath, "paragraph", cell, { align: cell.align })],
+        ...optionalAttrs({
+          background: cell.background,
+          colwidth: width === undefined ? undefined : [width],
+        }),
+        content: [textBlockNode(ctx, `${path}.cells.${index}`, paragraph)],
       };
     }),
   };
@@ -424,17 +254,7 @@ function reportInvalidRepeat(
   }
 }
 
-function tableAttrsOf(block: Extract<BlockInput, { type: "table" }>) {
-  return {
-    ...(block.borders === undefined ? {} : { borders: block.borders }),
-    ...(block.cellPaddingMm === undefined ? {} : { cellPaddingMm: block.cellPaddingMm }),
-    ...(block.widthMm === undefined ? {} : { widthMm: block.widthMm }),
-    ...(block.align === undefined ? {} : { align: block.align }),
-  };
-}
-
 function tableNode(ctx: BuildContext, path: string, block: Extract<BlockInput, { type: "table" }>) {
-  const widths = block.columnWidthsPx;
   const { header, repeat, rowsAfterRepeat } = block;
   if (rowsAfterRepeat !== undefined && repeat === undefined) {
     report(ctx, `${path}.rowsAfterRepeat`, "invalid_table", {
@@ -442,31 +262,21 @@ function tableNode(ctx: BuildContext, path: string, block: Extract<BlockInput, {
     });
   }
   reportInvalidRepeat(ctx, path, repeat);
+  const rowAt = (
+    row: Row,
+    at: string,
+    extra?: { readonly header?: boolean; readonly attrs?: Record<string, unknown> },
+  ) =>
+    rowNode(ctx, `${path}.${at}`, row, { header: false, widths: block.columnWidthsPx, ...extra });
   const rows = [
     ...(header === undefined
       ? []
-      : [
-          rowNode(ctx, `${path}.header`, header, {
-            header: true,
-            widths,
-            attrs: { repeatHeader: true },
-          }),
-        ]),
-    ...block.rows.map((row, index) =>
-      rowNode(ctx, `${path}.rows.${index}`, row, { header: false, widths }),
-    ),
+      : [rowAt(header, "header", { header: true, attrs: { repeatHeader: true } })]),
+    ...block.rows.map((row, index) => rowAt(row, `rows.${index}`)),
     ...(repeat === undefined
       ? []
-      : [
-          rowNode(ctx, `${path}.repeat.row`, repeat.row, {
-            header: false,
-            widths,
-            attrs: { each: repeat.each },
-          }),
-        ]),
-    ...(rowsAfterRepeat ?? []).map((row, index) =>
-      rowNode(ctx, `${path}.rowsAfterRepeat.${index}`, row, { header: false, widths }),
-    ),
+      : [rowAt(repeat.row, "repeat.row", { attrs: { each: repeat.each } })]),
+    ...(rowsAfterRepeat ?? []).map((row, index) => rowAt(row, `rowsAfterRepeat.${index}`)),
   ];
   const cellCounts = new Set(rows.map((row) => row.content?.length ?? 0));
   if (rows.length === 0 || cellCounts.size > 1) {
@@ -474,10 +284,14 @@ function tableNode(ctx: BuildContext, path: string, block: Extract<BlockInput, {
       problem: "needs a row and the same number of cells in every row",
     });
   }
-  const tableAttrs = tableAttrsOf(block);
   return {
     type: "table",
-    ...(Object.keys(tableAttrs).length === 0 ? {} : { attrs: tableAttrs }),
+    ...optionalAttrs({
+      borders: block.borders,
+      cellPaddingMm: block.cellPaddingMm,
+      widthMm: block.widthMm,
+      align: block.align,
+    }),
     content: rows,
   };
 }
@@ -507,11 +321,7 @@ function isBleedRegion(region: LayoutRegionName | undefined): boolean {
 }
 
 function dividerNode(input: Extract<BlockInput, { type: "divider" }>): JSONContent {
-  const attrs = {
-    ...(input.color === undefined ? {} : { color: input.color }),
-    ...(input.weightPt === undefined ? {} : { weightPt: input.weightPt }),
-  };
-  return { type: "divider", ...(Object.keys(attrs).length === 0 ? {} : { attrs }) };
+  return { type: "divider", ...optionalAttrs({ color: input.color, weightPt: input.weightPt }) };
 }
 
 function imageNode(
@@ -527,13 +337,13 @@ function imageNode(
   }
   return {
     type: "resource",
-    attrs: {
+    attrs: definedOnly({
       resource: input.resource,
       alt: input.alt ?? null,
-      ...(input.widthMm === undefined ? {} : { widthMm: input.widthMm }),
-      ...(input.align === undefined ? {} : { align: input.align }),
-      ...(input.bleed === true ? { bleed: true } : {}),
-    },
+      widthMm: input.widthMm,
+      align: input.align,
+      bleed: input.bleed === true ? true : undefined,
+    }),
   };
 }
 
@@ -558,9 +368,8 @@ export function blockNode(ctx: BuildContext, path: string, input: BlockInput): J
   }
   switch (input.type) {
     case "paragraph":
-      return textBlockNode(ctx, path, "paragraph", input, input);
     case "heading":
-      return textBlockNode(ctx, path, "heading", input, input, input.level);
+      return textBlockNode(ctx, path, input);
     case "list":
       return listNode(ctx, path, input);
     case "table":
@@ -646,20 +455,15 @@ function mergeTextStyleMark(node: JSONContent, style: TextStyle): JSONContent {
   };
 }
 
-function applyTextStyle(node: JSONContent, style: TextStyle): JSONContent {
-  if (INLINE_NODE_TYPES.has(node.type ?? "")) return mergeTextStyleMark(node, style);
+function mapNodesOfTypes(
+  node: JSONContent,
+  types: ReadonlySet<string>,
+  change: (match: JSONContent) => JSONContent,
+): JSONContent {
+  if (types.has(node.type ?? "")) return change(node);
   return node.content === undefined
     ? node
-    : { ...node, content: node.content.map((child) => applyTextStyle(child, style)) };
-}
-
-function applyBlockAttributes(node: JSONContent, attrs: Record<string, unknown>): JSONContent {
-  if (TEXT_BLOCK_NODE_TYPES.has(node.type ?? "")) {
-    return { ...node, attrs: { ...node.attrs, ...attrs } };
-  }
-  return node.content === undefined
-    ? node
-    : { ...node, content: node.content.map((child) => applyBlockAttributes(child, attrs)) };
+    : { ...node, content: node.content.map((child) => mapNodesOfTypes(child, types, change)) };
 }
 
 export const FORMATTABLE_NODE_TYPES: ReadonlySet<string> = new Set([
@@ -677,6 +481,17 @@ export function formatNode(
   format: TextFormat,
 ): JSONContent {
   const attrs = formatAttributes(ctx, path, format);
-  const withAttrs = Object.keys(attrs).length === 0 ? node : applyBlockAttributes(node, attrs);
-  return format.textStyle === undefined ? withAttrs : applyTextStyle(withAttrs, format.textStyle);
+  const withAttrs =
+    Object.keys(attrs).length === 0
+      ? node
+      : mapNodesOfTypes(node, TEXT_BLOCK_NODE_TYPES, (block) => ({
+          ...block,
+          attrs: { ...block.attrs, ...attrs },
+        }));
+  const { textStyle } = format;
+  return textStyle === undefined
+    ? withAttrs
+    : mapNodesOfTypes(withAttrs, INLINE_NODE_TYPES, (inline) =>
+        mergeTextStyleMark(inline, textStyle),
+      );
 }

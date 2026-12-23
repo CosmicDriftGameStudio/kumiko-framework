@@ -468,6 +468,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.nav.expand": "Expand",
     "kumiko.nav.collapse": "Collapse",
     "kumiko.nav.search": "Search navigation…",
+    "kumiko.nav.provider-error": "Could not load this section.",
     "kumiko.native.menu": "Menu",
     "kumiko.native.gaps.none": "No gaps on this screen.",
     "kumiko.native.gaps.some": "Not native yet ({count}): {names}",

@@ -9,12 +9,9 @@ import { Project } from "ts-morph";
 import type * as z from "zod";
 import { parseFeatureFile } from "../parse.ts";
 import { applyChanges, type PatternId } from "../patch.ts";
-import {
-  PATTERN_SCHEMAS_BY_KIND,
-  parsePatternChanges,
-  patternSchema,
-} from "../pattern-change-schema.ts";
+import { parsePatternChanges } from "../pattern-change-schema.ts";
 import { PATTERN_ID_SCHEMAS_BY_KIND, patternIdSchema } from "../pattern-id-schema.ts";
+import { PATTERN_SCHEMAS_BY_KIND, patternSchema } from "../pattern-schema.ts";
 import type { FeaturePattern, FeaturePatternKind } from "../patterns.ts";
 import { featureSource, findPattern, parseSource, sourceFile } from "./source-fixtures.ts";
 

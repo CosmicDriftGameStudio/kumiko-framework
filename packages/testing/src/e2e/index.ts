@@ -50,6 +50,11 @@ export {
   prodBootEnvDefaults,
 } from "./define-prod-boot-e2e-config";
 export { expectProdBootSecure } from "./expect-prod-boot-secure";
+export {
+  type CaptureFit,
+  type CaptureScreenshotOptions,
+  captureScreenshot,
+} from "./inline-screenshot";
 export { type MailCaptureOptions, mailCapture } from "./mail-capture";
 export {
   decodeHtmlAttribute,
@@ -57,6 +62,7 @@ export {
   extractMailLinkToken,
   mailLinks,
 } from "./mail-links";
+export { trackInFlightRequests } from "./page-settle";
 export { pinEnglishLocale } from "./pin-english-locale";
 export { pollForRow, waitForProjection } from "./poll";
 export {
@@ -71,21 +77,19 @@ export {
   screenshotSpecsIgnore,
 } from "./screenshot-dir";
 export {
+  findIdenticalThemeScreenshots,
+  type ThemeScreenshotDigest,
+} from "./screenshot-matrix-plan";
+export {
   applyDefaultTheme,
-  type CaptureFit,
-  type CaptureScreenshotOptions,
-  captureScreenshot,
   DEFAULT_THEMES,
   type DefaultThemeId,
   type FlatOptions,
-  findIdenticalThemeScreenshots,
   type MatrixOptions,
   runMatrix,
   runScreenshots,
   type Scenario,
   type ScenarioFixtures,
-  type ThemeScreenshotDigest,
-  trackInFlightRequests,
   validateScenarios,
 } from "./screenshots";
 export type { CapturedMail } from "./seed-contract";

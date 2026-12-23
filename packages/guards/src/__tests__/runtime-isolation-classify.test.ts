@@ -14,16 +14,18 @@ import {
   classify,
   classifyByDirective,
   classifyByPath,
-  computeClientReachablePaths,
   createDirectiveClassifier,
-  findRuntimeIsolationViolations,
   findWorkspaceRuntime,
   isClientEntryPath,
-  isValueImport,
   parseDeclaredClientEntries,
+} from "../runtime-isolation-classify";
+import {
+  computeClientReachablePaths,
+  isValueImport,
   resolveImportTargetPath,
   toEffectivePath,
-} from "../runtime-isolation-classify";
+} from "../runtime-isolation-imports";
+import { findRuntimeIsolationViolations } from "../runtime-isolation-violations";
 
 const FEATURES = "packages/bundled-features/src";
 const SHOWCASE = "samples/showcases/publicstatus";

@@ -18,28 +18,28 @@ import {
 import { validateCrossTenantFileRead } from "./cross-tenant-file-read.ts";
 import { validateSqlDerivedFields } from "./derived-sql-fields.ts";
 import { collectDetailForScreens } from "./detail-screens.ts";
+import { validateEmbeddedFields } from "./entity-embedded-fields.ts";
 import {
   validateDerivedFieldCollisions,
-  validateEmbeddedFields,
   validateEncryptedFields,
-  validateEntityVerbs,
   validateExtendSchemaCollisions,
   validateFileFields,
-  validateHandlerAccess,
   validateLocatedTimestamps,
-  validateMultiStreamProjections,
-  validateReferenceFields,
   validateSearchableFieldReadAccess,
   validateTransitions,
-} from "./entity-handler.ts";
+} from "./entity-field-checks.ts";
+import { validateHandlerAccess } from "./entity-handler.ts";
 import { validateImageVariants } from "./entity-image-variants.ts";
 import { validateEntityIndexes } from "./entity-indexes.ts";
+import { validateMultiStreamProjections } from "./entity-multi-stream-delivery.ts";
+import { validateReferenceFields } from "./entity-reference-target.ts";
 import {
   validateEntitySelectAvailabilityQuery,
-  validateEntitySelectConditionalOptions,
   validateEntitySelectOptionsQuery,
-  validateMultiSelectFields,
 } from "./entity-select.ts";
+import { validateEntitySelectConditionalOptions } from "./entity-select-conditional-options.ts";
+import { validateMultiSelectFields } from "./entity-select-multi.ts";
+import { validateEntityVerbs } from "./entity-verbs.ts";
 import { validateFieldApproval } from "./field-approval.ts";
 import { validateFieldConditions } from "./field-conditions.ts";
 import { validateHandlerFieldReferences } from "./handler-field-references.ts";
@@ -47,7 +47,7 @@ import { validateHandlerSystemScope } from "./handler-system-scope.ts";
 import { validateHttpRouteSystemDispatch } from "./http-route-system-dispatch.ts";
 import { validateJobRunAs } from "./job-run-as.ts";
 import { validateLockedWhen } from "./locked-when.ts";
-import { validateNavs } from "./nav.ts";
+import { validateNavs } from "./nav-entries.ts";
 import { validateNotificationRecipientRoles } from "./notification-recipient-roles.ts";
 import { validateOwnershipRules } from "./ownership.ts";
 import { validateParentOwnershipRules } from "./parent-ownership.ts";

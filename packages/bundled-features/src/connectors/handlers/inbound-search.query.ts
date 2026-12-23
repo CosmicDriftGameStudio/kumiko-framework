@@ -6,6 +6,7 @@ import {
   type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { failNotFound } from "@cosmicdrift/kumiko-framework/errors";
+import { chunk } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { MAX_SEARCH_HITS, MIN_SEARCH_TERM_LENGTH } from "../constants.ts";
 import { fileNameOf } from "../path-rules.ts";
@@ -34,12 +35,6 @@ type Hit = {
 const PAGE_SIZE = 200;
 
 const matches = (name: string, needle: string): boolean => name.toLowerCase().includes(needle);
-
-function chunksOf<T>(values: readonly T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let at = 0; at < values.length; at += size) chunks.push(values.slice(at, at + size));
-  return chunks;
-}
 
 type Budget = { remaining: number; truncated: boolean };
 
@@ -75,9 +70,9 @@ async function namesOf(
   ids: readonly string[],
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
-  for (const chunk of chunksOf(ids, PAGE_SIZE)) {
+  for (const idBatch of chunk(ids, PAGE_SIZE)) {
     const page = await inboundFolderExecutor.list(
-      { filters: [{ field: "id", op: "in", value: chunk }], limit: chunk.length },
+      { filters: [{ field: "id", op: "in", value: idBatch }], limit: idBatch.length },
       user,
       db,
     );
@@ -101,10 +96,10 @@ async function fileHits(
   const base = scope.connectorId
     ? [{ field: "connectorId", op: "eq" as const, value: scope.connectorId }]
     : [];
-  const folderChunks = scope.folderIds === null ? [null] : chunksOf(scope.folderIds, PAGE_SIZE);
-  for (const chunk of folderChunks) {
+  const folderBatches = scope.folderIds === null ? [null] : chunk(scope.folderIds, PAGE_SIZE);
+  for (const batch of folderBatches) {
     const filters =
-      chunk === null ? base : [...base, { field: "folderId", op: "in" as const, value: chunk }];
+      batch === null ? base : [...base, { field: "folderId", op: "in" as const, value: batch }];
     let cursor: string | undefined;
     do {
       const listed = await inboundItemExecutor.list(
@@ -115,23 +110,80 @@ async function fileHits(
       // Files of a folder being deleted are about to vanish: neither scanned nor shown.
       const rows = listed.rows.filter((row) => !scope.doomed.has(String(row["folderId"])));
       const scanned = spend(scope.budget, rows.length);
-      for (const row of rows.slice(0, scanned)) {
-        const name = fileNameOf(String(row["relativePath"]));
-        if (!matches(name, scope.needle)) continue;
-        hits.push({
-          id: String(row["id"]),
-          kind: "file",
-          name,
-          connectorId: String(row["connectorId"]),
-          folderId: typeof row["folderId"] === "string" ? row["folderId"] : null,
-          path: "",
-          totalBytes: Number(row["sizeBytes"]),
-        });
-      }
+      hits.push(...rows.slice(0, scanned).flatMap((row) => fileHitOf(row, scope.needle)));
       cursor = scanned < rows.length ? undefined : (listed.nextCursor ?? undefined);
     } while (cursor !== undefined);
   }
   return hits;
+}
+
+function fileHitOf(row: Record<string, unknown>, needle: string): Hit[] {
+  const name = fileNameOf(String(row["relativePath"]));
+  if (!matches(name, needle)) return [];
+  return [
+    {
+      id: String(row["id"]),
+      kind: "file",
+      name,
+      connectorId: String(row["connectorId"]),
+      folderId: typeof row["folderId"] === "string" ? row["folderId"] : null,
+      path: "",
+      totalBytes: Number(row["sizeBytes"]),
+    },
+  ];
+}
+
+function folderHitsOf(
+  names: ReadonlyMap<string, string>,
+  needle: string,
+  folderById: ReadonlyMap<string, FolderRef>,
+): Hit[] {
+  return [...names]
+    .filter(([, name]) => matches(name, needle))
+    .map(([id, name]) => ({
+      id,
+      kind: "folder" as const,
+      name,
+      connectorId: folderById.get(id)?.connectorId ?? "",
+      folderId: id,
+      path: "",
+      totalBytes: 0,
+    }));
+}
+
+// The folders a hit's path runs through; a folder's own name is the hit, so it is not one of them.
+function parentIdsOf(hit: Hit, folderById: ReadonlyMap<string, FolderRef>): string[] {
+  if (hit.folderId === null) return [];
+  const above = folderById.get(hit.folderId)?.idPath.split("/").filter(Boolean) ?? [];
+  return hit.kind === "folder" ? above : [...above, hit.folderId];
+}
+
+// Path of each hit: device name, then the names of the folders above it.
+async function withPaths(
+  db: Db,
+  user: SessionUser,
+  shown: readonly Hit[],
+  folders: {
+    readonly byId: ReadonlyMap<string, FolderRef>;
+    readonly names: ReadonlyMap<string, string>;
+  },
+): Promise<Hit[]> {
+  const { byId, names } = folders;
+  const wanted = new Set(shown.flatMap((hit) => parentIdsOf(hit, byId)));
+  const missing = [...wanted].filter((id) => !names.has(id));
+  const known = new Map([...names, ...(await namesOf(db, user, missing))]);
+  const devices = new Map(
+    (await selectMany<{ id: string; name: string }>(db, connectorTable, {})).map(
+      (device) => [device.id, device.name] as const,
+    ),
+  );
+  return shown.map((hit) => ({
+    ...hit,
+    path: [
+      devices.get(hit.connectorId) ?? "",
+      ...parentIdsOf(hit, byId).map((id) => known.get(id) ?? ""),
+    ].join(" / "),
+  }));
 }
 
 export function createInboundSearchQuery(maxNames: number) {
@@ -168,21 +220,10 @@ export function createInboundSearchQuery(maxNames: number) {
         query.user,
         scope.slice(0, scanned).map((folder) => folder.id),
       );
-      const idPathOf = new Map(scope.map((folder) => [folder.id, folder] as const));
-      const folderHits: Hit[] = [...names]
-        .filter(([, name]) => matches(name, needle))
-        .map(([id, name]) => ({
-          id,
-          kind: "folder" as const,
-          name,
-          connectorId: idPathOf.get(id)?.connectorId ?? "",
-          folderId: id,
-          path: "",
-          totalBytes: 0,
-        }));
+      const folderById = new Map(scope.map((folder) => [folder.id, folder] as const));
 
       const hits = [
-        ...folderHits,
+        ...folderHitsOf(names, needle, folderById),
         ...(await fileHits(ctx.db, query.user, {
           connectorId,
           folderIds: view ? scope.map((folder) => folder.id) : null,
@@ -191,32 +232,10 @@ export function createInboundSearchQuery(maxNames: number) {
           doomed,
         })),
       ];
-      const shown = hits.slice(0, MAX_SEARCH_HITS);
-
-      // Path of each hit: device name, then the names of the folders above it (a folder's own name is the hit).
-      const parentsOf = (hit: Hit): string[] => {
-        const own = hit.folderId === null ? undefined : idPathOf.get(hit.folderId);
-        const above = own ? own.idPath.split("/").filter(Boolean) : [];
-        return hit.kind === "folder"
-          ? above
-          : hit.folderId === null
-            ? []
-            : [...above, hit.folderId];
-      };
-      const missing = [...new Set(shown.flatMap(parentsOf))].filter((id) => !names.has(id));
-      const known = new Map([...names, ...(await namesOf(ctx.db, query.user, missing))]);
-      const devices = new Map(
-        (await selectMany<{ id: string; name: string }>(ctx.db, connectorTable, {})).map(
-          (device) => [device.id, device.name] as const,
-        ),
-      );
-      const rows = shown.map((hit) => ({
-        ...hit,
-        path: [
-          devices.get(hit.connectorId) ?? "",
-          ...parentsOf(hit).map((id) => known.get(id) ?? ""),
-        ].join(" / "),
-      }));
+      const rows = await withPaths(ctx.db, query.user, hits.slice(0, MAX_SEARCH_HITS), {
+        byId: folderById,
+        names,
+      });
       return { rows, truncated: budget.truncated || hits.length > MAX_SEARCH_HITS };
     },
   });

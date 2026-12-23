@@ -70,17 +70,24 @@ export function unwrapSchemaThroughPipesTo<T extends z.ZodType>(
   for (let depth = 0; depth < MAX_WRAPPER_DEPTH && current !== undefined; depth++) {
     if (guard(current)) return current;
     const def = zodDef(current);
-    if (def?.innerType !== undefined) {
-      current = def.innerType;
-      continue;
+    if (def?.innerType === undefined) {
+      return unwrapPipeSidesTo([def?.in, def?.out], guard, pipeDepth);
     }
-    if (pipeDepth >= MAX_WRAPPER_DEPTH) return undefined;
-    for (const side of [def?.in, def?.out]) {
-      const found =
-        side === undefined ? undefined : unwrapSchemaThroughPipesTo(side, guard, pipeDepth + 1);
-      if (found !== undefined) return found;
-    }
-    return undefined;
+    current = def.innerType;
+  }
+  return undefined;
+}
+
+function unwrapPipeSidesTo<T extends z.ZodType>(
+  sides: readonly (z.ZodType | undefined)[],
+  guard: (candidate: z.ZodType) => candidate is T,
+  pipeDepth: number,
+): T | undefined {
+  if (pipeDepth >= MAX_WRAPPER_DEPTH) return undefined;
+  for (const side of sides) {
+    if (side === undefined) continue;
+    const found = unwrapSchemaThroughPipesTo(side, guard, pipeDepth + 1);
+    if (found !== undefined) return found;
   }
   return undefined;
 }
@@ -176,15 +183,7 @@ function walkNested(
       break;
     }
     if (current instanceof z.ZodRecord) {
-      const { keyType, valueType } = current;
-      if (keyType instanceof z.ZodType) {
-        collectAt(keyType, [...currentSegments, { kind: "recordKey" }], out);
-      }
-      if (valueType instanceof z.ZodType) {
-        const valueSegments = [...currentSegments, { kind: "recordValue" } as const];
-        collectAt(valueType, valueSegments, out);
-        walkNested(valueType, valueSegments, depth + 1, out);
-      }
+      walkRecord(current, currentSegments, depth, out);
       break;
     }
     if (current instanceof z.ZodArray) {
@@ -193,6 +192,22 @@ function walkNested(
       continue;
     }
     current = zodDef(current)?.innerType;
+  }
+}
+
+function walkRecord(
+  { keyType, valueType }: z.ZodRecord,
+  segments: readonly HandlerFieldPathSegment[],
+  depth: number,
+  out: HandlerFieldReferenceAtPath[],
+): void {
+  if (keyType instanceof z.ZodType) {
+    collectAt(keyType, [...segments, { kind: "recordKey" }], out);
+  }
+  if (valueType instanceof z.ZodType) {
+    const valueSegments = [...segments, { kind: "recordValue" } as const];
+    collectAt(valueType, valueSegments, out);
+    walkNested(valueType, valueSegments, depth + 1, out);
   }
 }
 

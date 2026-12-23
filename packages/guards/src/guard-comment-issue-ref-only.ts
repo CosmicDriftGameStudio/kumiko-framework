@@ -12,11 +12,11 @@
 
 import path from "node:path";
 import type { SourceFile } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import { COMMENT_KIND_LINE, type CommentTrivia, scanCommentTrivia } from "./_lib/comment-trivia";
 import {
   ALL_REPO_KINDS,
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   isLocalFinding,

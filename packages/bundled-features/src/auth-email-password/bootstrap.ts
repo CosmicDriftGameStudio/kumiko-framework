@@ -155,30 +155,22 @@ export class BootstrapWriteError extends Error {}
 
 function planInvites(plan: BootstrapPlan): readonly PlannedInvite[] {
   const tenantIds = new Set(plan.tenants.map((t) => t.id));
-  const invites: PlannedInvite[] = [];
-  for (const admin of plan.systemAdmins ?? []) {
+  const adminInvites = (plan.systemAdmins ?? []).map((admin): PlannedInvite => {
     if (!tenantIds.has(admin.tenantId)) {
       throw new BootstrapPlanError(
         `systemAdmins: ${admin.email} references tenant ${admin.tenantId}, which is not in tenants`,
       );
     }
-    invites.push({
-      tenantId: admin.tenantId,
-      email: admin.email.toLowerCase(),
-      role: admin.role,
-      globalRoles: ["SystemAdmin"],
-    });
-  }
-  for (const tenant of plan.tenants) {
-    for (const invite of tenant.invites ?? []) {
-      invites.push({
-        tenantId: tenant.id,
-        email: invite.email.toLowerCase(),
-        role: invite.role,
-        globalRoles: [],
-      });
-    }
-  }
+    const { tenantId, role } = admin;
+    return { tenantId, email: admin.email.toLowerCase(), role, globalRoles: ["SystemAdmin"] };
+  });
+  const tenantInvites = plan.tenants.flatMap((tenant) =>
+    (tenant.invites ?? []).map((invite): PlannedInvite => {
+      const email = invite.email.toLowerCase();
+      return { tenantId: tenant.id, email, role: invite.role, globalRoles: [] };
+    }),
+  );
+  const invites = [...adminInvites, ...tenantInvites];
   // One invitation row per (tenant, email): a second entry would overwrite
   // the first one's role or global roles.
   const seen = new Set<string>();
@@ -213,25 +205,24 @@ async function ensureTenant(
   return "created";
 }
 
+async function isConfigAlreadySet(
+  deps: BootstrapDeps,
+  tenantId: TenantId,
+  key: string,
+  value: BootstrapConfigValue,
+): Promise<boolean> {
+  const existing = await findConfigRow(deps.db, key, tenantId, null);
+  const keyDef = deps.registry?.getConfigKey(key);
+  return configRowHoldsValue(existing, keyDef, deps.configCipher, key, JSON.stringify(value));
+}
+
 async function applyTenantConfig(
   deps: BootstrapDeps,
   tenant: BootstrapTenant,
 ): Promise<readonly string[]> {
   const applied: string[] = [];
   for (const [key, value] of Object.entries(tenant.config ?? {})) {
-    const existing = await findConfigRow(deps.db, key, tenant.id, null);
-    const serialized = JSON.stringify(value);
-    if (
-      await configRowHoldsValue(
-        existing,
-        deps.registry?.getConfigKey(key),
-        deps.configCipher,
-        key,
-        serialized,
-      )
-    ) {
-      continue;
-    }
+    if (await isConfigAlreadySet(deps, tenant.id, key, value)) continue;
     const result = await deps.dispatcher.write(
       ConfigHandlers.set,
       { key, value, scope: ConfigScopes.tenant },
@@ -294,6 +285,47 @@ function isMailingOutcome(outcome: BootstrapInviteOutcome): boolean {
   return outcome === "invited" || outcome === "resent";
 }
 
+async function provisionTenant(
+  deps: BootstrapDeps,
+  plan: BootstrapPlan,
+  tenant: BootstrapTenant,
+): Promise<BootstrapReport["tenants"][number]> {
+  const outcome = await ensureTenant(deps, tenant);
+  const seeded = outcome === "created" && plan.seed !== undefined;
+  if (seeded) {
+    const dispatchWriteAsRoles = makeDispatchWriteAs(deps.dispatcher);
+    await plan.seed?.({
+      tenantId: tenant.id,
+      db: deps.db,
+      dispatchSystemWrite: makeDispatchSystemWrite(deps.dispatcher),
+      dispatchWriteAs: (args) => dispatchWriteAsRoles({ ...args, tenantId: tenant.id }),
+    });
+  }
+  const configApplied = await applyTenantConfig(deps, tenant);
+  return { id: tenant.id, outcome, seeded, configApplied };
+}
+
+async function processInvite(
+  deps: BootstrapDeps,
+  invite: PlannedInvite,
+): Promise<BootstrapReport["invites"][number]> {
+  const { tenantId, email, role, globalRoles } = invite;
+  const outcome = await decideInvite(deps, invite);
+  if (isMailingOutcome(outcome)) {
+    const result = await deps.dispatcher.write(
+      AuthHandlers.systemInviteCreate,
+      { email, role, globalRoles },
+      createSystemUser(tenantId),
+    );
+    if (!result.isSuccess) {
+      throw new BootstrapWriteError(
+        `inviting ${email} into tenant ${tenantId} failed: ${result.error.code} — ${result.error.message}`,
+      );
+    }
+  }
+  return { tenantId, email, globalRoles, outcome };
+}
+
 // A one-shot operator process, not a tenant request: it looks up users, memberships and invitations across tenants.
 // guard:dup-ok the single runInSystemRowLevelSecurityScope call with this entry point's own reason
 export function bootstrapTenants(
@@ -311,46 +343,15 @@ async function bootstrapTenantsInScope(
   plan: BootstrapPlan,
 ): Promise<BootstrapReport> {
   const plannedInvites = planInvites(plan);
-  const dispatchSystemWrite = makeDispatchSystemWrite(deps.dispatcher);
-  const dispatchWriteAsRoles = makeDispatchWriteAs(deps.dispatcher);
 
   const tenants: Array<BootstrapReport["tenants"][number]> = [];
   for (const tenant of plan.tenants) {
-    const outcome = await ensureTenant(deps, tenant);
-    const shouldSeed = outcome === "created" && plan.seed !== undefined;
-    if (shouldSeed) {
-      await plan.seed?.({
-        tenantId: tenant.id,
-        db: deps.db,
-        dispatchSystemWrite,
-        dispatchWriteAs: (args) => dispatchWriteAsRoles({ ...args, tenantId: tenant.id }),
-      });
-    }
-    const configApplied = await applyTenantConfig(deps, tenant);
-    tenants.push({ id: tenant.id, outcome, seeded: shouldSeed, configApplied });
+    tenants.push(await provisionTenant(deps, plan, tenant));
   }
 
   const invites: Array<BootstrapReport["invites"][number]> = [];
   for (const invite of plannedInvites) {
-    const outcome = await decideInvite(deps, invite);
-    if (isMailingOutcome(outcome)) {
-      const result = await deps.dispatcher.write(
-        AuthHandlers.systemInviteCreate,
-        { email: invite.email, role: invite.role, globalRoles: invite.globalRoles },
-        createSystemUser(invite.tenantId),
-      );
-      if (!result.isSuccess) {
-        throw new BootstrapWriteError(
-          `inviting ${invite.email} into tenant ${invite.tenantId} failed: ${result.error.code} — ${result.error.message}`,
-        );
-      }
-    }
-    invites.push({
-      tenantId: invite.tenantId,
-      email: invite.email,
-      globalRoles: invite.globalRoles,
-      outcome,
-    });
+    invites.push(await processInvite(deps, invite));
   }
 
   return { tenants, invites };

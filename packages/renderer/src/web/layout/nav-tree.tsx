@@ -10,7 +10,7 @@
 // Everything is expanded by default; the explicitly collapsed set survives
 // remounts via sessionStorage (see nav-collapse-state.ts).
 
-import type { TargetRef, TreeAction, TreeNode } from "@cosmicdrift/kumiko-framework/engine";
+import type { TargetRef } from "@cosmicdrift/kumiko-framework/engine";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import {
   createContext,
@@ -26,17 +26,12 @@ import { buildNavRegistrySliceForApp } from "../../app/nav-registry-slice.ts";
 import { qualifyNavId } from "../../app/qualify-nav-id.ts";
 import { resolveParentScreenId } from "../../app/shell-breadcrumb.ts";
 import { parseTargetFromSearchParams } from "../../app/target-url.ts";
-import { rendererWarn } from "../../dev-console.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
-import { createLiveRefetchScheduler } from "../../hooks/live-refetch-scheduler.ts";
-import { useRefetchEvents } from "../../hooks/use-refetch-events.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
 import { lastSegment, toAppSchema, useNav, useTranslation } from "../../index.ts";
 import { KumikoLink } from "../app/nav.tsx";
-import { useNavEntities, useNavProviders } from "../app/nav-providers-context.tsx";
 import { DrawnSearch } from "../drawn-icons.ts";
-import { NAV_ICONS } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import {
   SidebarGroup,
@@ -58,7 +53,15 @@ import {
   collapsedByDefaultNames,
   usePersistedNavCollapse,
 } from "./nav-collapse-state.ts";
-import { NAV_ICON_LOOKUP, NavLeadingIcon } from "./nav-leading-icon.tsx";
+import { NavLeadingIcon } from "./nav-leading-icon.tsx";
+import { useNavProviderChildren } from "./nav-provider-children.ts";
+import {
+  NodeActions,
+  navLabel,
+  PLUS_BUTTON_CLASS,
+  screenRoute,
+  TreeActionControl,
+} from "./nav-tree-actions.tsx";
 import { useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
 
@@ -104,8 +107,8 @@ export function nodeShowsScreen(node: NavNode, screenId: string): boolean {
   );
 }
 
-// Walks only the static `children` — provider-emitted nodes (treeNodeToNavNode
-// below) never set `screen`, so they can't hide a match this walk would miss.
+// Walks only the static `children` — provider-emitted nodes (nav-provider-children.ts)
+// never set `screen`, so they can't hide a match this walk would miss.
 export function treeContainsScreen(nodes: readonly NavNode[], screenId: string): boolean {
   return nodes.some(
     (n) => nodeShowsScreen(n, screenId) || treeContainsScreen(n.children, screenId),
@@ -146,48 +149,36 @@ function subtreeMatches(node: NavNode, matches: (node: NavNode) => boolean): boo
   return matches(node) || node.children.some((c) => subtreeMatches(c, matches));
 }
 
-export function NavTree({
-  schema,
-  user,
-  testId,
-  allowedNavQns,
-  navBadges,
-}: NavTreeProps): ReactNode {
-  const app = useMemo(() => toAppSchema(schema), [schema]);
-  const tree = useMemo(() => {
-    const source = buildNavRegistrySliceForApp(app, allowedNavQns);
-    return resolveNavigation({ source, ...(user !== undefined && { user }) });
-  }, [app, user, allowedNavQns]);
-
+function useActiveScreenMarker(app: AppSchema, tree: readonly NavNode[]): ActiveScreenMarker {
   const nav = useNav();
   const activeScreenId = nav.route?.screenId;
   const activeEntityId = nav.route?.entityId;
   // Same "no nav entry of its own" gap the breadcrumb closes:
   // when the routed screen has no node in {tree}, fall back to its
   // resolved parent so a detail/edit/form screen still orients the user.
-  const activeMarker = useMemo((): ActiveScreenMarker => {
+  return useMemo((): ActiveScreenMarker => {
     if (activeScreenId === undefined) return undefined;
     const allScreens = app.features.flatMap((f) => f.screens);
     const parentScreenId = resolveParentScreenId(allScreens, activeScreenId);
     // A nav entry on an edit screen means "create"; an existing record (entityId
     // in the route) belongs to its list, same rule as the breadcrumb.
-    if (
+    const isRecordOfListedParent =
       activeEntityId !== undefined &&
       parentScreenId !== undefined &&
-      treeContainsScreen(tree, parentScreenId)
-    ) {
-      return { screenId: parentScreenId, exact: false };
+      treeContainsScreen(tree, parentScreenId);
+    if (!isRecordOfListedParent && treeContainsScreen(tree, activeScreenId)) {
+      return { screenId: activeScreenId, exact: true };
     }
-    if (treeContainsScreen(tree, activeScreenId)) return { screenId: activeScreenId, exact: true };
     return parentScreenId !== undefined ? { screenId: parentScreenId, exact: false } : undefined;
   }, [tree, app.features, activeScreenId, activeEntityId]);
+}
 
+function useRevealedCollapse(tree: readonly NavNode[], revealScreenId: string | undefined) {
   // The collapsed set contains only explicitly collapsed qualified names.
   // Everything is therefore expanded by default, so new features appear open
   // without requiring the user to click first.
   // Keyed on the active screen only, so a container the user collapses while
   // staying on the screen is not reopened; other collapsed containers are left alone.
-  const revealScreenId = activeMarker?.screenId;
   const {
     collapsed,
     toggle: onToggle,
@@ -220,8 +211,10 @@ export function NavTree({
     activeEntry.scrollIntoView({ block: "nearest" });
   });
 
-  const t = useTranslation();
-  const plain = useShellNavStyle() === "plain";
+  return { collapsed, onToggle, treeElementRef };
+}
+
+function useNavSearch(t: ReturnType<typeof useTranslation>) {
   const { state: sidebarState } = useSidebar();
   const [filter, setFilter] = useState("");
   // The search box is only CSS-hidden (`group-data-[collapsible=icon]:hidden`)
@@ -232,12 +225,31 @@ export function NavTree({
   }, [sidebarState]);
   const q = filter.trim().toLowerCase();
   const matches = useCallback(
-    (node: NavNode): boolean => {
-      return resolveNavLabel(t, node).toLowerCase().includes(q);
-    },
+    (node: NavNode): boolean => resolveNavLabel(t, node).toLowerCase().includes(q),
     [t, q],
   );
   const navFilter = useMemo<NavFilter>(() => ({ q, matches }), [q, matches]);
+
+  return { filter, setFilter, navFilter };
+}
+
+export function NavTree({
+  schema,
+  user,
+  testId,
+  allowedNavQns,
+  navBadges,
+}: NavTreeProps): ReactNode {
+  const app = useMemo(() => toAppSchema(schema), [schema]);
+  const tree = useMemo(() => {
+    const source = buildNavRegistrySliceForApp(app, allowedNavQns);
+    return resolveNavigation({ source, ...(user !== undefined && { user }) });
+  }, [app, user, allowedNavQns]);
+  const activeMarker = useActiveScreenMarker(app, tree);
+  const { collapsed, onToggle, treeElementRef } = useRevealedCollapse(tree, activeMarker?.screenId);
+  const t = useTranslation();
+  const plain = useShellNavStyle() === "plain";
+  const { filter, setFilter, navFilter } = useNavSearch(t);
 
   return (
     <ActiveScreenMarkerContext.Provider value={activeMarker}>
@@ -317,11 +329,6 @@ const SUB_HEADING_CLASS =
 
 const PLAIN_SEARCH_CLASS = "h-auto rounded-md border-0 py-[7px] text-[12.5px]";
 
-const PLUS_BUTTON_CLASS = "flex size-5 items-center justify-center rounded-md text-sidebar-muted";
-
-const PLAIN_PLUS_REVEAL_CLASS =
-  "opacity-0 group-hover/menu-item:opacity-100 group-hover/menu-sub-item:opacity-100 group-focus-within/menu-item:opacity-100 group-focus-within/menu-sub-item:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100";
-
 function usePlainItemClass(): string | undefined {
   return useShellNavStyle() === "plain" ? PLAIN_ITEM_CLASS : undefined;
 }
@@ -355,13 +362,6 @@ type NavSubProps = {
   readonly onToggle: (qn: string) => void;
 };
 
-// If the label contains a dot, pass it through t(): the bundle translates
-// the key; otherwise the key remains visible as a reminder of a missing
-// translation. Literal string labels are left unchanged.
-export function navLabel(t: ReturnType<typeof useTranslation>, raw: string): string {
-  return raw.includes(".") ? t(raw) : raw;
-}
-
 function resolveNavLabel(t: ReturnType<typeof useTranslation>, node: NavNode): string {
   if (node.labelKey !== undefined) {
     const translated = t(node.labelKey);
@@ -374,115 +374,14 @@ function useLabel(node: NavNode): string {
   return resolveNavLabel(useTranslation(), node);
 }
 
-// A stable empty-list reference prevents a new `[]` on every render from
-// destabilizing the SSE subscription's useEffect dependencies.
-const EMPTY_ENTITY_LIST: readonly string[] = [];
-
 // Active targets require an exact featureId and action match, with shallow
 // equality for args (currently primitives only). This mirrors the former
 // TreeNodeRenderer.
 function targetsEqual(a: TargetRef, b: TargetRef | undefined): boolean {
-  if (b === undefined) return false;
-  if (a.featureId !== b.featureId || a.action !== b.action) return false;
-  const aKeys = a.args ? Object.keys(a.args) : [];
-  const bKeys = b.args ? Object.keys(b.args) : [];
-  if (aKeys.length !== bKeys.length) return false;
-  for (const k of aKeys) {
-    if (a.args?.[k] !== b.args?.[k]) return false;
-  }
-  return true;
-}
-
-// Adapts provider-emitted TreeNodes to renderable NavNodes. Synthetic QNs use
-// the parent QN and index label, remaining stable as long as emit order is
-// stable. Static children are converted recursively. ponytail: a
-// TreeChildrenSubscribe-Function supplied as children is treated as a leaf;
-// nested dynamic providers have no consumer today. The upgrade path is to
-// register synthetic QNs when such a provider emits them.
-function treeNodeToNavNode(tn: TreeNode, parentQn: string, idx: number): NavNode {
-  const qualifiedName = `${parentQn}/${idx}-${tn.label}`;
-  const children = Array.isArray(tn.children)
-    ? tn.children.map((c, i) => treeNodeToNavNode(c, qualifiedName, i))
-    : [];
-  return {
-    qualifiedName,
-    label: tn.label,
-    ...(tn.labelKey !== undefined && { labelKey: tn.labelKey }),
-    order: idx,
-    children,
-    ...(tn.icon !== undefined && { icon: tn.icon }),
-    ...(tn.target !== undefined && { target: tn.target }),
-    ...(tn.actions !== undefined && { actions: tn.actions }),
-    ...(tn.createAction !== undefined && { createAction: tn.createAction }),
-  };
-}
-
-// Lazy provider children with SSE live refresh for a `provider: true` node.
-// Subscription starts only when the node is expanded (enabled). The
-// treeEntities list, keyed by QN, re-fires the provider on entity events so
-// newly created nodes appear live. The logic mirrors VisualTree.ProviderBranch.
-function useNavProviderChildren(
-  qn: string,
-  enabled: boolean,
-): { readonly nodes: readonly NavNode[] | null; readonly error: string | null } {
-  const providers = useNavProviders();
-  const entitiesMap = useNavEntities();
-  const subscribeLive = useRefetchEvents();
-  const provider = providers.get(qn);
-  const entities = entitiesMap.get(qn) ?? EMPTY_ENTITY_LIST;
-  const [raw, setRaw] = useState<readonly TreeNode[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  // A live refresh keeps the current nodes on screen instead of blanking them.
-  const keepNodesOnRefire = useRef(false);
-
-  useEffect(() => {
-    if (!enabled || entities.length === 0) return;
-    const scheduler = createLiveRefetchScheduler(() => {
-      keepNodesOnRefire.current = true;
-      setAttempt((n) => n + 1);
-    });
-    const unsubs = entities.map((e) => subscribeLive(e, scheduler.trigger));
-    return () => {
-      for (const u of unsubs) u();
-      scheduler.dispose();
-    };
-  }, [enabled, entities, subscribeLive]);
-
-  // `attempt` triggers an SSE refresh and a new subscription, although Biome
-  // cannot see its use in the body; semantically, it is the refire trigger.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt = re-fire trigger
-  useEffect(() => {
-    if (!enabled) {
-      setRaw(null);
-      setError(null);
-      return;
-    }
-    if (provider === undefined) {
-      setError("Kein nav-provider registriert.");
-      return;
-    }
-    setError(null);
-    if (!keepNodesOnRefire.current) setRaw(null);
-    keepNodesOnRefire.current = false;
-    try {
-      const subscribe = provider();
-      try {
-        return subscribe(setRaw, (e) => setError(e instanceof Error ? e.message : String(e)));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Subscribe fehlgeschlagen.");
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Provider-Init fehlgeschlagen.");
-    }
-    return undefined;
-  }, [enabled, provider, attempt]);
-
-  const nodes = useMemo(
-    () => (raw === null ? null : raw.map((tn, i) => treeNodeToNavNode(tn, qn, i))),
-    [raw, qn],
-  );
-  return { nodes, error };
+  if (b === undefined || a.featureId !== b.featureId || a.action !== b.action) return false;
+  const aKeys = Object.keys(a.args ?? {});
+  if (aKeys.length !== Object.keys(b.args ?? {}).length) return false;
+  return aKeys.every((k) => a.args?.[k] === b.args?.[k]);
 }
 
 // Shared node logic for top-level (NavMenuNode) and nested (NavSubNode)
@@ -531,153 +430,6 @@ function useNavNodeState(node: NavNode, collapsed: ReadonlySet<string>) {
   };
 }
 
-// Action icon lookup: registered NAV_ICONS key → Lucide icon, otherwise the
-// raw string as text (provider convention, no boot-fail on an unknown key).
-function ActionGlyph({ icon }: { readonly icon: string }): ReactNode {
-  const Icon = Object.hasOwn(NAV_ICONS, icon) ? NAV_ICON_LOOKUP[icon] : undefined;
-  if (Icon !== undefined) return <Icon aria-hidden className="size-3.5" />;
-  return (
-    <span aria-hidden className="text-xs">
-      {icon}
-    </span>
-  );
-}
-
-// Boot validates screen XOR target for NavDefinition actions, but a
-// provider-emitted TreeNode reaches here without going through boot — warn
-// once per label instead of rendering a dead button.
-const warnedTreeActionLabels = new Set<string>();
-
-function warnTreeActionMisconfigured(label: string, problem: string): void {
-  const key = `${label}:${problem}`;
-  // skip: already warned for this label and problem — suppresses the repeat, not the warning itself.
-  if (warnedTreeActionLabels.has(key)) return;
-  warnedTreeActionLabels.add(key);
-  rendererWarn(`[kumiko] Nav action "${label}" ${problem}`);
-}
-
-function screenRoute(workspaceId: string | undefined, screen: string) {
-  return { ...(workspaceId !== undefined && { workspaceId }), screenId: lastSegment(screen) };
-}
-
-// An action button carries screen XOR target (see TreeAction) — `screen`
-// renders a KumikoLink to the route, `target` a dispatch button. Same
-// classes/size either way, only the element changes.
-function TreeActionControl({
-  action,
-  ariaLabel,
-  className,
-  dispatch,
-  workspaceId,
-  children,
-}: {
-  readonly action: TreeAction;
-  readonly ariaLabel: string;
-  readonly className: string;
-  readonly dispatch: (target: TargetRef) => void;
-  readonly workspaceId: string | undefined;
-  readonly children: ReactNode;
-}): ReactNode {
-  // Authored actions are typed screen-XOR-target, but schemas can arrive
-  // untyped over the wire — read both fields to stay defensive at runtime.
-  const loose: { readonly screen?: string; readonly target?: TargetRef } = action;
-  if (loose.screen !== undefined && loose.target !== undefined) {
-    warnTreeActionMisconfigured(
-      action.label,
-      'has both "screen" and "target" set — using "screen", "target" is ignored.',
-    );
-  }
-  if (loose.screen !== undefined) {
-    return (
-      <KumikoLink
-        to={screenRoute(workspaceId, loose.screen)}
-        aria-label={ariaLabel}
-        className={className}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {children}
-      </KumikoLink>
-    );
-  }
-  if (loose.target !== undefined) {
-    const target = loose.target;
-    return (
-      <button
-        type="button"
-        aria-label={ariaLabel}
-        className={className}
-        onClick={(e) => {
-          e.stopPropagation();
-          dispatch(target);
-        }}
-      >
-        {children}
-      </button>
-    );
-  }
-  warnTreeActionMisconfigured(
-    action.label,
-    'has neither "screen" nor "target" set — it will not render.',
-  );
-  return null;
-}
-
-// Hover-actions + the "+" affordance, positioned absolute right.
-// createAction is persistent (a user-visible "+"), the other actions only
-// show on hover. stopPropagation so the row click (toggle/dispatch) doesn't
-// also fire. `expandable` comes from useNavNodeState (s.expandable) instead
-// of being re-derived here — a node without a chevron doesn't need the
-// right-7 gap, otherwise the "+" hangs 28px off the edge.
-function NodeActions({
-  node,
-  expandable,
-  workspaceId,
-}: {
-  readonly node: NavNode;
-  readonly expandable: boolean;
-  readonly workspaceId: string | undefined;
-}): ReactNode {
-  const dispatch = useDispatchTarget();
-  const t = useTranslation();
-  const plain = useShellNavStyle() === "plain";
-  const create = node.createAction;
-  const actions = node.actions ?? [];
-  if (create === undefined && actions.length === 0) return null;
-  const label = (s: string): string => navLabel(t, s);
-  const btn = `${PLUS_BUTTON_CLASS} hover:bg-sidebar-accent hover:text-sidebar-accent-foreground`;
-  const hover =
-    "opacity-0 group-hover/menu-item:opacity-100 group-hover/menu-sub-item:opacity-100 group-focus-within/menu-item:opacity-100";
-  return (
-    <div
-      className={cn("absolute top-1 flex items-center gap-0.5", expandable ? "right-7" : "right-1")}
-    >
-      {create !== undefined && (
-        <TreeActionControl
-          action={create}
-          ariaLabel={label(create.label)}
-          className={cn(btn, plain && PLAIN_PLUS_REVEAL_CLASS)}
-          dispatch={dispatch}
-          workspaceId={workspaceId}
-        >
-          <Plus className="size-3.5" />
-        </TreeActionControl>
-      )}
-      {actions.map((a: TreeAction) => (
-        <TreeActionControl
-          key={a.label}
-          action={a}
-          ariaLabel={label(a.label)}
-          className={cn(btn, hover)}
-          dispatch={dispatch}
-          workspaceId={workspaceId}
-        >
-          <ActionGlyph icon={a.icon} />
-        </TreeActionControl>
-      ))}
-    </div>
-  );
-}
-
 // Status lines within a provider sub-list (lazy loading or error).
 function ProviderStatus({
   loading,
@@ -686,11 +438,14 @@ function ProviderStatus({
   readonly loading: boolean;
   readonly error: string | null;
 }): ReactNode {
+  const t = useTranslation();
   if (error !== null) {
     return <li className="px-2 py-1 text-xs text-destructive">{error}</li>;
   }
   if (loading) {
-    return <li className="px-2 py-1 text-xs text-sidebar-muted italic">Lädt …</li>;
+    return (
+      <li className="px-2 py-1 text-xs text-sidebar-muted italic">{t("kumiko.widget.loading")}</li>
+    );
   }
   return null;
 }
@@ -709,13 +464,11 @@ function NavSection({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   // Provider children are statically empty until loaded, so they keep the
   // section visible; their matches cannot be checked statically, and the node
   // hides itself.
-  if (
-    q !== "" &&
-    !matches(node) &&
-    !node.children.some((c) => c.provider === true || subtreeMatches(c, matches))
-  ) {
-    return null;
-  }
+  const staysVisible =
+    q === "" ||
+    matches(node) ||
+    node.children.some((c) => c.provider === true || subtreeMatches(c, matches));
+  if (!staysVisible) return null;
   return (
     <SidebarGroup>
       <SidebarGroupLabel className={plain ? PLAIN_GROUP_LABEL_CLASS : undefined}>
@@ -797,6 +550,79 @@ function EntryLabel({
   );
 }
 
+type EntryRowProps = {
+  readonly node: NavNode;
+  readonly state: ReturnType<typeof useNavNodeState>;
+  readonly onToggle: NavSubProps["onToggle"];
+};
+
+// Icon, label and badge of a row. A container (no screen, no target) never highlights as
+// active and shows its open state in the icon instead.
+function EntryContent({
+  node,
+  state: s,
+  nested = false,
+}: Omit<EntryRowProps, "onToggle"> & { readonly nested?: boolean }): ReactNode {
+  const container = node.screen === undefined && node.target === undefined;
+  return (
+    <>
+      <NavLeadingIcon
+        node={node}
+        active={!container && s.active}
+        expanded={container && s.isExpanded}
+        nested={nested}
+        label={s.displayLabel}
+      />
+      <EntryLabel label={s.displayLabel} {...(!container && { className: "min-w-0" })} />
+      <NavBadge node={node} />
+    </>
+  );
+}
+
+function MenuEntryRow({ node, state: s, onToggle }: EntryRowProps): ReactNode {
+  const dispatch = useDispatchTarget();
+  const itemClass = usePlainItemClass();
+  const { screen, target } = node;
+  if (screen !== undefined) {
+    return (
+      // tooltip = the label that shadcn displays only in the collapsed icon state.
+      <SidebarMenuButton asChild isActive={s.active} tooltip={s.displayLabel} className={itemClass}>
+        <KumikoLink
+          to={screenRoute(s.workspaceId, screen)}
+          {...(s.ariaCurrent && { "aria-current": "page" })}
+        >
+          <EntryContent node={node} state={s} />
+        </KumikoLink>
+      </SidebarMenuButton>
+    );
+  }
+  if (target !== undefined) {
+    return (
+      <SidebarMenuButton
+        isActive={s.active}
+        className={itemClass}
+        tooltip={s.displayLabel}
+        onClick={() => dispatch(target)}
+      >
+        <EntryContent node={node} state={s} />
+      </SidebarMenuButton>
+    );
+  }
+  const Chevron = s.isExpanded ? ChevronDown : ChevronRight;
+  return (
+    <SidebarMenuButton
+      className={itemClass}
+      onClick={() => {
+        if (s.expandable) onToggle(node.qualifiedName);
+      }}
+      {...(s.expandable && { "aria-expanded": s.isExpanded })}
+    >
+      <EntryContent node={node} state={s} />
+      {s.expandable && <Chevron className="ml-auto" />}
+    </SidebarMenuButton>
+  );
+}
+
 // A menu entry (top-level item or section child) supports three click modes:
 // `screen` is a route link (KumikoLink), `target` dispatches to EditorPanel
 // (useDispatchTarget), and neither makes it a container/provider node that only
@@ -806,9 +632,7 @@ function EntryLabel({
 // rendered as absolute NodeActions beside it.
 function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   const t = useTranslation();
-  const dispatch = useDispatchTarget();
   const s = useNavNodeState(node, collapsed);
-  const itemClass = usePlainItemClass();
   if (s.hidden) return null;
 
   if (node.display === "heading") {
@@ -820,65 +644,12 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
     );
   }
 
-  const { screen, target } = node;
-  const isContainer = screen === undefined && target === undefined;
-  const content = (
-    <>
-      <NavLeadingIcon node={node} active={s.active} label={s.displayLabel} />
-      <EntryLabel label={s.displayLabel} className="min-w-0" />
-      <NavBadge node={node} />
-    </>
-  );
-
-  let row: ReactNode;
-  if (screen !== undefined) {
-    row = (
-      // tooltip = the label that shadcn displays only in the collapsed icon state.
-      <SidebarMenuButton asChild isActive={s.active} tooltip={s.displayLabel} className={itemClass}>
-        <KumikoLink
-          to={screenRoute(s.workspaceId, screen)}
-          {...(s.ariaCurrent && { "aria-current": "page" })}
-        >
-          {content}
-        </KumikoLink>
-      </SidebarMenuButton>
-    );
-  } else if (target !== undefined) {
-    row = (
-      <SidebarMenuButton
-        isActive={s.active}
-        className={itemClass}
-        tooltip={s.displayLabel}
-        onClick={() => dispatch(target)}
-      >
-        {content}
-      </SidebarMenuButton>
-    );
-  } else {
-    row = (
-      <SidebarMenuButton
-        className={itemClass}
-        onClick={() => {
-          if (s.expandable) onToggle(node.qualifiedName);
-        }}
-        {...(s.expandable && { "aria-expanded": s.isExpanded })}
-      >
-        <NavLeadingIcon node={node} active={false} expanded={s.isExpanded} label={s.displayLabel} />
-        <EntryLabel label={s.displayLabel} />
-        <NavBadge node={node} />
-        {s.expandable &&
-          (s.isExpanded ? (
-            <ChevronDown className="ml-auto" />
-          ) : (
-            <ChevronRight className="ml-auto" />
-          ))}
-      </SidebarMenuButton>
-    );
-  }
+  const isContainer = node.screen === undefined && node.target === undefined;
+  const Chevron = s.isExpanded ? ChevronDown : ChevronRight;
 
   return (
     <SidebarMenuItem>
-      {row}
+      <MenuEntryRow node={node} state={s} onToggle={onToggle} />
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
       {/* A container draws its chevron inside the row, the row itself toggles. */}
       {s.expandable && !isContainer && (
@@ -887,11 +658,40 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
           aria-expanded={s.isExpanded}
           onClick={() => onToggle(node.qualifiedName)}
         >
-          {s.isExpanded ? <ChevronDown /> : <ChevronRight />}
+          <Chevron />
         </SidebarMenuAction>
       )}
       {navSubList(s, collapsed, onToggle)}
     </SidebarMenuItem>
+  );
+}
+
+// A function, not a component: SidebarMenuSubButton (asChild) hands its props to the element.
+function subEntryRow(
+  { node, state: s, onToggle }: EntryRowProps,
+  dispatch: (target: TargetRef) => void,
+): ReactNode {
+  const { screen, target } = node;
+  if (screen !== undefined) {
+    return (
+      <KumikoLink
+        to={screenRoute(s.workspaceId, screen)}
+        {...(s.ariaCurrent && { "aria-current": "page" })}
+      >
+        <EntryContent node={node} state={s} nested />
+      </KumikoLink>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (target !== undefined) dispatch(target);
+        else if (s.expandable) onToggle(node.qualifiedName);
+      }}
+    >
+      <EntryContent node={node} state={s} nested />
+    </button>
   );
 }
 
@@ -917,60 +717,13 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
     );
   }
 
-  const { screen, target } = node;
-  const content = (
-    <>
-      <NavLeadingIcon node={node} active={s.active} nested label={s.displayLabel} />
-      <EntryLabel label={s.displayLabel} className="min-w-0" />
-      <NavBadge node={node} />
-    </>
-  );
-
-  let row: ReactNode;
-  if (screen !== undefined) {
-    row = (
-      <KumikoLink
-        to={screenRoute(s.workspaceId, screen)}
-        {...(s.ariaCurrent && { "aria-current": "page" })}
-      >
-        {content}
-      </KumikoLink>
-    );
-  } else if (target !== undefined) {
-    row = (
-      <button type="button" onClick={() => dispatch(target)}>
-        {content}
-      </button>
-    );
-  } else {
-    row = (
-      <button
-        type="button"
-        onClick={() => {
-          if (s.expandable) onToggle(node.qualifiedName);
-        }}
-      >
-        <NavLeadingIcon
-          node={node}
-          active={false}
-          expanded={s.isExpanded}
-          nested
-          label={s.displayLabel}
-        />
-        <EntryLabel label={s.displayLabel} />
-        <NavBadge node={node} />
-      </button>
-    );
-  }
+  const isLeafTarget = node.screen !== undefined || node.target !== undefined;
+  const Chevron = s.isExpanded ? ChevronDown : ChevronRight;
 
   return (
     <SidebarMenuSubItem>
-      <SidebarMenuSubButton
-        asChild
-        isActive={(screen !== undefined || target !== undefined) && s.active}
-        className={itemClass}
-      >
-        {row}
+      <SidebarMenuSubButton asChild isActive={isLeafTarget && s.active} className={itemClass}>
+        {subEntryRow({ node, state: s, onToggle }, dispatch)}
       </SidebarMenuSubButton>
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />
       {s.expandable && (
@@ -984,11 +737,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
           }}
           className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
-          {s.isExpanded ? (
-            <ChevronDown className="size-3.5" />
-          ) : (
-            <ChevronRight className="size-3.5" />
-          )}
+          <Chevron className="size-3.5" />
         </button>
       )}
       {navSubList(s, collapsed, onToggle)}

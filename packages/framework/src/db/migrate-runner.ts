@@ -31,6 +31,7 @@ import {
 } from "./query.ts";
 import { readRebuildMarker } from "./rebuild-marker.ts";
 import { systemRowLevelSecurityScope } from "./row-level-security-scope.ts";
+import { splitSqlStatements } from "./split-sql-statements.ts";
 
 export type Migration = {
   readonly id: string; // filename without .sql
@@ -48,9 +49,6 @@ export type ApplyResult = {
   readonly skipped: readonly string[];
 };
 
-// Advisory-lock key (random 32-bit integer, stable). Prevents two Pods
-// booting at the same time from both running migrate apply (the second
-// blocks until the first finishes).
 // A migration that waits longer for a table lock (a long query or open transaction on the
 // table) fails instead of hanging the deploy; statement_timeout is 0 for the runner.
 export const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 10_000;
@@ -80,6 +78,8 @@ export class MigrationLockTimeoutError extends Error {
   }
 }
 
+// Stops two pods booting at the same time from both applying: the second blocks until the
+// first finishes.
 export const MIGRATION_ADVISORY_LOCK_KEY = 0x6b756d69; // "kumi" in ASCII
 
 const MIGRATIONS_TABLE_DDL = `
@@ -90,129 +90,14 @@ CREATE TABLE IF NOT EXISTS "_kumiko_migrations" (
 )
 `.trim();
 
-// Plain `;`-split breaks on `;` inside comments/string literals.
-type SqlScanState = "normal" | "lineComment" | "blockComment" | "singleQuote" | "doubleQuote";
-
-export function splitSqlStatements(sqlText: string): readonly string[] {
-  const statements: string[] = [];
-  let current = "";
-  let state: SqlScanState = "normal";
-  let blockCommentDepth = 0;
-
-  for (let i = 0; i < sqlText.length; i++) {
-    const ch = sqlText.charAt(i);
-    const next = sqlText.charAt(i + 1);
-
-    if (state === "lineComment") {
-      if (ch === "\n") {
-        state = "normal";
-        current += ch;
-      }
-      continue;
-    }
-    if (state === "blockComment") {
-      // Postgres nests block comments — track depth so the first `*/` does
-      // not leave trailing comment text in the statement.
-      if (ch === "/" && next === "*") {
-        blockCommentDepth++;
-        i++;
-        continue;
-      }
-      if (ch === "*" && next === "/") {
-        i++;
-        blockCommentDepth--;
-        if (blockCommentDepth === 0) {
-          state = "normal";
-          // Keep a space so `a/*x*/AS` does not become `aAS`.
-          current += " ";
-        }
-      }
-      continue;
-    }
-    if (state === "singleQuote") {
-      current += ch;
-      if (ch === "'") {
-        if (next === "'") {
-          current += next;
-          i++;
-        } else {
-          state = "normal";
-        }
-      }
-      continue;
-    }
-    if (state === "doubleQuote") {
-      current += ch;
-      if (ch === '"') {
-        if (next === '"') {
-          current += next;
-          i++;
-        } else {
-          state = "normal";
-        }
-      }
-      continue;
-    }
-
-    // state === "normal"
-    if (ch === "-" && next === "-") {
-      state = "lineComment";
-      i++;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      state = "blockComment";
-      blockCommentDepth = 1;
-      i++;
-      continue;
-    }
-    if (ch === "'") {
-      state = "singleQuote";
-      current += ch;
-      continue;
-    }
-    if (ch === '"') {
-      state = "doubleQuote";
-      current += ch;
-      continue;
-    }
-    if (ch === "$") {
-      const opening = /^\$([A-Za-z_]\w*)?\$/.exec(sqlText.slice(i))?.[0];
-      if (opening !== undefined) {
-        // Body is copied verbatim: `;` and quotes inside a DO/function body belong to it.
-        const closeAt = sqlText.indexOf(opening, i + opening.length);
-        if (closeAt === -1) {
-          throw new Error(
-            `splitSqlStatements: unterminated dollar-quoted body ${opening} — migration SQL is malformed, refusing to split`,
-          );
-        }
-        current += sqlText.slice(i, closeAt + opening.length);
-        i = closeAt + opening.length - 1;
-        continue;
-      }
-    }
-    if (ch === ";") {
-      statements.push(current);
-      current = "";
-      continue;
-    }
-    current += ch;
-  }
-  if (state === "blockComment" || state === "singleQuote" || state === "doubleQuote") {
-    throw new Error(
-      `splitSqlStatements: unterminated ${state} — migration SQL is malformed, refusing to split`,
-    );
-  }
-  statements.push(current);
-
-  return statements
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0)
-    .map((s) => `${s};`);
-}
-
 function sha256Hex(content: string): string {
   return createHash("sha256").update(content).digest("hex");
+}
+
+function sqlFilesIn(dir: string): readonly string[] {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
 }
 
 // Reads <dir>/*.sql, sorted lexically (e.g. 0001_init.sql, 0002_add_locale.sql),
@@ -224,10 +109,7 @@ export function loadMigrationsFromDir(
   dir: string,
   preprocess?: (sql: string) => string,
 ): readonly Migration[] {
-  const files = readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  return files.map((file) => {
+  return sqlFilesIn(dir).map((file) => {
     const raw = readFileSync(join(dir, file), "utf8");
     const content = preprocess ? preprocess(raw) : raw;
     return {
@@ -242,10 +124,7 @@ export function loadMigrationsFromDir(
 // strips them) — the retired-table scan reads them for DESTRUCTIVE markers.
 export function readMigrationSqlTexts(dir: string): readonly string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()
-    .map((file) => readFileSync(join(dir, file), "utf8"));
+  return sqlFilesIn(dir).map((file) => readFileSync(join(dir, file), "utf8"));
 }
 
 // Stricter than asRawClient on purpose: a direct handle must also offer
@@ -265,11 +144,6 @@ function migrationClient(db: DbRunner): RawClientWithBegin {
   throw new Error(
     "migrate-runner: db argument has no .unsafe() and .begin() (need a Bun.SQL pool or a DbConnection)",
   );
-}
-
-// Raw-SQL via Bun.SQL .unsafe().
-async function executeRaw(db: DbRunner, sqlText: string): Promise<void> {
-  await migrationClient(db).unsafe(sqlText);
 }
 
 async function reserveConnection(db: DbRunner): Promise<ReservedClient> {
@@ -293,12 +167,9 @@ async function fetchAppliedFrom(
     `SELECT id, checksum FROM "_kumiko_migrations" ORDER BY id`,
   );
   const rows = Array.isArray(result) ? result : [];
-  const applied: AppliedMigration[] = [];
-  for (const row of rows) {
-    const { id, checksum } = row;
-    if (typeof id === "string" && typeof checksum === "string") applied.push({ id, checksum });
-  }
-  return applied;
+  return rows.flatMap(({ id, checksum }) =>
+    typeof id === "string" && typeof checksum === "string" ? [{ id, checksum }] : [],
+  );
 }
 
 export class MigrationChecksumMismatchError extends Error {
@@ -317,9 +188,69 @@ export class MigrationChecksumMismatchError extends Error {
   }
 }
 
-// Applies pending migrations. Idempotent: already-applied migrations are
-// skipped via the _kumiko_migrations lookup. Checksum mismatches fail loudly.
-// The advisory lock prevents concurrent-apply races.
+// One transaction for the statements, the tracking row and the rebuild queue: a failing
+// statement rolls all of it back, so no partial apply remains stuck in the books.
+async function applyInTransaction(
+  conn: ReservedClient,
+  migration: Migration,
+  lockTimeoutMs: number,
+  options: RunMigrationsOptions,
+): Promise<void> {
+  await conn.unsafe("BEGIN");
+  try {
+    await conn.unsafe(`SET LOCAL lock_timeout = '${Math.trunc(lockTimeoutMs)}ms'`);
+    // Transaction-local, so the next migration's BEGIN starts clean; migrations rewrite every tenant's rows.
+    await applyRowLevelSecurityScope(conn, systemRowLevelSecurityScope("migration run"));
+    for (const statement of migration.statements) {
+      await conn.unsafe(statement);
+    }
+    await conn.unsafe(`INSERT INTO "_kumiko_migrations" ("id", "checksum") VALUES ($1, $2)`, [
+      migration.id,
+      migration.checksum,
+    ]);
+    const rebuildTables = options.rebuildTablesFor?.(migration.id) ?? [];
+    if (rebuildTables.length > 0) {
+      await conn.unsafe(pendingRebuildsCreateStatement());
+      for (const tableName of rebuildTables) {
+        await conn.unsafe(QUEUE_PENDING_REBUILD_SQL, [tableName, migration.id]);
+      }
+    }
+    await conn.unsafe("COMMIT");
+  } catch (e) {
+    // A failed ROLLBACK means the session is gone (its lock and tx with it); keep the migration error.
+    await conn.unsafe("ROLLBACK").catch(() => undefined);
+    throw isLockNotAvailable(e) ? new MigrationLockTimeoutError(migration.id, lockTimeoutMs, e) : e;
+  }
+}
+
+// The session-level advisory lock and every BEGIN/COMMIT must share one session: pool calls
+// may land on different connections, which would leave the lock on a session nobody unlocks.
+async function withMigrationLock<T>(
+  db: DbConnection,
+  run: (conn: ReservedClient) => Promise<T>,
+): Promise<T> {
+  const conn = await reserveConnection(db);
+  try {
+    // Server pools cap statement_timeout; a migration (backfill, index build) must not hit it.
+    await conn.unsafe("SET statement_timeout = 0");
+    // Lock first: CREATE TABLE IF NOT EXISTS is not race-safe, two first-time applies would trip pg_type_typname_nsp_index.
+    await conn.unsafe(`SELECT pg_advisory_lock(${MIGRATION_ADVISORY_LOCK_KEY})`);
+    try {
+      return await run(conn);
+    } finally {
+      // A dropped session already released its lock; failing here would mask the migration error.
+      await conn
+        .unsafe(`SELECT pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY})`)
+        .catch(() => undefined);
+    }
+  } finally {
+    // A dead connection fails RESET; the pool drops it, so the migration's own outcome wins.
+    await conn.unsafe("RESET statement_timeout").catch(() => undefined);
+    await conn.release();
+  }
+}
+
+// Idempotent: already-applied migrations are skipped, an edited one fails loudly.
 export async function runMigrations(
   db: DbConnection,
   migrations: readonly Migration[],
@@ -332,76 +263,26 @@ export async function runMigrations(
       `runMigrations: lockTimeoutMs must be a finite number of at least 1, got ${lockTimeoutMs}`,
     );
   }
-  // Session-level advisory lock and per-migration BEGIN/COMMIT must share one
-  // session. Pool calls may land on different connections (the pool round-robins),
-  // which would leave the lock held on a session nobody unlocks.
-  const conn = await reserveConnection(db);
-  try {
-    // Server pools cap statement_timeout; a migration (backfill, index build) must not hit it.
-    await conn.unsafe("SET statement_timeout = 0");
-    // Lock first: CREATE TABLE IF NOT EXISTS is not race-safe, two first-time applies would trip pg_type_typname_nsp_index.
-    await conn.unsafe(`SELECT pg_advisory_lock(${MIGRATION_ADVISORY_LOCK_KEY})`);
-    try {
-      await conn.unsafe(MIGRATIONS_TABLE_DDL);
-      const applied = new Map(
-        (await fetchAppliedFrom(conn)).map((a) => [a.id, a.checksum] as const),
-      );
-
-      const appliedIds: string[] = [];
-      const skippedIds: string[] = [];
-
-      for (const m of migrations) {
-        const prevChecksum = applied.get(m.id);
-        if (prevChecksum !== undefined) {
-          if (prevChecksum !== m.checksum) {
-            throw new MigrationChecksumMismatchError(m.id, prevChecksum, m.checksum);
-          }
-          skippedIds.push(m.id);
-          continue;
-        }
-        // Applies the file content and INSERT tracking row in one transaction. If a
-        // statement fails, the rollback includes the tracking row, so no partial
-        // apply remains stuck in the books.
-        await conn.unsafe("BEGIN");
-        try {
-          await conn.unsafe(`SET LOCAL lock_timeout = '${Math.trunc(lockTimeoutMs)}ms'`);
-          // Transaction-local, so the next migration's BEGIN starts clean; migrations rewrite every tenant's rows.
-          await applyRowLevelSecurityScope(conn, systemRowLevelSecurityScope("migration run"));
-          for (const stmt of m.statements) {
-            await conn.unsafe(stmt);
-          }
-          await conn.unsafe(`INSERT INTO "_kumiko_migrations" ("id", "checksum") VALUES ($1, $2)`, [
-            m.id,
-            m.checksum,
-          ]);
-          const rebuildTables = options.rebuildTablesFor?.(m.id) ?? [];
-          if (rebuildTables.length > 0) {
-            await conn.unsafe(pendingRebuildsCreateStatement());
-            for (const tableName of rebuildTables) {
-              await conn.unsafe(QUEUE_PENDING_REBUILD_SQL, [tableName, m.id]);
-            }
-          }
-          await conn.unsafe("COMMIT");
-        } catch (e) {
-          // A failed ROLLBACK means the session is gone (its lock and tx with it); keep the migration error.
-          await conn.unsafe("ROLLBACK").catch(() => undefined);
-          throw isLockNotAvailable(e) ? new MigrationLockTimeoutError(m.id, lockTimeoutMs, e) : e;
-        }
-        appliedIds.push(m.id);
+  return withMigrationLock(db, async (conn) => {
+    await conn.unsafe(MIGRATIONS_TABLE_DDL);
+    const checksumById = new Map(
+      (await fetchAppliedFrom(conn)).map((a) => [a.id, a.checksum] as const),
+    );
+    const applied: string[] = [];
+    const skipped: string[] = [];
+    for (const m of migrations) {
+      const previous = checksumById.get(m.id);
+      if (previous === undefined) {
+        await applyInTransaction(conn, m, lockTimeoutMs, options);
+        applied.push(m.id);
+      } else if (previous === m.checksum) {
+        skipped.push(m.id);
+      } else {
+        throw new MigrationChecksumMismatchError(m.id, previous, m.checksum);
       }
-
-      return { applied: appliedIds, skipped: skippedIds };
-    } finally {
-      // A dropped session already released its lock; failing here would mask the migration error.
-      await conn
-        .unsafe(`SELECT pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY})`)
-        .catch(() => undefined);
     }
-  } finally {
-    // A dead connection fails RESET; the pool drops it, so the migration's own outcome wins.
-    await conn.unsafe("RESET statement_timeout").catch(() => undefined);
-    await conn.release();
-  }
+    return { applied, skipped };
+  });
 }
 
 // Convenience: loads and runs migrations in one call. Used by the
@@ -426,21 +307,18 @@ export async function baselineMigrations(
   db: DbConnection,
   migrations: readonly Migration[],
 ): Promise<BaselineResult> {
-  await executeRaw(db, MIGRATIONS_TABLE_DDL);
-  const applied = new Set((await fetchAppliedMigrations(db)).map((a) => a.id));
-  const marked: string[] = [];
-  const alreadyTracked: string[] = [];
+  await migrationClient(db).unsafe(MIGRATIONS_TABLE_DDL);
+  const tracked = new Set((await fetchAppliedMigrations(db)).map((a) => a.id));
   const client = migrationClient(db);
-  for (const m of migrations) {
-    if (applied.has(m.id)) {
-      alreadyTracked.push(m.id);
-      continue;
-    }
+  const untracked = migrations.filter((m) => !tracked.has(m.id));
+  for (const m of untracked) {
     await client.unsafe(
       `INSERT INTO "_kumiko_migrations" ("id", "checksum") VALUES ($1, $2) ON CONFLICT ("id") DO NOTHING`,
       [m.id, m.checksum],
     );
-    marked.push(m.id);
   }
-  return { marked, alreadyTracked };
+  return {
+    marked: untracked.map((m) => m.id),
+    alreadyTracked: migrations.filter((m) => tracked.has(m.id)).map((m) => m.id),
+  };
 }

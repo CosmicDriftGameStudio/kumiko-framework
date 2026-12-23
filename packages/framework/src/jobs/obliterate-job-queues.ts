@@ -1,6 +1,6 @@
 import { Queue } from "bullmq";
 import type { JobRunIn } from "../engine/types/index.ts";
-import { parseRedisOpts } from "./job-runner-helpers.ts";
+import { parseRedisOpts } from "./job-redis-connection.ts";
 import { queueNameFor } from "./job-runner-schedulers.ts";
 
 const JOB_RUNNER_LANES = ["api", "worker"] as const satisfies readonly JobRunIn[];

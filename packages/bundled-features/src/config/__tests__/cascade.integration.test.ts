@@ -17,8 +17,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { buildEnvConfigOverrides } from "../app-overrides.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
-import { buildEnvConfigOverrides, type ConfigResolver, createConfigResolver } from "../resolver.ts";
+import { type ConfigResolver, createConfigResolver } from "../resolver.ts";
 import { configValueEntity, configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 

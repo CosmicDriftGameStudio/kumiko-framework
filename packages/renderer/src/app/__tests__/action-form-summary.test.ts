@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Translate } from "../../headless/index.ts";
-import { resolveActionFormSummary } from "../screen-shared.tsx";
+import { resolveActionFormSummary } from "../action-form-summary.ts";
 
 const MESSAGES: Readonly<Record<string, string>> = {
   "contact:report.hint": "Goes straight to the {appName} team",

@@ -150,65 +150,45 @@ const SELECTOR_FUNCTION_SINK = /(?:url|expression)\s*\(/i;
 
 type RawRule = { readonly prelude: string; readonly block: string };
 
+// A comment becomes a space so `@im/**/port` can't re-form a single token; an unterminated
+// one drops the rest (fail-closed).
 function stripComments(css: string): string {
-  let out = "";
-  let i = 0;
-  const n = css.length;
-  while (i < n) {
-    if (css[i] === "/" && css[i + 1] === "*") {
-      const end = css.indexOf("*/", i + 2);
-      if (end === -1) break; // unterminated comment → drop the rest (fail-closed)
-      i = end + 2;
-      out += " "; // a space so `@im/**/port` can't re-form a single token
-      continue;
-    }
-    out += css[i];
-    i++;
-  }
-  return out;
+  return css.replace(/\/\*(?:[\s\S]*?(\*\/)|[\s\S]*)/g, (_, closed) => (closed ? " " : ""));
 }
 
-// Brace-depth-aware rule extractor. At depth 0, everything up to `{` is the
-// prelude; the matching `}` (tracking nested braces, e.g. an at-rule body)
-// closes the block. An unbalanced trailing `{` drops the rest (fail-closed).
+// The `}` matching the `{` at `open`, counting nested braces (an at-rule body); -1 if unbalanced.
+function closingBraceIndex(css: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+// At depth 0, everything since the last `}` up to `{` is the prelude; a trailing prelude
+// without a block is discarded and an unbalanced `{` drops the rest (fail-closed).
 function extractRules(css: string): RawRule[] {
   const rules: RawRule[] = [];
-  let prelude = "";
-  let i = 0;
-  const n = css.length;
-  while (i < n) {
-    const ch = css[i];
-    if (ch === "{") {
-      let depth = 1;
-      let block = "";
-      i++;
-      while (i < n && depth > 0) {
-        const c = css[i];
-        if (c === "{") depth++;
-        else if (c === "}") {
-          depth--;
-          if (depth === 0) {
-            i++;
-            break;
-          }
-        }
-        block += c;
-        i++;
-      }
-      if (depth > 0) return rules; // unbalanced → fail-closed
-      rules.push({ prelude, block });
-      prelude = "";
-      continue;
+  let preludeStart = 0;
+  let position = 0;
+  while (position < css.length) {
+    const char = css[position];
+    if (char === "{") {
+      const end = closingBraceIndex(css, position);
+      if (end === -1) break;
+      rules.push({
+        prelude: css.slice(preludeStart, position),
+        block: css.slice(position + 1, end),
+      });
+      position = end + 1;
+      preludeStart = position;
+    } else {
+      position++;
+      if (char === "}") preludeStart = position; // stray close brace → reset
     }
-    if (ch === "}") {
-      prelude = ""; // stray close brace → reset
-      i++;
-      continue;
-    }
-    prelude += ch;
-    i++;
   }
-  return rules; // trailing prelude without a block is discarded
+  return rules;
 }
 
 function splitTopLevel(str: string, delimiter: string): string[] {
@@ -283,21 +263,15 @@ function sanitizeValue(prop: string, rawValue: string): string | null {
   return value + important;
 }
 
-function sanitizeDeclarations(block: string): string {
-  const out: string[] = [];
-  for (const part of block.split(";")) {
-    const decl = part.trim();
-    if (decl === "") continue;
-    if (decl.includes("\\")) continue;
-    const colon = decl.indexOf(":");
-    if (colon <= 0) continue;
-    const prop = decl.slice(0, colon).trim().toLowerCase();
-    if (prop !== "position" && !ALLOWED_PROPERTIES.has(prop)) continue;
-    const value = sanitizeValue(prop, decl.slice(colon + 1));
-    if (value === null) continue;
-    out.push(`${prop}: ${value}`);
-  }
-  return out.join("; ");
+function sanitizeDeclaration(part: string): string | null {
+  const decl = part.trim();
+  if (decl.includes("\\")) return null;
+  const colon = decl.indexOf(":");
+  if (colon <= 0) return null;
+  const prop = decl.slice(0, colon).trim().toLowerCase();
+  if (prop !== "position" && !ALLOWED_PROPERTIES.has(prop)) return null;
+  const value = sanitizeValue(prop, decl.slice(colon + 1));
+  return value === null ? null : `${prop}: ${value}`;
 }
 
 function sanitizeRule(rule: RawRule, scope: string): string | null {
@@ -306,14 +280,13 @@ function sanitizeRule(rule: RawRule, scope: string): string | null {
   if (prelude.startsWith("@")) return null; // no at-rules
   if (prelude.includes("\\")) return null; // escape-sequence bypass
 
-  const scoped: string[] = [];
-  for (const seg of splitTopLevel(prelude, ",")) {
-    const s = sanitizeSelector(seg, scope);
-    if (s === null) return null; // any bad selector segment → drop the rule
-    scoped.push(s);
-  }
+  const scoped = splitTopLevel(prelude, ",").map((seg) => sanitizeSelector(seg, scope));
+  if (scoped.includes(null)) return null; // any bad selector segment → drop the rule
 
-  const decls = sanitizeDeclarations(rule.block);
+  const decls = rule.block
+    .split(";")
+    .flatMap((part) => sanitizeDeclaration(part) ?? [])
+    .join("; ");
   if (decls === "") return null;
   return `${scoped.join(", ")} { ${decls} }`;
 }
@@ -326,13 +299,9 @@ export function sanitizeTenantCss(css: string, scopeSelector: string): string {
   if (typeof css !== "string") return "";
   if (css.length === 0 || css.length > MAX_CSS_LENGTH) return "";
 
-  const decommented = stripComments(css);
-  const out: string[] = [];
-  for (const rule of extractRules(decommented)) {
-    const s = sanitizeRule(rule, scopeSelector);
-    if (s !== null) out.push(s);
-  }
-  const result = out.join("\n");
+  const result = extractRules(stripComments(css))
+    .flatMap((rule) => sanitizeRule(rule, scopeSelector) ?? [])
+    .join("\n");
 
   // Final breakout assert — reject any `<`, which is the only way to begin the
   // `</style>` sequence that exits the RAWTEXT <style> element. `>` is left

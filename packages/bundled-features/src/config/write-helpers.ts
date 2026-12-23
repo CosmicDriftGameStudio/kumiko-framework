@@ -32,7 +32,7 @@ import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { assertUnreachable } from "@cosmicdrift/kumiko-framework/utils";
 import { fieldFormatViolation } from "@cosmicdrift/kumiko-types/field-format";
 import { isSystemAdmin } from "./read-redaction.ts";
-import { decryptStoredValue } from "./resolver.ts";
+import { decryptStoredValue } from "./stored-value.ts";
 import { configValuesTable } from "./table.ts";
 import { ConfigErrors } from "./web/constants.ts";
 

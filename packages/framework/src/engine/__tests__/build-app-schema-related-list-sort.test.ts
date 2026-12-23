@@ -82,6 +82,7 @@ describe("relatedList serverSortFields", () => {
 
   test("a field with its own read rule stays client-sorted, the server may drop its sort", () => {
     const screen = served((r) => {
+      r.entity(textEntity("account", ["name"], "accounts"));
       r.crud(
         createEntity({
           name: "booking",

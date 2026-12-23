@@ -48,27 +48,20 @@ async function visibleHostIdsByType(
   ctx: PendingChangesContext,
   user: SessionUser,
 ): Promise<Map<string, ReadonlySet<string>>> {
-  const idsByType = new Map<string, string[]>();
-  for (const row of pending) {
-    const type = String(row["entityType"]);
-    const ids = idsByType.get(type) ?? [];
-    ids.push(String(row["entityId"]));
-    idsByType.set(type, ids);
-  }
+  const rowsByType = Map.groupBy(pending, (row) => String(row["entityType"]));
   const visibleByType = new Map<string, ReadonlySet<string>>();
-  for (const [type, ids] of idsByType) {
+  for (const [type, rows] of rowsByType) {
+    const ids = rows.map((row) => String(row["entityId"]));
     visibleByType.set(type, await visibleParentRowIds(ctx.registry, type, ids, user, ctx.db));
   }
   return visibleByType;
 }
 
 function hostFeatureOf(ctx: PendingChangesContext, entityType: string): string {
-  for (const feature of ctx.registry.features.values()) {
-    if (feature.entities !== undefined && Object.hasOwn(feature.entities, entityType)) {
-      return feature.name;
-    }
-  }
-  return entityType;
+  const host = [...ctx.registry.features.values()].find(
+    (feature) => feature.entities !== undefined && Object.hasOwn(feature.entities, entityType),
+  );
+  return host?.name ?? entityType;
 }
 
 // The handler is unfilteredResult, so the writeOnly mask of the entity read path never runs
@@ -81,6 +74,15 @@ function maskedFieldValue(
   return maskWriteOnlyFields(hostEntity, { [fieldName]: value })[fieldName];
 }
 
+function mayReadField(
+  user: SessionUser,
+  field: FieldDefinition,
+  hostRow: Record<string, unknown>,
+): boolean {
+  const readMap = normalizeAccessEntry(field.access?.read);
+  return readMap === undefined || userCanReadFieldRow(user, readMap, hostRow);
+}
+
 // A field the caller may not read shows no value, so the list never leaks it.
 function readableValue(
   user: SessionUser,
@@ -89,9 +91,7 @@ function readableValue(
   fieldName: string,
 ): unknown {
   const field = hostEntity.fields[fieldName];
-  if (field === undefined) return undefined;
-  const readMap = normalizeAccessEntry(field.access?.read);
-  if (readMap !== undefined && !userCanReadFieldRow(user, readMap, hostRow)) return undefined;
+  if (field === undefined || !mayReadField(user, field, hostRow)) return undefined;
   return maskedFieldValue(hostEntity, fieldName, hostRow[fieldName]);
 }
 
@@ -111,37 +111,33 @@ function recordLabelOf(
 async function visibleRequestedValue(
   row: PendingRequestRow,
   hostEntity: EntityDefinition,
-  field: FieldDefinition,
-  user: SessionUser,
-  hostRow: Record<string, unknown>,
-  filedByCaller: boolean,
+  caller: { readonly mayRead: boolean; readonly filed: boolean },
 ): Promise<{ readonly value: unknown } | undefined> {
-  const readMap = normalizeAccessEntry(field.access?.read);
-  if (readMap !== undefined && !userCanReadFieldRow(user, readMap, hostRow)) {
-    return filedByCaller ? { value: undefined } : undefined;
-  }
+  if (!caller.mayRead) return caller.filed ? { value: undefined } : undefined;
   const fieldName = String(row["fieldName"]);
   const opened = await openRequestedValue(row["requestedValue"], fieldName);
   return opened.ok ? { value: maskedFieldValue(hostEntity, fieldName, opened.value) } : undefined;
 }
 
-// A writer who would have to request the field learns that someone else's request is open, so the
-// form offers no second request; the value and who filed it stay with approvers and the requester.
-function otherRequesterSummary(
-  row: PendingRequestRow,
-  ctx: PendingChangesContext,
-  entityType: string,
-  entityId: string,
-  fieldName: string,
-) {
+function requestIdentity(row: PendingRequestRow, ctx: PendingChangesContext, recordLabel: unknown) {
+  const entityType = String(row["entityType"]);
+  const fieldName = String(row["fieldName"]);
   return {
     id: String(row["id"]),
     version: Number(row["version"]),
     entityType,
-    entityId,
-    recordLabel: entityId,
+    entityId: String(row["entityId"]),
+    recordLabel,
     fieldName,
     fieldLabel: fieldLabelKey(hostFeatureOf(ctx, entityType), entityType, fieldName),
+  };
+}
+
+// A writer who would have to request the field learns that someone else's request is open, so the
+// form offers no second request; the value and who filed it stay with approvers and the requester.
+function otherRequesterSummary(row: PendingRequestRow, ctx: PendingChangesContext) {
+  return {
+    ...requestIdentity(row, ctx, String(row["entityId"])),
     currentValue: undefined,
     value: undefined,
     requestedBy: undefined,
@@ -153,11 +149,14 @@ function otherRequesterSummary(
 
 async function toPendingChangeSummary(
   row: PendingRequestRow,
-  visibleByType: ReadonlyMap<string, ReadonlySet<string>>,
-  ctx: PendingChangesContext,
-  user: SessionUser,
-  scopedToRecord: boolean,
+  view: {
+    readonly visibleByType: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly ctx: PendingChangesContext;
+    readonly user: SessionUser;
+    readonly scopedToRecord: boolean;
+  },
 ) {
+  const { visibleByType, ctx, user, scopedToRecord } = view;
   const entityType = String(row["entityType"]);
   const entityId = String(row["entityId"]);
   const fieldName = String(row["fieldName"]);
@@ -169,7 +168,7 @@ async function toPendingChangeSummary(
   const mayApprove = userCanApproveField(user, field);
   if (!mayApprove && !filedByCaller) {
     return scopedToRecord && fieldsRequiringApprovalRequest(hostEntity, user).includes(fieldName)
-      ? otherRequesterSummary(row, ctx, entityType, entityId, fieldName)
+      ? otherRequesterSummary(row, ctx)
       : undefined;
   }
   const hostRow = await registeredEntityExecutor(ctx.registry, entityType)?.detail(
@@ -178,23 +177,13 @@ async function toPendingChangeSummary(
     ctx.db,
   );
   if (!hostRow) return undefined;
-  const requested = await visibleRequestedValue(
-    row,
-    hostEntity,
-    field,
-    user,
-    hostRow,
-    filedByCaller,
-  );
+  const requested = await visibleRequestedValue(row, hostEntity, {
+    mayRead: mayReadField(user, field, hostRow),
+    filed: filedByCaller,
+  });
   if (requested === undefined) return undefined;
   return {
-    id: String(row["id"]),
-    version: Number(row["version"]),
-    entityType,
-    entityId,
-    recordLabel: recordLabelOf(ctx, user, hostEntity, hostRow) ?? entityId,
-    fieldName,
-    fieldLabel: fieldLabelKey(hostFeatureOf(ctx, entityType), entityType, fieldName),
+    ...requestIdentity(row, ctx, recordLabelOf(ctx, user, hostEntity, hostRow) ?? entityId),
     currentValue: readableValue(user, hostEntity, hostRow, fieldName),
     value: requested.value,
     requestedBy: requesterIdOf(row),
@@ -211,9 +200,20 @@ async function requesterNamesOf(
   ctx: PendingChangesContext,
 ): Promise<ReadonlyMap<string, string>> {
   if (ctx.registry.getFeature(USER_FEATURE) === undefined) return new Map();
-  const ids = new Set<string>();
-  for (const row of rows) if (typeof row.requestedBy === "string") ids.add(row.requestedBy);
-  return resolveUserDisplayNames(ctx.db, [...ids]);
+  const ids = rows.flatMap((row) => (typeof row.requestedBy === "string" ? [row.requestedBy] : []));
+  return resolveUserDisplayNames(ctx.db, [...new Set(ids)]);
+}
+
+// Only a query for one entity type answers which of its fields the caller must request.
+function gatedFieldsPart(
+  ctx: PendingChangesContext,
+  entityType: string | undefined,
+  user: SessionUser,
+): { readonly gatedFields?: readonly string[] } {
+  if (entityType === undefined) return {};
+  const hostEntity = ctx.registry.getEntity(entityType);
+  if (hostEntity === undefined) return { gatedFields: [] };
+  return { gatedFields: fieldsRequiringApprovalRequest(hostEntity, user) };
 }
 
 export function createPendingChangesQuery(
@@ -234,25 +234,18 @@ export function createPendingChangesQuery(
     handler: async (query, ctx) => {
       const user = query.user;
       const { entityType, entityId } = query.payload;
-      const hostEntity = entityType === undefined ? undefined : ctx.registry.getEntity(entityType);
-      const gated =
-        entityType === undefined
-          ? {}
-          : {
-              gatedFields:
-                hostEntity === undefined ? [] : fieldsRequiringApprovalRequest(hostEntity, user),
-            };
+      const gated = gatedFieldsPart(ctx, entityType, user);
       if (entityId === null) return { rows: [], ...gated };
       const filters = pendingRequestFilters(query.payload);
       const pending = await listAllPages((page) =>
         requestExecutor.list({ ...page, filters }, user, ctx.db),
       );
       const visibleByType = await visibleHostIdsByType(pending, ctx, user);
-      const scopedToRecord = typeof entityId === "string";
+      const view = { visibleByType, ctx, user, scopedToRecord: typeof entityId === "string" };
 
       const rows = [];
       for (const row of pending) {
-        const summary = await toPendingChangeSummary(row, visibleByType, ctx, user, scopedToRecord);
+        const summary = await toPendingChangeSummary(row, view);
         if (summary !== undefined) rows.push(summary);
       }
       const names = await requesterNamesOf(rows, ctx);

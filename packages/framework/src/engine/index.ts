@@ -221,7 +221,7 @@ export {
   PII_DIRECT_NAME_HINTS,
   PII_USER_OWNED_NAME_HINTS,
   PII_USER_REFERENCE_NAME_HINTS,
-} from "./boot-validator/entity-handler.ts";
+} from "./boot-validator/entity-pii-name-hints.ts";
 export { validateListDefaultsOptions } from "./boot-validator/list-defaults.ts";
 export { entityHasAnonymizableSubjectField } from "./boot-validator/pii-retention.ts";
 export {

@@ -5,6 +5,7 @@
 // re-derives a SearchDocument straight from the read-table row for every
 // existing row and indexes it, same as a live write would.
 
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { DbRunner } from "../db/connection.ts";
 import { resolveTableName } from "../db/entity-table-meta.ts";
 import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
@@ -84,51 +85,56 @@ async function readBatchWithoutStatementTimeout(
   });
 }
 
-type BatchContext = {
+type ReindexRun = {
   readonly db: DbRunner;
   readonly registry: Registry;
+  readonly searchAdapter: SearchAdapter;
+  readonly tenantId: TenantId;
   readonly tenantDb: TenantDb;
   readonly entityName: string;
   readonly tableName: string;
   readonly fieldNames: readonly string[];
-  readonly deletedFilter: boolean;
+  readonly softDelete: boolean;
+  readonly failures: ReindexEntityFailure[];
 };
 
 type IndexedDoc = { entityId: string; doc: SearchDocument };
 
+// `pii + searchable` fields hold ciphertext on the read-table row — decrypt the same way the
+// live write-path consumer does. An erased subject key doesn't throw, it swaps the value for
+// PII_ERASED_SENTINEL (see decryptSearchableSubjectFields), so `erased` is checked AFTER decrypting.
+async function decryptSearchState(run: ReindexRun, row: Record<string, unknown>) {
+  const state = await decryptSearchableSubjectFields(
+    run.entityName,
+    rowToState(row, run.fieldNames),
+    run.registry,
+  );
+  const erased = hasErasedSearchableSubjectField(run.entityName, state, run.registry);
+  return { state, erased };
+}
+
 async function buildBatchDocs(
-  batch: BatchContext,
+  run: ReindexRun,
   rows: readonly Record<string, unknown>[],
-  failures: ReindexEntityFailure[],
 ): Promise<IndexedDoc[]> {
   const docs: IndexedDoc[] = [];
   for (const row of rows) {
     const entityId = String(row["id"]);
     try {
-      const rawState = rowToState(row, batch.fieldNames);
-      // `pii + searchable` fields hold ciphertext on the read-table row —
-      // decrypt the same way the live write-path consumer does. An
-      // erased subject key doesn't throw, it swaps the value for
-      // PII_ERASED_SENTINEL (see decryptSearchableSubjectFields) — check
-      // for that AFTER decrypting, mirroring the softDelete filter in reindexEntity:
-      // resurrecting a crypto-shredded row here would undo
-      // purgeSearchDocumentsForSubject and make it findable again.
-      const state = await decryptSearchableSubjectFields(
-        batch.entityName,
-        rawState,
-        batch.registry,
-      );
-      if (hasErasedSearchableSubjectField(batch.entityName, state, batch.registry)) continue;
+      const { state, erased } = await decryptSearchState(run, row);
+      // Like the soft-delete filter of the scan: resurrecting a crypto-shredded row here would
+      // undo purgeSearchDocumentsForSubject and make it findable again.
+      if (erased) continue;
       const doc = await buildSearchDocument({
-        registry: batch.registry,
-        db: batch.tenantDb,
-        entityName: batch.entityName,
+        registry: run.registry,
+        db: run.tenantDb,
+        entityName: run.entityName,
         entityId,
         state,
       });
       if (doc) docs.push({ entityId, doc });
     } catch (e) {
-      failures.push({ entityId, reason: e instanceof Error ? e.message : String(e) });
+      run.failures.push({ entityId, reason: errorMessageOf(e) });
     }
   }
   return docs;
@@ -136,28 +142,19 @@ async function buildBatchDocs(
 
 // A crypto-shred changes no read-table column, so an unchanged version proves nothing about erasure.
 async function rowHasErasedSubjectField(
-  batch: BatchContext,
+  run: ReindexRun,
   row: Record<string, unknown>,
 ): Promise<boolean> {
   try {
-    const state = await decryptSearchableSubjectFields(
-      batch.entityName,
-      rowToState(row, batch.fieldNames),
-      batch.registry,
-    );
-    return hasErasedSearchableSubjectField(batch.entityName, state, batch.registry);
+    return (await decryptSearchState(run, row)).erased;
   } catch {
     // skip: a row that cannot be decrypted was already reported by buildBatchDocs
     return false;
   }
 }
 
-async function writeBatchDocs(
-  searchAdapter: SearchAdapter,
-  tenantId: TenantId,
-  docs: readonly IndexedDoc[],
-  failures: ReindexEntityFailure[],
-): Promise<number> {
+async function writeBatchDocs(run: ReindexRun, docs: readonly IndexedDoc[]): Promise<number> {
+  const { searchAdapter, tenantId, failures } = run;
   if (searchAdapter.indexBatch) {
     try {
       await searchAdapter.indexBatch(
@@ -166,7 +163,7 @@ async function writeBatchDocs(
       );
       return docs.length;
     } catch (e) {
-      const reason = e instanceof Error ? e.message : String(e);
+      const reason = errorMessageOf(e);
       for (const { entityId } of docs) failures.push({ entityId, reason });
       return 0;
     }
@@ -177,10 +174,20 @@ async function writeBatchDocs(
       await searchAdapter.index(tenantId, doc);
       written++;
     } catch (e) {
-      failures.push({ entityId, reason: e instanceof Error ? e.message : String(e) });
+      failures.push({ entityId, reason: errorMessageOf(e) });
     }
   }
   return written;
+}
+
+async function removeFromIndex(run: ReindexRun, entityIds: readonly string[]): Promise<void> {
+  const { searchAdapter, tenantId } = run;
+  const items = entityIds.map((entityId) => ({ entityType: run.entityName, entityId }));
+  if (items.length > 0 && searchAdapter.removeBatch) {
+    await searchAdapter.removeBatch(tenantId, items);
+  } else {
+    for (const item of items) await searchAdapter.remove(tenantId, item.entityType, item.entityId);
+  }
 }
 
 // The live consumer keeps running while a reindex scans. A row deleted, purged or edited after
@@ -188,48 +195,99 @@ async function writeBatchDocs(
 // subject purge must not leave behind. So the written ids are read again: rows that vanished,
 // were soft-deleted or became erased leave the index, rows whose version moved are rewritten fresh.
 async function reconcileWrittenBatch(
-  batch: BatchContext,
-  searchAdapter: SearchAdapter,
-  tenantId: TenantId,
+  run: ReindexRun,
   readRows: readonly Record<string, unknown>[],
   written: readonly IndexedDoc[],
-  failures: ReindexEntityFailure[],
 ): Promise<void> {
-  const writtenIds = new Set(written.map((w) => w.entityId));
   const versionAtRead = new Map(readRows.map((row) => [String(row["id"]), row["version"]]));
-  const ids = [...writtenIds];
+  const ids = [...new Set(written.map((w) => w.entityId))];
   const placeholders = ids.map((_, i) => `$${i + 2}`).join(", ");
   const fresh = await readBatchWithoutStatementTimeout(
-    batch.db,
-    `SELECT * FROM ${quoteIdent(batch.tableName)}
+    run.db,
+    `SELECT * FROM ${quoteIdent(run.tableName)}
         WHERE ${quoteIdent("tenant_id")} = $1 AND ${quoteIdent("id")} IN (${placeholders})`,
-    [tenantId, ...ids],
+    [run.tenantId, ...ids],
   );
-  const live = fresh.filter((row) => !(batch.deletedFilter && row["is_deleted"] === true));
+  const live = fresh.filter((row) => !(run.softDelete && row["is_deleted"] === true));
   const liveIds = new Set(live.map((row) => String(row["id"])));
   const changed = live.filter((row) => row["version"] !== versionAtRead.get(String(row["id"])));
-  const rewritten = await buildBatchDocs(batch, changed, failures);
+  const rewritten = await buildBatchDocs(run, changed);
   const rewrittenIds = new Set(rewritten.map((w) => w.entityId));
   const changedIds = new Set(changed.map((row) => String(row["id"])));
   const erasedIds = new Set<string>();
   for (const row of live) {
     const id = String(row["id"]);
-    if (!changedIds.has(id) && (await rowHasErasedSubjectField(batch, row))) erasedIds.add(id);
+    if (!changedIds.has(id) && (await rowHasErasedSubjectField(run, row))) erasedIds.add(id);
   }
 
-  const toRemove = ids
-    .filter(
-      (id) =>
-        !liveIds.has(id) || erasedIds.has(id) || (changedIds.has(id) && !rewrittenIds.has(id)),
-    )
-    .map((entityId) => ({ entityType: batch.entityName, entityId }));
-  if (toRemove.length > 0) {
-    if (searchAdapter.removeBatch) await searchAdapter.removeBatch(tenantId, toRemove);
-    else
-      for (const item of toRemove)
-        await searchAdapter.remove(tenantId, item.entityType, item.entityId);
+  const rewriteDropped = (id: string) => changedIds.has(id) && !rewrittenIds.has(id);
+  await removeFromIndex(
+    run,
+    ids.filter((id) => !liveIds.has(id) || erasedIds.has(id) || rewriteDropped(id)),
+  );
+  if (rewritten.length > 0) await writeBatchDocs(run, rewritten);
+}
+
+function searchableEntityOf(registry: Registry, entityName: string) {
+  const entity = registry.getEntity(entityName);
+  if (!entity) {
+    throw new Error(`reindexEntity: unknown entity "${entityName}"`);
   }
-  if (rewritten.length > 0) await writeBatchDocs(searchAdapter, tenantId, rewritten, failures);
+  const searchableFields = registry.getSearchableFields(entityName);
+  const extensions = registry.getSearchPayloadExtensions(entityName);
+  if (searchableFields.length === 0 && extensions.length === 0) {
+    throw new Error(
+      `reindexEntity: entity "${entityName}" has no searchable fields and no search-payload ` +
+        `extensions — nothing to index.`,
+    );
+  }
+  return { entity, searchableFields };
+}
+
+// Keyset, not OFFSET: rows deleted or changed while the loop runs must not shift the window.
+// Soft-deleted rows already left the live index (the .deleted consumer calls
+// searchAdapter.remove()) — resurrecting them here would make erased entities findable again.
+async function readNextBatch(
+  run: ReindexRun,
+  page: { readonly size: number; readonly afterId: unknown; readonly onlyEntityId?: string },
+): Promise<readonly Record<string, unknown>[]> {
+  const deletedFilter = run.softDelete ? `AND ${quoteIdent("is_deleted")} IS NOT TRUE` : "";
+  const params: unknown[] = [run.tenantId, page.size];
+  const extraFilters: string[] = [];
+  if (page.afterId !== undefined) {
+    params.push(page.afterId);
+    extraFilters.push(`AND ${quoteIdent("id")} > $${params.length}`);
+  }
+  if (page.onlyEntityId !== undefined) {
+    params.push(page.onlyEntityId);
+    extraFilters.push(`AND ${quoteIdent("id")} = $${params.length}`);
+  }
+  return readBatchWithoutStatementTimeout(
+    run.db,
+    `SELECT * FROM ${quoteIdent(run.tableName)}
+        WHERE ${quoteIdent("tenant_id")} = $1 ${deletedFilter} ${extraFilters.join(" ")}
+        ORDER BY ${quoteIdent("id")} ASC
+        LIMIT $2`,
+    params,
+  );
+}
+
+// Whether a searchable field lacks a read-table column depends only on the table's column set,
+// so one row answers it: a dropped/never-migrated column fails fast with one clear error instead
+// of one identical failures[] entry per scanned row.
+function assertSearchableFieldsMapped(
+  run: ReindexRun,
+  sampleRow: Record<string, unknown>,
+  searchableFields: readonly string[],
+): void {
+  const sampleState = rowToState(sampleRow, run.fieldNames);
+  const unmappedField = searchableFields.find((fieldName) => !(fieldName in sampleState));
+  if (unmappedField !== undefined) {
+    throw new Error(
+      `reindexEntity: searchable field "${unmappedField}" is not mappable from read-table ` +
+        `column ${quoteIdent(run.tableName)} — likely a dropped/never-migrated column.`,
+    );
+  }
 }
 
 export async function reindexEntity(
@@ -243,88 +301,36 @@ export async function reindexEntity(
   return runInSystemRowLevelSecurityScope(
     "search reindex reads entity rows of all tenants",
     async () => {
-      const entity = registry.getEntity(entityName);
-      if (!entity) {
-        throw new Error(`reindexEntity: unknown entity "${entityName}"`);
-      }
-      const searchableFields = registry.getSearchableFields(entityName);
-      const extensions = registry.getSearchPayloadExtensions(entityName);
-      if (searchableFields.length === 0 && extensions.length === 0) {
-        throw new Error(
-          `reindexEntity: entity "${entityName}" has no searchable fields and no search-payload ` +
-            `extensions — nothing to index.`,
-        );
-      }
-
+      const { entity, searchableFields } = searchableEntityOf(registry, entityName);
       const batchSize = options.batchSize ?? 500;
-      const tableName = resolveTableName(entityName, entity, undefined);
-      const fieldNames = Object.keys(entity.fields);
-      // Soft-deleted rows already left the live index (the .deleted consumer
-      // calls searchAdapter.remove()) — resurrecting them here would make
-      // erased entities findable again.
-      const deletedFilter =
-        entity.softDelete === true ? `AND ${quoteIdent("is_deleted")} IS NOT TRUE` : "";
-
       const failures: ReindexEntityFailure[] = [];
       const result = { scannedRows: 0, indexedRows: 0, wouldIndexRows: 0, failures };
-
-      const batch: BatchContext = {
+      const run: ReindexRun = {
         db,
         registry,
+        searchAdapter,
+        tenantId,
         tenantDb: createTenantDb({ db, tenantId }),
         entityName,
-        tableName,
-        fieldNames,
-        deletedFilter: entity.softDelete === true,
+        tableName: resolveTableName(entityName, entity, undefined),
+        fieldNames: Object.keys(entity.fields),
+        softDelete: entity.softDelete === true,
+        failures,
       };
 
       let lastId: unknown;
-      // Whether a searchable field lacks a matching read-table column depends
-      // only on the table's column set (rowToState/Object.hasOwn), not on any
-      // particular row's data — every row from the same SELECT * has the same
-      // columns. Check once against the first row instead of every row, so a
-      // dropped/never-migrated column fails fast with one clear error instead
-      // of one identical failures[] entry per scanned row (1M rows → 1M
-      // entries, and the real schema problem is buried in "x failed").
-      let uncheckedSchema = true;
-
       for (;;) {
         options.signal?.throwIfAborted();
-        // Keyset, not OFFSET: rows deleted or changed while the loop runs must not shift the window.
-        const params: unknown[] = [tenantId, batchSize];
-        const extraFilters: string[] = [];
-        if (lastId !== undefined) {
-          params.push(lastId);
-          extraFilters.push(`AND ${quoteIdent("id")} > $${params.length}`);
-        }
-        if (options.onlyEntityId !== undefined) {
-          params.push(options.onlyEntityId);
-          extraFilters.push(`AND ${quoteIdent("id")} = $${params.length}`);
-        }
-        const rows = await readBatchWithoutStatementTimeout(
-          db,
-          `SELECT * FROM ${quoteIdent(tableName)}
-        WHERE ${quoteIdent("tenant_id")} = $1 ${deletedFilter} ${extraFilters.join(" ")}
-        ORDER BY ${quoteIdent("id")} ASC
-        LIMIT $2`,
-          params,
-        );
+        const rows = await readNextBatch(run, {
+          size: batchSize,
+          afterId: lastId,
+          ...(options.onlyEntityId !== undefined && { onlyEntityId: options.onlyEntityId }),
+        });
         const [firstRow] = rows;
         if (firstRow === undefined) break;
+        if (result.scannedRows === 0) assertSearchableFieldsMapped(run, firstRow, searchableFields);
 
-        if (uncheckedSchema) {
-          uncheckedSchema = false;
-          const sampleState = rowToState(firstRow, fieldNames);
-          const unmappedField = searchableFields.find((fieldName) => !(fieldName in sampleState));
-          if (unmappedField !== undefined) {
-            throw new Error(
-              `reindexEntity: searchable field "${unmappedField}" is not mappable from read-table ` +
-                `column ${quoteIdent(tableName)} — likely a dropped/never-migrated column.`,
-            );
-          }
-        }
-
-        const docs = await buildBatchDocs(batch, rows, result.failures);
+        const docs = await buildBatchDocs(run, rows);
         result.scannedRows += rows.length;
         await options.afterBatchRead?.();
         options.signal?.throwIfAborted();
@@ -332,13 +338,8 @@ export async function reindexEntity(
         if (options.dryRun) {
           result.wouldIndexRows += docs.length;
         } else if (docs.length > 0) {
-          result.indexedRows += await writeBatchDocs(
-            searchAdapter,
-            tenantId,
-            docs,
-            result.failures,
-          );
-          await reconcileWrittenBatch(batch, searchAdapter, tenantId, rows, docs, result.failures);
+          result.indexedRows += await writeBatchDocs(run, docs);
+          await reconcileWrittenBatch(run, rows, docs);
         }
 
         lastId = rows[rows.length - 1]?.["id"];

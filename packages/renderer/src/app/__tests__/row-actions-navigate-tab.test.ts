@@ -5,8 +5,9 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { createStubNav } from "../../testing.ts";
 import type { NavApi, NavTarget } from "../nav.tsx";
+import { buildRecordActions } from "../record-actions.ts";
 import { RETURN_TO_PARAM, type ReturnHost } from "../return-to.tsx";
-import { buildRecordActions, runProjectionRowNavigate } from "../row-actions.ts";
+import { runProjectionRowNavigate } from "../row-actions.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
 function recordingNav(hrefFor: (target: NavTarget) => string = () => ""): {

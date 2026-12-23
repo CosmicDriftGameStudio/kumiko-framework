@@ -85,7 +85,6 @@ export async function runPendingSeedMigrations(
 
   const appliedIds: string[] = [];
   const skippedIds: string[] = [];
-  let raceSkipped = 0;
 
   if (args.registry !== undefined) await assertSeedHandlersRegistered(args.registry, pending, log);
 
@@ -94,8 +93,9 @@ export async function runPendingSeedMigrations(
   // idle_in_transaction_session_timeout ends the lock session after 300 s.
   const sibling = openUnboundedSiblingPool(args.db);
   const lockDb = sibling?.client ?? args.db;
+  const lockOnSiblingPool = sibling !== undefined;
   try {
-    for (const entry of pending) {
+    for (const [index, entry] of pending.entries()) {
       const migration = await loadSeedModule(entry.filePath);
 
       const envFlag = `KUMIKO_SKIP_ES_OPS_${sanitizeForEnv(entry.id)}`;
@@ -108,21 +108,16 @@ export async function runPendingSeedMigrations(
       const start = Date.now();
       try {
         const ranSeed = await lockDb.begin((tx: DbRunner) =>
-          applyUnderLock(args, tx, sibling !== undefined, entry, migration, start, log),
+          applyUnderLock(tx, { args, lockOnSiblingPool, entry, migration, start, log }),
         );
-        if (!ranSeed) {
-          raceSkipped += 1;
-          continue;
-        }
+        if (!ranSeed) continue;
         const elapsed = Date.now() - start;
         log(`✓ ${entry.id} (${elapsed}ms) — ${migration.description}`);
         appliedIds.push(entry.id);
       } catch (err) {
         const elapsed = Date.now() - start;
         log(`✗ ${entry.id} (${elapsed}ms) — ${stringifyError(err)}`);
-        log(
-          `ABORT — ${pending.length - appliedIds.length - skippedIds.length - raceSkipped - 1} pending migrations were NOT attempted`,
-        );
+        log(`ABORT — ${pending.length - index - 1} pending migrations were NOT attempted`);
         throw err;
       }
     }
@@ -168,14 +163,17 @@ async function assertSeedHandlersRegistered(
 type SeedMigrationRun = Awaited<ReturnType<typeof loadSeedModule>>;
 
 async function applyUnderLock(
-  args: RunPendingSeedMigrationsArgs,
   tx: DbRunner,
-  lockOnSiblingPool: boolean,
-  entry: SeedFileEntry,
-  migration: SeedMigrationRun,
-  start: number,
-  log: SeedLog,
+  seed: {
+    readonly args: RunPendingSeedMigrationsArgs;
+    readonly lockOnSiblingPool: boolean;
+    readonly entry: SeedFileEntry;
+    readonly migration: SeedMigrationRun;
+    readonly start: number;
+    readonly log: SeedLog;
+  },
 ): Promise<boolean> {
+  const { args, entry, migration, log } = seed;
   // Advisory lock: serializes multi-replica boots. The second pod blocks until
   // the first finishes, then rechecks its applied set in the next
   // iteration and finds the marker, so it skips the migration. The lock
@@ -197,12 +195,12 @@ async function applyUnderLock(
     await insertOne(work, esOperationsTable, {
       id: entry.id,
       operationType: "seed-migration",
-      durationMs: Date.now() - start,
+      durationMs: Date.now() - seed.start,
       appliedBy: args.appliedBy,
       notes: migration.description,
     });
   };
-  if (lockOnSiblingPool) await args.db.begin(runSeedWithMarker);
+  if (seed.lockOnSiblingPool) await args.db.begin(runSeedWithMarker);
   else await runSeedWithMarker(tx);
   return true;
 }

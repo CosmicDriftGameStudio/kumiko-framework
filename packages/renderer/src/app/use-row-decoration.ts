@@ -1,7 +1,7 @@
 import type { ListRowDecoration } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isAccessRefusal } from "../context/query-hub.ts";
+import { isAccessRefusal } from "../context/query-entry.ts";
 import { useQuery } from "../hooks/use-query.ts";
 
 type Row = Readonly<Record<string, unknown>>;

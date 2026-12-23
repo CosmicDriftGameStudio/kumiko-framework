@@ -8,7 +8,7 @@ import {
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue, type QueueOptions } from "bullmq";
-import { upsertJobSchedulerRetryOnCollision } from "../job-runner-helpers.ts";
+import { upsertJobSchedulerRetryOnCollision } from "../job-runner-schedulers.ts";
 
 let testRedis: TestRedis;
 

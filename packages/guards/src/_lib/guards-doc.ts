@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 export const GUARDS_DOC_REL = "docs/reference/guards.md";
 const BIOME_RULES_REL = "packages/framework/presets/biome-rules.json";
@@ -61,13 +62,9 @@ export function guardSourceFiles(frameworkRoot: string): string[] {
 
 type PluginEntry = { readonly path: string; readonly includes: readonly string[] };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isPluginEntry(value: unknown): value is PluginEntry {
   return (
-    isRecord(value) &&
+    isPlainObject(value) &&
     typeof value["path"] === "string" &&
     Array.isArray(value["includes"]) &&
     value["includes"].every((glob) => typeof glob === "string")
@@ -81,7 +78,7 @@ function parsePluginEntries(json: string): PluginEntry[] {
   } catch (error) {
     throw new Error(`${BIOME_RULES_REL}: invalid JSON`, { cause: error });
   }
-  const plugins = isRecord(parsed) ? parsed["plugins"] : undefined;
+  const plugins = isPlainObject(parsed) ? parsed["plugins"] : undefined;
   if (!Array.isArray(plugins)) {
     throw new Error(`${BIOME_RULES_REL}: "plugins" must be an array`);
   }

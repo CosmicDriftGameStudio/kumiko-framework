@@ -15,11 +15,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { SourceFile } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import { scanCommentTrivia } from "./_lib/comment-trivia";
 import {
   ALL_REPO_KINDS,
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   findRepoRootFor,

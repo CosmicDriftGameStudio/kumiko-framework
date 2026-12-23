@@ -52,29 +52,30 @@ type CapReservationRow = {
 
 const NOTHING_TO_RELEASE: WriteResult = { isSuccess: true, data: {} };
 
-type ReservationRowDraft = Pick<CapReservationRow, "capName" | "kind" | "amount"> &
-  Pick<Partial<CapReservationRow>, "periodStartIso">;
+// Everything not given is the state of a freshly reserved, unsettled row.
+type ReservationRowDraft = Pick<CapReservationRow, "id" | "capName" | "kind" | "amount"> &
+  Partial<CapReservationRow>;
 
 async function insertReservationRow(
   txDb: TenantDb,
   user: SessionUser,
-  id: string,
   draft: ReservationRowDraft,
+  now = Temporal.Now.instant(),
 ) {
-  const now = Temporal.Now.instant();
   await txDb.insertOne(capReservationsTable, {
-    id,
     tenantId: user.tenantId,
-    capName: draft.capName,
-    kind: draft.kind,
-    periodStartIso: draft.periodStartIso ?? null,
-    amount: draft.amount,
+    periodStartIso: null,
     expiresAt: now.add({ minutes: CAP_RESERVATION_TTL_MINUTES }),
     createdAt: now,
     settledAt: null,
     consumedAmount: 0,
     releasedAt: null,
+    ...draft,
   });
+}
+
+function tombstoneExpiry(from = Temporal.Now.instant()): Temporal.Instant {
+  return from.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES });
 }
 
 export type CalendarCapReservation = ReservationHandle & {
@@ -124,7 +125,8 @@ export async function reserveCalendarCap(
     runInOwnTransaction(writeDb, async (txDb) => {
       const booked = await applyCapDeltaOn(txDb, user, observedOptions, "add");
       if (!booked.isSuccess) return booked;
-      await insertReservationRow(txDb, user, id, {
+      await insertReservationRow(txDb, user, {
+        id,
         capName: options.capName,
         kind: "calendar",
         periodStartIso: options.periodStartIso,
@@ -149,18 +151,16 @@ export type ReserveRollingCapOptions = ReadRollingCapUsageOptions & {
 
 function rollingEvent(
   user: SessionUser,
-  capName: string,
-  amount: number,
+  payload: { readonly capName: string; readonly amount: number; readonly incrementedAt?: string },
   expectedVersion: number,
   type: string,
-  extraPayload: { readonly incrementedAt?: string } = {},
 ) {
   return {
-    aggregateId: rollingCapAggregateId(user.tenantId, capName),
+    aggregateId: rollingCapAggregateId(user.tenantId, payload.capName),
     aggregateType: CAP_COUNTER_ROLLING_AGGREGATE_TYPE,
     expectedVersion,
     type,
-    payload: { capName, amount, ...extraPayload },
+    payload,
     metadata: { userId: user.id },
   };
 }
@@ -180,11 +180,13 @@ export async function reserveRollingCap(
       const version = await getStreamVersionInTenantDb(txDb, aggregateId);
       const usage = await readRollingCapUsage(txDb, user.tenantId, options);
       options.guardCurrentValue?.(usage);
+      const payload = { capName: options.capName, amount: options.amount };
       await appendEventInTenantDb(
         txDb,
-        rollingEvent(user, options.capName, options.amount, version, ROLLING_INCREMENTED_EVENT_QN),
+        rollingEvent(user, payload, version, ROLLING_INCREMENTED_EVENT_QN),
       );
-      await insertReservationRow(txDb, user, id, {
+      await insertReservationRow(txDb, user, {
+        id,
         capName: options.capName,
         kind: "rolling",
         amount: options.amount,
@@ -236,12 +238,15 @@ async function giveBackRolling(
     txDb,
     rollingCapAggregateId(user.tenantId, row.capName),
   );
+  // The window filter must use the increment's time: a sweep releases up to a TTL later.
+  const payload = {
+    capName: row.capName,
+    amount: row.amount,
+    incrementedAt: row.createdAt.toString(),
+  };
   await appendEventInTenantDb(
     txDb,
-    // The window filter must use the increment's time: a sweep releases up to a TTL later.
-    rollingEvent(user, row.capName, row.amount, version, ROLLING_RELEASED_EVENT_QN, {
-      incrementedAt: row.createdAt.toString(),
-    }),
+    rollingEvent(user, payload, version, ROLLING_RELEASED_EVENT_QN),
   );
   return NOTHING_TO_RELEASE;
 }
@@ -272,11 +277,7 @@ async function giveBackReservation(
   const now = Temporal.Now.instant();
   await txDb.updateMany(
     capReservationsTable,
-    {
-      amount: 0,
-      releasedAt: now,
-      expiresAt: now.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES }),
-    },
+    { amount: 0, releasedAt: now, expiresAt: tombstoneExpiry(now) },
     ownRow,
   );
   return given;
@@ -368,64 +369,74 @@ async function hasSettledTombstone(
   return settled !== undefined;
 }
 
+async function settleClaimedRow(
+  txDb: TenantDb,
+  user: SessionUser,
+  claimed: CapReservationRow,
+  options: SettleCalendarCapOptions,
+): Promise<WriteResult> {
+  if (options.actualAmount < claimed.consumedAmount) {
+    throw new CapSettleBelowConsumedError(
+      options.capName,
+      claimed.consumedAmount,
+      options.actualAmount,
+    );
+  }
+  const alreadyBooked = claimed.amount + claimed.consumedAmount;
+  const booked = await bookCalendarDelta(txDb, user, options, options.actualAmount - alreadyBooked);
+  if (!booked.isSuccess) return booked;
+  const now = Temporal.Now.instant();
+  await txDb.updateMany(
+    capReservationsTable,
+    { settledAt: now, expiresAt: tombstoneExpiry(now) },
+    { id: claimed.id, tenantId: user.tenantId },
+  );
+  return booked;
+}
+
+// Row swept or released: its amount was given back, so the full actual amount is booked and a
+// tombstone makes a repeated settle a no-op. A parallel settle or consume inserting first fails
+// this insert.
+async function settleWithoutRow(
+  txDb: TenantDb,
+  user: SessionUser,
+  id: string,
+  options: SettleCalendarCapOptions,
+): Promise<WriteResult> {
+  // Booking first: a lost counter race returns a result instead of throwing, so the transaction
+  // commits and a tombstone written before it would turn the retry into a no-op.
+  const booked = await bookCalendarDelta(txDb, user, options, options.actualAmount);
+  if (booked.isSuccess) {
+    const now = Temporal.Now.instant();
+    const tombstone: ReservationRowDraft = {
+      id,
+      capName: options.capName,
+      kind: "calendar",
+      periodStartIso: options.periodStartIso,
+      amount: options.actualAmount,
+      expiresAt: tombstoneExpiry(now),
+      settledAt: now,
+    };
+    await insertReservationRow(txDb, user, tombstone, now);
+  }
+  return booked;
+}
+
 async function settleInTransaction(
   txDb: TenantDb,
   user: SessionUser,
   id: string,
   options: SettleCalendarCapOptions,
 ): Promise<WriteResult> {
-  const ownRow = { id, tenantId: user.tenantId };
   const open = await txDb.fetchOne<CapReservationRow>(capReservationsTable, {
-    ...ownRow,
+    id,
+    tenantId: user.tenantId,
     settledAt: null,
   });
   const claimed = open && (await claimReservationRow(txDb, user, open));
-  if (claimed) {
-    if (options.actualAmount < claimed.consumedAmount) {
-      throw new CapSettleBelowConsumedError(
-        options.capName,
-        claimed.consumedAmount,
-        options.actualAmount,
-      );
-    }
-    const alreadyBooked = claimed.amount + claimed.consumedAmount;
-    const booked = await bookCalendarDelta(
-      txDb,
-      user,
-      options,
-      options.actualAmount - alreadyBooked,
-    );
-    if (!booked.isSuccess) return booked;
-    const now = Temporal.Now.instant();
-    await txDb.updateMany(
-      capReservationsTable,
-      { settledAt: now, expiresAt: now.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES }) },
-      ownRow,
-    );
-    return booked;
-  }
+  if (claimed) return settleClaimedRow(txDb, user, claimed, options);
   if (await hasSettledTombstone(txDb, user, id)) return NOTHING_TO_RELEASE;
-  // Row swept or released: its amount was given back, so the full actual amount is booked and a
-  // tombstone makes a repeated settle a no-op. A parallel settle or consume inserting first fails
-  // this insert.
-  // Booking first: a lost counter race returns a result instead of throwing, so the transaction
-  // commits and a tombstone written before it would turn the retry into a no-op.
-  const booked = await bookCalendarDelta(txDb, user, options, options.actualAmount);
-  if (!booked.isSuccess) return booked;
-  const now = Temporal.Now.instant();
-  await txDb.insertOne(capReservationsTable, {
-    ...ownRow,
-    capName: options.capName,
-    kind: "calendar",
-    periodStartIso: options.periodStartIso,
-    amount: options.actualAmount,
-    expiresAt: now.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES }),
-    createdAt: now,
-    settledAt: now,
-    consumedAmount: 0,
-    releasedAt: null,
-  });
-  return booked;
+  return settleWithoutRow(txDb, user, id, options);
 }
 
 // The failed tombstone insert aborts the whole attempt, so nothing was booked; the repeat sees the
@@ -492,7 +503,7 @@ async function consumeClaimedRow(
       {
         consumedAmount: claimed.consumedAmount + options.units,
         // Keep the tombstone alive past its last consume, else a later consume would start a fresh one and double count.
-        expiresAt: Temporal.Now.instant().add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES }),
+        expiresAt: tombstoneExpiry(),
       },
       ownRow,
     );
@@ -524,19 +535,17 @@ async function consumeWithoutRow(
   const booked = await bookCalendarDelta(txDb, user, options, options.units);
   if (!booked.isSuccess) return booked;
   const now = Temporal.Now.instant();
-  await txDb.insertOne(capReservationsTable, {
+  const tombstone: ReservationRowDraft = {
     id,
-    tenantId: user.tenantId,
     capName: options.capName,
     kind: "calendar",
     periodStartIso: options.periodStartIso,
     amount: 0,
-    expiresAt: now.add({ minutes: CAP_SETTLED_TOMBSTONE_TTL_MINUTES }),
-    createdAt: now,
-    settledAt: null,
+    expiresAt: tombstoneExpiry(now),
     consumedAmount: options.units,
     releasedAt: now,
-  });
+  };
+  await insertReservationRow(txDb, user, tombstone, now);
   return booked;
 }
 
@@ -546,9 +555,9 @@ async function consumeInTransaction(
   id: string,
   options: ConsumeCalendarCapOptions,
 ): Promise<WriteResult> {
-  const ownRow = { id, tenantId: user.tenantId };
   const open = await txDb.fetchOne<CapReservationRow>(capReservationsTable, {
-    ...ownRow,
+    id,
+    tenantId: user.tenantId,
     settledAt: null,
   });
   if (open && open.capName !== options.capName) {

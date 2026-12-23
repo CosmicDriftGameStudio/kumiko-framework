@@ -620,6 +620,24 @@ describe("NavTree dynamic provider nodes", () => {
     screen.getByText("hero");
   });
 
+  test("a provider node without a registered provider shows the translated error", async () => {
+    await act(async () => {
+      render(
+        <NavProvidersProvider value={new Map()}>
+          <NavTree schema={contentSchema()} />
+        </NavProvidersProvider>,
+      );
+    });
+
+    screen.getByText("Could not load this section.");
+  });
+
+  test("a provider that has not emitted yet shows the translated loading line", async () => {
+    await mountDynamic({ provider: () => () => () => {} });
+
+    screen.getByText("Loading…");
+  });
+
   test("a provider node's labelKey is translated if the bundle has it, else label", async () => {
     const marketing = {
       label: "Marketing",

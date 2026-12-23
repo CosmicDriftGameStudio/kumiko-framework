@@ -5,7 +5,7 @@ import {
   navigateToRedirectTarget,
   resolveRedirectTarget,
   returnToWinsOverRedirect,
-} from "../screen-shared.tsx";
+} from "../redirect-navigation.ts";
 
 const schema: FeatureSchema = {
   featureName: "inbox",

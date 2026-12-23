@@ -30,10 +30,12 @@ import {
 import {
   type ExtractOutput,
   fail,
+  findPropertyByKey,
   isPlainObject,
   isRawRefSentinel,
   ok,
   type RawRefSentinel,
+  readAssignedInitializer,
   readDataLiteralNode,
   readNameLiteral,
   readNameOrRef,
@@ -58,21 +60,14 @@ function readBackingTableRef(property: ObjectLiteralElementLike): RawRefSentinel
 // `backingTable` is runtime wiring (a table identifier), not part of the
 // definition data, so it is carried next to the definition and skipped by the shape check.
 function readSpreadOnlyDefinition(obj: ObjectLiteralExpression): SpreadOnlyEntity | undefined {
-  const isBackingTable = (property: ObjectLiteralElementLike): boolean => {
-    const name =
-      property.asKind(SyntaxKind.PropertyAssignment)?.getName() ??
-      property.asKind(SyntaxKind.ShorthandPropertyAssignment)?.getName();
-    return name === "backingTable";
-  };
-  const allProperties = obj.getProperties();
-  const properties = allProperties.filter((property) => !isBackingTable(property));
+  const backingTableProperty = findPropertyByKey(obj, "backingTable");
+  const properties = obj.getProperties().filter((property) => property !== backingTableProperty);
   if (properties.length !== 2) return undefined;
   const leadingSpread = properties[0]?.asKind(SyntaxKind.SpreadAssignment);
   const spread = leadingSpread ?? properties[1]?.asKind(SyntaxKind.SpreadAssignment);
   if (!spread) return undefined;
   const reference = readDataLiteralNode(spread.getExpression());
   if (!isRawRefSentinel(reference)) return undefined;
-  const backingTableProperty = allProperties.find(isBackingTable);
   const backingTable = backingTableProperty ? readBackingTableRef(backingTableProperty) : undefined;
   // A backingTable that is not a plain reference cannot be re-rendered; fall back to the data reader.
   if (backingTableProperty && !backingTable) return undefined;
@@ -100,12 +95,8 @@ function findEntityDeclaration(
 
 function readCreateEntityCallName(call: CallExpression | undefined): string | undefined {
   if (call?.getExpression().getText() !== "createEntity") return undefined;
-  const nameInitializer = call
-    .getArguments()[0]
-    ?.asKind(SyntaxKind.ObjectLiteralExpression)
-    ?.getProperty("name")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const options = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
+  const nameInitializer = readAssignedInitializer(options, "name");
   return nameInitializer ? readNameLiteral(nameInitializer) : undefined;
 }
 
@@ -173,15 +164,9 @@ function readEntityReference(first: Node, sourceFile: SourceFile): EntityReferen
     };
   }
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!obj || obj.getProperty("name") !== undefined) return undefined;
-  const properties = obj.getProperties();
-  const backingTableProperty = properties.find((property) => {
-    const name =
-      property.asKind(SyntaxKind.PropertyAssignment)?.getName() ??
-      property.asKind(SyntaxKind.ShorthandPropertyAssignment)?.getName();
-    return name === "backingTable";
-  });
-  const rest = properties.filter((property) => property !== backingTableProperty);
+  if (!obj || findPropertyByKey(obj, "name") !== undefined) return undefined;
+  const backingTableProperty = findPropertyByKey(obj, "backingTable");
+  const rest = obj.getProperties().filter((property) => property !== backingTableProperty);
   const spreadTarget =
     rest.length === 1 ? rest[0]?.asKind(SyntaxKind.SpreadAssignment)?.getExpression() : undefined;
   const identifierTarget = spreadTarget?.asKind(SyntaxKind.Identifier);
@@ -223,11 +208,7 @@ function extractEntityFromObjectForm(
   sourceFile: SourceFile,
   obj: ObjectLiteralExpression,
 ): ExtractOutput<EntityPattern> {
-  const nameInit = obj
-    .getProperty("name")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
+  const nameInit = readAssignedInitializer(obj, "name")?.asKind(SyntaxKind.StringLiteral);
   if (!nameInit) {
     return fail(
       "entity",
@@ -343,10 +324,7 @@ export function extractRelation(
 
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj && args.length === 1) {
-    const entityInit = obj
-      .getProperty("entity")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer();
+    const entityInit = readAssignedInitializer(obj, "entity");
     if (!entityInit) {
       return fail(
         "relation",
@@ -362,11 +340,7 @@ export function extractRelation(
         '`entity` must be a string literal or `{ name: "..." }` ref',
       );
     }
-    const nameInit = obj
-      .getProperty("name")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer()
-      ?.asKind(SyntaxKind.StringLiteral);
+    const nameInit = readAssignedInitializer(obj, "name")?.asKind(SyntaxKind.StringLiteral);
     if (!nameInit) {
       return fail(
         "relation",

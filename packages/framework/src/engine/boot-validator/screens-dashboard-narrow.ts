@@ -9,6 +9,7 @@ import type {
 } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { DASHBOARD_RULES } from "./screens-dashboard-rules.ts";
+import type { ScreenSite } from "./screens-nav-targets.ts";
 import { isSelectOptionTone } from "./select-option-tone.ts";
 
 const STAT_GROUP_COLUMN_COUNTS: readonly unknown[] = [2, 3, 4];
@@ -65,7 +66,9 @@ function validateListNarrow(context: string, panel: DashboardListPanel): void {
   if (narrow === undefined) return;
   if (narrow.limit !== undefined && (!Number.isInteger(narrow.limit) || narrow.limit < 1)) {
     throw bootRuleError(DASHBOARD_RULES.listNarrowInvalid, {
-      message: `${context} narrow.limit "${String(narrow.limit)}" is not a positive integer. Set it to a whole number of at least 1.`,
+      message: `${context} narrow.limit "${String(
+        narrow.limit,
+      )}" is not a positive integer. Set it to a whole number of at least 1.`,
     });
   }
   if (narrow.layout !== undefined && !LIST_NARROW_LAYOUTS.includes(narrow.layout)) {
@@ -99,7 +102,9 @@ function validateRowLinkPresentation(
   if (presentation === undefined) return;
   if (!ROW_LINK_PRESENTATIONS.includes(presentation)) {
     throw bootRuleError(DASHBOARD_RULES.listRowLinkInvalid, {
-      message: `${context} rowLink.presentation "${String(presentation)}" is not "page" or "popup".`,
+      message: `${context} rowLink.presentation "${String(
+        presentation,
+      )}" is not "page" or "popup".`,
     });
   }
   if (rowLink.screenField !== undefined) {
@@ -275,18 +280,19 @@ function validateListColumnVariants(context: string, panel: DashboardListPanel):
     if (column.variant === undefined) continue;
     if (column.variant !== "primary" || column.display !== "button") {
       throw bootRuleError(DASHBOARD_RULES.listColumnVariantInvalid, {
-        message: `${context} column "${column.field}" sets variant "${String(column.variant)}", which must be "primary" and needs display: "button".`,
+        message: `${context} column "${column.field}" sets variant "${String(
+          column.variant,
+        )}", which must be "primary" and needs display: "button".`,
       });
     }
   }
 }
 
 export function validateDashboardLayout(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"dashboard">,
   screen: DashboardScreenDefinition,
 ): void {
-  const prefix = `[Feature ${featureName}] Screen "${screenId}" (dashboard)`;
+  const prefix = site.where;
   if (screen.layout !== undefined && screen.layout !== "main-side") {
     throw bootRuleError(DASHBOARD_RULES.layoutInvalid, {
       message: `${prefix} layout "${String(screen.layout)}" is not "main-side".`,
@@ -297,7 +303,9 @@ export function validateDashboardLayout(
     (screen.sideWidth !== "wide" || screen.layout !== "main-side")
   ) {
     throw bootRuleError(DASHBOARD_RULES.layoutInvalid, {
-      message: `${prefix} sideWidth "${String(screen.sideWidth)}" must be "wide" and needs layout: "main-side".`,
+      message: `${prefix} sideWidth "${String(
+        screen.sideWidth,
+      )}" must be "wide" and needs layout: "main-side".`,
     });
   }
   for (const panel of screen.panels) {
@@ -305,7 +313,9 @@ export function validateDashboardLayout(
     if (panel.column === undefined) continue;
     if (screen.layout !== "main-side" || !PANEL_COLUMNS.includes(panel.column)) {
       throw bootRuleError(DASHBOARD_RULES.layoutInvalid, {
-        message: `${prefix} panel "${panel.id}" sets column "${String(panel.column)}", which needs layout: "main-side" and the value "side" or "top".`,
+        message: `${prefix} panel "${panel.id}" sets column "${String(
+          panel.column,
+        )}", which needs layout: "main-side" and the value "side" or "top".`,
       });
     }
   }
@@ -313,11 +323,10 @@ export function validateDashboardLayout(
 
 // Phone-layout options per panel kind; `hideOnNarrow` itself is a plain flag with no cross-field rule.
 export function validateDashboardPanelNarrow(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite<"dashboard">,
   panel: DashboardPanelDefinition,
 ): void {
-  const prefix = `[Feature ${featureName}] Screen "${screenId}" (dashboard)`;
+  const prefix = site.where;
   validateNarrowOrder(`${prefix} panel "${panel.id}"`, panel);
   if (panel.kind === "stat") validateStatNarrowLabel(`${prefix} stat "${panel.id}"`, panel);
   if (panel.kind === "list") {

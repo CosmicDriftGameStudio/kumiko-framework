@@ -22,15 +22,16 @@ import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { isShownOnTab } from "./projection-detail-header-model.ts";
 import type { ProjectionDetailScreenWithTarget } from "./projection-detail-states.tsx";
 import { lastSegment } from "./qn.ts";
+import { buildRecordActions } from "./record-actions.ts";
+import { navigateAfterRedirect } from "./redirect-navigation.ts";
 import {
   navigateToReturnOr,
   navigateWithReturnTo,
   type useReturnHost,
   type useReturnTarget,
 } from "./return-to.tsx";
-import { buildRecordActions } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
-import { findEntityListScreen, navigateAfterRedirect } from "./screen-shared.tsx";
+import { findEntityListScreen } from "./screen-shared.tsx";
 import { useUrlDownloader } from "./text-file-saver-context.tsx";
 import type { useProjectionDetailData } from "./use-projection-detail-data.ts";
 
@@ -56,40 +57,16 @@ type DetailActionsInput = {
   readonly footerFormActions: readonly RowAction[] | undefined;
 };
 
-export function useProjectionDetailActions(input: DetailActionsInput) {
-  const downloadUrl = useUrlDownloader();
-  const {
-    schema,
-    screen,
-    effectiveTranslate,
-    effectiveEntityId,
-    nav,
-    host,
-    dispatcher,
-    clientActions,
-    appFeatures,
-    userRoles,
-    returnTarget,
-    openDrawer,
-    detailQuery,
-    reloadDetail,
-    activeTabId,
-    writeForms,
-    dirtyWriteForms,
-    footerFormActions,
-  } = input;
-  // Same question as entityEdit: these actions reload the detail and drop the typed input.
-  const discardChanges = useMemo(
-    () =>
-      dirtyWriteForms.size > 0
-        ? {
-            confirm: effectiveTranslate("kumiko.form.unsavedChangesActionConfirm"),
-            confirmLabel: effectiveTranslate("kumiko.form.unsavedChangesActionConfirmLabel"),
-          }
-        : undefined,
-    [dirtyWriteForms, effectiveTranslate],
-  );
-  const handleRecordLeft = useCallback(
+function useRecordLeftHandler({
+  schema,
+  screen,
+  effectiveEntityId,
+  nav,
+  appFeatures,
+  returnTarget,
+  detailQuery,
+}: DetailActionsInput) {
+  return useCallback(
     (action: RowActionWriteHandler, resultData: unknown, deletedShownRecord: boolean) => {
       const record = detailQuery.data ?? {};
       // Never return onto the just-deleted record.
@@ -132,6 +109,17 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
       screen.detailFor,
     ],
   );
+}
+
+function useDefaultEditAction({
+  screen,
+  appFeatures,
+  userRoles,
+  effectiveTranslate,
+  effectiveEntityId,
+  nav,
+  host,
+}: DetailActionsInput): RenderEditAction | undefined {
   // Default edit action: resolved cross-feature over ALL mounted
   // features, not just this feature's own schema — detailFor itself is
   // resolved cross-feature by the boot-validator (detail-screens.ts), and
@@ -146,7 +134,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
     if (detailFor === undefined) return undefined;
     return findEditScreenFor(detailFor, appFeatures, userRoles);
   }, [appFeatures, screen.detailFor, userRoles]);
-  const defaultEditAction = useMemo((): RenderEditAction | undefined => {
+  return useMemo((): RenderEditAction | undefined => {
     // skip: no edit screen for this entity, so no default edit action
     if (editScreen === undefined) return undefined;
     // editScreen.id is registry-qualified ("feature:screen:contact-edit");
@@ -165,7 +153,40 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
       },
     };
   }, [editScreen, effectiveTranslate, nav, effectiveEntityId, host]);
+}
 
+export function useProjectionDetailActions(input: DetailActionsInput) {
+  const downloadUrl = useUrlDownloader();
+  const {
+    screen,
+    effectiveTranslate,
+    effectiveEntityId,
+    nav,
+    host,
+    dispatcher,
+    clientActions,
+    appFeatures,
+    openDrawer,
+    detailQuery,
+    reloadDetail,
+    activeTabId,
+    writeForms,
+    dirtyWriteForms,
+    footerFormActions,
+  } = input;
+  // Same question as entityEdit: these actions reload the detail and drop the typed input.
+  const discardChanges = useMemo(
+    () =>
+      dirtyWriteForms.size > 0
+        ? {
+            confirm: effectiveTranslate("kumiko.form.unsavedChangesActionConfirm"),
+            confirmLabel: effectiveTranslate("kumiko.form.unsavedChangesActionConfirmLabel"),
+          }
+        : undefined,
+    [dirtyWriteForms, effectiveTranslate],
+  );
+  const handleRecordLeft = useRecordLeftHandler(input);
+  const defaultEditAction = useDefaultEditAction(input);
   // a navigate-screen action targeting an entityEdit screen for the
   // SAME entity this projectionDetail shows (screen.detailFor) defaults its
   // entityId to the shown record's own id — without this fallback the target
@@ -188,39 +209,44 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
     },
     [detailQuery.data, screen.detailFor, appFeatures],
   );
+  const sharedActionOptions = useMemo(
+    () => ({
+      translate: effectiveTranslate,
+      nav,
+      host,
+      dispatcher,
+      openDrawer,
+      onWriteSuccess: reloadDetail,
+      onRecordLeft: handleRecordLeft,
+      ...(discardChanges !== undefined && { discardChanges }),
+      sameEntityScreenId,
+      clientActions,
+    }),
+    [
+      effectiveTranslate,
+      nav,
+      host,
+      dispatcher,
+      openDrawer,
+      reloadDetail,
+      handleRecordLeft,
+      discardChanges,
+      sameEntityScreenId,
+      clientActions,
+    ],
+  );
   const buildSectionActions = useCallback(
     (
       actions: readonly RowAction[],
       iconOptions?: { readonly declaredIconsOnly?: boolean },
     ): readonly RenderEditAction[] | undefined =>
       buildRecordActions({
+        ...sharedActionOptions,
         ...iconOptions,
         actions,
         record: detailQuery.data ?? {},
-        translate: effectiveTranslate,
-        nav,
-        host,
-        dispatcher,
-        openDrawer,
-        onWriteSuccess: reloadDetail,
-        onRecordLeft: handleRecordLeft,
-        ...(discardChanges !== undefined && { discardChanges }),
-        sameEntityScreenId,
-        clientActions,
       }),
-    [
-      detailQuery.data,
-      reloadDetail,
-      effectiveTranslate,
-      nav,
-      host,
-      dispatcher,
-      clientActions,
-      openDrawer,
-      handleRecordLeft,
-      discardChanges,
-      sameEntityScreenId,
-    ],
+    [detailQuery.data, sharedActionOptions],
   );
   const buildItemActions = useCallback(
     (
@@ -229,35 +255,13 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
     ): readonly RenderEditAction[] | undefined => {
       const shownRecordId = effectiveEntityId ?? stringId(detailQuery.data?.["id"]);
       return buildRecordActions({
+        ...sharedActionOptions,
         actions: omitActionsDefaultingToShownRecordId(actions, shownRecordId),
         record: item,
-        translate: effectiveTranslate,
-        nav,
-        host,
-        dispatcher,
-        openDrawer,
-        onWriteSuccess: reloadDetail,
-        onRecordLeft: handleRecordLeft,
-        ...(discardChanges !== undefined && { discardChanges }),
-        sameEntityScreenId,
-        clientActions,
         defaultWritePayloadId: shownRecordId,
       });
     },
-    [
-      detailQuery.data,
-      effectiveEntityId,
-      reloadDetail,
-      effectiveTranslate,
-      nav,
-      host,
-      dispatcher,
-      clientActions,
-      openDrawer,
-      handleRecordLeft,
-      discardChanges,
-      sameEntityScreenId,
-    ],
+    [detailQuery.data, effectiveEntityId, sharedActionOptions],
   );
   const footerIds = screen.footerActions;
   const submitWithIds = useMemo(
@@ -274,18 +278,9 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
   const recordActions = useMemo((): readonly RenderEditAction[] | undefined => {
     const declaredHasEdit = screen.actions?.some((a) => a.id === "edit") === true;
     const resolved = buildRecordActions({
+      ...sharedActionOptions,
       actions: (screen.actions ?? []).filter((a) => isShownOnTab(a.showOnTabs, activeTabId)),
       record: detailQuery.data ?? {},
-      translate: effectiveTranslate,
-      nav,
-      host,
-      dispatcher,
-      openDrawer,
-      onWriteSuccess: reloadDetail,
-      onRecordLeft: handleRecordLeft,
-      ...(discardChanges !== undefined && { discardChanges }),
-      sameEntityScreenId,
-      clientActions,
       ...(downloadUrl !== undefined && { downloadUrl }),
       writeForms,
       submitWithIds,
@@ -298,17 +293,8 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
     screen.actions,
     activeTabId,
     defaultEditAction,
-    effectiveTranslate,
-    nav,
-    host,
-    dispatcher,
-    clientActions,
     detailQuery.data,
-    reloadDetail,
-    openDrawer,
-    handleRecordLeft,
-    discardChanges,
-    sameEntityScreenId,
+    sharedActionOptions,
     downloadUrl,
     writeForms,
     submitWithIds,
@@ -328,11 +314,11 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
         ? undefined
         : recordActions
             ?.filter((a) => footerIds.includes(a.id))
-            .map((a) =>
-              declaredAlignOf(screen.actions, a.id) === "start"
-                ? { ...a, align: "start" as const, pinnedOnPhone: true as const }
-                : { ...a, pinnedOnPhone: true as const },
-            ),
+            .map((a) => ({
+              ...a,
+              ...(declaredAlignOf(screen.actions, a.id) === "start" && { align: "start" as const }),
+              pinnedOnPhone: true as const,
+            })),
     [recordActions, footerIds, screen.actions],
   );
   const footerFormActionIds = useMemo(
@@ -344,18 +330,9 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
       footerFormActions === undefined
         ? undefined
         : buildRecordActions({
+            ...sharedActionOptions,
             actions: footerFormActions,
             record: detailQuery.data ?? {},
-            translate: effectiveTranslate,
-            nav,
-            host,
-            dispatcher,
-            openDrawer,
-            onWriteSuccess: reloadDetail,
-            onRecordLeft: handleRecordLeft,
-            ...(discardChanges !== undefined && { discardChanges }),
-            sameEntityScreenId,
-            clientActions,
             writeForms,
             submitWithIds: footerFormActionIds,
             footerActionIds: footerFormActionIds,
@@ -366,16 +343,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
       footerFormActions,
       footerFormActionIds,
       detailQuery.data,
-      reloadDetail,
-      effectiveTranslate,
-      nav,
-      host,
-      dispatcher,
-      clientActions,
-      openDrawer,
-      handleRecordLeft,
-      discardChanges,
-      sameEntityScreenId,
+      sharedActionOptions,
       writeForms,
       dirtyWriteForms,
     ],
@@ -395,15 +363,12 @@ export function omitActionsDefaultingToShownRecordId(
   shownRecordId: string | undefined,
 ): readonly RowAction[] {
   if (shownRecordId !== undefined) return actions;
-  return actions.filter(
-    (action) =>
-      !(
-        (action.kind === undefined ||
-          action.kind === "writeHandler" ||
-          action.kind === "clientAction") &&
-        action.payload === undefined
-      ),
-  );
+  return actions.filter((action) => !defaultsToShownRecordId(action));
+}
+
+function defaultsToShownRecordId(action: RowAction): boolean {
+  if (action.kind === "navigate" || action.kind === "drawer") return false;
+  return action.payload === undefined;
 }
 
 function declaredAlignOf(

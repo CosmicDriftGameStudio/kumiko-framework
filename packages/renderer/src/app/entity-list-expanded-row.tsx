@@ -13,8 +13,8 @@ import { usePrimitives } from "../primitives.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
 import { useNav } from "./nav.tsx";
+import { buildRecordActions } from "./record-actions.ts";
 import { useReturnHost } from "./return-to.tsx";
-import { buildRecordActions } from "./row-actions.ts";
 
 // Content of an entityList row's expansion area: the row's record is the
 // parent of a relatedList. `expansionNonce` in the key remounts the sub-list

@@ -1,18 +1,19 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
+
 import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
+import type { DbConnection } from "../db/connection.ts";
+import { createTenantDb, createUncheckedSystemDb } from "../db/tenant-db.ts";
+import { bridgeStub } from "../engine/bridge-stub.ts";
+import { createSystemUser } from "../engine/system-user.ts";
 import { SYSTEM_TENANT_ID, type TenantId } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
 import { scrubLogText } from "../logging/index.ts";
+import { createEscapeHatchReporter } from "../observability/escape-hatch-report.ts";
+import { attachOutsideTransaction } from "../pipeline/attach-outside-transaction.ts";
+import { DEFER_COUNT_KEY, deferDelayMs, isQueuedRun, priorDeferCountOf } from "./job-defer.ts";
+import { attemptNumberOf, buildRetryBullOpts, isFinalAttempt } from "./job-retry-policy.ts";
 import { type JobRun, prepareJobRun } from "./job-runner-context.ts";
-import {
-  attemptNumberOf,
-  buildRetryBullOpts,
-  DEFER_COUNT_KEY,
-  deferDelayMs,
-  isFinalAttempt,
-  isQueuedRun,
-  priorDeferCountOf,
-} from "./job-runner-helpers.ts";
 import { ACTIVE_TENANT_IDS_QUERY_NAME, perTenantChildJobId } from "./job-runner-schedulers.ts";
 import {
   announceQueued,
@@ -142,7 +143,7 @@ async function reportPreRunFailure(
   bullJob: JobInvocation,
   err: unknown,
 ): Promise<void> {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = errorMessageOf(err);
   try {
     await scope.options.onJobFailed?.(jobName, bullJob.id ?? "unknown", message, [
       { level: "error", message, timestamp: Temporal.Now.instant() },
@@ -151,7 +152,7 @@ async function reportPreRunFailure(
     // The caller rethrows the original error; a failing hook (often the same unreachable store) must not replace it as BullMQ's failedReason.
     scope.errorLogger.warn("onJobFailed hook threw while reporting a pre-run failure", {
       job: jobName,
-      error: scrubLogText(hookErr instanceof Error ? hookErr.message : String(hookErr)),
+      error: scrubLogText(errorMessageOf(hookErr)),
     });
   }
 }
@@ -276,4 +277,49 @@ export async function releaseSequentialSlot(
   if (lockToken && scope.sequentialLock) {
     await scope.sequentialLock.release(jobName, lockToken);
   }
+}
+
+// Default perTenant fan-out source when options.getActiveTenantIds is absent: the tenant feature's
+// query, invoked with a hand-built context because no dispatcher exists at createJobRunner() time.
+// It runs with system access by construction.
+export function defaultGetActiveTenantIds(
+  input: Pick<JobRunnerScope, "registry" | "context" | "errorLogger" | "escapeHatchReportWindow">,
+): (() => Promise<TenantId[]>) | undefined {
+  const { registry, context } = input;
+  const handler = registry.getQueryHandler(ACTIVE_TENANT_IDS_QUERY_NAME);
+  const db = context.db as DbConnection | undefined; // @cast-boundary db-operator
+  if (!handler || !db) return undefined;
+  return async () => {
+    const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+    const systemModeDb = createTenantDb({
+      db,
+      tenantId: SYSTEM_TENANT_ID,
+      mode: "system",
+      reason: "system jobs run without tenant scope and read across tenants by design",
+    });
+    const reportEscapeHatch = createEscapeHatchReporter({
+      handler: ACTIVE_TENANT_IDS_QUERY_NAME,
+      tenantId: SYSTEM_TENANT_ID,
+      actor: systemUser.id,
+      sink: context._escapeHatchAuditSink,
+      log: input.errorLogger,
+      window: input.escapeHatchReportWindow,
+    });
+    const result = await handler.handler(
+      { type: ACTIVE_TENANT_IDS_QUERY_NAME, payload: {}, user: systemUser },
+      {
+        db: attachOutsideTransaction(systemModeDb, systemModeDb),
+        systemDb: createUncheckedSystemDb(systemModeDb, undefined, reportEscapeHatch),
+        registry,
+        ...bridgeStub(),
+      },
+    );
+    if (!Array.isArray(result) || result.some((id) => typeof id !== "string")) {
+      throw new InternalError({
+        message: `${ACTIVE_TENANT_IDS_QUERY_NAME} must return string[] of tenant ids`,
+      });
+    }
+    // @cast-boundary engine-payload — checked to be string[] above; TenantId is a brand
+    return result as TenantId[];
+  };
 }

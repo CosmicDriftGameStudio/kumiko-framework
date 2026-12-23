@@ -19,7 +19,7 @@ import {
 import { EXTENSION_SELECTOR_HINT_KEY } from "../extension-selector-plugins.ts";
 import type { FeatureDefinition, Registry } from "../types/index.ts";
 import { collectBootRuleViolations } from "./boot-report.ts";
-import { bootRuleError } from "./boot-rule.ts";
+import { type BootRule, bootRuleError } from "./boot-rule.ts";
 import { I18N_RULES } from "./i18n-keys-rules.ts";
 
 function isDormantSecretsScreen(screen: ScreenDefinition): boolean {
@@ -64,17 +64,34 @@ function isFrameworkOwnedI18nKey(key: string): boolean {
 
 function hasDefinedTranslation(defined: Set<string>, key: string): boolean {
   if (defined.has(key)) return true;
-  const colon = key.indexOf(":");
-  if (colon > 0) {
-    const feature = key.slice(0, colon);
-    const local = key.slice(colon + 1);
-    if (defined.has(`${feature}:${local}`)) return true;
-  }
-  if (key.includes(".")) {
-    const feature = key.split(".")[0];
-    if (feature && defined.has(`${feature}:${key}`)) return true;
-  }
-  return false;
+  const [feature] = key.split(".");
+  return key.includes(".") && feature !== "" && defined.has(`${feature}:${key}`);
+}
+
+function notificationCategoryKeysOf(feature: FeatureDefinition) {
+  const categories = new Set(
+    Object.values(feature.notifications ?? {}).flatMap((definition) =>
+      definition.catalog === undefined ? [] : [definition.catalog.category],
+    ),
+  );
+  return [...categories].flatMap((category) =>
+    ["label", "hint"].map((part) => ({
+      featureName: feature.name,
+      key: `delivery.category.${category}.${part}`,
+    })),
+  );
+}
+
+function describeLocaleGaps(
+  gaps: ReturnType<typeof findTranslationLocaleGaps>,
+  what: "locale(s)" | "required locale(s)",
+): string {
+  return gaps
+    .map(
+      (gap) =>
+        `[i18n] Feature "${gap.featureName}": translation key "${gap.key}" is missing ${what} ${gap.missingLocales.join(", ")}.`,
+    )
+    .join("\n");
 }
 
 export function validateI18nSurfaceKeys(
@@ -93,45 +110,39 @@ export function validateI18nSurfaceKeys(
       .filter((key) => !isFrameworkOwnedI18nKey(key))
       .map((key) => ({ featureName: feature.name, key })),
   );
+  const requireDefined = <T extends { readonly key: string }>(
+    entries: readonly T[],
+    rule: BootRule,
+    messageFor: (entry: T) => string,
+  ): void =>
+    collectBootRuleViolations(entries, (entry) => {
+      if (!hasDefinedTranslation(defined, entry.key)) {
+        throw bootRuleError(rule, { message: messageFor(entry) });
+      }
+    });
   const checkFeatureKeys = (): void =>
-    collectBootRuleViolations(featureKeys, ({ featureName, key }) => {
-      if (!hasDefinedTranslation(defined, key)) {
-        throw bootRuleError(I18N_RULES.missingFeatureKey, {
-          message: `[i18n] Feature "${featureName}": required translation key missing: "${key}". Add it via r.translations(...) in this feature.`,
-        });
-      }
-    });
+    requireDefined(
+      featureKeys,
+      I18N_RULES.missingFeatureKey,
+      ({ featureName, key }) =>
+        `[i18n] Feature "${featureName}": required translation key missing: "${key}". Add it via r.translations(...) in this feature.`,
+    );
   const checkSettingsHubKeys = (): void =>
-    collectBootRuleViolations(requiredKeysFromGeneratedConfigHub(generatedConfigHub), (key) => {
-      if (!hasDefinedTranslation(defined, key)) {
-        throw bootRuleError(I18N_RULES.missingSettingsHubKey, {
-          message: `[i18n] Settings-Hub: required translation key missing: "${key}". Add it via r.translations(...) in the owning feature.`,
-        });
-      }
-    });
+    requireDefined(
+      requiredKeysFromGeneratedConfigHub(generatedConfigHub).map((key) => ({ key })),
+      I18N_RULES.missingSettingsHubKey,
+      ({ key }) =>
+        `[i18n] Settings-Hub: required translation key missing: "${key}". Add it via r.translations(...) in the owning feature.`,
+    );
   // The settings screen shows these texts for every catalog category, with or without a screen of its own.
-  const categoryKeys = features.flatMap((feature) =>
-    [
-      ...new Set(
-        Object.values(feature.notifications ?? {}).flatMap((definition) =>
-          definition.catalog === undefined ? [] : [definition.catalog.category],
-        ),
-      ),
-    ].flatMap((category) =>
-      ["label", "hint"].map((part) => ({
-        featureName: feature.name,
-        key: `delivery.category.${category}.${part}`,
-      })),
-    ),
-  );
+  const categoryKeys = features.flatMap(notificationCategoryKeysOf);
   const checkCategoryKeys = (): void =>
-    collectBootRuleViolations(categoryKeys, ({ featureName, key }) => {
-      if (!hasDefinedTranslation(defined, key)) {
-        throw bootRuleError(I18N_RULES.missingCategoryKey, {
-          message: `[i18n] Feature "${featureName}": notification category text missing: "${key}". Add it via r.translations(...) in this feature.`,
-        });
-      }
-    });
+    requireDefined(
+      categoryKeys,
+      I18N_RULES.missingCategoryKey,
+      ({ featureName, key }) =>
+        `[i18n] Feature "${featureName}": notification category text missing: "${key}". Add it via r.translations(...) in this feature.`,
+    );
   collectBootRuleViolations([checkFeatureKeys, checkSettingsHubKeys, checkCategoryKeys], (run) =>
     run(),
   );
@@ -140,12 +151,8 @@ export function validateI18nSurfaceKeys(
 export function validateTranslationLocaleConsistency(features: readonly FeatureDefinition[]): void {
   const gaps = findTranslationLocaleGaps(features);
   if (gaps.length > 0) {
-    const lines = gaps.map(
-      (gap) =>
-        `[i18n] Feature "${gap.featureName}": translation key "${gap.key}" is missing locale(s) ${gap.missingLocales.join(", ")}.`,
-    );
     throw bootRuleError(I18N_RULES.localeInconsistent, {
-      message: `${lines.join("\n")}\nEvery locale a feature uses must be maintained for every one of its translation keys; otherwise move that locale into a locale package.`,
+      message: `${describeLocaleGaps(gaps, "locale(s)")}\nEvery locale a feature uses must be maintained for every one of its translation keys; otherwise move that locale into a locale package.`,
     });
   }
 }
@@ -154,17 +161,12 @@ export function validateRequiredLocales(
   features: readonly FeatureDefinition[],
   requiredLocales: readonly string[] | undefined,
 ): void {
-  const gaps =
-    requiredLocales === undefined || requiredLocales.length === 0
-      ? []
-      : findRequiredLocaleGaps(features, requiredLocales);
-  if (requiredLocales !== undefined && gaps.length > 0) {
-    const lines = gaps.map(
-      (gap) =>
-        `[i18n] Feature "${gap.featureName}": translation key "${gap.key}" is missing required locale(s) ${gap.missingLocales.join(", ")}.`,
-    );
+  // skip: the app requires no locales
+  if (requiredLocales === undefined || requiredLocales.length === 0) return;
+  const gaps = findRequiredLocaleGaps(features, requiredLocales);
+  if (gaps.length > 0) {
     throw bootRuleError(I18N_RULES.missingRequiredLocale, {
-      message: `${lines.join("\n")}\nThe app requires locales [${requiredLocales.join(", ")}] for every translation key; load the matching locale package or add the missing translations.`,
+      message: `${describeLocaleGaps(gaps, "required locale(s)")}\nThe app requires locales [${requiredLocales.join(", ")}] for every translation key; load the matching locale package or add the missing translations.`,
     });
   }
 }
@@ -176,12 +178,11 @@ export function validateFieldValueTranslations(
   // skip: opt-in rule, off unless the app enables requireFieldValueTranslations
   if (enabled !== true) return;
   const defined = buildEffectiveTranslationKeys(features);
-  const missing: string[] = [];
-  for (const feature of features) {
-    for (const key of fieldValueTranslationKeysFromFeature(feature)) {
-      if (!hasDefinedTranslation(defined, key)) missing.push(`  - ${feature.name}: ${key}`);
-    }
-  }
+  const missing = features.flatMap((feature) =>
+    fieldValueTranslationKeysFromFeature(feature)
+      .filter((key) => !hasDefinedTranslation(defined, key))
+      .map((key) => `  - ${feature.name}: ${key}`),
+  );
   if (missing.length > 0) {
     throw bootRuleError(I18N_RULES.missingFieldValueTranslation, {
       message: `[i18n] ${missing.length} select option / embedded-cell translation key(s) missing (requireFieldValueTranslations):\n${missing.join("\n")}\nAdd them via r.translations(...) in the owning feature.`,

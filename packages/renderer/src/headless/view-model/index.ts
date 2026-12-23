@@ -1,10 +1,9 @@
-export type { ComputeEditViewModelInput, EditFormMode } from "./edit.ts";
+export { computeEditViewModel, computeWriteFormSectionViewModel } from "./edit.ts";
+export type { ComputeEditViewModelInput, EditFormMode } from "./edit-fields-section.ts";
 export {
-  computeEditViewModel,
   computeRelatedListSectionViewModel,
   computeStepListSectionViewModel,
-  computeWriteFormSectionViewModel,
-} from "./edit.ts";
+} from "./edit-record-sections.ts";
 export type {
   DerivedCellRoundingTarget,
   EmbeddedDerivedOp,

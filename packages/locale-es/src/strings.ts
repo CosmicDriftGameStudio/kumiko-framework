@@ -1332,6 +1332,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.nav.expand": "Expandir",
   "kumiko.nav.language": "Idioma",
   "kumiko.nav.search": "Buscar en la navegación…",
+  "kumiko.nav.provider-error": "No se pudo cargar esta sección.",
   "kumiko.native.menu": "Menú",
   "kumiko.native.gaps.none": "No hay huecos en esta pantalla.",
   "kumiko.native.gaps.some": "Aún no es nativo ({count}): {names}",

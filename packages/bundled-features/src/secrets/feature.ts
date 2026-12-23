@@ -164,7 +164,7 @@ export function createSecretsFeature(
     r.envSchema(secretsEnvSchema);
 
     // `secrets` is a foundation feature auto-mounted even when `config` is
-    // not (see FOUNDATION_FEATURES, dev-server scaffold-app.ts), so it must
+    // not (see FOUNDATION_FEATURES, dev-server scaffold-features.ts), so it must
     // ship the Settings-Hub chrome keys itself — server-authored
     // r.translations are projected into FeatureSchema.translations and used
     // as a client fallback bundle (create-app.tsx schemaTranslations),

@@ -1,5 +1,6 @@
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
+  type ConfigKeyDefinition,
   type ConfigKeyType,
   type ConfigScope,
   defineQueryHandler,
@@ -83,23 +84,17 @@ export async function collectMissingRequiredConfig(
 ): Promise<ReadinessMissingKey[]> {
   const resolver = requireConfigResolver(ctx, callerQn);
   const effectiveGate = gate ?? (await buildProviderSelectionGate(ctx, callerQn, user, db));
+  const isRequiredForCaller = ([qualifiedKey, keyDef]: readonly [
+    string,
+    ConfigKeyDefinition,
+  ]): boolean => {
+    if (keyDef.required !== true || !effectiveGate(qualifiedKey)) return false;
+    // Keys this user's roles may not read stay out of the listing.
+    return options?.skipAccessFilter === true || hasConfigAccess(keyDef.access.read, user.roles);
+  };
   // Collect candidates first, then perform ONE batch resolve — the sequential
   // resolver.get loop was an N+1 operation across all required keys (272/1).
-  type KeyDef =
-    ReturnType<typeof ctx.registry.getAllConfigKeys> extends ReadonlyMap<string, infer D>
-      ? D
-      : never;
-  const candidates = new Map<string, KeyDef>();
-  for (const [qualifiedKey, keyDef] of ctx.registry.getAllConfigKeys()) {
-    if (keyDef.required !== true) continue;
-    if (!effectiveGate(qualifiedKey)) continue;
-    if (options?.skipAccessFilter !== true && !hasConfigAccess(keyDef.access.read, user.roles)) {
-      // skip: key not visible to this user's roles (access-filtered listing)
-      continue;
-    }
-    candidates.set(qualifiedKey, keyDef);
-  }
-  const missing: ReadinessMissingKey[] = [];
+  const candidates = new Map([...ctx.registry.getAllConfigKeys()].filter(isRequiredForCaller));
   const cascades = await resolver.getCascadeBatch(
     [...candidates.keys()],
     candidates,
@@ -108,19 +103,15 @@ export async function collectMissingRequiredConfig(
     db,
     ctx.services.secrets,
   );
-  for (const [qualifiedKey, keyDef] of candidates) {
-    // Deliberately the unredacted cascade value: readiness asks "does this
-    // tenant functionally have the value?", and an inheritedToTenant:false key
-    // set only at system-level IS inherited (the resolver ignores
-    // inheritedToTenant — that flag only redacts the value queries' display).
-    // Redacting here would report a working key as missing. The is-set bit this
-    // exposes is intentional; see read-redaction.ts.
-    const value = cascades.get(qualifiedKey)?.value;
-    if (isUnset(value, keyDef.type)) {
-      missing.push({ key: qualifiedKey, scope: keyDef.scope, type: keyDef.type });
-    }
-  }
-  return missing;
+  // Deliberately the unredacted cascade value: readiness asks "does this
+  // tenant functionally have the value?", and an inheritedToTenant:false key
+  // set only at system-level IS inherited (the resolver ignores
+  // inheritedToTenant — that flag only redacts the value queries' display).
+  // Redacting here would report a working key as missing. The is-set bit this
+  // exposes is intentional; see read-redaction.ts.
+  return [...candidates]
+    .filter(([qualifiedKey, keyDef]) => isUnset(cascades.get(qualifiedKey)?.value, keyDef.type))
+    .map(([key, keyDef]) => ({ key, scope: keyDef.scope, type: keyDef.type }));
 }
 
 // No boolean "ready" verdict on purpose — config readiness says nothing

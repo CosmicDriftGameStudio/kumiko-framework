@@ -182,57 +182,7 @@ export function WorkspaceShell({
     [nav, app, visible, user?.roles],
   );
 
-  // Initial sync: covers two URL states that need a default-fill so
-  // NavTree links and RoutedScreen have something to chew on.
-  //
-  //   1. No workspace in URL ("/" or wrong workspace id) → fill the
-  //      active workspace AND its first nav-member's screen.
-  //   2. Workspace present but screen missing ("/admin") → fill in the
-  //      first nav-member's screen, keep the workspace.
-  //
-  // replace, NOT navigate: these are default-fills, not user actions.
-  // Using pushState would create a history entry the user never asked
-  // for — Browser-Back from /admin/x → / → effect re-pushes →
-  // Back-loop. replaceState swaps in place: Back leaves the app cleanly.
-  //
-  // useLayoutEffect, NOT useEffect: the children below this shell render
-  // RoutedScreen with the URL's current screenId. If that's "" (URL was
-  // "/" or "/admin"), KumikoScreen renders a "Screen not found" banner
-  // for the empty qn. useEffect would let that banner paint to the
-  // screen for one frame before the URL got fixed. useLayoutEffect runs
-  // synchronously between commit and paint, so the user only ever sees
-  // the resolved screen. (No SSR here, otherwise we'd need a guard.)
-  useLayoutEffect(() => {
-    if (activeId === undefined) return;
-    const routeScreenEmpty = nav.route?.screenId === undefined || nav.route.screenId === "";
-    const workspaceMatches = routeWorkspaceId === activeId;
-    // A link without workspace ("/connector-pair?userCode=X", as an RFC 8628 verification URI
-    // has none) parses with the screen id in the workspace slot: keep it as the screen and its query.
-    if (isWorkspacelessScreenLink(app, routeWorkspaceId, routeScreenEmpty, workspaceMatches)) {
-      nav.replace(
-        { workspaceId: activeId, screenId: routeWorkspaceId },
-        { searchParams: nav.searchParams },
-      );
-      return;
-    }
-    if (workspaceMatches && !routeScreenEmpty) return; // URL is fine
-    const target = findWorkspace(visible, activeId);
-    const navMembers = target?.navMembers;
-    if ((navMembers === undefined || navMembers.length === 0) && !routeScreenEmpty) {
-      // Workspace exists but no nav members — keep whatever screen the
-      // user typed, just lock the workspace prefix.
-      nav.replace({ workspaceId: activeId, screenId: nav.route?.screenId ?? "" });
-      return;
-    }
-    const screenId = landingScreenId(app, target, user?.roles);
-    // Loop guard: if none of the nav-members has a screen property
-    // (all are section headers or unknown QNs), nav.replace with
-    // screenId="" would fire the effect again on every re-render and pin
-    // the user to "/<workspace>/". Do not replace in that case — the
-    // workspace selector can then send the user to a leaf nav manually.
-    if (screenId === "") return;
-    nav.replace({ workspaceId: activeId, screenId });
-  }, [activeId, routeWorkspaceId, visible, nav, app, user?.roles]);
+  useDefaultRouteFill({ app, visible, activeId, roles: user?.roles });
 
   const activeWorkspace = useMemo(() => findWorkspace(visible, activeId), [visible, activeId]);
 
@@ -295,6 +245,64 @@ export function WorkspaceShell({
     (screenQn: string) => findWorkspaceIdForScreen(app, visible, activeId, screenQn),
     [app, visible, activeId],
   );
+  const sidebar = (
+    <Sidebar
+      collapsible="icon"
+      mobileTitle={t("kumiko.sidebar.title")}
+      mobileDescription={t("kumiko.sidebar.description")}
+    >
+      <FocusAwareSidebarBody
+        focused={focus.focused}
+        brand={brand}
+        schema={app}
+        user={user}
+        allowedNavQns={allowedNavQns}
+        railNavQns={focusRailNavQns}
+        footer={sidebarFooter}
+      >
+        <SidebarHeader data-kumiko-layout="sidebar-header">
+          {brand}
+          {switcher}
+        </SidebarHeader>
+        <SidebarContent data-kumiko-layout="sidebar-nav">
+          {sidebarContent}
+          <WorkspaceNote note={activeWorkspace?.definition.note} userRoles={user?.roles} />
+        </SidebarContent>
+        {(sidebarFooter !== undefined || hasFooterLinks) && (
+          <SidebarFooter
+            data-kumiko-layout="sidebar-footer"
+            className="border-t border-sidebar-border"
+          >
+            {footerLinks}
+            {sidebarFooter}
+          </SidebarFooter>
+        )}
+      </FocusAwareSidebarBody>
+      <SidebarRail aria-label={t("kumiko.sidebar.toggle")} title={t("kumiko.sidebar.toggle")} />
+    </Sidebar>
+  );
+  const inset = (
+    <SidebarInset className={cn(fillCls.inset, contentSurface === "background" && "bg-background")}>
+      <PageHeaderSlotProvider>
+        <ShellHeader
+          schema={app}
+          {...(user !== undefined && { user })}
+          {...(allowedNavQns !== undefined && { allowedNavQns })}
+          {...(topbarActions !== undefined && { headerActions: topbarActions })}
+          notificationBellPlacement={notificationBellPlacement}
+        />
+        <main className={fillCls.main}>
+          <NavGroupTabs schema={app} user={user} allowedNavQns={allowedNavQns} />
+          {activeTarget !== undefined ? (
+            <EditorPanel resolvers={resolvers} />
+          ) : (
+            <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
+          )}
+        </main>
+      </PageHeaderSlotProvider>
+    </SidebarInset>
+  );
+
   return (
     <ShellNavStyleProvider value={navStyle}>
       <ShellNavIconsProvider value={navIcons}>
@@ -308,75 +316,13 @@ export function WorkspaceShell({
               <ShellFocusProvider value={focus.value}>
                 <ShellTopbarActionsProvider value={topbarActions}>
                   <SidebarPanelProvider value={panel.value}>
-                    <Sidebar
-                      collapsible="icon"
-                      mobileTitle={t("kumiko.sidebar.title")}
-                      mobileDescription={t("kumiko.sidebar.description")}
-                    >
-                      <FocusAwareSidebarBody
-                        focused={focus.focused}
-                        brand={brand}
-                        schema={app}
-                        user={user}
-                        allowedNavQns={allowedNavQns}
-                        railNavQns={focusRailNavQns}
-                        footer={sidebarFooter}
-                      >
-                        <SidebarHeader data-kumiko-layout="sidebar-header">
-                          {brand}
-                          {switcher}
-                        </SidebarHeader>
-                        <SidebarContent data-kumiko-layout="sidebar-nav">
-                          {sidebarContent}
-                          <WorkspaceNote
-                            note={activeWorkspace?.definition.note}
-                            userRoles={user?.roles}
-                          />
-                        </SidebarContent>
-                        {(sidebarFooter !== undefined || hasFooterLinks) && (
-                          <SidebarFooter
-                            data-kumiko-layout="sidebar-footer"
-                            className="border-t border-sidebar-border"
-                          >
-                            {footerLinks}
-                            {sidebarFooter}
-                          </SidebarFooter>
-                        )}
-                      </FocusAwareSidebarBody>
-                      <SidebarRail
-                        aria-label={t("kumiko.sidebar.toggle")}
-                        title={t("kumiko.sidebar.toggle")}
-                      />
-                    </Sidebar>
+                    {sidebar}
                     <div
                       ref={panel.ref}
                       data-kumiko-layout="sidebar-panel"
                       className={panel.occupied ? "flex h-svh shrink-0 flex-col" : "hidden"}
                     />
-                    <SidebarInset
-                      className={cn(
-                        fillCls.inset,
-                        contentSurface === "background" && "bg-background",
-                      )}
-                    >
-                      <PageHeaderSlotProvider>
-                        <ShellHeader
-                          schema={app}
-                          {...(user !== undefined && { user })}
-                          {...(allowedNavQns !== undefined && { allowedNavQns })}
-                          {...(topbarActions !== undefined && { headerActions: topbarActions })}
-                          notificationBellPlacement={notificationBellPlacement}
-                        />
-                        <main className={fillCls.main}>
-                          <NavGroupTabs schema={app} user={user} allowedNavQns={allowedNavQns} />
-                          {activeTarget !== undefined ? (
-                            <EditorPanel resolvers={resolvers} />
-                          ) : (
-                            <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
-                          )}
-                        </main>
-                      </PageHeaderSlotProvider>
-                    </SidebarInset>
+                    {inset}
                   </SidebarPanelProvider>
                 </ShellTopbarActionsProvider>
               </ShellFocusProvider>
@@ -386,6 +332,72 @@ export function WorkspaceShell({
       </ShellNavIconsProvider>
     </ShellNavStyleProvider>
   );
+}
+
+function useDefaultRouteFill({
+  app,
+  visible,
+  activeId,
+  roles,
+}: {
+  readonly app: AppSchema;
+  readonly visible: readonly WorkspaceSchema[];
+  readonly activeId: string | undefined;
+  readonly roles: readonly string[] | undefined;
+}): void {
+  const nav = useNav();
+  const routeWorkspaceId = nav.route?.workspaceId;
+  // Initial sync: covers two URL states that need a default-fill so
+  // NavTree links and RoutedScreen have something to chew on.
+  //
+  //   1. No workspace in URL ("/" or wrong workspace id) → fill the
+  //      active workspace AND its first nav-member's screen.
+  //   2. Workspace present but screen missing ("/admin") → fill in the
+  //      first nav-member's screen, keep the workspace.
+  //
+  // replace, NOT navigate: these are default-fills, not user actions.
+  // Using pushState would create a history entry the user never asked
+  // for — Browser-Back from /admin/x → / → effect re-pushes →
+  // Back-loop. replaceState swaps in place: Back leaves the app cleanly.
+  //
+  // useLayoutEffect, NOT useEffect: the children below this shell render
+  // RoutedScreen with the URL's current screenId. If that's "" (URL was
+  // "/" or "/admin"), KumikoScreen renders a "Screen not found" banner
+  // for the empty qn. useEffect would let that banner paint to the
+  // screen for one frame before the URL got fixed. useLayoutEffect runs
+  // synchronously between commit and paint, so the user only ever sees
+  // the resolved screen. (No SSR here, otherwise we'd need a guard.)
+  useLayoutEffect(() => {
+    if (activeId === undefined) return;
+    const routeScreenEmpty = nav.route?.screenId === undefined || nav.route.screenId === "";
+    const workspaceMatches = routeWorkspaceId === activeId;
+    // A link without workspace ("/connector-pair?userCode=X", as an RFC 8628 verification URI
+    // has none) parses with the screen id in the workspace slot: keep it as the screen and its query.
+    if (isWorkspacelessScreenLink(app, routeWorkspaceId, routeScreenEmpty, workspaceMatches)) {
+      nav.replace(
+        { workspaceId: activeId, screenId: routeWorkspaceId },
+        { searchParams: nav.searchParams },
+      );
+      return;
+    }
+    if (workspaceMatches && !routeScreenEmpty) return; // URL is fine
+    const target = findWorkspace(visible, activeId);
+    const navMembers = target?.navMembers;
+    if ((navMembers === undefined || navMembers.length === 0) && !routeScreenEmpty) {
+      // Workspace exists but no nav members — keep whatever screen the
+      // user typed, just lock the workspace prefix.
+      nav.replace({ workspaceId: activeId, screenId: nav.route?.screenId ?? "" });
+      return;
+    }
+    const screenId = landingScreenId(app, target, roles);
+    // Loop guard: if none of the nav-members has a screen property
+    // (all are section headers or unknown QNs), nav.replace with
+    // screenId="" would fire the effect again on every re-render and pin
+    // the user to "/<workspace>/". Do not replace in that case — the
+    // workspace selector can then send the user to a leaf nav manually.
+    if (screenId === "") return;
+    nav.replace({ workspaceId: activeId, screenId });
+  }, [activeId, routeWorkspaceId, visible, nav, app, roles]);
 }
 
 function findWorkspace(
@@ -419,7 +431,7 @@ function isWorkspacelessScreenLink(
     routeScreenEmpty &&
     !workspaceMatches &&
     routeWorkspaceId !== undefined &&
-    isScreenShortId(app, routeWorkspaceId)
+    findScreenOwner(app, routeWorkspaceId) !== undefined
   );
 }
 
@@ -563,17 +575,15 @@ function findWorkspaceIdForScreen(
   return candidates.find(lists)?.definition.id;
 }
 
+function findScreenOwner(app: AppSchema, shortId: string): FeatureSchema | undefined {
+  return app.features.find((feature) =>
+    feature.screens.some((screen) => lastSegment(screen.id) === shortId),
+  );
+}
+
 function resolveScreenQn(app: AppSchema, routeScreenId: string | undefined): string | undefined {
   if (routeScreenId === undefined || routeScreenId === "") return undefined;
   if (routeScreenId.includes(":screen:")) return routeScreenId;
-  const owner = app.features.find((feature) =>
-    feature.screens.some((screen) => lastSegment(screen.id) === routeScreenId),
-  );
+  const owner = findScreenOwner(app, routeScreenId);
   return owner === undefined ? undefined : qualifyScreenId(owner.featureName, routeScreenId);
-}
-
-function isScreenShortId(app: AppSchema, shortId: string): boolean {
-  return app.features.some((feature) =>
-    feature.screens.some((screen) => lastSegment(screen.id) === shortId),
-  );
 }

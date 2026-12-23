@@ -8,7 +8,7 @@
 // matrix.
 //
 // Per-file classification (highest priority first):
-//   1. File directive       →  // @runtime <kind>  in the first 5 lines
+//   1. File directive       →  // @runtime <kind>  in the first 8 lines
 //   2. Path pattern         →  *.test.ts, *.integration.ts, *.e2e.ts,
 //                               **/__tests__/**, **/testing/**  → test;
 //                               plus a handful of verified-isomorphic
@@ -35,8 +35,8 @@
 // package only ever resolves the repo `cwd` sits in, so there is exactly one
 // repo root to classify files against.
 //
-// Pure classification + violation detection live in
-// `runtime-isolation-classify.ts` (unit-testable with an in-memory ts-morph
+// Pure classification, import graph and violation detection live in the
+// `runtime-isolation-*.ts` files (unit-testable with an in-memory ts-morph
 // project) — this file only does the repo/glob resolution, ts-morph project
 // setup, and RepoCheck wiring.
 //
@@ -62,8 +62,8 @@
 
 import * as path from "node:path";
 import { Project } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
-  baselineRatchet,
   type GuardViolation,
   type RepoCheck,
   reportResults,
@@ -73,15 +73,16 @@ import { frameworkTsConfigPath, type RepoRoot, resolveRepoRoots } from "./_lib/r
 import { keepsRootKind, type ScanSpec, scanFiles } from "./_lib/scan-scope";
 import {
   classify,
-  clientImportChain,
-  computeClientReachablePaths,
   createDirectiveClassifier,
-  findRuntimeIsolationViolations,
   isClientEntryPath,
   type Runtime,
   readDeclaredClientEntries,
-  type ServerEntryImport,
 } from "./runtime-isolation-classify";
+import { clientImportChain, computeClientReachablePaths } from "./runtime-isolation-imports";
+import {
+  findRuntimeIsolationViolations,
+  type ServerEntryImport,
+} from "./runtime-isolation-violations";
 
 const SCAN: ScanSpec = { scope: "source", extensions: ["ts", "tsx"] };
 const BASELINE_FILE = ".kumiko-runtime-isolation-baseline.json";

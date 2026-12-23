@@ -29,40 +29,40 @@ function overrideNames(block: unknown): readonly string[] {
   return isPlainObject(block) ? Object.keys(block) : [];
 }
 
+function kumikoPins(packageJson: unknown) {
+  return DEPENDENCY_BLOCKS.flatMap((blockName) =>
+    dependencyEntries(propertyOf(packageJson, blockName)).flatMap(([name, spec]) => {
+      const scope = pinScopeOf(name);
+      if (scope === undefined || spec.startsWith("workspace:")) return [];
+      return [{ blockName, name, spec, scope }];
+    }),
+  );
+}
+
 /** Errors for Kumiko dependencies of an app: every one exact, one version per scope, and no override of them. */
 export function findKumikoPinErrors(packageJson: unknown): readonly string[] {
-  const errors: string[] = [];
-  const versionsByScope = new Map<PinScope, Set<string>>();
-  for (const blockName of DEPENDENCY_BLOCKS) {
-    const block = propertyOf(packageJson, blockName);
-    for (const [name, spec] of dependencyEntries(block)) {
-      const scope = pinScopeOf(name);
-      if (scope === undefined || spec.startsWith("workspace:")) continue;
-      if (!EXACT_VERSION.test(spec)) {
-        errors.push(
-          `package.json#${blockName}: ${name}@${spec} is not an exact version. Pin it without ^ or ~ (kumiko-upgrade --apply rewrites the pins).`,
-        );
-        continue;
-      }
-      const versions = versionsByScope.get(scope) ?? new Set<string>();
-      versions.add(spec);
-      versionsByScope.set(scope, versions);
-    }
-  }
-  for (const blockName of OVERRIDE_BLOCKS) {
-    for (const name of overrideNames(propertyOf(packageJson, blockName))) {
-      if (pinScopeOf(name) === undefined) continue;
-      errors.push(
-        `package.json#${blockName}: ${name} is overridden. Kumiko packages pin each other exactly, so the override only hides a drift; remove it and pin the dependency directly.`,
-      );
-    }
-  }
-  for (const [scope, versions] of versionsByScope) {
-    if (versions.size > 1) {
-      errors.push(
-        `package.json: ${scope} packages are pinned to ${versions.size} versions (${[...versions].sort(compareByCodepoint).join(", ")}). Use one version per scope.`,
-      );
-    }
-  }
-  return errors;
+  const pins = kumikoPins(packageJson);
+  const notExact = pins
+    .filter(({ spec }) => !EXACT_VERSION.test(spec))
+    .map(
+      ({ blockName, name, spec }) =>
+        `package.json#${blockName}: ${name}@${spec} is not an exact version. Pin it without ^ or ~ (kumiko-upgrade --apply rewrites the pins).`,
+    );
+  const overridden = OVERRIDE_BLOCKS.flatMap((blockName) =>
+    overrideNames(propertyOf(packageJson, blockName))
+      .filter((name) => pinScopeOf(name) !== undefined)
+      .map(
+        (name) =>
+          `package.json#${blockName}: ${name} is overridden. Kumiko packages pin each other exactly, so the override only hides a drift; remove it and pin the dependency directly.`,
+      ),
+  );
+  const exact = pins.filter(({ spec }) => EXACT_VERSION.test(spec));
+  const drifting = [...Map.groupBy(exact, ({ scope }) => scope)].flatMap(([scope, scoped]) => {
+    const versions = [...new Set(scoped.map(({ spec }) => spec))].sort(compareByCodepoint);
+    if (versions.length < 2) return [];
+    return [
+      `package.json: ${scope} packages are pinned to ${versions.length} versions (${versions.join(", ")}). Use one version per scope.`,
+    ];
+  });
+  return [...notExact, ...overridden, ...drifting];
 }

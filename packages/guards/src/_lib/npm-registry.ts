@@ -1,5 +1,7 @@
 // Registry lookups go through `bun info` (honors the project's registry/auth config) instead of raw HTTP.
 
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+
 export type LatestRelease = {
   readonly version: string;
   readonly publishedAt: string;
@@ -46,13 +48,9 @@ async function bunInfoJson(cwd: string, args: readonly string[]): Promise<BunInf
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // `bun info <pkg>@<v> deprecated` answers a version without the field with exit 1 and {"error":"Property not found"}.
 function isPropertyNotFound(value: unknown): boolean {
-  return isRecord(value) && value["error"] === "Property not found";
+  return isPlainObject(value) && value["error"] === "Property not found";
 }
 
 export function interpretDeprecationLookup(result: BunInfoResult): DeprecationLookup {
@@ -78,7 +76,8 @@ export function createBunInfoClient(cwd: string): RegistryClient {
       const version = await bunInfoJson(cwd, [name, "dist-tags.latest"]);
       if (!version.ok || version.exitCode !== 0 || typeof version.value !== "string") return null;
       const time = await bunInfoJson(cwd, [name, "time"]);
-      const publishedAt = time.ok && isRecord(time.value) ? time.value[version.value] : undefined;
+      const publishedAt =
+        time.ok && isPlainObject(time.value) ? time.value[version.value] : undefined;
       return typeof publishedAt === "string" ? { version: version.value, publishedAt } : null;
     },
   };

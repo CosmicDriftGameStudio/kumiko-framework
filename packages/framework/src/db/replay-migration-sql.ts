@@ -76,14 +76,14 @@ function splitTopLevel(body: string): readonly string[] {
 }
 
 function parseColumnNames(body: string): Set<string> {
-  const columns = new Set<string>();
-  for (const part of splitTopLevel(body)) {
-    const trimmed = part.trim();
-    if (/^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE|LIKE)\b/i.test(trimmed)) continue; // table-constraint or LIKE clause, not a column
-    const match = trimmed.match(new RegExp(`^${IDENT}`));
-    if (match?.[1] !== undefined) columns.add(match[1]);
-  }
-  return columns;
+  const columnName = new RegExp(`^${IDENT}`);
+  return new Set(
+    splitTopLevel(body)
+      .map((part) => part.trim())
+      // table-constraint or LIKE clause, not a column
+      .filter((part) => !/^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE|LIKE)\b/i.test(part))
+      .flatMap((part) => part.match(columnName)?.[1] ?? []),
+  );
 }
 
 // Clauses that can appear inside an ALTER TABLE body which do NOT change the
@@ -109,39 +109,40 @@ function lastIdentifierSegment(expression: string): string | undefined {
   return match?.[1];
 }
 
-// Column names of a `SELECT <list> FROM <table>` as CREATE TABLE AS materializes them: the
-// alias, else the last segment of a plain column reference. `*` copies the single FROM table
-// when the replay knows it; anything else makes the column set unknown.
+// One select item as CREATE TABLE AS materializes it: the alias, else the last segment of a
+// plain column reference. `*` copies the single FROM table when the replay knows it.
+// undefined means the item's columns cannot be told.
+function selectItemColumns(
+  schema: ReadonlyMap<string, MutableReplayedTable>,
+  item: string,
+  fromClause: string,
+): Iterable<string> | undefined {
+  if (/(^|\.)\*$/.test(item)) {
+    const source = fromClause.match(new RegExp(`^\\s*${IDENT}\\s*(?:;|$)`))?.[1];
+    const sourceTable = source === undefined ? undefined : schema.get(source);
+    return sourceTable?.columnsUnknown ? undefined : sourceTable?.columns;
+  }
+  const alias = item.match(new RegExp(`\\bAS\\s+${IDENT}\\s*$`, "i"))?.[1];
+  const name = alias ?? lastIdentifierSegment(item);
+  return name === undefined ? undefined : [name];
+}
+
 function selectListColumns(
   schema: ReadonlyMap<string, MutableReplayedTable>,
   query: string,
 ): { readonly columns: Set<string>; readonly columnsUnknown: boolean } {
-  const columns = new Set<string>();
-  let columnsUnknown = false;
-  const select = query.match(/^\s*SELECT\s+(?:DISTINCT\s+)?([\s\S]*)$/i);
-  if (!select?.[1]) return { columns, columnsUnknown: true };
-  let list = select[1];
+  const statement = query.trim();
+  const list = statement.replace(/^SELECT\s+(?:DISTINCT\s+)?/i, "");
+  if (list === statement) return { columns: new Set(), columnsUnknown: true };
   const fromAt = topLevelKeywordIndex(list, "FROM");
   const fromClause = fromAt === -1 ? "" : list.slice(fromAt + 4);
-  if (fromAt !== -1) list = list.slice(0, fromAt);
-  for (const item of splitTopLevel(list)) {
-    const trimmed = item.trim();
-    if (/(^|\.)\*$/.test(trimmed)) {
-      const source = fromClause.match(new RegExp(`^\\s*${IDENT}\\s*(?:;|$)`))?.[1];
-      const sourceTable = source === undefined ? undefined : schema.get(source);
-      if (sourceTable && !sourceTable.columnsUnknown) {
-        for (const column of sourceTable.columns) columns.add(column);
-      } else {
-        columnsUnknown = true;
-      }
-      continue;
-    }
-    const alias = trimmed.match(new RegExp(`\\bAS\\s+${IDENT}\\s*$`, "i"))?.[1];
-    const name = alias ?? lastIdentifierSegment(trimmed);
-    if (name === undefined) columnsUnknown = true;
-    else columns.add(name);
-  }
-  return { columns, columnsUnknown };
+  const items = splitTopLevel(fromAt === -1 ? list : list.slice(0, fromAt)).map((item) =>
+    selectItemColumns(schema, item.trim(), fromClause),
+  );
+  return {
+    columns: new Set(items.flatMap((columns) => [...(columns ?? [])])),
+    columnsUnknown: items.includes(undefined),
+  };
 }
 
 function topLevelKeywordIndex(text: string, keyword: string): number {
@@ -176,8 +177,99 @@ function doBlockTableStatements(statement: string, file: string): readonly strin
     .map((ddl) => `${ddl.trim()};`);
 }
 
+type Schema = Map<string, MutableReplayedTable>;
+
+const emptyTable = (): MutableReplayedTable => ({ columns: new Set() });
+
+// Each apply* below returns whether it recognized the statement.
+function applyCreateTableAs(schema: Schema, statement: string): boolean {
+  const [, ifNotExists, name, columnList, query] =
+    statement.match(
+      new RegExp(
+        `^CREATE\\s+(?:UNLOGGED\\s+)?TABLE\\s+(IF NOT EXISTS\\s+)?${IDENT}(?:\\s*\\(([^)]*)\\)\\s*|(?<=")\\s*|\\s+)AS\\b([\\s\\S]*)$`,
+        "i",
+      ),
+    ) ?? [];
+  if (name === undefined || query === undefined) return false;
+  if (ifNotExists !== undefined && schema.has(name)) return true;
+  const explicitColumns = columnList === undefined ? undefined : parseColumnNames(columnList);
+  const selected = selectListColumns(schema, query);
+  schema.set(name, {
+    columns: explicitColumns ?? selected.columns,
+    ...(explicitColumns === undefined && selected.columnsUnknown && { columnsUnknown: true }),
+  });
+  return true;
+}
+
+function applyCreateTable(schema: Schema, statement: string): boolean {
+  const [, ifNotExists, name, body] =
+    statement.match(
+      new RegExp(`^CREATE TABLE\\s+(IF NOT EXISTS\\s+)?${IDENT}\\s*\\(([\\s\\S]*)\\);?\\s*$`, "i"),
+    ) ?? [];
+  if (name === undefined || body === undefined) return false;
+  // IF NOT EXISTS on an existing table is a no-op in Postgres: overwriting would drop columns a
+  // later ALTER added and report false drift. A bare CREATE still overwrites, so that drift shows.
+  if (ifNotExists === undefined || !schema.has(name)) {
+    schema.set(name, { columns: parseColumnNames(body) });
+  }
+  return true;
+}
+
+function applyDropTable(schema: Schema, statement: string): boolean {
+  const name = statement.match(new RegExp(`^DROP TABLE\\s+(?:IF EXISTS\\s+)?${IDENT}`, "i"))?.[1];
+  if (name === undefined) return false;
+  schema.delete(name);
+  return true;
+}
+
+// ADD/DROP COLUMN: one statement can carry several clauses, applied in statement order. A body
+// with no recognized clause (e.g. SET SCHEMA) returns false so the caller fails loud.
+function applyColumnClauses(table: MutableReplayedTable, alterBody: string): boolean {
+  const clauses = alterBody.matchAll(
+    new RegExp(`(ADD|DROP)\\s+COLUMN\\s+(?:IF (?:NOT )?EXISTS\\s+)?${IDENT}`, "gi"),
+  );
+  let recognized = false;
+  for (const [, verb, name] of clauses) {
+    if (verb === undefined || name === undefined) continue;
+    recognized = true;
+    if (verb.toUpperCase() === "ADD") table.columns.add(name);
+    else table.columns.delete(name);
+  }
+  return recognized || alterBody.match(SHAPE_NEUTRAL_ALTER_CLAUSE_RE) !== null;
+}
+
+function applyAlterTable(schema: Schema, statement: string): boolean {
+  const [, tableName, alterBody] =
+    statement.match(
+      new RegExp(
+        `^ALTER TABLE\\s+(?:IF EXISTS\\s+)?(?:ONLY\\s+)?${TABLE_REF}\\s+([\\s\\S]*?);?\\s*$`,
+        "i",
+      ),
+    ) ?? [];
+  if (tableName === undefined || alterBody === undefined) return false;
+
+  const newTableName = alterBody.match(new RegExp(`^RENAME\\s+TO\\s+${IDENT}\\s*;?$`, "i"))?.[1];
+  if (newTableName !== undefined) {
+    const renamed = schema.get(tableName) ?? emptyTable();
+    schema.delete(tableName);
+    schema.set(newTableName, renamed);
+    return true;
+  }
+  const table = schema.getOrInsertComputed(tableName, emptyTable);
+  const [, from, to] =
+    alterBody.match(
+      new RegExp(`^RENAME\\s+(?:COLUMN\\s+)?${IDENT}\\s+TO\\s+${IDENT}\\s*;?$`, "i"),
+    ) ?? [];
+  if (from !== undefined && to !== undefined) {
+    table.columns.delete(from);
+    table.columns.add(to);
+    return true;
+  }
+  return applyColumnClauses(table, alterBody);
+}
+
 function applyStatement(
-  schema: Map<string, MutableReplayedTable>,
+  schema: Schema,
   statement: string,
   context: { readonly file: string },
 ): void {
@@ -187,122 +279,14 @@ function applyStatement(
     // skip: DO block fully handled above
     return;
   }
-
-  const createAs = statement.match(
-    new RegExp(
-      `^CREATE\\s+(?:UNLOGGED\\s+)?TABLE\\s+(IF NOT EXISTS\\s+)?${IDENT}(?:\\s*\\(([^)]*)\\)\\s*|(?<=")\\s*|\\s+)AS\\b([\\s\\S]*)$`,
-      "i",
-    ),
-  );
-  if (createAs?.[2] !== undefined && createAs[4] !== undefined) {
-    if (!(createAs[1] !== undefined && schema.has(createAs[2]))) {
-      const explicitColumns = createAs[3] === undefined ? undefined : parseColumnNames(createAs[3]);
-      const selected = selectListColumns(schema, createAs[4]);
-      schema.set(createAs[2], {
-        columns: explicitColumns ?? selected.columns,
-        ...(explicitColumns === undefined && selected.columnsUnknown && { columnsUnknown: true }),
-      });
-    }
-    // skip: CREATE TABLE AS fully handled above
-    return;
-  }
-
-  const create = statement.match(
-    new RegExp(`^CREATE TABLE\\s+(IF NOT EXISTS\\s+)?${IDENT}\\s*\\(([\\s\\S]*)\\);?\\s*$`, "i"),
-  );
-  if (create?.[2] !== undefined && create[3] !== undefined) {
-    const hasIfNotExists = create[1] !== undefined;
-    // A real Postgres CREATE TABLE IF NOT EXISTS is a no-op when the table
-    // already exists — treating it as an overwrite here loses any columns
-    // an earlier ALTER TABLE added in between (0001 CREATE, 0002 ALTER ADD
-    // COLUMN, 0003 an accidental copy-paste of 0001) and reports a false
-    // column-drift for exactly the copy-paste bug this replay exists to
-    // catch. A bare CREATE TABLE (no IF NOT EXISTS) still overwrites — the
-    // explicit recreate path (migrate-generator.ts) always DROPs first, so
-    // reaching a second CREATE for the same name there is itself already
-    // the bug the replay should surface via the resulting drift.
-    if (!(hasIfNotExists && schema.has(create[2]))) {
-      schema.set(create[2], { columns: parseColumnNames(create[3]) });
-    }
-    // skip: CREATE TABLE fully handled above, no other clause can also match
-    return;
-  }
-
-  const dropTable = statement.match(new RegExp(`^DROP TABLE\\s+(?:IF EXISTS\\s+)?${IDENT}`, "i"));
-  if (dropTable?.[1] !== undefined) {
-    schema.delete(dropTable[1]);
-    // skip: DROP TABLE fully handled above, no other clause can also match
-    return;
-  }
-
-  // A single ALTER TABLE statement can carry multiple comma-separated
-  // ADD/DROP COLUMN clauses (e.g. migration 0007_fix-secrets-table-columns'
-  // three-column fix in one statement) — matchAll over the whole body
-  // instead of matching only the first clause, in statement order so an
-  // add-then-drop of the same column (unusual, but not impossible) resolves
-  // correctly.
-  const alterTable = statement.match(
-    new RegExp(
-      `^ALTER TABLE\\s+(?:IF EXISTS\\s+)?(?:ONLY\\s+)?${TABLE_REF}\\s+([\\s\\S]*?);?\\s*$`,
-      "i",
-    ),
-  );
-  const alterTableName = alterTable?.[1];
-  const alterBody = alterTable?.[2];
-  if (alterTableName !== undefined && alterBody !== undefined) {
-    const renameTable = alterBody.match(new RegExp(`^RENAME\\s+TO\\s+${IDENT}\\s*;?$`, "i"));
-    if (renameTable?.[1] !== undefined) {
-      const renamed = schema.get(alterTableName) ?? { columns: new Set<string>() };
-      schema.delete(alterTableName);
-      schema.set(renameTable[1], renamed);
-      // skip: ALTER TABLE RENAME TO fully handled above
-      return;
-    }
-    const renameColumn = alterBody.match(
-      new RegExp(`^RENAME\\s+(?:COLUMN\\s+)?${IDENT}\\s+TO\\s+${IDENT}\\s*;?$`, "i"),
-    );
-    if (renameColumn?.[1] !== undefined && renameColumn[2] !== undefined) {
-      const renamedIn = schema.get(alterTableName) ?? { columns: new Set<string>() };
-      schema.set(alterTableName, renamedIn);
-      renamedIn.columns.delete(renameColumn[1]);
-      renamedIn.columns.add(renameColumn[2]);
-      // skip: ALTER TABLE RENAME COLUMN fully handled above
-      return;
-    }
-    const table = schema.get(alterTableName) ?? { columns: new Set<string>() };
-    schema.set(alterTableName, table);
-    const clauseRe = new RegExp(
-      `(ADD|DROP)\\s+COLUMN\\s+(?:IF (?:NOT )?EXISTS\\s+)?${IDENT}`,
-      "gi",
-    );
-    let matchedAClause = false;
-    for (const [, verb, name] of alterBody.matchAll(clauseRe)) {
-      if (verb === undefined || name === undefined) continue;
-      matchedAClause = true;
-      if (verb.toUpperCase() === "ADD") table.columns.add(name);
-      else table.columns.delete(name);
-    }
-    // Shape-neutral clauses (ALTER COLUMN TYPE, SET/DROP NOT NULL, SET/DROP
-    // DEFAULT, ADD/DROP CONSTRAINT, ENABLE/DISABLE/[NO] FORCE ROW LEVEL
-    // SECURITY, OWNER TO) — none add/remove/rename a column, so this replay
-    // (which only tracks column presence) correctly has nothing to do for them.
-    if (alterBody.match(SHAPE_NEUTRAL_ALTER_CLAUSE_RE)) matchedAClause = true;
-    // An ALTER TABLE that matched the outer "ALTER TABLE <name> <body>" shape
-    // but whose body contains no recognized clause (e.g. SET SCHEMA)
-    // would otherwise silently no-op here
-    // — fall through to the fail-loud check below instead of returning, so
-    // it's reported rather than vanishing.
-    // skip: at least one recognized clause matched — this ALTER TABLE is
-    // fully handled, nothing left to do.
-    if (matchedAClause) return;
-  }
-  // else: CREATE INDEX and everything else don't change the table/column
-  // shape this replay tracks — but a statement that clearly INTENDED to
-  // touch a table's shape (starts with CREATE/ALTER/DROP TABLE) and matched
-  // none of the recognized patterns above must fail loud, not vanish
-  // silently. Concretely this is genuinely unparsed hand-written DDL — a misleading missing-table/column-drift report is worse than
-  // pointing at the actual unparsed statement.
-  if (/^(CREATE|ALTER|DROP)\s+TABLE\b/i.test(statement)) {
+  const recognized =
+    applyCreateTableAs(schema, statement) ||
+    applyCreateTable(schema, statement) ||
+    applyDropTable(schema, statement) ||
+    applyAlterTable(schema, statement);
+  // CREATE INDEX and the like leave the shape alone, but unrecognized table DDL must fail loud:
+  // a misleading drift report is worse than pointing at the unparsed statement.
+  if (!recognized && /^(CREATE|ALTER|DROP)\s+TABLE\b/i.test(statement)) {
     const prefix = statement.slice(0, 200).replace(/\s+/g, " ").trim();
     throw new Error(
       `replayMigrationsDir: unparsed table-DDL statement in ${context.file} — ` +
@@ -344,22 +328,44 @@ function rowLevelSecurityMismatches(
   replayed: ReplayedSchema,
   snapshot: Snapshot,
 ): readonly ReplayMismatch[] {
-  const mismatches: ReplayMismatch[] = [];
   const specs = snapshot.rowLevelSecurity ?? {};
-  for (const { tableName } of snapshot.tables) {
+  return snapshot.tables.flatMap(({ tableName }) => {
     const table = replayed.get(tableName);
-    // skip: a missing table is already reported as missing-table
-    if (!table) continue;
+    // A missing table is already reported as missing-table.
+    if (!table) return [];
     const spec = Object.hasOwn(specs, tableName) ? specs[tableName] : undefined;
     const detail =
       spec === undefined
         ? replayedOnlyRowLevelSecurityDrift(table.rowLevelSecurity)
         : rowLevelSecurityDrift(table.rowLevelSecurity, tableName, spec);
-    if (detail !== undefined) {
-      mismatches.push({ tableName, kind: "row-level-security-drift", detail });
-    }
+    return detail === undefined
+      ? []
+      : [{ tableName, kind: "row-level-security-drift" as const, detail }];
+  });
+}
+
+function tableShapeMismatch(
+  meta: Snapshot["tables"][number],
+  table: ReplayedTable | undefined,
+): ReplayMismatch | undefined {
+  const { tableName } = meta;
+  if (!table) {
+    return {
+      tableName,
+      kind: "missing-table",
+      detail: `snapshot expects "${tableName}" but no migration file creates it`,
+    };
   }
-  return mismatches;
+  if (table.columnsUnknown) return undefined;
+  const expected = new Set(meta.columns.map((c) => c.name));
+  const missing = [...expected].filter((c) => !table.columns.has(c));
+  const extra = [...table.columns].filter((c) => !expected.has(c));
+  const parts = [
+    ...(missing.length > 0 ? [`missing columns: ${missing.join(", ")}`] : []),
+    ...(extra.length > 0 ? [`unexpected columns: ${extra.join(", ")}`] : []),
+  ];
+  if (parts.length === 0) return undefined;
+  return { tableName, kind: "column-drift", detail: parts.join("; ") };
 }
 
 // Compares what the migration files actually produce (`replayed`) against
@@ -369,46 +375,18 @@ export function diffReplayAgainstSnapshot(
   replayed: ReplayedSchema,
   snapshot: Snapshot,
 ): readonly ReplayMismatch[] {
-  const mismatches: ReplayMismatch[] = [];
   const snapshotTableNames = new Set(snapshot.tables.map((t) => t.tableName));
-
-  for (const meta of snapshot.tables) {
-    const table = replayed.get(meta.tableName);
-    if (!table) {
-      mismatches.push({
-        tableName: meta.tableName,
-        kind: "missing-table",
-        detail: `snapshot expects "${meta.tableName}" but no migration file creates it`,
-      });
-      continue;
-    }
-    if (table.columnsUnknown) continue;
-    const expected = new Set(meta.columns.map((c) => c.name));
-    const missing = [...expected].filter((c) => !table.columns.has(c));
-    const extra = [...table.columns].filter((c) => !expected.has(c));
-    if (missing.length > 0 || extra.length > 0) {
-      const parts: string[] = [];
-      if (missing.length > 0) parts.push(`missing columns: ${missing.join(", ")}`);
-      if (extra.length > 0) parts.push(`unexpected columns: ${extra.join(", ")}`);
-      mismatches.push({
-        tableName: meta.tableName,
-        kind: "column-drift",
-        detail: parts.join("; "),
-      });
-    }
-  }
-
-  mismatches.push(...rowLevelSecurityMismatches(replayed, snapshot));
-
-  for (const tableName of replayed.keys()) {
-    if (!snapshotTableNames.has(tableName)) {
-      mismatches.push({
+  return [
+    ...snapshot.tables.flatMap(
+      (meta) => tableShapeMismatch(meta, replayed.get(meta.tableName)) ?? [],
+    ),
+    ...rowLevelSecurityMismatches(replayed, snapshot),
+    ...[...replayed.keys()]
+      .filter((tableName) => !snapshotTableNames.has(tableName))
+      .map((tableName) => ({
         tableName,
-        kind: "unexpected-table",
+        kind: "unexpected-table" as const,
         detail: `migrations create "${tableName}" but .snapshot.json has no entry for it`,
-      });
-    }
-  }
-
-  return mismatches;
+      })),
+  ];
 }

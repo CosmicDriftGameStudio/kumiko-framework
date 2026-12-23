@@ -1,7 +1,15 @@
-import { validateExtensionPreSaveWiring } from "./boot-validator/entity-handler.ts";
+import { validateExtensionPreSaveWiring } from "./boot-validator/entity-extension-presave.ts";
 import { dedupeFeatures } from "./dedupe-features.ts";
+import {
+  buildEntityEventUpcasterChains,
+  buildEventUpcasterChains,
+  publishEventPiiCatalog,
+  validateEventMigrationVersions,
+} from "./registry-event-upcasters.ts";
 import { applyExtensionUsages } from "./registry-extension-usages.ts";
 import { buildRegistryFacade } from "./registry-facade.ts";
+import { populateHooks } from "./registry-hooks.ts";
+import { buildImplicitProjections } from "./registry-implicit-projections.ts";
 import {
   populateClaimsAndAuth,
   populateConfigKeys,
@@ -9,52 +17,57 @@ import {
   populateExtensionsAndSeeds,
   populateFeatureCore,
   populateHandlers,
-  populateHooks,
-  populateJobsAndNotifications,
   populateMetricsAndSecrets,
-  populateProjectionsAndTables,
+} from "./registry-ingest.ts";
+import { populateNotifications } from "./registry-ingest-notifications.ts";
+import { populateProjectionsAndTables } from "./registry-ingest-tables.ts";
+import {
+  finalizeWorkspaceNavMembership,
   populateScreensNavWorkspaces,
   populateTranslations,
-} from "./registry-ingest.ts";
-import { populateReadModelEntities } from "./registry-read-models.ts";
-import { createInitialState } from "./registry-state.ts";
+} from "./registry-ingest-ui.ts";
+import { resolveJobTriggers } from "./registry-job-triggers.ts";
 import {
   autoWireSoftDeleteJobs,
-  buildEntityEventUpcasterChains,
-  buildEventUpcasterChains,
-  buildImplicitProjections,
+  populateJobs,
+  validateBootGates,
+  validateJobBackoff,
+  validateMaxDefers,
+  validateMaxPerTenant,
+  validatePerTenantJobOptions,
+} from "./registry-jobs.ts";
+import {
   buildIncomingRelations,
   buildSearchableSortableCaches,
   computeHasRateLimitedHandler,
-  finalizeWorkspaceNavMembership,
+} from "./registry-lookup-caches.ts";
+import { populateReadModelEntities } from "./registry-read-models.ts";
+import { createInitialState } from "./registry-state.ts";
+import {
   populateHandlerEntityMappings,
-  publishEventPiiCatalog,
-  resolveJobTriggers,
-  resolveNotificationTriggersAndRegisterHooks,
-  validateBootGates,
   validateCrossTenantFileReadWithExtensionFields,
-  validateEntityHookTargets,
-  validateEventMigrationVersions,
-  validateExtensionSelectors,
-  validateExtensionUsageTargets,
   validateFieldAccessHandlersAreEntityMapped,
-  validateJobBackoff,
-  validateLifecycleHookTargets,
-  validateLiveEntities,
-  validateMaxDefers,
-  validateMaxPerTenant,
-  validateNotificationRecordMappings,
-  validateNotificationRenamedFrom,
-  validatePerTenantJobOptions,
-  validateProjectionApplyKeys,
-  validateRelationTargetsExist,
-  validateRequiredFeatures,
-} from "./registry-validate.ts";
+} from "./registry-validate-access.ts";
 import {
   resolveLiveIfMounted,
   validateLiveSources,
   validateSharedAnswers,
 } from "./registry-validate-live.ts";
+import {
+  resolveNotificationTriggersAndRegisterHooks,
+  validateNotificationRecordMappings,
+  validateNotificationRenamedFrom,
+} from "./registry-validate-notifications.ts";
+import {
+  validateEntityHookTargets,
+  validateExtensionSelectors,
+  validateExtensionUsageTargets,
+  validateLifecycleHookTargets,
+  validateLiveEntities,
+  validateProjectionApplyKeys,
+  validateRelationTargetsExist,
+  validateRequiredFeatures,
+} from "./registry-validate-references.ts";
 import type { FeatureDefinition, Registry } from "./types/index.ts";
 import { validateNotificationCatalogCategories } from "./validate-notification-catalog.ts";
 
@@ -69,7 +82,8 @@ export function createRegistry(rawFeatures: readonly FeatureDefinition[]): Regis
     populateFeatureCore(state, feature);
     populateHandlers(state, feature);
     populateConfigKeys(state, feature);
-    populateJobsAndNotifications(state, feature);
+    populateJobs(state, feature);
+    populateNotifications(state, feature);
     populateEvents(state, feature);
     populateTranslations(state, feature);
     populateHooks(state, feature);

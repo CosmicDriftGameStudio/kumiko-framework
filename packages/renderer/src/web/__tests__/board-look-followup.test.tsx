@@ -8,7 +8,7 @@ import type {
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { LockedHeaderScope } from "../../app/locked-screen-header.tsx";
-import { buildRecordActions } from "../../app/row-actions.ts";
+import { buildRecordActions } from "../../app/record-actions.ts";
 import { type DataTableRowAction, RenderList } from "../../index.ts";
 import { HeaderActionPinned } from "../layout/header-action-pinned.tsx";
 import { HeaderScreenTypeContext } from "../layout/header-overflow-menu.ts";

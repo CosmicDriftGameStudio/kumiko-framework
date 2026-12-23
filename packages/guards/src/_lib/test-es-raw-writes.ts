@@ -70,30 +70,23 @@ const EVENTS_TABLE_WRITERS: ReadonlySet<string> = new Set([
 ]);
 
 function entityTableBindings(sourceFile: SourceFile): Set<string> {
-  const names = new Set<string>();
-  if (!sourceFile.getFullText().includes("buildEntityTable")) return names;
-  for (const decl of variableDeclarationsOf(sourceFile)) {
+  if (!sourceFile.getFullText().includes("buildEntityTable")) return new Set();
+  const built = variableDeclarationsOf(sourceFile).filter((decl) => {
     const init = decl.getInitializer();
-    if (
-      init &&
-      Node.isCallExpression(init) &&
-      init.getExpression().getText() === "buildEntityTable"
-    ) {
-      names.add(decl.getName());
-    }
-  }
-  return names;
+    return Node.isCallExpression(init) && init.getExpression().getText() === "buildEntityTable";
+  });
+  return new Set(built.map((decl) => decl.getName()));
 }
 
 function stringConstantsOf(sourceFile: SourceFile): Map<string, string> {
-  const constants = new Map<string, string>();
-  for (const decl of variableDeclarationsOf(sourceFile)) {
-    const init = decl.getInitializer();
-    if (init && (Node.isStringLiteral(init) || Node.isNoSubstitutionTemplateLiteral(init))) {
-      constants.set(decl.getName(), init.getLiteralText());
-    }
-  }
-  return constants;
+  return new Map(
+    variableDeclarationsOf(sourceFile).flatMap((decl): [string, string][] => {
+      const init = decl.getInitializer();
+      return Node.isStringLiteral(init) || Node.isNoSubstitutionTemplateLiteral(init)
+        ? [[decl.getName(), init.getLiteralText()]]
+        : [];
+    }),
+  );
 }
 
 function stringValueOf(node: Node | undefined, constants: ReadonlyMap<string, string>) {
@@ -102,6 +95,19 @@ function stringValueOf(node: Node | undefined, constants: ReadonlyMap<string, st
     return node.getLiteralText();
   }
   return Node.isIdentifier(node) ? constants.get(node.getText()) : undefined;
+}
+
+function tableOptionOf(
+  options: ObjectLiteralExpression,
+  constants: ReadonlyMap<string, string>,
+): string | undefined {
+  const property = options.getProperty("table");
+  if (Node.isPropertyAssignment(property)) {
+    return stringValueOf(property.getInitializer(), constants);
+  }
+  return Node.isShorthandPropertyAssignment(property)
+    ? constants.get(property.getName())
+    : undefined;
 }
 
 // SQL names given as `table:` to createEntity in the file, inline or through a const.
@@ -117,13 +123,8 @@ function createdEntityTableNames(
     const binding = call.getParent();
     if (Node.isVariableDeclaration(binding) && unmanaged.has(binding.getName())) continue;
     const options = call.getArguments()[0];
-    if (!options || !Node.isObjectLiteralExpression(options)) continue;
-    const property = options.getProperty("table");
-    const value = Node.isPropertyAssignment(property)
-      ? stringValueOf(property.getInitializer(), constants)
-      : Node.isShorthandPropertyAssignment(property)
-        ? constants.get(property.getName())
-        : undefined;
+    if (!Node.isObjectLiteralExpression(options)) continue;
+    const value = tableOptionOf(options, constants);
     if (value !== undefined) names.add(value);
   }
   return names;
@@ -132,18 +133,17 @@ function createdEntityTableNames(
 // `deriveEntityTableMeta(entity, { source: "unmanaged" })` makes the entity's table a plain
 // store without events, like defineUnmanagedTable.
 function unmanagedEntityIdentifiers(sourceFile: SourceFile): Set<string> {
-  const names = new Set<string>();
-  for (const call of callExpressionsOf(sourceFile)) {
-    if (calleeName(call.getExpression()) !== "deriveEntityTableMeta") continue;
+  const names = callExpressionsOf(sourceFile).flatMap((call) => {
+    if (calleeName(call.getExpression()) !== "deriveEntityTableMeta") return [];
     const [entity, options] = call.getArguments();
-    if (!Node.isIdentifier(entity) || !Node.isObjectLiteralExpression(options)) continue;
+    if (!Node.isIdentifier(entity) || !Node.isObjectLiteralExpression(options)) return [];
     const source = options.getProperty("source");
-    if (!Node.isPropertyAssignment(source)) continue;
-    if (stringValueOf(source.getInitializer(), new Map()) === "unmanaged") {
-      names.add(entity.getText());
-    }
-  }
-  return names;
+    const isUnmanaged =
+      Node.isPropertyAssignment(source) &&
+      stringValueOf(source.getInitializer(), new Map()) === "unmanaged";
+    return isUnmanaged ? [entity.getText()] : [];
+  });
+  return new Set(names);
 }
 
 function isEntityTableName(name: string, entityTableNames: ReadonlySet<string>): boolean {
@@ -166,26 +166,29 @@ function entityTableIdentifiers(
   entityTableNames: ReadonlySet<string>,
 ): Set<string> {
   const builtTables = entityTableBindings(sourceFile);
-  const identifiers = new Set(builtTables);
-  for (const [name, value] of constants) {
-    if (isEntityTableName(value, entityTableNames)) identifiers.add(name);
-  }
-  for (const decl of variableDeclarationsOf(sourceFile)) {
+  const namedByConstant = [...constants].filter(([, value]) =>
+    isEntityTableName(value, entityTableNames),
+  );
+  const namedByAccess = variableDeclarationsOf(sourceFile).filter((decl) => {
     const init = decl.getInitializer();
-    if (init && isEntityTableNameAccess(init, builtTables)) identifiers.add(decl.getName());
-  }
-  return identifiers;
+    return init && isEntityTableNameAccess(init, builtTables);
+  });
+  return new Set([
+    ...builtTables,
+    ...namedByConstant.map(([name]) => name),
+    ...namedByAccess.map((decl) => decl.getName()),
+  ]);
 }
 
 function eventsTableBindings(sourceFile: SourceFile): Set<string> {
-  const names = new Set<string>([EVENTS_TABLE_NAME]);
-  for (const decl of sourceFile.getImportDeclarations()) {
-    for (const spec of decl.getNamedImports()) {
+  const aliases = sourceFile
+    .getImportDeclarations()
+    .flatMap((decl) => decl.getNamedImports())
+    .flatMap((spec) => {
       const alias = spec.getAliasNode();
-      if (spec.getName() === EVENTS_TABLE_NAME && alias) names.add(alias.getText());
-    }
-  }
-  return names;
+      return spec.getName() === EVENTS_TABLE_NAME && alias ? [alias.getText()] : [];
+    });
+  return new Set([EVENTS_TABLE_NAME, ...aliases]);
 }
 
 type TableBindings = {
@@ -196,19 +199,9 @@ type TableBindings = {
   readonly declaresProjections: boolean;
 };
 
-function isEventSourcedBinding(name: string, bindings: TableBindings): boolean {
-  return bindings.eventsTables.has(name) || bindings.entityTables.has(name);
-}
-
-function templateWritesEventSourcedTable(
-  text: string,
-  pattern: RegExp,
-  bindings: TableBindings,
-): boolean {
-  for (const match of text.matchAll(pattern)) {
-    if (isEventSourcedBinding(match[1] ?? "", bindings)) return true;
-  }
-  return false;
+// The identifiers a template SQL text writes into: `UPDATE ${table}`.
+function templateWriteTargets(text: string): string[] {
+  return [...text.matchAll(TEMPLATE_WRITE_RE)].map((match) => match[1] ?? "");
 }
 
 type TruncatedTable = "events" | "projection" | "other";
@@ -229,11 +222,10 @@ function classifyTruncatedTable(entry: string, bindings: TableBindings): Truncat
 }
 
 function writesNamedEntityTable(text: string, entityTableNames: ReadonlySet<string>): boolean {
-  for (const name of entityTableNames) {
+  return [...entityTableNames].some((name) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(tableWritePattern(escaped), "i").test(text)) return true;
-  }
-  return false;
+    return new RegExp(tableWritePattern(escaped), "i").test(text);
+  });
 }
 
 function truncatedKinds(text: string, bindings: TableBindings): TruncatedTable[][] {
@@ -258,11 +250,10 @@ function writesEventsTable(node: Node, bindings: TableBindings): boolean {
   const text = decodedLiteralText(node);
   if (EVENTS_TABLE_WRITE_RE.test(text)) return true;
   if (truncatedKinds(text, bindings).some((kinds) => kinds.includes("events"))) return true;
-  if (!Node.isTemplateExpression(node)) return false;
-  for (const match of text.matchAll(TEMPLATE_WRITE_RE)) {
-    if (bindings.eventsTables.has(match[1] ?? "")) return true;
-  }
-  return false;
+  return (
+    Node.isTemplateExpression(node) &&
+    templateWriteTargets(text).some((name) => bindings.eventsTables.has(name))
+  );
 }
 
 function writesEventSourcedTable(node: Node, bindings: TableBindings): boolean {
@@ -272,7 +263,9 @@ function writesEventSourcedTable(node: Node, bindings: TableBindings): boolean {
   if (truncatesWithoutReset(text, bindings)) return true;
   return (
     Node.isTemplateExpression(node) &&
-    templateWritesEventSourcedTable(text, TEMPLATE_WRITE_RE, bindings)
+    templateWriteTargets(text).some(
+      (name) => bindings.eventsTables.has(name) || bindings.entityTables.has(name),
+    )
   );
 }
 
@@ -290,9 +283,8 @@ function isInsideProjectionApply(node: Node): boolean {
 }
 
 export function findRawSqlWrites(sourceFile: SourceFile): RawWriteFinding[] {
-  const findings: RawWriteFinding[] = [];
   const text = sourceFile.getFullText();
-  if (!SQL_WRITE_START_RE.test(text) && !mayContainEscapedLiteral(text)) return findings;
+  if (!SQL_WRITE_START_RE.test(text) && !mayContainEscapedLiteral(text)) return [];
   const constants = stringConstantsOf(sourceFile);
   const entityTableNames = createdEntityTableNames(sourceFile, constants);
   const entityTables = entityTableIdentifiers(sourceFile, constants, entityTableNames);
@@ -303,21 +295,18 @@ export function findRawSqlWrites(sourceFile: SourceFile): RawWriteFinding[] {
     declaresProjections:
       entityTables.size > 0 || entityTableNames.size > 0 || /\bread_\w+/i.test(text),
   };
-  for (const kind of [
+  return [
     SyntaxKind.StringLiteral,
     SyntaxKind.NoSubstitutionTemplateLiteral,
     SyntaxKind.TemplateExpression,
-  ]) {
-    for (const node of sourceFile.getDescendantsOfKind(kind)) {
-      const reported = isInsideProjectionApply(node)
+  ]
+    .flatMap((kind) => sourceFile.getDescendantsOfKind(kind))
+    .filter((node) =>
+      isInsideProjectionApply(node)
         ? writesEventsTable(node, bindings)
-        : writesEventSourcedTable(node, bindings);
-      if (reported) {
-        findings.push({ line: node.getStartLineNumber(), message: RAW_SQL_MESSAGE });
-      }
-    }
-  }
-  return findings;
+        : writesEventSourcedTable(node, bindings),
+    )
+    .map((node) => ({ line: node.getStartLineNumber(), message: RAW_SQL_MESSAGE }));
 }
 
 // An options object passed inline or through a const in the same file; one built any other

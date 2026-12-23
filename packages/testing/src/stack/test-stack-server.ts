@@ -24,24 +24,19 @@ import type { JobFailureTracker, StackServices } from "./test-stack-services.ts"
 import { runCleanupsIgnoringErrors, type StackStorage } from "./test-stack-storage.ts";
 
 function collectSearchableFields(features: TestStackOptions["features"]): string[] {
-  const searchableFields: string[] = [];
-  for (const feature of features) {
-    for (const [, entity] of Object.entries(feature.entities ?? {})) {
-      for (const [fieldName, field] of Object.entries(entity.fields)) {
-        if ((field.type === "text" || field.type === "longText") && field.searchable) {
-          searchableFields.push(fieldName);
-        }
-        if (field.type === "embedded") {
-          for (const [subName, subField] of Object.entries(field.schema)) {
-            if (subField.searchable) {
-              searchableFields.push(`${fieldName}_${subName}`);
-            }
-          }
-        }
+  return features
+    .flatMap((feature) => Object.values(feature.entities ?? {}))
+    .flatMap((entity) => Object.entries(entity.fields))
+    .flatMap(([fieldName, field]) => {
+      if (field.type === "embedded") {
+        return Object.entries(field.schema)
+          .filter(([, subField]) => subField.searchable)
+          .map(([subName]) => `${fieldName}_${subName}`);
       }
-    }
-  }
-  return searchableFields;
+      return (field.type === "text" || field.type === "longText") && field.searchable
+        ? [fieldName]
+        : [];
+    });
 }
 
 // Auto-configure search for tenant 1 based on registry

@@ -4,7 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import type { FieldCondition } from "@cosmicdrift/kumiko-types/field-state-conditions";
 import * as z from "zod";
-import { buildAppSchema, findNonJsonSafePath } from "../build-app-schema.ts";
+import { findNonJsonSafePath } from "../app-schema-json-safety.ts";
+import { buildAppSchema } from "../build-app-schema.ts";
 import { access, createSystemConfig, createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
 import { defineEntityListHandler } from "../entity-handlers.ts";

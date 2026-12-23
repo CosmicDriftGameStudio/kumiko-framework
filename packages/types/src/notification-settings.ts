@@ -261,10 +261,10 @@ export function isInstantCategory(
     readonly kind: SettingsCategory["kind"] | "security";
   },
 ): boolean {
+  if (category.kind === "marketing" && hasChannel(category, EMAIL_CHANNEL)) return false;
   return (
-    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL)) &&
-    (category.channels.some((channel) => channel !== EMAIL_CHANNEL) ||
-      category.collectedChannels.includes(EMAIL_CHANNEL))
+    category.channels.some((channel) => channel !== EMAIL_CHANNEL) ||
+    category.collectedChannels.includes(EMAIL_CHANNEL)
   );
 }
 
@@ -294,16 +294,16 @@ export function viewOfCell(entries: readonly CellEntry[]): CellView {
   const mode = entries.every((entry) => entry.state.effective === first.state.effective)
     ? first.state.effective
     : null;
-  const everyLocked = entries.every(
-    (entry) => entry.state.locked && entry.state.teamDefault !== null,
+  const fixedDefaults = entries.flatMap(({ state }) =>
+    state.locked && state.teamDefault !== null ? [state.teamDefault] : [],
   );
-  const floor = everyLocked
-    ? entries.reduce<DeliveryMode | null>((strongest, entry) => {
-        const own = entry.state.teamDefault;
-        if (own === null) return strongest;
-        return strongest === null ? own : strongerMode(strongest, own);
-      }, null)
-    : null;
+  const floor =
+    fixedDefaults.length === entries.length
+      ? fixedDefaults.reduce<DeliveryMode>(
+          (strongest, next) => strongerMode(strongest, next),
+          "never",
+        )
+      : null;
   return { mode, floor };
 }
 
@@ -314,13 +314,10 @@ export function teamDefaultBesideOwnChoice(
 ): DeliveryMode | null {
   const teamDefault = entries[0]?.state.teamDefault ?? null;
   if (teamDefault === null) return null;
-  const deviates = entries.every(
-    ({ state }) =>
-      !state.locked &&
-      state.hasOwnChoice &&
-      state.teamDefault === teamDefault &&
-      !isSameValue(state.effective, teamDefault),
-  );
+  const deviates = entries.every(({ state }) => {
+    if (state.locked || !state.hasOwnChoice) return false;
+    return state.teamDefault === teamDefault && !isSameValue(state.effective, teamDefault);
+  });
   return deviates ? teamDefault : null;
 }
 
@@ -344,6 +341,15 @@ export function writeStatusOf(
   return tenants.map((tenant) => ({ ...tenant, status: "written" as const }));
 }
 
+// An own choice under a fixed default never applied; what was in force then is the value to restore.
+function previousModeOf(state: SettingsChannelState): RequestedMode {
+  const { hasOwnChoice, own, locked, teamDefault, effective } = state;
+  if (!hasOwnChoice) return FOLLOW_DEFAULT;
+  if (own === null) return effective;
+  const isBelowFixedDefault = locked && teamDefault !== null && isWeaker(own, teamDefault);
+  return isBelowFixedDefault ? effective : own;
+}
+
 /** Groups workspaces by the value they had before, so an undo is one write per distinct value. */
 export function groupByPreviousMode(
   entries: readonly CellEntry[],
@@ -352,14 +358,7 @@ export function groupByPreviousMode(
   const groups = new Map<RequestedMode, string[]>();
   for (const { tenant, state } of entries) {
     if (!only.has(tenant.tenantId)) continue;
-    // An own choice under a fixed default never applied; what was in force then is the value to restore.
-    const belowFixedDefault =
-      state.own !== null &&
-      state.locked &&
-      state.teamDefault !== null &&
-      isWeaker(state.own, state.teamDefault);
-    const ownValue = state.own === null || belowFixedDefault ? state.effective : state.own;
-    const previous = state.hasOwnChoice ? ownValue : FOLLOW_DEFAULT;
+    const previous = previousModeOf(state);
     groups.set(previous, [...(groups.get(previous) ?? []), tenant.tenantId]);
   }
   return groups;

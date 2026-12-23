@@ -186,29 +186,24 @@ function SignedOut({
 
 function LockedWhenEnabled({
   biometrics,
-  appLock,
-  lockedAtStart,
-  appName,
-  brand,
   Overlay,
+  app,
+  lockedAtStart,
   resolver,
   fallbackBundles,
   onSignOut,
-  onUnavailable,
   children,
 }: {
   readonly biometrics: NativeSystemControls["biometrics"];
   readonly Overlay: NativeSystemControls["LockOverlay"];
-  readonly appLock: AppLockOption | undefined;
+  readonly app: KumikoNativeRootProps;
   readonly lockedAtStart: boolean;
-  readonly appName: string | undefined;
-  readonly brand: ReactNode;
   readonly resolver: LocaleResolver;
   readonly fallbackBundles: readonly TranslationsByLocale[];
-  readonly onSignOut: () => void;
-  readonly onUnavailable: () => void;
+  readonly onSignOut: (needsPassword: boolean) => void;
   readonly children: ReactNode;
 }): ReactNode {
+  const { appLock, appName, signInBrand: brand } = app;
   if (biometrics === undefined || appLock === undefined) return children;
   return (
     <LocaleProvider resolver={resolver} fallbackBundles={fallbackBundles}>
@@ -219,8 +214,8 @@ function LockedWhenEnabled({
         {...(appName !== undefined && { appName })}
         {...(brand !== undefined && { brand })}
         {...(Overlay !== undefined && { Overlay })}
-        onSignOut={onSignOut}
-        onUnavailable={onUnavailable}
+        onSignOut={() => onSignOut(false)}
+        onUnavailable={() => onSignOut(true)}
       >
         {children}
       </AppLock>
@@ -493,56 +488,57 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     [locale, signInBundles],
   );
 
+  const renderContent = (): ReactNode => {
+    if (restoring || lockAvailable === undefined || lockMissing) return <BlankSurface />;
+    if (session === undefined) {
+      return (
+        <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
+          <SignedOut
+            props={props}
+            endReason={endReason}
+            passwordNeeded={passwordNeeded}
+            onSignedIn={startSession}
+          />
+        </LocaleProvider>
+      );
+    }
+    return (
+      <LockedWhenEnabled
+        // A new sign-in means a new user: remount so nothing of the previous session lingers.
+        key={epoch}
+        biometrics={lockAvailable ? controls.biometrics : undefined}
+        Overlay={controls.LockOverlay}
+        app={props}
+        lockedAtStart={lockedAtStart}
+        resolver={resolver}
+        fallbackBundles={signInBundles}
+        onSignOut={signOutFromLock}
+      >
+        <HomeStatusContext value={props.homeStatus}>
+          <HomeNoticeContext value={props.homeNotice}>
+            <KumikoNativeApp
+              {...props}
+              serverUrl={serverUrl}
+              getToken={getTokenOfThisSession}
+              user={session.user}
+              onSessionEnded={endSession}
+              renewSession={renewSession}
+              revokeSession={revokeSession}
+              translations={translations}
+            />
+          </HomeNoticeContext>
+        </HomeStatusContext>
+      </LockedWhenEnabled>
+    );
+  };
+
   return (
     <SystemControlsContext value={controls}>
       <Root>
         <PageVisibilityProvider value={appVisibility}>
           <SafeAreaProvider>
             <KeyboardRoom>
-              <NativeAppThemeScope appTheme={appTheme}>
-                {restoring || lockAvailable === undefined || lockMissing ? (
-                  <BlankSurface />
-                ) : session === undefined ? (
-                  <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-                    <SignedOut
-                      props={props}
-                      endReason={endReason}
-                      passwordNeeded={passwordNeeded}
-                      onSignedIn={startSession}
-                    />
-                  </LocaleProvider>
-                ) : (
-                  <LockedWhenEnabled
-                    // A new sign-in means a new user: remount so nothing of the previous session lingers.
-                    key={epoch}
-                    biometrics={lockAvailable ? controls.biometrics : undefined}
-                    appLock={props.appLock}
-                    lockedAtStart={lockedAtStart}
-                    appName={props.appName}
-                    brand={props.signInBrand}
-                    Overlay={controls.LockOverlay}
-                    resolver={resolver}
-                    fallbackBundles={signInBundles}
-                    onSignOut={() => signOutFromLock(false)}
-                    onUnavailable={() => signOutFromLock(true)}
-                  >
-                    <HomeStatusContext value={props.homeStatus}>
-                      <HomeNoticeContext value={props.homeNotice}>
-                        <KumikoNativeApp
-                          {...props}
-                          serverUrl={serverUrl}
-                          getToken={getTokenOfThisSession}
-                          user={session.user}
-                          onSessionEnded={endSession}
-                          renewSession={renewSession}
-                          revokeSession={revokeSession}
-                          translations={translations}
-                        />
-                      </HomeNoticeContext>
-                    </HomeStatusContext>
-                  </LockedWhenEnabled>
-                )}
-              </NativeAppThemeScope>
+              <NativeAppThemeScope appTheme={appTheme}>{renderContent()}</NativeAppThemeScope>
             </KeyboardRoom>
           </SafeAreaProvider>
         </PageVisibilityProvider>

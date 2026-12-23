@@ -38,7 +38,11 @@ import {
   useOptionalPrimitives,
 } from "../../index.ts";
 import { serverNowMs } from "../../server-clock.ts";
-import { enumOptionTones, isSelectOptionTone } from "../../status-tone.ts";
+import {
+  enumOptionTones,
+  isSelectOptionTone,
+  type StatusBadgeOptionTone,
+} from "../../status-tone.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { Badge } from "../ui/badge.tsx";
@@ -193,6 +197,18 @@ export function cellTitle(value: unknown): string | undefined {
   return undefined;
 }
 
+// A declared option tone wins over the tone a known status word carries.
+function selectStatusTone(
+  value: unknown,
+  optionTones: DataTableCellProps["optionTones"],
+): StatusBadgeOptionTone | undefined {
+  if (typeof value !== "string") return undefined;
+  const declared =
+    optionTones && Object.hasOwn(optionTones, value) ? optionTones[value] : undefined;
+  const mapped = declared === undefined ? undefined : statusToneForOptionTone(declared);
+  return mapped ?? statusToneForValue(value);
+}
+
 export function selectPill(
   value: unknown,
   optionLabels: Readonly<Record<string, string>> | undefined,
@@ -201,13 +217,7 @@ export function selectPill(
   RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined,
 ): ReactNode {
   const label = defaultCellRender(value, "select", optionLabels, locale);
-  const declaredTone =
-    typeof value === "string" && optionTones && Object.hasOwn(optionTones, value)
-      ? optionTones[value]
-      : undefined;
-  const tone =
-    (declaredTone !== undefined ? statusToneForOptionTone(declaredTone) : undefined) ??
-    (typeof value === "string" ? statusToneForValue(value) : undefined);
+  const tone = selectStatusTone(value, optionTones);
   if (tone !== undefined) {
     // Same registered primitive as the projectionDetail header, so an app-provided badge applies to list cells too.
     if (RegisteredStatusBadge !== undefined) {
@@ -268,19 +278,13 @@ function dateOnlyWhenOlderThan(
   // An unparsable or out-of-range value falls back to the plain cell text.
   if (Number.isNaN(new Date(atMs).getTime())) return undefined;
   if (serverNowMs() - atMs <= days * MS_PER_DAY) return undefined;
-  const timeZone =
-    typeof renderer === "object" &&
-    renderer !== null &&
-    "timeZone" in renderer &&
-    typeof renderer.timeZone === "string"
-      ? renderer.timeZone
-      : undefined;
+  const zone = propertyOf(renderer, "timeZone");
   return applyFormatSpec(
     {
       format: "date",
       dateStyle: "long",
       ...(locale !== undefined && { locale }),
-      ...(timeZone !== undefined && { timeZone }),
+      ...(typeof zone === "string" && { timeZone: zone }),
     },
     new Date(atMs).toISOString(),
   );
@@ -346,97 +350,15 @@ export function cellLinkProp(
   readonly referenceFileId?: string;
 } {
   if (!allowed) return {};
-  const link = col.linkFor?.(row.values[col.field], row.values);
-  const linkItems = col.linkItemsFor?.(row.values[col.field], row.values);
-  const referenceFileId = col.referenceFileFor?.(row.values[col.field], row.values);
+  const value = row.values[col.field];
+  const link = col.linkFor?.(value, row.values);
+  const linkItems = col.linkItemsFor?.(value, row.values);
+  const referenceFileId = col.referenceFileFor?.(value, row.values);
   return {
     ...(link !== undefined && { link }),
     ...(linkItems !== undefined && { linkItems }),
     ...(referenceFileId !== undefined && { referenceFileId }),
   };
-}
-
-// Tone is a left stripe, not a fill: a tinted row reads as selected or disabled and fights the
-// opaque sticky actions cell. Rows draw it as an inset shadow on the first cell (a border on a
-// <tr> collapses away), cards as a real border. The colour also lands in --row-stripe because a
-// pinned cell sets its own inline box-shadow, which would otherwise replace the stripe.
-const ROW_STRIPE_SHADOW_CLASS = "[&>td:first-child]:shadow-[inset_4px_0_0_var(--row-stripe)]";
-const ROW_TONE_STRIPE_CLASS: Readonly<Record<SelectOptionTone, string>> = {
-  bad: `${ROW_STRIPE_SHADOW_CLASS} [&>td:first-child]:[--row-stripe:var(--color-status-bad)]`,
-  warn: `${ROW_STRIPE_SHADOW_CLASS} [&>td:first-child]:[--row-stripe:var(--color-status-warn)]`,
-  ok: `${ROW_STRIPE_SHADOW_CLASS} [&>td:first-child]:[--row-stripe:var(--color-status-ok)]`,
-  critical: `${ROW_STRIPE_SHADOW_CLASS} [&>td:first-child]:[--row-stripe:var(--color-status-critical)]`,
-  accent: `${ROW_STRIPE_SHADOW_CLASS} [&>td:first-child]:[--row-stripe:var(--color-primary)]`,
-  neutral: "",
-};
-
-// Inner 3px edge stripe (board .card.cw): sits inside the card border, rounded with the card corners.
-const CARD_STRIPE_BASE =
-  "relative pl-5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-[7px] before:content-['']";
-
-const CARD_TONE_STRIPE_CLASS: Readonly<Record<SelectOptionTone, string>> = {
-  bad: `${CARD_STRIPE_BASE} before:bg-status-bad`,
-  warn: `${CARD_STRIPE_BASE} before:bg-status-warn`,
-  ok: `${CARD_STRIPE_BASE} before:bg-status-ok`,
-  critical: `${CARD_STRIPE_BASE} before:bg-status-critical`,
-  accent: `${CARD_STRIPE_BASE} before:bg-primary`,
-  neutral: `${CARD_STRIPE_BASE} before:bg-border-strong`,
-};
-
-export function rowToneClass(tone: SelectOptionTone | undefined): string {
-  return tone === undefined ? "" : ROW_TONE_STRIPE_CLASS[tone];
-}
-
-// `fill` tints the row in the tone colour (4 % mixed into the card colour) and draws no stripe.
-// Pinned and sticky cells paint an opaque background of their own, so the tint and the hover colour
-// sit on every cell instead of on the row. A native select in a bad/critical row takes the tone as
-// border, text and a 5 % background. Class names are spelled out so Tailwind finds them.
-const SELECT_BAD =
-  "[&_select]:border-status-bad [&_select]:text-status-bad [&_select]:bg-status-bad/5";
-const SELECT_CRITICAL =
-  "[&_select]:border-status-critical [&_select]:text-status-critical [&_select]:bg-status-critical/5";
-const ROW_TONE_FILL_CLASS: Readonly<Record<SelectOptionTone, string>> = {
-  bad: `[&>td]:bg-[color-mix(in_srgb,var(--color-status-bad)_4%,var(--color-card))] hover:[&>td]:bg-[color-mix(in_srgb,var(--color-status-bad)_4%,color-mix(in_srgb,var(--color-muted)_50%,var(--color-card)))] ${SELECT_BAD}`,
-  warn: "[&>td]:bg-[color-mix(in_srgb,var(--color-status-warn)_4%,var(--color-card))] hover:[&>td]:bg-[color-mix(in_srgb,var(--color-status-warn)_4%,color-mix(in_srgb,var(--color-muted)_50%,var(--color-card)))]",
-  ok: "[&>td]:bg-[color-mix(in_srgb,var(--color-status-ok)_4%,var(--color-card))] hover:[&>td]:bg-[color-mix(in_srgb,var(--color-status-ok)_4%,color-mix(in_srgb,var(--color-muted)_50%,var(--color-card)))]",
-  critical: `[&>td]:bg-[color-mix(in_srgb,var(--color-status-critical)_4%,var(--color-card))] hover:[&>td]:bg-[color-mix(in_srgb,var(--color-status-critical)_4%,color-mix(in_srgb,var(--color-muted)_50%,var(--color-card)))] ${SELECT_CRITICAL}`,
-  accent:
-    "[&>td]:bg-[color-mix(in_srgb,var(--color-primary)_4%,var(--color-card))] hover:[&>td]:bg-[color-mix(in_srgb,var(--color-primary)_4%,color-mix(in_srgb,var(--color-muted)_50%,var(--color-card)))]",
-  neutral: "",
-};
-const CARD_TONE_FILL_CLASS: Readonly<Record<SelectOptionTone, string>> = {
-  bad: `bg-[color-mix(in_srgb,var(--color-status-bad)_4%,var(--color-card))] ${SELECT_BAD}`,
-  warn: "bg-[color-mix(in_srgb,var(--color-status-warn)_4%,var(--color-card))]",
-  ok: "bg-[color-mix(in_srgb,var(--color-status-ok)_4%,var(--color-card))]",
-  critical: `bg-[color-mix(in_srgb,var(--color-status-critical)_4%,var(--color-card))] ${SELECT_CRITICAL}`,
-  accent: "bg-[color-mix(in_srgb,var(--color-primary)_4%,var(--color-card))]",
-  neutral: "",
-};
-
-export function rowFillClass(tone: SelectOptionTone | undefined): string {
-  return tone === undefined ? "" : ROW_TONE_FILL_CLASS[tone];
-}
-
-export function cardFillClass(tone: SelectOptionTone | undefined): string {
-  return tone === undefined ? "" : CARD_TONE_FILL_CLASS[tone];
-}
-
-const TONE_DOT_CLASS: Readonly<Record<SelectOptionTone, string>> = {
-  bad: "bg-status-bad",
-  warn: "bg-status-warn",
-  ok: "bg-status-ok",
-  critical: "bg-status-critical",
-  accent: "bg-primary",
-  neutral: "bg-status-neutral",
-};
-
-/** Background class of the small tone dot that `rowToneMarker: "dot"` draws in front of a row. */
-export function toneDotClass(tone: SelectOptionTone): string {
-  return TONE_DOT_CLASS[tone];
-}
-
-export function cardToneClass(tone: SelectOptionTone | undefined): string {
-  return tone === undefined ? "" : CARD_TONE_STRIPE_CLASS[tone];
 }
 
 // Digits stand in columns here, so they need equal-width figures; the body no longer sets tabular-nums.
@@ -494,6 +416,15 @@ function isFormatSpecRenderer(renderer: unknown): renderer is FormatSpecRenderer
   return typeof renderer === "object" && renderer !== null && "format" in renderer;
 }
 
+function formatSpecText(
+  renderer: FormatSpecRenderer,
+  value: unknown,
+  locale: string | undefined,
+  translate: DataTableCellProps["translate"],
+): string {
+  return applyFormatSpec({ ...renderer, locale: renderer.locale ?? locale }, value, translate);
+}
+
 // Same text the cell shows without `display`: a reference-lookup renderer or FormatSpec must win over the raw value.
 function plainCellText({
   value,
@@ -510,7 +441,7 @@ function plainCellText({
     return renderer(value, row);
   }
   if (isFormatSpecRenderer(renderer)) {
-    return applyFormatSpec({ ...renderer, locale: renderer.locale ?? locale }, value, translate);
+    return formatSpecText(renderer, value, locale, translate);
   }
   return defaultCellRender(value, type, optionLabels, locale, field, grouping);
 }
@@ -704,26 +635,7 @@ export function DataTableCell(props: DataTableCellProps): ReactNode {
 }
 
 function DataTableCellBody(cell: DataTableCellProps): ReactNode {
-  const {
-    value,
-    row,
-    field,
-    type,
-    renderer,
-    optionLabels,
-    translate,
-    locale,
-    grouping = true,
-    fileDisplay,
-    link,
-    referenceFileId,
-    hint,
-    iconField,
-    iconToneField,
-    emptyPlaceholder,
-    dateOnlyAfterDays,
-    onOpenRow,
-  } = cell;
+  const { value, row, renderer, translate, hint, iconField, iconToneField, onOpenRow } = cell;
   const componentRef = isComponentRendererRef(renderer);
   const ResolvedComponent = useColumnRenderer(componentRef?.name);
   const RegisteredStatusBadge = useOptionalPrimitives()?.StatusBadge;
@@ -740,42 +652,21 @@ function DataTableCellBody(cell: DataTableCellProps): ReactNode {
       />
     );
   }
-  // A function renderer formats its own values; only an explicit `emptyPlaceholder` takes an empty value over.
-  const showsPlaceholder =
-    typeof renderer !== "function"
-      ? isEmptyCellValue(value)
-      : typeof emptyPlaceholder === "string" &&
-        (isEmptyCellValue(value) || (Array.isArray(value) && value.length === 0));
-  if (showsPlaceholder && componentRef === undefined && !hasEmptyLabelFormat(renderer)) {
-    return <EmptyCell placeholder={emptyPlaceholder} />;
+  const takesPlaceholder = componentRef === undefined && !hasEmptyLabelFormat(renderer);
+  if (takesPlaceholder && isBlankForRenderer(cell)) {
+    return <EmptyCell placeholder={cell.emptyPlaceholder} />;
   }
   if (value === PII_ERASED_SENTINEL && translate !== undefined) {
     return translate("kumiko.pii.erased");
   }
-  const displayCell = renderDisplayCell(cell);
-  if (displayCell !== undefined) return displayCell;
-  const dateOnlyText =
-    dateOnlyAfterDays === undefined
-      ? undefined
-      : dateOnlyWhenOlderThan(value, dateOnlyAfterDays, locale, renderer);
-  if (dateOnlyText !== undefined) return linkedText(dateOnlyText, link);
-  const booleanPill = booleanTonePill(cell, RegisteredStatusBadge);
-  if (booleanPill !== undefined) return booleanPill;
-  if (
-    typeof value === "boolean" &&
-    isBooleanColumn(type, renderer) &&
-    (renderer === undefined || isUnlabeledBooleanFormat(renderer))
-  ) {
-    return <BooleanCell value={value} translate={translate} />;
-  }
-  if (isUnlabeledFalse(type, value, renderer)) return <EmptyCell placeholder={emptyPlaceholder} />;
-  if (referenceFileId !== undefined) {
-    return <ReferenceFileCell fileId={referenceFileId} label={plainCellText(cell)} />;
-  }
-  if (fileDisplay?.kind === "image" && isHttpOrSameOriginFileUrl(value, window.location.origin)) {
-    return <UrlThumbnail url={value} className="size-8" />;
-  }
-  if (fileDisplay !== undefined) return renderFileCell(cell, fileDisplay);
+  // Each step answers undefined when the cell is not its case.
+  const special =
+    renderDisplayCell(cell) ??
+    renderDateOnlyCell(cell) ??
+    booleanTonePill(cell, RegisteredStatusBadge) ??
+    renderBooleanCell(cell) ??
+    renderAttachmentCell(cell);
+  if (special !== undefined) return special;
   if (isFormatSpecRenderer(renderer)) {
     return renderFormatSpecCell(renderer, cell, RegisteredStatusBadge);
   }
@@ -790,9 +681,57 @@ function DataTableCellBody(cell: DataTableCellProps): ReactNode {
     // (the default type renderer takes over).
     rendererWarn(`[kumiko] columnRenderer "${componentRef.name}" not registered`);
   }
-  const selectCell = renderSelectTypeCell(cell, RegisteredStatusBadge);
-  if (selectCell !== undefined) return selectCell;
-  return linkedText(defaultCellRender(value, type, optionLabels, locale, field, grouping), link);
+  const { type, field, optionLabels, locale, grouping = true, link } = cell;
+  return (
+    renderSelectTypeCell(cell, RegisteredStatusBadge) ??
+    linkedText(defaultCellRender(value, type, optionLabels, locale, field, grouping), link)
+  );
+}
+
+// A function renderer formats its own values; only an explicit `emptyPlaceholder` takes an empty value over.
+function isBlankForRenderer({ value, renderer, emptyPlaceholder }: DataTableCellProps): boolean {
+  if (typeof renderer !== "function") return isEmptyCellValue(value);
+  if (typeof emptyPlaceholder !== "string") return false;
+  return isEmptyCellValue(value) || (Array.isArray(value) && value.length === 0);
+}
+
+function renderDateOnlyCell({
+  value,
+  dateOnlyAfterDays,
+  locale,
+  renderer,
+  link,
+}: DataTableCellProps): ReactNode | undefined {
+  if (dateOnlyAfterDays === undefined) return undefined;
+  const text = dateOnlyWhenOlderThan(value, dateOnlyAfterDays, locale, renderer);
+  return text === undefined ? undefined : linkedText(text, link);
+}
+
+function renderBooleanCell({
+  value,
+  type,
+  renderer,
+  translate,
+  emptyPlaceholder,
+}: DataTableCellProps): ReactNode | undefined {
+  const plain = renderer === undefined || isUnlabeledBooleanFormat(renderer);
+  if (typeof value === "boolean" && plain && isBooleanColumn(type, renderer)) {
+    return <BooleanCell value={value} translate={translate} />;
+  }
+  if (isUnlabeledFalse(type, value, renderer)) return <EmptyCell placeholder={emptyPlaceholder} />;
+  return undefined;
+}
+
+function renderAttachmentCell(cell: DataTableCellProps): ReactNode | undefined {
+  const { value, referenceFileId, fileDisplay } = cell;
+  if (referenceFileId !== undefined) {
+    return <ReferenceFileCell fileId={referenceFileId} label={plainCellText(cell)} />;
+  }
+  if (fileDisplay === undefined) return undefined;
+  if (fileDisplay.kind === "image" && isHttpOrSameOriginFileUrl(value, window.location.origin)) {
+    return <UrlThumbnail url={value} className="size-8" />;
+  }
+  return renderFileCell(cell, fileDisplay);
 }
 
 // A boolean format spec with `trueTone` / `falseTone` draws that value's label as a status pill.
@@ -814,11 +753,7 @@ function renderFormatSpecCell(
   { value, translate, locale, link }: DataTableCellProps,
   RegisteredStatusBadge: PrimitivesRegistry["StatusBadge"] | undefined,
 ): ReactNode {
-  const text = applyFormatSpec(
-    { ...renderer, locale: renderer.locale ?? locale },
-    value,
-    translate,
-  );
+  const text = formatSpecText(renderer, value, locale, translate);
   if (renderer.format === "chips" && Array.isArray(value)) {
     return pillList(value, (entry) =>
       selectPill(entry, undefined, undefined, locale, RegisteredStatusBadge),
