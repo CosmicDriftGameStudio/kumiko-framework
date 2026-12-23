@@ -1,4 +1,4 @@
-// H.2 build-time guard — mirrors notes-history-ownership.integration.test.ts's
+// H.2 build-time guard — mirrors notes-visibility.integration.test.ts's
 // guard test. A where-rule in ownership.write can only ever deny (the write
 // path has no SQL layer); framework boot validation rejects it too, this guard
 // just fires earlier with the option name in the message. No DB needed — it
