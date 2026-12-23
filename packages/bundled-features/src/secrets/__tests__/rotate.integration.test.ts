@@ -36,6 +36,16 @@ const SEED_V1_KEY = randomBytes(32).toString("base64");
 // leaves the envelope V1-wrapped fails loud instead of silently passing.
 const ROTATED_V2_KEY = randomBytes(32).toString("base64");
 
+const V1 = { KUMIKO_SECRETS_MASTER_KEY_V1: SEED_V1_KEY };
+const V2 = { KUMIKO_SECRETS_MASTER_KEY_V2: ROTATED_V2_KEY };
+const keyring = (currentVersion: "1" | "2", keys: Record<string, string> = { ...V1, ...V2 }) =>
+  createEnvMasterKeyProvider({
+    env: { ...keys, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: currentVersion },
+  });
+
+const secretsWith = (provider: MasterKeyProvider) =>
+  createSecretsContext({ db: stack.db, masterKeyProvider: provider, registry: stack.registry });
+
 // A provider that encrypts happily on wrapDek but always rejects
 // unwrapDek. Simulates "KEK is unreachable / corrupt" — the failure mode
 // the circuit-breaker exists to contain. The returned object carries a
@@ -54,9 +64,7 @@ function createBrokenUnwrapProvider(): BrokenProvider {
   });
   let callCount = 0;
   return {
-    wrapDek: base.wrapDek.bind(base),
-    currentVersion: base.currentVersion.bind(base),
-    isAvailable: base.isAvailable.bind(base),
+    ...base,
     unwrapDek: async () => {
       callCount++;
       throw new Error("simulated KEK failure");
@@ -69,12 +77,7 @@ let stack: TestStack;
 
 beforeAll(async () => {
   // Seeding the table uses a sane V1-only provider so writes land on V1.
-  const seedProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: SEED_V1_KEY,
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
+  const seedProvider = keyring("1", V1);
 
   stack = await setupTestStack({
     features: [createSecretsFeature()],
@@ -87,11 +90,7 @@ beforeAll(async () => {
   // Seed 20 V1 rows through the real write path (executor.create) instead
   // of a raw insertOne — the rotate job's executor.update needs an actual
   // event stream to update against, which a headless projection row lacks.
-  const seedSecrets = createSecretsContext({
-    db: stack.db,
-    masterKeyProvider: seedProvider,
-    registry: stack.registry,
-  });
+  const seedSecrets = secretsWith(seedProvider);
   for (let i = 0; i < 20; i++) {
     await seedSecrets.set(admin.tenantId, `test:secret:k-${i}`, `secret-${i}`);
   }
@@ -119,12 +118,15 @@ type RotateJobCtx = Pick<AppContext, "db"> &
     services: Pick<JobContext["services"], "masterKeyProvider">;
     obs: { log: Log };
   };
-function jobCtx(provider: MasterKeyProvider): Parameters<typeof rotateJob>[1] {
+function jobCtx(
+  provider: MasterKeyProvider,
+  log: Log = silentLogger(),
+): Parameters<typeof rotateJob>[1] {
   const ctx: RotateJobCtx = {
     db: stack.db,
     services: { masterKeyProvider: provider },
     lifecycle: {},
-    obs: { log: silentLogger() },
+    obs: { log },
   };
   return ctx as unknown as Parameters<typeof rotateJob>[1];
 }
@@ -186,13 +188,7 @@ describe("rotate-job circuit-breaker", () => {
   test("successful rotation rewraps the DEK, bumps kekVersion, and preserves plaintext", async () => {
     expect(await countV1Rows()).toBe(20);
 
-    const rotator = createEnvMasterKeyProvider({
-      env: {
-        KUMIKO_SECRETS_MASTER_KEY_V1: SEED_V1_KEY,
-        KUMIKO_SECRETS_MASTER_KEY_V2: ROTATED_V2_KEY,
-        KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2",
-      },
-    });
+    const rotator = keyring("2");
 
     // Snapshot pre-rotation ciphertext — rotate.job.ts's header comment
     // claims "the ciphertext itself never changes, only the DEK wrapper".
@@ -214,12 +210,7 @@ describe("rotate-job circuit-breaker", () => {
     // wrapped under V1 would throw "no KEK for version 1" here instead
     // of silently passing, which a decrypt via `rotator` (V1+V2) can't
     // catch since it still holds V1.
-    const verifier = createEnvMasterKeyProvider({
-      env: {
-        KUMIKO_SECRETS_MASTER_KEY_V2: ROTATED_V2_KEY,
-        KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2",
-      },
-    });
+    const verifier = keyring("2", V2);
 
     const rows = await selectMany<{ key: string; envelope: StoredEnvelope; kekVersion: number }>(
       stack.db,
@@ -266,5 +257,67 @@ describe("rotate-job circuit-breaker", () => {
     for (const row of rowsAfterRebuild) {
       expect(row.kekVersion).toBe(2);
     }
+  });
+});
+
+describe("rotate-job meets a write in flight", () => {
+  // The parallel set or delete lands after the job read the row and before it writes the new wrap.
+  async function rotateWhileSetting(key: string, parallelKekVersion: "1" | "2" | undefined) {
+    await secretsWith(keyring("1")).set(admin.tenantId, key, "old-value");
+    const rotator = keyring("2");
+    let interrupted = false;
+    const interruptedRotator: MasterKeyProvider = {
+      ...rotator,
+      wrapDek: async (dek, scope) => {
+        if (!interrupted) {
+          interrupted = true;
+          const secrets = secretsWith(keyring(parallelKekVersion ?? "1"));
+          if (parallelKekVersion) await secrets.set(admin.tenantId, key, "new-value");
+          else await secrets.delete(admin.tenantId, key);
+        }
+        return rotator.wrapDek(dek, scope);
+      },
+    };
+    const info: string[] = [];
+    const warnings: string[] = [];
+    const log: Log = {
+      ...silentLogger(),
+      info: (msg) => info.push(msg),
+      warn: (msg) => warnings.push(msg),
+    };
+    await rotateJob({}, jobCtx(interruptedRotator, log), stack.db);
+
+    const summary = info.find((line) => line.startsWith("[secrets:rotate] complete:"));
+    if (!summary) throw new Error("job did not log a completion summary");
+    const [row] = await selectMany<{ id: string; kekVersion: number }>(
+      stack.db,
+      tenantSecretsTable,
+      { tenantId: admin.tenantId, key },
+    );
+    return { result: JSON.parse(summary.slice(summary.indexOf("{"))), warnings, row };
+  }
+
+  test("a secret the parallel set stored under the new key is no failure", async () => {
+    const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-new", "2");
+
+    expect(row?.kekVersion).toBe(2);
+    expect(result).toMatchObject({ migrated: 0, failed: 0 });
+    expect(warnings).toEqual([]);
+  });
+
+  test("a secret deleted meanwhile is no failure", async () => {
+    const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-gone", undefined);
+
+    expect(row).toBeUndefined();
+    expect(result).toMatchObject({ migrated: 0, failed: 0 });
+    expect(warnings).toEqual([]);
+  });
+
+  test("a secret that is still under the old key after the conflict counts as failed", async () => {
+    const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-old", "1");
+
+    expect(row?.kekVersion).toBe(1);
+    expect(result).toMatchObject({ migrated: 0, failed: 1 });
+    expect(warnings).toEqual([`[secrets:rotate] executor rejected row ${row?.id}`]);
   });
 });

@@ -67,7 +67,9 @@ export const resetWrite = defineWriteHandler({
     // nothing too — keep the contract intact so callers can reset
     // idempotently without a 404 dance.
     if (existing) {
-      const result = await executor.delete({ id: existing.id }, event.user, db);
+      const result = await executor.delete({ id: existing.id }, event.user, db, {
+        streamTenantId: tenantId,
+      });
       if (!result.isSuccess) return result;
     }
 
