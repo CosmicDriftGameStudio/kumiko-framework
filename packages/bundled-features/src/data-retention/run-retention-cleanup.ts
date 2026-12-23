@@ -715,20 +715,13 @@ async function hardDeleteMatchingRows(
     );
   }
 
-  // Each skip reason is reported once per call; the per-row failure is already warned.
-  const reasonsSeen = new Set<RetentionCleanupSkip["reason"]>();
   const purge: FileRowPurge = {
     entityExecutor: executor,
     fileRefExecutor: createEventStoreExecutor(fileRefsTable, fileRefEntity, {
       entityName: "fileRef",
     }),
     deleteWithoutFileStorage,
-    onSkip: (reason) => {
-      // skip: reason already reported for this entity in this call
-      if (reasonsSeen.has(reason)) return;
-      reasonsSeen.add(reason);
-      skipped.push({ entityName, reason });
-    },
+    onSkip: (reason) => reportSkipOncePerEntity(skipped, entityName, reason),
   };
   // Full rows (not just ids), so the file-field values are available.
   return await countSucceededRows<Record<string, unknown>>(

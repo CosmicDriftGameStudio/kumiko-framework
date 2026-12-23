@@ -25,7 +25,7 @@ export function useSettingsSave({
 }: {
   readonly data: NotificationSettingsResult;
   readonly refetch: () => Promise<void>;
-}): Pick<ReturnType<typeof usePreferenceSave>, "save" | "pending"> {
+}): ReturnType<typeof usePreferenceSave> {
   const t = useTranslation();
   const toast = useNativeToast();
   return usePreferenceSave({

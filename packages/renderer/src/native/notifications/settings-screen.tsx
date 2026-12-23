@@ -130,12 +130,16 @@ function SettingsBody({
         ? undefined
         : t(choiceCategory.labelKey),
   );
-  const { save, pending } = useSettingsSave({ data, refetch });
+  const { save, pending, takingBack } = useSettingsSave({ data, refetch });
 
   const cell = (category: SettingsCategory, channel: string) => {
     const key = cellKey(category.category, channel);
     const entries = withOptimisticMode(entriesOf(category, tenants, channel), pending[key]);
-    return { entries, view: viewOfCell(entries), busy: pending[key] !== undefined };
+    return {
+      entries,
+      view: viewOfCell(entries),
+      busy: pending[key] !== undefined || takingBack.has(key),
+    };
   };
 
   if (page.kind === "test") {

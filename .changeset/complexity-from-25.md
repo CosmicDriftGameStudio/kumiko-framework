@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-guards": minor
+"@cosmicdrift/kumiko-guards": patch
 ---
 
 The complexity guard reports a function from 25 branches on instead of 15. The hard cap of 40 is unchanged. The lower limit made code longer: functions were split into helpers with a single caller just to stay below it.

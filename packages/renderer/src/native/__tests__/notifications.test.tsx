@@ -165,6 +165,8 @@ type MountOptions = {
   goesTo?: readonly { sessionId: string; name: string; current: boolean }[];
   /** Negative: the planned send lies in the past, so the question comes up at once. */
   sendsInMs?: number;
+  /** Read at call time: a write waits for it before it answers. */
+  holdWrites?: Promise<void> | undefined;
 };
 
 const notSent = (sessionId: string, name: string, kind: string, reason: string) => ({
@@ -185,8 +187,9 @@ function mount(node: ReactElement, options: MountOptions = {}): void {
       }
       return { isSuccess: true, data: options.settings ?? settings() };
     },
-    write: (type, payload) => {
+    write: async (type, payload) => {
       options.writes?.push({ type, payload });
+      await options.holdWrites;
       if (type === "channel-push:write:answer-test" && options.failAnswer === true) {
         const error = { code: "unprocessable", httpStatus: 422, i18nKey: "", message: "Not now" };
         return { isSuccess: false, error };
@@ -303,6 +306,23 @@ describe("notification settings", () => {
       },
     });
     await screen.findByText("Undo");
+  });
+
+  test("the switch is locked until undo has written the old choice back", async () => {
+    const options: MountOptions = {};
+    mount(<SettingsScreen />, options);
+    const locked = () =>
+      screen.getByRole("switch", { name: "outage.label" }).hasAttribute("disabled");
+    await click("notification-outage-push-switch");
+    const undo = await screen.findByText("Undo");
+    await waitFor(() => expect(locked()).toBe(false));
+
+    const restored = Promise.withResolvers<void>();
+    options.holdWrites = restored.promise;
+    fireEvent.click(undo);
+    await waitFor(() => expect(locked()).toBe(true));
+    restored.resolve();
+    await waitFor(() => expect(locked()).toBe(false));
   });
 
   test("with two administrations it writes for all and says so", async () => {
