@@ -1,335 +1,263 @@
-// Anonymous, email-verified deletion flow (apex, lockout-safe).
-//
-// Step 1 (request-deletion-by-email): anonymous and enumeration-safe; signs an
-// HMAC token and sends the verification mail through delivery. Step 2
-// (confirm-deletion-by-token): anonymous; verifies the token and starts the
-// grace period.
-// Exercises the complete flow through real /api/write calls without auth
-// (anonymousAccess).
-
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import { UNKNOWN_CLIENT_IP } from "@cosmicdrift/kumiko-framework/api";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, testTenantId, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetTestTables,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createDeliveryTestContext } from "../../delivery/index.ts";
+// Deleting an account without a session: the way in for a member who is locked out, and the way
+// back for one whose pending deletion already blocks the login.
+import { describe, expect, test } from "bun:test";
+import { isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
+import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { localeDe } from "@cosmicdrift/kumiko-locale-de";
+import { type Account, postAnonymously } from "../../__tests__/account-stage.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
-import { signDeletionToken } from "../deletion-token.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { signDeletionCancelToken, signDeletionToken } from "../deletion-token.ts";
+import { UserDataRightsHandlers } from "../web/constants.ts";
 import {
-  deletionMailFeatures,
-  prepareDeletionMailStack,
-  verifyTokenFromMail,
-} from "./deletion-mail-stack.ts";
+  aMinuteAgo,
+  dataRightsSuite,
+  encryptedAccounts,
+  inDays,
+  newTenantId,
+  tokenOf,
+} from "./data-rights-stage.ts";
 
-const REQUEST_BY_EMAIL = "user-data-rights:write:request-deletion-by-email";
-const CONFIRM_BY_TOKEN = "user-data-rights:write:confirm-deletion-by-token";
-const CANCEL_DELETION = "user-data-rights:write:cancel-deletion";
-const DELETION_SECRET = "test-deletion-secret-0123456789abcdef";
+const { requestDeletionByEmail, confirmDeletionByToken, cancelDeletionByToken } =
+  UserDataRightsHandlers;
+const SECRET = "test-deletion-secret-0123456789abcdef"; // gitleaks:allow fake secret of the stack
 const VERIFY_URL = "https://app.example.test/delete-account/confirm";
+const CANCEL_URL = "https://app.example.test/delete-account/cancel";
+const APP_NAME = "Acme Hausverwaltung";
+const { Active, DeletionRequested } = USER_STATUS;
 
-const tenantA = testTenantId(1);
-const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
-const ALICE_EMAIL = "alice.anon@example.com";
+const suite = dataRightsSuite({
+  delivery: true,
+  collectCallbacks: true,
+  rights: {
+    deletionTokenSecret: SECRET,
+    deletionVerifyUrl: VERIFY_URL,
+    deletionCancelUrl: CANCEL_URL,
+    mailDefaults: { appName: APP_NAME, locale: "de" },
+  },
+  features: [localeDe()],
+  anonymousAccess: { defaultTenantId: newTenantId() },
+});
+const { stack, sent, deletionRequested, member, statusOf, rowOf, anonymously } = suite;
 
-const transport = createInMemoryTransport();
+const requestByEmail = (email: string) => anonymously(requestDeletionByEmail, { email });
+const confirm = (token: string) => anonymously(confirmDeletionByToken, { token });
+const cancelByToken = (token: string) => anonymously(cancelDeletionByToken, { token });
+const cancelInSession = (as: Account) =>
+  stack.http.writeOk(UserDataRightsHandlers.cancelDeletion, {}, as);
 
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature({
-      deletionTokenSecret: DELETION_SECRET,
-      deletionVerifyUrl: VERIFY_URL,
-      mailDefaults: { appName: "Acme" },
-    }),
-    ...deletionMailFeatures(transport),
-  ],
-  extraContext: (deps) => createDeliveryTestContext(deps),
-  anonymousAccess: { defaultTenantId: tenantA },
-}));
+/** The text part has the plain link; the HTML part is entity-encoded. */
+function mailedToken(email: string): string {
+  const mail = sent.findLast(({ to }) => to === email);
+  return tokenOf(/https?:\/\/\S+#token=[^\s)\]>"]+/.exec(mail?.text ?? "")?.[0], VERIFY_URL);
+}
+async function requestedToken({ email }: Account): Promise<string> {
+  expect((await requestByEmail(email)).status).toBe(200);
+  return mailedToken(email);
+}
+function cancelToken(): string {
+  expect(deletionRequested).toHaveLength(1);
+  return tokenOf(deletionRequested[0]?.cancelUrl, CANCEL_URL);
+}
 
-beforeAll(async () => {
-  await prepareDeletionMailStack(stack);
+/** Every refusal reads the same and tells nothing about the account. */
+async function expectRefused(response: Response): Promise<void> {
+  expect(response.status).toBe(422);
+  const { error } = await response.json();
+  expect(error.details.reason).toBe("invalid_or_expired_token");
+  expect(JSON.stringify(error)).not.toContain("currentStatus");
+  expect(JSON.stringify(error)).not.toContain(DeletionRequested);
+}
+
+describe("requesting a deletion by email", () => {
+  test("the owner gets a link; until it is confirmed nothing changes", async () => {
+    const alice = await member({ email: "alice.anon@example.com" });
+    expect((await requestByEmail("Alice.Anon@Example.COM")).status).toBe(200);
+    expect(sent.map(({ to }) => to)).toEqual([alice.email]);
+    expect(mailedToken(alice.email)).not.toBe("");
+    expect(await statusOf(alice)).toBe(Active);
+  });
+
+  test("an unknown and a not active account answer like a known one, without a mail", async () => {
+    const known = await member();
+    const pending = await member({ status: DeletionRequested });
+    const answer = await (await requestByEmail(known.email)).json();
+    expect(answer).toMatchObject({ isSuccess: true });
+    expect(sent.map(({ to }) => to)).toEqual([known.email]);
+    const attempts = await selectMany(stack.db, deliveryAttemptsTable, {});
+
+    for (const email of ["ghost@example.com", pending.email]) {
+      const response = await requestByEmail(email);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(answer);
+    }
+    expect(sent).toHaveLength(1);
+    expect(await selectMany(stack.db, deliveryAttemptsTable, {})).toEqual(attempts);
+  });
+
+  test.each([
+    ["the language of the request", "de-DE,de;q=0.9,en;q=0.5", "Kontolöschung bestätigen"],
+    ["a request language before the app's", "en-US,en;q=0.9", "Confirm your account deletion"],
+    // Accept-Language is only checked for well-formedness: a tag without mail translations must
+    // not push a German app's mail into the English fallback.
+    ["the app's instead of an untranslated one", "pl-PL,de;q=0.8", "Kontolöschung bestätigen"],
+  ])("without a stored locale the mail uses %s", async (_case, language, subject) => {
+    const { email } = await member({ locale: null });
+    const request = { type: requestDeletionByEmail, payload: { email } };
+    const headers = { "Accept-Language": language };
+    expect((await stack.http.raw("POST", "/api/write", request, headers)).status).toBe(200);
+    expect(sent.map((mail) => mail.subject)).toEqual([`${APP_NAME} — ${subject}`]);
+  });
 });
 
-beforeEach(async () => {
-  transport.sent.length = 0;
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantComplianceProfileTable,
-    eventsTable,
-    deliveryAttemptsTable,
-  ]);
-  // Both handlers are rate-limited per IP (10/60s) and stack.http.raw has no socket address, so
-  // every test shares the "unknown" bucket.
-  await stack.redis.flushNamespace();
-});
+describe("confirming with the mailed token", () => {
+  test("starts the grace period once; the second use is refused", async () => {
+    const alice = await member();
+    const token = await requestedToken(alice);
+    const response = await confirm(token);
+    expect(response.status).toBe(200);
+    const { gracePeriodEnd } = await rowOf(alice);
+    expect(gracePeriodEnd).not.toBeNull();
+    expect(await response.json()).toMatchObject({
+      isSuccess: true,
+      data: { status: DeletionRequested, gracePeriodEnd },
+    });
 
-async function seedAlice(
-  status: string = USER_STATUS.Active,
-  email: string = ALICE_EMAIL,
-  id: string = aliceUser.id,
-  db = stack.db,
-) {
-  await seedRowViaEventStore(db, userTable, {
-    id,
-    email,
-    passwordHash: "hashed",
-    displayName: "Alice",
-    locale: "de",
-    emailVerified: true,
-    roles: '["Member"]',
-    status,
-    gracePeriodEnd: null,
-  });
-}
-
-// The client carries the per-stack key prefix (see rate-limit/bucket.ts for the key layout).
-async function resetUnknownIpRateLimitBuckets(): Promise<void> {
-  await stack.redis.redis.del(
-    `kumiko:rl:ip+handler:${UNKNOWN_CLIENT_IP}:${REQUEST_BY_EMAIL}`,
-    `kumiko:rl:ip+handler:${UNKNOWN_CLIENT_IP}:${CONFIRM_BY_TOKEN}`,
-  );
-}
-
-const anonymousWrite = (type: string, payload: object, target = stack) =>
-  target.http.raw("POST", "/api/write", { type, payload });
-const requestByEmail = (email: string = ALICE_EMAIL) => anonymousWrite(REQUEST_BY_EMAIL, { email });
-const confirm = (token: string) => anonymousWrite(CONFIRM_BY_TOKEN, { token });
-
-function tokenFromLastVerifyCall(email: string = ALICE_EMAIL): string {
-  const mail = transport.sent.find((m) => m.to === email);
-  if (!mail) throw new Error(`no verify mail sent to ${email}`);
-  return verifyTokenFromMail(mail, VERIFY_URL);
-}
-
-async function requestToken(email: string = ALICE_EMAIL): Promise<string> {
-  await requestByEmail(email);
-  return tokenFromLastVerifyCall(email);
-}
-
-async function statusOf(id: string = aliceUser.id): Promise<string | undefined> {
-  const rows = await selectMany(stack.db, userTable, { id });
-  return rows[0]?.status;
-}
-
-async function expectSuccess(res: Response): Promise<void> {
-  expect(res.status).toBe(200);
-  expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
-}
-
-// The anonymous endpoint answers every error path with the same generic reason and never leaks the
-// user's status.
-async function expectGenericTokenRefusal(res: Response): Promise<void> {
-  const body = (await res.json()) as { error: { details?: { reason?: string } } };
-  expect(body.error.details?.reason).toBe("invalid_or_expired_token");
-  const serialized = JSON.stringify(body.error);
-  expect(serialized).not.toContain("currentStatus");
-  expect(serialized).not.toContain(USER_STATUS.DeletionRequested);
-}
-
-describe("anonymous deletion flow", () => {
-  test("request-by-email (anonymous) for active user → success + Verify-Mail with token", async () => {
-    await seedAlice();
-
-    await expectSuccess(await requestByEmail());
-
-    expect(transport.sent).toHaveLength(1);
-    expect(transport.sent[0]?.to).toBe(ALICE_EMAIL);
-    expect(tokenFromLastVerifyCall().length).toBeGreaterThan(0);
-    // Status remains unchanged until confirm starts the grace period.
-    expect(await statusOf()).toBe(USER_STATUS.Active);
+    await expectRefused(await confirm(token));
+    expect(await rowOf(alice)).toMatchObject({ status: DeletionRequested, gracePeriodEnd });
   });
 
-  test("request-by-email in other casing finds the account", async () => {
-    await seedAlice();
-
-    const res = await requestByEmail("Alice.Anon@Example.COM");
-
-    expect(res.status).toBe(200);
-    expect(transport.sent.map((mail) => mail.to)).toEqual([ALICE_EMAIL]);
-  });
-
-  test("confirm-by-token (anonymous) with valid token → grace period started", async () => {
-    await seedAlice();
-
-    const res = await confirm(await requestToken());
-
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      isSuccess: boolean;
-      data: { status: string; gracePeriodEnd: string };
-    };
-    expect(body.isSuccess).toBe(true);
-    expect(body.data.status).toBe(USER_STATUS.DeletionRequested);
-    expect(body.data.gracePeriodEnd.length).toBeGreaterThan(0);
-
-    const rows = await selectMany(stack.db, userTable, { id: aliceUser.id });
-    expect(rows[0]?.status).toBe(USER_STATUS.DeletionRequested);
-    expect(rows[0]?.gracePeriodEnd).not.toBeNull();
-  });
-
-  // Pre-cancel replay: the user is still pending, so the Active-state guard rejects it. The
-  // replay-after-cancel test covers the requestId.
-  test("confirm-replay (anonymous): second confirm with same token → 422, status unchanged", async () => {
-    await seedAlice();
-    const token = await requestToken();
-
-    const first = await confirm(token);
-    expect(first.status).toBe(200);
-    expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
-
-    const second = await confirm(token);
-    expect(second.status).toBe(422);
-    expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
-    await expectGenericTokenRefusal(second);
-  });
-
-  // Probabilistic: real HTTP calls without sleep, the interleaving width varies per run, hence 20
-  // repetitions.
-  test("concurrent confirm-by-token: two simultaneous redemptions of the same token leave exactly one winner", async () => {
-    for (let i = 0; i < 20; i++) {
-      // A fresh user per iteration: a per-iteration TRUNCATE blew the test timeout under load.
-      const iterationId = testUserId(1000 + i);
-      const iterationEmail = `alice.concurrent.${i}@example.com`;
-      // The loop would trip the IP limiter. Delete the two buckets only: flushNamespace SCANs the
-      // whole shared Redis keyspace, hundreds of ms per iteration.
-      await resetUnknownIpRateLimitBuckets();
-      await seedAlice(USER_STATUS.Active, iterationEmail, iterationId);
-      const token = await requestToken(iterationEmail);
-
-      const [first, second] = await Promise.all([confirm(token), confirm(token)]);
-
-      expect([first.status, second.status].sort()).toEqual([200, 422]);
-      // Exactly ONE lifecycle transition, not a last-write-wins state from two applied writes.
-      expect(await statusOf(iterationId)).toBe(USER_STATUS.DeletionRequested);
-      await expectGenericTokenRefusal(first.status === 422 ? first : second);
+  // The interleaving differs per run, hence the repetitions.
+  test("of two simultaneous uses exactly one wins", async () => {
+    for (let round = 0; round < 20; round++) {
+      const alice = await member();
+      const token = await requestedToken(alice);
+      const responses = await Promise.all([confirm(token), confirm(token)]);
+      const [winner, loser] = responses.sort((one, other) => one.status - other.status);
+      expect(winner?.status).toBe(200);
+      await expectRefused(loser ?? Response.error());
+      expect(await statusOf(alice)).toBe(DeletionRequested);
     }
   });
 
-  test("replay-after-cancel: token after cancel-deletion does NOT re-arm → 422, remains Active", async () => {
-    await seedAlice();
-    const token = await requestToken();
+  test("a token never re-arms a cancelled deletion, not even after a newer request", async () => {
+    const alice = await member();
+    const token = await requestedToken(alice);
     expect((await confirm(token)).status).toBe(200);
-    expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
+    await cancelInSession(alice);
+    expect(await statusOf(alice)).toBe(Active);
+    await expectRefused(await confirm(token));
+    expect(await statusOf(alice)).toBe(Active);
 
-    // Cancel during the grace period clears pendingDeletionRequestId.
-    await stack.http.writeOk(CANCEL_DELETION, {}, aliceUser);
-    expect(await statusOf()).toBe(USER_STATUS.Active);
-
-    // Still within its TTL, but the HMAC purpose no longer matches.
-    const replay = await confirm(token);
-    expect(replay.status).toBe(422);
-    expect(await statusOf()).toBe(USER_STATUS.Active);
+    const newer = await requestedToken(alice);
+    expect(newer).not.toBe(token);
+    await expectRefused(await confirm(token));
+    expect(await statusOf(alice)).toBe(Active);
+    expect((await confirm(newer)).status).toBe(200);
+    expect(await statusOf(alice)).toBe(DeletionRequested);
   });
 
-  // A presence-only marker check would accept token1 again; the requestId match rejects it.
-  test("supersede: old token does NOT re-arm after a second request sets a new requestId", async () => {
-    await seedAlice();
-    const token1 = await requestToken();
-    await confirm(token1);
-    await stack.http.writeOk(CANCEL_DELETION, {}, aliceUser);
-    expect(await statusOf()).toBe(USER_STATUS.Active);
-
-    transport.sent.length = 0;
-    const token2 = await requestToken();
-    expect(token2).not.toBe(token1);
-
-    const replayOld = await confirm(token1);
-    expect(replayOld.status).toBe(422);
-    expect(await statusOf()).toBe(USER_STATUS.Active);
-
-    // Control case: the current token arms the grace period normally.
-    const confirmNew = await confirm(token2);
-    expect(confirmNew.status).toBe(200);
-    expect(await statusOf()).toBe(USER_STATUS.DeletionRequested);
-  });
-
-  test.each<[string, string, string]>([
-    ["non-existent email (enumeration-safe)", USER_STATUS.Active, "ghost@example.com"],
-    ["non-active user", USER_STATUS.DeletionRequested, ALICE_EMAIL],
-  ])("request-by-email for %s → success, NO email", async (_case, status, email) => {
-    await seedAlice(status);
-
-    await expectSuccess(await requestByEmail(email));
-
-    expect(transport.sent).toHaveLength(0);
-    expect(await selectMany(stack.db, deliveryAttemptsTable, {})).toHaveLength(0);
-  });
-
-  test("confirm with garbage token → 422, status unchanged", async () => {
-    await seedAlice();
-    const res = await confirm("not.a.realtoken");
-    expect(res.status).toBe(422);
-    expect(await statusOf()).toBe(USER_STATUS.Active);
-  });
-
-  test("confirm with incorrectly signed token → 422", async () => {
-    await seedAlice();
-    // A genuine request first, else the no-outstanding-request guard rejects before the signature.
-    await requestByEmail();
-    const { token } = signDeletionToken(
-      aliceUser.id,
-      "forged-request-id",
-      60,
-      "the-wrong-secret-totally-different",
-    );
-    const res = await confirm(token);
-    expect(res.status).toBe(422);
-    expect(await statusOf()).toBe(USER_STATUS.Active);
+  test("garbage and a foreign signature are refused", async () => {
+    const alice = await member();
+    // Without an outstanding request that guard would refuse before the signature is checked.
+    await requestByEmail(alice.email);
+    const forged = signDeletionToken(alice.id, "forged-request-id", 60, "another-secret-entirely");
+    for (const token of ["not.a.realtoken", forged.token]) {
+      await expectRefused(await confirm(token));
+    }
+    expect(await statusOf(alice)).toBe(Active);
   });
 });
 
-describe("anonymous deletion flow — not configured (no secret)", () => {
-  const bareTransport = createInMemoryTransport();
+describe("cancelling with the mailed token", () => {
+  const requestInSession = (as: Account) =>
+    stack.http.writeOk(UserDataRightsHandlers.requestDeletion, {}, as);
+  const confirmByMail = async (as: Account) => {
+    expect((await confirm(await requestedToken(as))).status).toBe(200);
+  };
 
-  const bareStack = setupTestStackForSuite(() => ({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-      ...deletionMailFeatures(bareTransport),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    anonymousAccess: { defaultTenantId: tenantA },
-  }));
+  test.each([
+    ["in the session", requestInSession],
+    ["by email", confirmByMail],
+  ])("a deletion requested %s is undone once", async (_case, request) => {
+    const alice = await member();
+    await request(alice);
+    expect(await statusOf(alice)).toBe(DeletionRequested);
 
-  beforeAll(async () => {
-    await prepareDeletionMailStack(bareStack);
-    await seedAlice(USER_STATUS.Active, ALICE_EMAIL, aliceUser.id, bareStack.db);
+    const response = await cancelByToken(cancelToken());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ isSuccess: true });
+    expect(await rowOf(alice)).toMatchObject({ status: Active, gracePeriodEnd: null });
+    await expectRefused(await cancelByToken(cancelToken()));
   });
 
-  test("request-by-email without secret → success no-op, NO email", async () => {
-    const res = await anonymousWrite(REQUEST_BY_EMAIL, { email: ALICE_EMAIL }, bareStack);
-    await expectSuccess(res);
-    expect(bareTransport.sent).toHaveLength(0);
+  test("the answer names nothing but the new status", async () => {
+    await requestInSession(await member());
+    const { data } = await (await cancelByToken(cancelToken())).json();
+    expect(data).toEqual({ status: Active });
   });
 
-  test("confirm without secret → 422", async () => {
-    const { token } = signDeletionToken(aliceUser.id, "req-id", 60, DELETION_SECRET);
-    const res = await anonymousWrite(CONFIRM_BY_TOKEN, { token }, bareStack);
-    expect(res.status).toBe(422);
+  test("a changed token, garbage and a confirm token are refused", async () => {
+    const alice = await member();
+    const confirmToken = await requestedToken(alice);
+    await expectRefused(await cancelByToken(confirmToken));
+    await requestInSession(alice);
+    const token = cancelToken();
+    const changed = `${token.slice(0, -2)}${token.endsWith("AA") ? "BB" : "AA"}`;
+    for (const refused of [changed, "not-a-token", confirmToken]) {
+      await expectRefused(await cancelByToken(refused));
+    }
+    expect(await statusOf(alice)).toBe(DeletionRequested);
+  });
+
+  // A token lives at least a minute, so both are validly signed: the account's state refuses.
+  test.each([
+    ["after the grace period", DeletionRequested, aMinuteAgo()],
+    ["without a pending deletion", Active, inDays(1)],
+  ])("a valid token is refused %s", async (_case, status, gracePeriodEnd) => {
+    const alice = await member({ status, gracePeriodEnd });
+    const { token } = signDeletionCancelToken(alice.id, gracePeriodEnd, SECRET);
+    await expectRefused(await cancelByToken(token));
+    expect(await statusOf(alice)).toBe(status);
+  });
+});
+
+describe("with encrypted accounts", () => {
+  encryptedAccounts();
+
+  test("the request finds the address by its blind index and mails it in plaintext", async () => {
+    const alice = await member({ email: "alice.kms-deletion@example.com" });
+    const row = await fetchOne(stack.db, userTable, { id: alice.id });
+    expect(isPiiCiphertext(row?.["email"])).toBe(true);
+
+    await requestByEmail(alice.email);
+    expect(sent.map(({ to }) => to)).toEqual([alice.email]);
+    const response = await confirm(mailedToken(alice.email));
+    expect(response.status).toBe(200);
+    const answer = await response.text();
+    expect(answer).not.toContain("kumiko-pii:");
+    expect(JSON.parse(answer).data.status).toBe(DeletionRequested);
+  });
+});
+
+describe("without a token secret", () => {
+  const bare = dataRightsSuite({
+    delivery: true,
+    rights: { mailDefaults: { appName: APP_NAME } },
+    anonymousAccess: { defaultTenantId: newTenantId() },
+  });
+  const write = (type: string, payload: object) =>
+    postAnonymously(bare.stack, "/api/write", { type, payload });
+
+  test("a request answers as usual but sends nothing, and no token confirms", async () => {
+    const alice = await bare.member();
+    const requested = await write(requestDeletionByEmail, { email: alice.email });
+    expect(requested.status).toBe(200);
+    expect(await requested.json()).toMatchObject({ isSuccess: true });
+    expect(bare.sent).toHaveLength(0);
+
+    const { token } = signDeletionToken(alice.id, "request-id", 60, SECRET);
+    expect((await write(confirmDeletionByToken, { token })).status).toBe(422);
+    expect(await bare.statusOf(alice)).toBe(Active);
   });
 });

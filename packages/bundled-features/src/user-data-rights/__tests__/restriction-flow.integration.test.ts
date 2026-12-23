@@ -1,32 +1,35 @@
-// GDPR Art. 18 account freeze: end-to-end test across three
-// features (sessions + auth-email-password + user-data-rights):
-//
-//   - restrict-account changes the status and revokes all sessions across features
-//   - lift-restriction changes it back
-//   - The login path blocks Restricted with its own error code and collapses
-//     DeletionRequested/Deleted to invalid_credentials (anti-enumeration)
-//   - Existing JWTs for a restricted user are rejected by sessionChecker
-//     because session revocation takes effect
-//   - State-transition matrix: Active↔Restricted; other transitions fail
-//     with clear error codes
-
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+// Freezing an account (Art. 18): who may do it, what it ends, and that the status is in the events,
+// so rebuilding the users does not lift it.
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
+  type SessionUser,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { archiveStream, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  createProjectionStateTable,
+  rebuildProjection,
+} from "@cosmicdrift/kumiko-framework/pipeline";
+import {
+  colleagueOf,
   createLateBoundHolder,
   createTestEnvelopeCipher,
-  resetTestTables,
-  setupTestStackForSuite,
+  storedEvents,
+  updateRows,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import {
+  type Account,
+  type AccountOptions,
+  PASSWORD,
+  postAnonymously,
+  storedAccount,
+} from "../../__tests__/account-stage.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
 import { SessionHandlers } from "../../sessions/constants.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
@@ -35,363 +38,252 @@ import {
   sessionRevokedSchema,
 } from "../../sessions/session-revoked-event.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
-import { hashPassword } from "../../shared/index.ts";
-import { tenantMembershipsTable } from "../../tenant/index.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
-import { UserHandlers } from "../../user/web/constants.ts";
+import { backfillUserLifecycleEvents, updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
+import { UserDataRightsHandlers } from "../web/constants.ts";
+import { dataRightsSuite, inDays, newTenantId } from "./data-rights-stage.ts";
 
-const RESTRICT = "user-data-rights:write:restrict-account";
-const LIFT = "user-data-rights:write:lift-restriction";
+const { restrictAccount: RESTRICT, liftRestriction: LIFT } = UserDataRightsHandlers;
+const { Active, Restricted, DeletionRequested, Deleted } = USER_STATUS;
 
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
-const encryptionKey = randomBytes(32).toString("base64");
-const TENANT: TenantId = testTenantId(1);
-
-const ALICE_EMAIL = "alice.restrict@example.com";
-const ALICE_PW = "alice-pw-long-enough";
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(encryptionKey);
-  const resolver = createConfigResolver({ cipher: encryption });
-  const bound = sessionCallbacksFromLateBound(callbacks);
-
-  return {
-    features: [
-      ...identityFeatures(),
-      ...userDataRightsFeatures(),
-      createAuthEmailPasswordFeature(),
-    ],
-    extraContext: { configResolver: resolver, configEncryption: encryption },
-    authConfig: {
-      ...bound.asAuthConfig(),
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-    },
-  };
+const { stack, rowOf, statusOf } = dataRightsSuite({
+  features: [createAuthEmailPasswordFeature()],
+  extraContext: {
+    configEncryption: createTestEnvelopeCipher(randomBytes(32).toString("base64")),
+  },
+  authConfig: {
+    ...sessionCallbacksFromLateBound(callbacks).asAuthConfig(),
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+  },
 });
-
-beforeAll(() => {
+beforeAll(async () => {
   callbacks.set(createSessionCallbacks({ db: stack.db }));
+  await createProjectionStateTable(stack.db);
 });
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
+async function account(status: string = Active, options: AccountOptions = {}): Promise<Account> {
+  const alice = await storedAccount(stack, { roles: ["Member"], ...options });
+  if (status !== Active) await updateUserViaEventStore(stack.db, alice.id, { status });
+  return alice;
+}
+const signedIn = (user: SessionUser) =>
+  withMintedSession((...session) => callbacks.get().sessionCreator(...session), user);
+const write = async (command: string, payload: object, as: SessionUser) =>
+  stack.http.writeOk(command, payload, await signedIn(as));
+const refusal = async (command: string, payload: object, as: SessionUser) => {
+  const { httpStatus, details } = await stack.http.writeErr(command, payload, await signedIn(as));
+  return { httpStatus, details };
+};
+const login = ({ email }: Account, password = PASSWORD) =>
+  postAnonymously(stack, "/api/auth/login", { email, password });
+const sessionsOf = async ({ id: userId }: Account) => {
+  const sessions = await selectMany<{ id: string; revokedAt: unknown }>(
+    stack.db,
     userSessionTable,
-    userTable,
-    tenantMembershipsTable,
-    tenantComplianceProfileTable,
-    eventsTable,
-  ]);
-});
-
-async function seedAliceWithMembership(
-  status: string = USER_STATUS.Active,
-  membershipRoles: string[] = ["Member"],
-): Promise<{ userId: string }> {
-  const hash = await hashPassword(ALICE_PW);
-  const actor = await mintActor(TestUsers.systemAdmin);
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
-    { email: ALICE_EMAIL, passwordHash: hash, displayName: "Alice" },
-    actor,
+    { userId },
   );
-  if (status !== USER_STATUS.Active) {
-    await updateUserViaEventStore(stack.db, created.id, { status });
-  }
-  await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TENANT,
-    roles: membershipRoles,
-  });
-  return { userId: created.id };
-}
-
-async function login(email: string, password: string): Promise<{ status: number; body: unknown }> {
-  const res = await stack.http.raw("POST", "/api/auth/login", { email, password });
-  return { status: res.status, body: await res.json() };
-}
-
-type Actor = { id: string; tenantId: TenantId; roles: readonly string[] };
-
-// Any actor hitting a write handler needs a live sid once sessionChecker is wired.
-function mintActor(user: Actor) {
-  return withMintedSession((u, meta) => callbacks.get().sessionCreator(u, meta), user);
-}
-
-function reasonOf(err: { details?: unknown }): string | undefined {
-  return (err.details as { reason?: string } | undefined)?.reason;
-}
-
-const OTHER_TENANT: TenantId = testTenantId(2);
-
-async function statusOf(userId: string): Promise<string | undefined> {
-  const rows = await selectMany(stack.db, userTable, { id: userId });
-  return rows[0]?.status;
-}
-
-const sessionsOf = (userId: string) =>
-  selectMany<{ id: string; revokedAt: unknown }>(stack.db, userSessionTable, { userId });
-
-const randomActor = (tenantId: TenantId, role: string): Actor => ({
-  id: crypto.randomUUID(),
-  tenantId,
-  roles: [role],
-});
-const outsiderMember = randomActor(TENANT, "Member");
-const systemAdminHere = randomActor(TENANT, "SystemAdmin");
-const systemAdminElsewhere = randomActor(OTHER_TENANT, "SystemAdmin");
-const revokeOperator: Actor = {
-  id: "00000000-0000-4000-8000-000000000000",
-  tenantId: TENANT,
-  roles: ["SystemAdmin"],
+  return sessions.map(({ id, revokedAt }) => ({ id, revoked: revokedAt !== null }));
 };
 
-type Arrange = (userId: string) => Promise<unknown>;
-const asSeeded: Arrange = async () => {};
-const alsoMemberElsewhere: Arrange = (userId) =>
-  seedTenantMembership(stack.db, { userId, tenantId: OTHER_TENANT, roles: ["Member"] });
-const globalSystemAdmin: Arrange = (userId) =>
-  updateUserViaEventStore(stack.db, userId, { roles: ["SystemAdmin"] });
+type Actor = (alice: Account) => SessionUser;
+const tenantAdmin: Actor = (alice) => colleagueOf(alice, ["Admin"]);
+const systemAdmin: Actor = (alice) => colleagueOf(alice, ["SystemAdmin"]);
+const foreignSystemAdmin: Actor = () => userOfNewTenant(["SystemAdmin"]);
 
-type DeniedCase = [string, Actor, string[], Arrange, string];
-const otherTenantDenied: DeniedCase = [
-  "Admin from another tenant",
-  TestUsers.otherTenant,
-  ["Member"],
-  asSeeded,
-  "target_user_not_in_admin_tenant",
-];
-const severalTenantsDenied: DeniedCase = [
-  "TenantAdmin on a user who is also a member of another tenant",
-  TestUsers.admin,
-  ["Member"],
-  alsoMemberElsewhere,
-  "target_user_in_other_tenants",
-];
-const tenantRoleOutranksDenied: DeniedCase = [
-  "TenantAdmin on a user who outranks them",
-  TestUsers.admin,
-  ["TenantAdmin"],
-  asSeeded,
-  "target_user_outranks_actor",
-];
+describe("who may do it for another user", () => {
+  const alone = () => ({});
+  const inTwoTenants = () => ({ tenants: [newTenantId(), newTenantId()] });
+  const asTenantAdmin = () => ({ roles: ["TenantAdmin"] });
+  const asSystemAdmin = () => ({ globalRoles: ["SystemAdmin"] });
+  const foreignAdmin: Actor = () => userOfNewTenant(["Admin"]);
 
-// The user lookup is not tenant-filtered (status is global), so these guards are the only fence.
-describe("S2.U6 :: restrict/lift refused with 403, status unchanged", () => {
-  test.each<[string, string, ...DeniedCase]>([
-    [
-      RESTRICT,
-      USER_STATUS.Active,
-      "non-admin targets another user's account",
-      outsiderMember,
-      ["Member"],
-      asSeeded,
-      "admin_required_for_other_user",
-    ],
-    [RESTRICT, USER_STATUS.Active, ...otherTenantDenied],
-    [RESTRICT, USER_STATUS.Active, ...severalTenantsDenied],
-    [RESTRICT, USER_STATUS.Active, ...tenantRoleOutranksDenied],
-    [
-      RESTRICT,
-      USER_STATUS.Active,
-      "TenantAdmin on a user with a global SystemAdmin role",
-      TestUsers.admin,
-      ["Member"],
-      globalSystemAdmin,
-      "target_user_outranks_actor",
-    ],
-    [LIFT, USER_STATUS.Restricted, ...otherTenantDenied],
-    [LIFT, USER_STATUS.Restricted, ...severalTenantsDenied],
-    [LIFT, USER_STATUS.Restricted, ...tenantRoleOutranksDenied],
-  ])("%s [%s] %s", async (handler, status, _case, actor, roles, arrange, reason) => {
-    const { userId } = await seedAliceWithMembership(status, roles);
-    await arrange(userId);
+  // The status is global, so only these checks stand between a tenant and foreign accounts.
+  test.each([
+    ["another tenant's admin", foreignAdmin, alone, "target_user_not_in_admin_tenant"],
+    ["an admin of one of two tenants", tenantAdmin, inTwoTenants, "target_user_in_other_tenants"],
+    ["an admin, for a TenantAdmin", tenantAdmin, asTenantAdmin, "target_user_outranks_actor"],
+    ["an admin, for a SystemAdmin", tenantAdmin, asSystemAdmin, "target_user_outranks_actor"],
+  ])("not %s", async (_case, actor, options, reason) => {
+    for (const [command, status] of [
+      [RESTRICT, Active],
+      [LIFT, Restricted],
+    ] as const) {
+      const alice = await account(status, options());
+      const refused = await refusal(command, { userId: alice.id }, actor(alice));
+      expect(refused).toMatchObject({ httpStatus: 403, details: { reason } });
+      expect(await statusOf(alice)).toBe(status);
+    }
+  });
 
-    const err = await stack.http.writeErr(handler, { userId }, await mintActor(actor));
+  test("not a member", async () => {
+    const alice = await account();
+    const refused = await refusal(RESTRICT, { userId: alice.id }, colleagueOf(alice, ["Member"]));
+    const details = { reason: "admin_required_for_other_user" };
+    expect(refused).toMatchObject({ httpStatus: 403, details });
+    expect(await statusOf(alice)).toBe(Active);
+  });
 
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe(reason);
-    expect(await statusOf(userId)).toBe(status);
+  test.each([
+    ["the admin of the only tenant", tenantAdmin, alone],
+    ["a SystemAdmin, for a user of two tenants", systemAdmin, inTwoTenants],
+    ["a SystemAdmin of another tenant", foreignSystemAdmin, alone],
+  ])("%s: restricting ends every session, lifting works", async (_case, actor, options) => {
+    const alice = await account(Active, options());
+    expect((await login(alice)).status).toBe(200);
+    const [session] = await sessionsOf(alice);
+    expect(session).toMatchObject({ revoked: false });
+    const payload = { userId: alice.id };
+    expect(await write(RESTRICT, payload, actor(alice))).toMatchObject({ status: Restricted });
+    expect(await statusOf(alice)).toBe(Restricted);
+    expect(await sessionsOf(alice)).toEqual([{ id: String(session?.id), revoked: true }]);
+    expect(await write(LIFT, payload, actor(alice))).toMatchObject({ status: Active });
+    expect(await statusOf(alice)).toBe(Active);
   });
 });
 
-describe("S2.U6 :: restrict/lift allowed operators", () => {
-  test.each<[string, string, Actor, Arrange]>([
-    ["TenantAdmin, user of own tenant only", RESTRICT, TestUsers.admin, asSeeded],
-    ["SystemAdmin, user in several tenants", RESTRICT, systemAdminHere, alsoMemberElsewhere],
-    ["SystemAdmin across tenants", RESTRICT, systemAdminElsewhere, asSeeded],
-    ["Restricted → Active by TenantAdmin", LIFT, TestUsers.admin, asSeeded],
-    ["SystemAdmin, user in several tenants", LIFT, systemAdminHere, alsoMemberElsewhere],
-    ["SystemAdmin across tenants", LIFT, systemAdminElsewhere, asSeeded],
-  ])("%s: %s succeeds", async (_case, handler, actor, arrange) => {
-    const before = handler === LIFT ? USER_STATUS.Restricted : USER_STATUS.Active;
-    const after = handler === LIFT ? USER_STATUS.Active : USER_STATUS.Restricted;
-    const { userId } = await seedAliceWithMembership(before);
-    await arrange(userId);
+describe("from which status", () => {
+  test("members restrict themselves, which ends all their sessions", async () => {
+    const alice = await account();
+    expect((await login(alice)).status).toBe(200);
+    expect((await sessionsOf(alice)).map(({ revoked }) => revoked)).toEqual([false]);
+    const restricted = { userId: alice.id, status: Restricted };
+    expect(await write(RESTRICT, {}, alice)).toMatchObject(restricted);
+    expect(await statusOf(alice)).toBe(Restricted);
+    // The one of the login and the one the command was sent with.
+    expect((await sessionsOf(alice)).map(({ revoked }) => revoked)).toEqual([true, true]);
+  });
 
-    const result = await stack.http.writeOk<{ status: string }>(
-      handler,
-      { userId },
-      await mintActor(actor),
-    );
-
-    expect(result.status).toBe(after);
-    expect(await statusOf(userId)).toBe(after);
+  test.each([
+    [RESTRICT, Restricted, "already_restricted"],
+    [RESTRICT, DeletionRequested, "user_not_in_active_state"],
+    [LIFT, Active, "not_restricted"],
+    [LIFT, DeletionRequested, "not_restricted"],
+  ])("%s is refused when %s", async (command, status, reason) => {
+    const alice = await account(status);
+    const refused = await refusal(command, { userId: alice.id }, tenantAdmin(alice));
+    expect(refused).toMatchObject({ httpStatus: 422, details: { reason } });
+    expect(await statusOf(alice)).toBe(status);
+  });
+  test("members with a pending deletion cannot restrict themselves", async () => {
+    const refused = await refusal(RESTRICT, {}, await account(DeletionRequested));
+    expect(refused).toMatchObject({ details: { reason: "user_not_in_active_state" } });
   });
 });
 
-describe("S2.U6 :: restrict-account state-transitions", () => {
-  test("Active → Restricted: status flippt + alle Sessions revoked", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const loginRes = await login(ALICE_EMAIL, ALICE_PW);
-    expect(loginRes.status).toBe(200);
-    const sessionsBefore = await sessionsOf(userId);
-    expect(sessionsBefore.length).toBeGreaterThanOrEqual(1);
-    expect(sessionsBefore.every((s) => s.revokedAt === null)).toBe(true);
-
-    const result = await stack.http.writeOk<{ userId: string; status: string }>(
-      RESTRICT,
-      {},
-      await mintActor({ id: userId, tenantId: TENANT, roles: ["Member"] }),
-    );
-
-    expect(result.status).toBe(USER_STATUS.Restricted);
-    expect(result.userId).toBe(userId);
-    expect(await statusOf(userId)).toBe(USER_STATUS.Restricted);
-    expect((await sessionsOf(userId)).every((s) => s.revokedAt !== null)).toBe(true);
+describe("signing in", () => {
+  test("works when active", async () => {
+    expect((await login(await account())).status).toBe(200);
   });
 
-  test("Restricted → Restricted (Idempotenz-Guard): 422 already_restricted", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    // Alice's own session is blocked while Restricted, so an admin targets her account.
-    const admin = await mintActor(TestUsers.admin);
-
-    const err = await stack.http.writeErr(RESTRICT, { userId }, admin);
-
-    expect(err.httpStatus).toBe(422);
-    expect(reasonOf(err)).toBe("already_restricted");
-  });
-
-  test("DeletionRequested → restrict-account: 422 user_not_in_active_state", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.DeletionRequested);
-    const aliceUser = await mintActor({ id: userId, tenantId: TENANT, roles: ["Member"] });
-
-    const err = await stack.http.writeErr(RESTRICT, {}, aliceUser);
-
-    expect(reasonOf(err)).toBe("user_not_in_active_state");
-  });
-
-  test("SystemAdmin can restrict across tenants (platform-wide operator) + revoked sessions", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const loginRes = await login(ALICE_EMAIL, ALICE_PW);
-    expect(loginRes.status).toBe(200);
-
-    const result = await stack.http.writeOk<{ userId: string; status: string }>(
-      RESTRICT,
-      { userId },
-      await mintActor(systemAdminElsewhere),
-    );
-
-    expect(result.status).toBe(USER_STATUS.Restricted);
-    const sessionsAfter = await sessionsOf(userId);
-    expect(sessionsAfter.length).toBeGreaterThanOrEqual(1);
-    expect(sessionsAfter.every((s) => s.revokedAt !== null)).toBe(true);
+  // Only who knows the password may learn that the account is restricted; a deleted one looks
+  // like an unknown one.
+  test.each([
+    [Restricted, PASSWORD, AuthErrors.accountRestricted],
+    [Restricted, "wrong-password-here", AuthErrors.invalidCredentials],
+    [DeletionRequested, PASSWORD, AuthErrors.invalidCredentials],
+    [Deleted, PASSWORD, AuthErrors.invalidCredentials],
+  ])("when %s with %s: %s", async (status, password, reason) => {
+    const response = await login(await account(status), password);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { details: { reason } } });
   });
 });
 
-describe("S2.U6 :: lift-restriction state-transitions", () => {
-  test.each<[string]>([[USER_STATUS.Active], [USER_STATUS.DeletionRequested]])(
-    "%s → lift-restriction: not_restricted",
-    async (status) => {
-      const { userId } = await seedAliceWithMembership(status);
-      const admin = await mintActor(TestUsers.admin);
+// The caller's tenant has nothing to do with the tenants of the sessions.
+test.each([0, 2])("an operator ends all %d sessions of a user in one event", async (logins) => {
+  const alice = await account();
+  for (let index = 0; index < logins; index += 1) {
+    expect((await login(alice)).status).toBe(200);
+  }
+  const live = await sessionsOf(alice);
+  expect(live.map(({ revoked }) => revoked)).toEqual(Array.from({ length: logins }, () => false));
+  const { id: userId } = alice;
+  const revoked = await write(SessionHandlers.revokeAllForUser, { userId }, systemAdmin(alice));
+  expect(revoked).toMatchObject({ userId, count: logins });
+  expect(await sessionsOf(alice)).toEqual(live.map(({ id }) => ({ id, revoked: true })));
 
-      const err = await stack.http.writeErr(LIFT, { userId }, admin);
-
-      expect(reasonOf(err)).toBe("not_restricted");
-    },
-  );
+  const events = await storedEvents(stack.db, { type: SESSION_REVOKED_EVENT_QN });
+  const reported = events.map(({ payload }) => sessionRevokedSchema.parse(payload));
+  const expected = [{ userId, sessionIds: live.map(({ id }) => id).sort() }];
+  expect(
+    reported.map(({ sessionIds, userId: user }) => ({
+      userId: user,
+      sessionIds: [...sessionIds].sort(),
+    })),
+  ).toEqual(logins ? expected : []);
 });
 
-describe("Login block for Restricted/DeletionRequested/Deleted", () => {
-  test("Active user login: 200 (regression check)", async () => {
-    await seedAliceWithMembership(USER_STATUS.Active);
-    const res = await login(ALICE_EMAIL, ALICE_PW);
-    expect(res.status).toBe(200);
-  });
-
-  // The status is checked only after password-verify: a wrong password must never reveal
-  // account_restricted, and deletion states collapse to invalid_credentials (anti-enumeration).
-  test.each<[string, string, string, string]>([
-    ["Restricted (own code)", USER_STATUS.Restricted, ALICE_PW, AuthErrors.accountRestricted],
-    ["DeletionRequested", USER_STATUS.DeletionRequested, ALICE_PW, AuthErrors.invalidCredentials],
-    ["Deleted", USER_STATUS.Deleted, ALICE_PW, AuthErrors.invalidCredentials],
-    [
-      "Restricted with wrong password",
-      USER_STATUS.Restricted,
-      "wrong-password-here",
-      AuthErrors.invalidCredentials,
-    ],
-  ])("%s login: 422", async (_case, status, password, reason) => {
-    await seedAliceWithMembership(status);
-
-    const res = await login(ALICE_EMAIL, password);
-
-    expect(res.status).toBe(422);
-    const body = res.body as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(reason);
-  });
-});
-
-describe("S2.U6 :: Cross-Feature sessions.revokeAllForUser direct", () => {
-  test("Privileged revoke-all-for-user with no live sessions emits no event", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const systemUser = await mintActor(revokeOperator);
-
-    const result = await stack.http.writeOk<{ count: number; userId: string }>(
-      SessionHandlers.revokeAllForUser,
-      { userId },
-      systemUser,
+describe("rebuilding the users from their events", () => {
+  const rebuild = () =>
+    rebuildProjection("user:projection:user-entity", { db: stack.db, registry: stack.registry });
+  const restrictWithoutEvent = ({ id }: Account) =>
+    updateRows(
+      stack.db,
+      userTable,
+      { status: Restricted },
+      { id },
+      {
+        projectionOnly: "reproduces the legacy state: a status written to the row without an event",
+      },
     );
-    expect(result.count).toBe(0);
-    expect(result.userId).toBe(userId);
 
-    const events = await selectMany(stack.db, eventsTable, { type: SESSION_REVOKED_EVENT_QN });
-    expect(events).toHaveLength(0);
+  test("keeps a restriction made in another tenant than the user's events", async () => {
+    const alice = await account();
+    const events = await selectMany<{ tenantId: TenantId }>(stack.db, eventsTable, {
+      aggregateId: alice.id,
+    });
+    expect(events.map(({ tenantId }) => tenantId)).toEqual([SYSTEM_TENANT_ID]);
+    expect(alice.tenantId).not.toBe(SYSTEM_TENANT_ID);
+    await write(RESTRICT, {}, alice);
+    await rebuild();
+    expect(await statusOf(alice)).toBe(Restricted);
   });
 
-  test("Privileged-Caller revoked alle live sessions eines Users", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const a = await login(ALICE_EMAIL, ALICE_PW);
-    const b = await login(ALICE_EMAIL, ALICE_PW);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
+  test("keeps the end of the grace period to the millisecond", async () => {
+    const alice = await account();
+    const due = { status: DeletionRequested, gracePeriodEnd: inDays(1) };
+    await updateUserLifecycle(stack.db, alice.id, due);
+    await rebuild();
+    const { status, gracePeriodEnd } = await rowOf(alice);
+    expect(status).toBe(DeletionRequested);
+    expect(gracePeriodEnd).toBe(due.gracePeriodEnd.toString());
+  });
 
-    const liveBefore = await sessionsOf(userId);
-    expect(liveBefore.length).toBe(2);
+  test("loses a status without an event, unless it was backfilled before", async () => {
+    const alice = await account();
+    await restrictWithoutEvent(alice);
+    await rebuild();
+    expect(await statusOf(alice)).toBe(Active);
 
-    const systemUser = await mintActor(revokeOperator);
-    const result = await stack.http.writeOk<{ count: number; userId: string }>(
-      SessionHandlers.revokeAllForUser,
-      { userId },
-      systemUser,
-    );
-    expect(result.count).toBe(2);
-    expect(result.userId).toBe(userId);
+    await restrictWithoutEvent(alice);
+    expect(await backfillUserLifecycleEvents(stack.db)).toMatchObject({
+      backfilled: 1,
+      failed: [],
+    });
+    await rebuild();
+    expect(await statusOf(alice)).toBe(Restricted);
+  });
 
-    const revoked = await sessionsOf(userId);
-    expect(revoked.every((s) => s.revokedAt !== null)).toBe(true);
-
-    // Cross-tenant privileged revoke uses the low-level append(),
-    // not ctx.events.unsafeAppend (see revoke-all-for-user.write.ts for why:
-    // the SystemAdmin caller's own tenantId has no relationship to the
-    // target user's session tenant). One event, both sids listed.
-    const events = await selectMany(stack.db, eventsTable, { type: SESSION_REVOKED_EVENT_QN });
-    expect(events).toHaveLength(1);
-    const payload = sessionRevokedSchema.parse(events[0]?.["payload"]);
-    expect(payload.userId).toBe(userId);
-    expect(new Set(payload.sessionIds)).toEqual(new Set(liveBefore.map((s) => s.id)));
+  // The failed one is gone after a rebuild, so the report is what an operator has to act on first.
+  test("a user whose events are archived is reported and does not stop the others", async () => {
+    const [broken, healthy] = [await account(), await account()];
+    await restrictWithoutEvent(broken);
+    await restrictWithoutEvent(healthy);
+    await archiveStream(stack.db, {
+      tenantId: SYSTEM_TENANT_ID,
+      aggregateId: broken.id,
+      aggregateType: "user",
+      archivedBy: "test-corruption",
+    });
+    const report = await backfillUserLifecycleEvents(stack.db);
+    expect(report).toMatchObject({ backfilled: 1, failed: [{ id: broken.id }] });
+    await rebuild();
+    const users = await selectMany<{ id: string; status: string }>(stack.db, userTable, {});
+    expect(users.map(({ id, status }) => ({ id, status }))).toEqual([
+      { id: healthy.id, status: Restricted },
+    ]);
   });
 });
