@@ -1,409 +1,352 @@
-// The send job and the resume against the real delivery: nobody twice, one failing person blocks no one,
-// a closed tenant does not hold the end back, and the page counts what the log says.
-
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { updateMany } from "@cosmicdrift/kumiko-framework/db";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { describe, expect, setSystemTime, test } from "bun:test";
+import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import { createJobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { Queue } from "bullmq";
+import type { Account } from "../../__tests__/account-stage.ts";
+import { chooseMode } from "../../delivery/__tests__/delivery-stage.ts";
+import { runAttemptLogRetention } from "../../delivery/attempt-log-retention.ts";
+import { DeliveryJobs } from "../../delivery/constants.ts";
+import { deliveryAttemptsTable, deliveryProofsTable } from "../../delivery/tables.ts";
+import { chunksOf } from "../chunks.ts";
 import {
   BROADCAST_HAND_OVER_JOB,
   BroadcastHandlers,
   BroadcastNotifications,
-  BroadcastScope,
   BroadcastState,
   RecipientState,
 } from "../constants.ts";
-import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
+import { broadcastRecipientsTable } from "../tables.ts";
 import {
-  firstTenantId,
-  type Operator,
-  sampleContent,
-  secondTenantId,
-  seedOperator,
-} from "./broadcasts-harness.ts";
-import {
-  appEntriesOf,
-  approvedBroadcast,
-  deliverQueuedMails,
-  detailOf,
-  failingPeople,
-  jobClock,
-  mailAttemptsOf,
-  mailsTo,
-  newMember,
-  oneMinute,
-  pruneWholeLog,
-  resetSendState,
-  runSendJob,
-  runSettleJob,
-  runStartJob,
-  type SendStack,
-  seedExtraTenant,
-  sendLimits,
-  setupSendStack,
-  stopBroadcast,
-  stoppedChannels,
-  tenantMinute,
-} from "./broadcasts-send-harness.ts";
+  BERGER,
+  broadcastStage,
+  NORTH,
+  NOTHING,
+  ONCE,
+  ONLY_IN_APP,
+  sums,
+} from "./broadcasts-stage.ts";
 
-let send: SendStack;
-let author: Operator;
-let reviewer: Operator;
+const stage = broadcastStage();
+const { stack, approved, detail, member, minutes, received, settings } = stage;
 
-beforeAll(async () => {
-  send = await setupSendStack();
-  author = await seedOperator(send.stack, "Anna Betrieb");
-  reviewer = await seedOperator(send.stack, "Ben Betrieb");
-});
+const DAY = 24 * 3_600_000;
+const daysAhead = (days: number) => setSystemTime(new Date(Date.now() + days * DAY));
 
-afterAll(async () => {
-  await send.stack.cleanup();
-});
+async function expectDoneWithOneEach(id: string, ...people: readonly Account[]): Promise<void> {
+  expect(await received(...people)).toEqual(people.map(() => ONCE));
+  expect((await detail(id)).state).toBe(BroadcastState.done);
+}
 
-beforeEach(resetSendState);
+/** Forgets what the job noted about the recipients, like a crash before the write. */
+const loseNote = (note: Partial<{ state: string; mailOnly: boolean }>, broadcastId: string) =>
+  updateMany(stack.db, broadcastRecipientsTable, note, { broadcastId });
 
-const moveApprovalBack = (id: string) =>
-  updateRows(
-    send.stack.db,
-    broadcastsTable,
-    { approvedAt: Temporal.Now.instant().subtract({ hours: 15 * 24 }) },
-    { id },
-    { projectionOnly: "test moves the approval beyond the lifetime of the message" },
-  );
-
-const resume = async (id: string) => {
-  const stopped = await detailOf(send, id, reviewer);
-  await send.stack.http.writeOk(
-    BroadcastHandlers.resume,
-    { id, version: stopped.version },
-    reviewer,
-  );
-};
-
-describe("sending and resuming", () => {
+describe("sending", () => {
   test("a minute without a due broadcast starts no run in any tenant", async () => {
-    expect(await runStartJob(send)).toEqual([]);
-
-    await newMember(send, firstTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    expect((await runStartJob(send)).map((job) => job.name)).toEqual([BROADCAST_HAND_OVER_JOB]);
-
-    await oneMinute(send);
-    await oneMinute(send);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
-    expect(await runStartJob(send)).toEqual([]);
+    expect(await stage.platformRun()).toEqual([]);
+    await member(BERGER);
+    const id = await approved();
+    expect(await stage.platformRun()).toEqual([BROADCAST_HAND_OVER_JOB]);
+    await minutes(2);
+    expect((await detail(id)).state).toBe(BroadcastState.done);
+    expect(await stage.platformRun()).toEqual([]);
   });
 
-  test("everyone gets one mail and one app entry, and the broadcast ends as done", async () => {
-    const lea = await newMember(send, firstTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(lea)).toBe(1);
-    expect(await appEntriesOf(send, lea)).toHaveLength(1);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  test("everyone gets one mail and one entry, also with a past date or two tenants", async () => {
+    const people = [await member(BERGER), await member(NORTH), await member(BERGER, NORTH)];
+    const id = await approved({ sendAt: new Date(Date.now() - 15 * DAY).toISOString() });
+    await minutes(2);
+    await expectDoneWithOneEach(id, ...people);
+    expect((await detail(id)).sums).toEqual(sums({ sent: 3 }));
   });
 
-  test("the results of every tenant stay the same after the delivery log is pruned", async () => {
-    await newMember(send, firstTenantId);
-    await newMember(send, secondTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    await oneMinute(send);
-    const before = await detailOf(send, id, reviewer);
-    expect(before.sums?.["sent"]).toBeGreaterThanOrEqual(2);
+  test("only the platform's minute run ends a broadcast, not a tenant's hand-over", async () => {
+    await member(BERGER);
+    const id = await approved();
+    await stage.handOverIn(BERGER);
+    await stage.sendQueuedMails();
+    await stage.handOverIn(BERGER);
+    expect((await detail(id)).state).toBe(BroadcastState.sending);
+    await stage.platformRun();
+    expect((await detail(id)).state).toBe(BroadcastState.done);
+  });
 
-    await runSettleJob(send);
-    await pruneWholeLog(send);
+  test("the results stay the same after the delivery log is pruned", async () => {
+    await member(BERGER);
+    await member(NORTH);
+    const id = await approved();
+    await minutes(2);
+    const before = await detail(id);
+    expect(before.sums).toEqual(sums({ sent: 2 }));
 
-    expect((await detailOf(send, id, reviewer)).sums).toEqual(before.sums);
+    await stage.settle();
+    // Pruning refuses to run ahead of a consumer that has not read the events yet.
+    await stack.eventDispatcher?.runOnce();
+    const olderThan = Temporal.Now.instant().add({ hours: 1 });
+    await runAttemptLogRetention(stack.db, { olderThan });
+    expect(await selectMany(stack.db, deliveryAttemptsTable, {})).toEqual([]);
+    expect(await detail(id)).toEqual(before);
+
     // A later run finds no mail any more and must not overwrite what is stored.
-    await runSettleJob(send);
-    expect((await detailOf(send, id, reviewer)).resultText).toBe(before.resultText);
+    await stage.settle();
+    expect(await detail(id)).toEqual(before);
   });
 
-  test("after a stop, the resume sends each missing person one mail and no second app entry", async () => {
-    const lea = await newMember(send, firstTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await runSendJob(send, firstTenantId);
-    await stopBroadcast(send, id, reviewer);
-    await oneMinute(send);
-    expect(mailsTo(lea)).toBe(0);
-
-    await resume(id);
-    await oneMinute(send);
-    await oneMinute(send);
-
-    expect(mailsTo(lea)).toBe(1);
-    expect(await appEntriesOf(send, lea)).toHaveLength(1);
-  });
-
-  test("someone who switched mail off gets nothing by mail on the resume, and the page counts that as only in the app", async () => {
-    const quiet = await newMember(send, firstTenantId);
-    await send.stack.http.writeOk(
-      "delivery:write:set-preference",
-      { notificationType: BroadcastNotifications.message, channel: "email", mode: "never" },
-      createTestUser({ id: quiet, tenantId: firstTenantId }),
-    );
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(quiet)).toBe(0);
-    expect((await mailAttemptsOf(send, quiet)).map((a) => a.error)).toContain(
-      "preference_disabled",
-    );
-    expect((await detailOf(send, id, reviewer)).sums?.["only-app"]).toBeGreaterThanOrEqual(1);
-  });
-
-  test("a stopped mail counts as stopped, the sent ones as sent, and both match the log", async () => {
-    const lea = await newMember(send, firstTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await runSendJob(send, firstTenantId);
-    await runSendJob(send, secondTenantId);
-    await stopBroadcast(send, id, reviewer);
-    await oneMinute(send);
-    const detail = await detailOf(send, id, reviewer);
-    expect(mailsTo(lea)).toBe(0);
-    expect(detail.sums?.["stopped"]).toBeGreaterThanOrEqual(1);
-    expect(detail.sums?.["sent"]).toBe(0);
-    expect(detail.resultText).toMatch(/^0 sent, .*\d+ stopped$/);
-    expect(detail.versionText).toBe("Approved text. It can no longer be changed.");
-  });
-
-  test("a person in two tenants gets one mail and one app entry", async () => {
-    const both = await newMember(send, firstTenantId);
-    await seedTenantMembership(send.stack.db, {
-      userId: both,
-      tenantId: secondTenantId,
-      roles: ["TenantMember"],
-    });
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(both)).toBe(1);
-    expect(await appEntriesOf(send, both)).toHaveLength(1);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  test("someone who switched mail off counts as only in the app", async () => {
+    const quiet = await member(BERGER);
+    const saved = await chooseMode(stack, quiet, BroadcastNotifications.message, "never");
+    expect(saved.status).toBe(200);
+    const id = await approved();
+    await minutes(2);
+    expect(await received(quiet)).toEqual([ONLY_IN_APP]);
+    expect(await stage.mailLogOf(quiet)).toEqual(["skipped:preference_disabled"]);
+    expect((await detail(id)).sums).toEqual(sums({ "only-app": 1 }));
   });
 
   test("one person who throws does not block the next ones", async () => {
-    const broken = await newMember(send, firstTenantId);
-    const fine = await newMember(send, firstTenantId);
-    failingPeople.add(broken);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(broken)).toBe(0);
-    expect(mailsTo(fine)).toBe(1);
-    expect((await detailOf(send, id, reviewer)).state).not.toBe(BroadcastState.done);
-    await stopBroadcast(send, id, reviewer);
+    const [broken, fine] = [await member(BERGER), await member(BERGER)];
+    stage.handOver.before = async (userId) => {
+      if (userId === broken.id) throw new Error("provider down");
+    };
+    const id = await approved();
+    await minutes(2);
+    expect(await received(broken, fine)).toEqual([NOTHING, ONCE]);
+    expect((await detail(id)).state).toBe(BroadcastState.sending);
   });
 
-  test("a crash between handing over and saving the state sends nobody twice", async () => {
-    const lea = await newMember(send, firstTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    // The state write was lost: the person is waiting again although the hand-over happened.
-    await updateMany(
-      send.stack.db,
-      broadcastRecipientsTable,
-      { state: RecipientState.waiting },
-      { userId: lea },
-    );
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(lea)).toBe(1);
-    expect(await appEntriesOf(send, lea)).toHaveLength(1);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  test("a probe mail leaves no proof, a broadcast mail does", async () => {
+    await member(BERGER);
+    const proofs = async () => (await selectMany(stack.db, deliveryProofsTable, {})).length;
+    await stage.act(BroadcastHandlers.probe, await stage.draft(), stage.crew.anna);
+    await stage.sendQueuedMails();
+    expect(stage.mailsTo(stage.crew.anna)).toHaveLength(1);
+    expect(await proofs()).toBe(0);
+
+    await approved();
+    await minutes(1);
+    expect(await proofs()).toBe(1);
   });
 
-  test("a stop and resume after the crash still sends nobody twice", async () => {
-    const mia = await newMember(send, firstTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await oneMinute(send);
-    // The hand-over happened but the state write was lost; then the operator stops and resumes.
-    await updateMany(
-      send.stack.db,
-      broadcastRecipientsTable,
-      { state: RecipientState.waiting },
-      { userId: mia },
-    );
-    await stopBroadcast(send, id, reviewer);
-    await resume(id);
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(mia)).toBe(1);
-    expect(await appEntriesOf(send, mia)).toHaveLength(1);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
-  });
-
-  test("a closed tenant does not hold the end back and counts as not reached", async () => {
-    const north = await newMember(send, secondTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await updateRows(
-      send.stack.db,
-      tenantTable,
-      { isEnabled: false },
-      { id: secondTenantId },
-      { projectionOnly: "test closes the tenant after seeding" },
-    );
-    // The scheduler does not start the job of a closed tenant.
-    await runSendJob(send, firstTenantId);
-    await deliverQueuedMails(send);
-    await runSendJob(send, firstTenantId);
-    const detail = await detailOf(send, id, reviewer);
-    expect(mailsTo(north)).toBe(0);
-    expect(detail.state).toBe(BroadcastState.done);
-    expect(detail.sums?.["not-reached"]).toBeGreaterThanOrEqual(1);
-    await updateRows(
-      send.stack.db,
-      tenantTable,
-      { isEnabled: true },
-      { id: secondTenantId },
-      { projectionOnly: "test reopens the tenant" },
-    );
-  });
-
-  test("a resume after the 14 days of the first run starts the lifetime again", async () => {
-    const north = await newMember(send, secondTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await runSendJob(send, firstTenantId);
-    await stopBroadcast(send, id, reviewer);
-    await moveApprovalBack(id);
-    await resume(id);
-
-    // Only the first tenant's run came before the end check; the other tenant's person still waits.
-    await runSendJob(send, firstTenantId);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.sending);
-    await oneMinute(send);
-    await oneMinute(send);
-    expect(mailsTo(north)).toBe(1);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
-  });
-
-  test("someone still waiting when the 14 days end counts as not reached", async () => {
-    await newMember(send, secondTenantId);
-    const id = await approvedBroadcast(send, author, reviewer);
-    await moveApprovalBack(id);
-    await runSendJob(send, firstTenantId);
-
-    const detail = await detailOf(send, id, reviewer);
-    expect(detail.state).toBe(BroadcastState.done);
-    expect(detail.sums?.["waiting"]).toBe(0);
-    expect(detail.sums?.["not-reached"]).toBeGreaterThanOrEqual(1);
+  test("id lists are read in blocks that lose and repeat nothing", () => {
+    expect(chunksOf([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(chunksOf([], 2)).toEqual([]);
   });
 });
 
-// These two send to a tenant of their own and come last: a broadcast to all tenants in a later test
-// would wait for people that no minute run of this file hands over.
-describe("a mail the delivery holds back for the whole tenant", () => {
-  const chosenFor = (tenantId: string) => ({
-    ...sampleContent,
-    scope: BroadcastScope.chosen,
-    chosenTenantIds: [tenantId],
+describe("a crash sends nobody twice", () => {
+  test("between handing over and saving the state", async () => {
+    const lea = await member(BERGER);
+    const id = await approved();
+    await minutes(1);
+    await loseNote({ state: RecipientState.waiting }, id);
+    await minutes(2);
+    await expectDoneWithOneEach(id, lea);
   });
 
-  test("a limit below the audience holds the rest back, and once it is free everyone has one mail and one app entry", async () => {
-    const tenant = await seedExtraTenant(send);
-    const people = [
-      await newMember(send, tenant),
-      await newMember(send, tenant),
-      await newMember(send, tenant),
-    ];
-    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
-    sendLimits.maxPerHour = 1;
-
-    await tenantMinute(send, tenant);
-    await tenantMinute(send, tenant);
-    const early = await detailOf(send, id, reviewer);
-    expect(people.filter((person) => mailsTo(person) === 1)).toHaveLength(1);
-    expect(early.state).toBe(BroadcastState.sending);
-    expect(early.sums?.["only-app"]).toBe(0);
-    expect(early.sums?.["waiting"]).toBe(2);
-
-    sendLimits.maxPerHour = 1_000_000;
-    jobClock.aheadMinutes = 61;
-    await tenantMinute(send, tenant);
-    await tenantMinute(send, tenant);
-    for (const person of people) {
-      expect(mailsTo(person)).toBe(1);
-      expect(await appEntriesOf(send, person)).toHaveLength(1);
-    }
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  test("with a stop and resume after it", async () => {
+    const lea = await member(BERGER);
+    const id = await approved();
+    await minutes(1);
+    await loseNote({ state: RecipientState.waiting }, id);
+    await stage.stop(id);
+    await stage.resume(id);
+    await minutes(2);
+    await expectDoneWithOneEach(id, lea);
   });
 
-  test("a stopped mail channel leaves everyone with their mail still to come, and nobody gets a second app entry", async () => {
-    const tenant = await seedExtraTenant(send);
-    const people = [await newMember(send, tenant), await newMember(send, tenant)];
-    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
-    stoppedChannels.add("email");
+  test("before a held-back mail was noted, and the mail is not lost", async () => {
+    const lea = await member(BERGER);
+    const id = await approved();
+    settings.mailStopped = true;
+    await minutes(1);
+    await loseNote({ mailOnly: false }, id);
+    settings.mailStopped = false;
+    await minutes(4);
+    await expectDoneWithOneEach(id, lea);
+  });
+});
 
-    await tenantMinute(send, tenant);
-    await tenantMinute(send, tenant);
-    const early = await detailOf(send, id, reviewer);
-    expect(people.map((person) => mailsTo(person))).toEqual([0, 0]);
-    expect(early.state).toBe(BroadcastState.sending);
-    expect(early.sums?.["only-app"]).toBe(0);
-
-    stoppedChannels.clear();
-    await tenantMinute(send, tenant);
-    await tenantMinute(send, tenant);
-    await tenantMinute(send, tenant);
-    for (const person of people) {
-      expect(mailsTo(person)).toBe(1);
-      expect(await appEntriesOf(send, person)).toHaveLength(1);
-    }
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+describe("the end of a broadcast", () => {
+  test("a closed tenant does not hold it back and counts as not reached", async () => {
+    const [berger, north] = [await member(BERGER), await member(NORTH)];
+    const id = await approved();
+    await stage.closeTenant(NORTH);
+    // The scheduler starts no job for a closed tenant.
+    await minutes(2, [BERGER]);
+    expect(await received(berger, north)).toEqual([ONCE, NOTHING]);
+    expect(await detail(id)).toMatchObject({
+      state: BroadcastState.done,
+      sums: sums({ sent: 1, "not-reached": 1 }),
+    });
   });
 
-  test("a channel stopped after the hand-over keeps the broadcast open, and once it runs again everyone gets one mail", async () => {
-    const tenant = await seedExtraTenant(send);
-    const people = [await newMember(send, tenant), await newMember(send, tenant)];
-    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
-    await runSendJob(send, tenant);
-    stoppedChannels.add("email");
-    await deliverQueuedMails(send);
-    await tenantMinute(send, tenant);
-    await tenantMinute(send, tenant);
-    expect(people.map((person) => mailsTo(person))).toEqual([0, 0]);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.sending);
-
-    // The second mail is dropped in the queue as well: its key is taken, a third one needs a new key.
-    stoppedChannels.clear();
-    await runSendJob(send, tenant);
-    stoppedChannels.add("email");
-    await deliverQueuedMails(send);
-    await tenantMinute(send, tenant);
-    stoppedChannels.clear();
-    for (let minute = 0; minute < 5; minute += 1) await tenantMinute(send, tenant);
-
-    for (const person of people) {
-      expect(mailsTo(person)).toBe(1);
-      expect(await appEntriesOf(send, person)).toHaveLength(1);
-    }
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  test("it comes at once if all people sit in a closed tenant", async () => {
+    const north = await member(NORTH);
+    const id = await approved();
+    await stage.closeTenant(NORTH);
+    await stage.handOverAll([BERGER]);
+    expect(await received(north)).toEqual([NOTHING]);
+    expect((await detail(id)).state).toBe(BroadcastState.done);
   });
 
-  test("a crash before the held-back mail was noted does not lose it", async () => {
-    const tenant = await seedExtraTenant(send);
-    const person = await newMember(send, tenant);
-    const id = await approvedBroadcast(send, author, reviewer, chosenFor(tenant));
-    stoppedChannels.add("email");
-    await tenantMinute(send, tenant);
-    // The state a crash between the hand-over and its note leaves behind.
-    await updateMany(
-      send.stack.db,
-      broadcastRecipientsTable,
-      { mailOnly: false },
-      { broadcastId: id },
-    );
-    stoppedChannels.clear();
-    for (let minute = 0; minute < 4; minute += 1) await tenantMinute(send, tenant);
-
-    expect(mailsTo(person)).toBe(1);
-    expect(await appEntriesOf(send, person)).toHaveLength(1);
-    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  test("someone still waiting after 14 days counts as not reached", async () => {
+    await member(NORTH);
+    const id = await approved();
+    daysAhead(15);
+    await stage.handOverAll([BERGER]);
+    expect(await detail(id)).toMatchObject({
+      state: BroadcastState.done,
+      sums: sums({ "not-reached": 1 }),
+    });
   });
+
+  test("a resume after those 14 days starts them again", async () => {
+    const north = await member(NORTH);
+    const id = await approved();
+    await stage.handOverAll([BERGER]);
+    await stage.stop(id);
+    daysAhead(15);
+    await stage.resume(id);
+    // The person in the other tenant still waits when the end is checked.
+    await stage.handOverAll([BERGER]);
+    expect((await detail(id)).state).toBe(BroadcastState.sending);
+    await minutes(2);
+    await expectDoneWithOneEach(id, north);
+  });
+});
+
+describe("a provider outage", () => {
+  /** A broadcast whose only mail failed. */
+  async function failedBroadcast() {
+    const lea = await member(BERGER);
+    const id = await approved();
+    await stage.handOverAll();
+    stage.transport.failNext = { message: "provider down" };
+    await expect(stage.sendQueuedMails()).rejects.toThrow("send_failed");
+    expect(await stage.mailLogOf(lea)).toEqual(["failed:send_failed"]);
+    return { lea, id };
+  }
+
+  test("a broadcast whose mails all failed is stopped and can be continued", async () => {
+    const { lea, id } = await failedBroadcast();
+    await stage.platformRun();
+    const stopped = await detail(id);
+    expect(stopped.state).toBe(BroadcastState.stopped);
+    expect(stopped.stopReason).toContain("could not be sent");
+
+    await stage.resume(id);
+    await minutes(1);
+    await stage.platformRun();
+    await expectDoneWithOneEach(id, lea);
+  });
+
+  test("the failed mail is no bounce and goes out after a stop and resume", async () => {
+    const { lea, id } = await failedBroadcast();
+    await stage.stop(id);
+    expect((await detail(id)).sums?.bounced).toBe(0);
+    await stage.resume(id);
+    await minutes(2);
+    await expectDoneWithOneEach(id, lea);
+    expect((await detail(id)).resumedText).toContain("Ben Betrieb");
+  });
+});
+
+describe("a mail the delivery holds back", () => {
+  const twoMembers = async () => [await member(BERGER), await member(BERGER)] as const;
+
+  test("the hourly limit holds the rest back, logged once an hour, until it is free", async () => {
+    const people = [...(await twoMembers()), await member(BERGER)];
+    const id = await approved();
+    stage.mailLimit.perHour = 1;
+    await minutes(2);
+    expect((await received(...people)).filter(({ mails }) => mails === 1)).toHaveLength(1);
+    const log = (await Promise.all(people.map(stage.mailLogOf))).flat();
+    expect(log.filter((entry) => entry.endsWith("rate_limited"))).toHaveLength(1);
+    expect(await detail(id)).toMatchObject({
+      state: BroadcastState.sending,
+      sums: sums({ sent: 1, waiting: 2 }),
+    });
+
+    stage.mailLimit.perHour = 1_000_000;
+    stage.mailLimit.window += 1;
+    setSystemTime(new Date(Date.now() + 61 * 60_000));
+    await minutes(1);
+    expect(await received(...people)).toEqual([ONCE, ONCE, ONCE]);
+    await minutes(1);
+    await expectDoneWithOneEach(id, ...people);
+  });
+
+  test("a stopped mail channel gives the app entry at once and one mail later", async () => {
+    const people = await twoMembers();
+    const id = await approved();
+    settings.mailStopped = true;
+    await minutes(1);
+    expect(await received(...people)).toEqual([ONLY_IN_APP, ONLY_IN_APP]);
+    const logged = await Promise.all(people.map(stage.mailLogOf));
+
+    await minutes(3);
+    expect(await Promise.all(people.map(stage.mailLogOf))).toEqual(logged);
+    expect(await received(...people)).toEqual([ONLY_IN_APP, ONLY_IN_APP]);
+    expect(await detail(id)).toMatchObject({
+      state: BroadcastState.sending,
+      sums: sums({ waiting: 2 }),
+    });
+
+    settings.mailStopped = false;
+    await minutes(3);
+    await expectDoneWithOneEach(id, ...people);
+  });
+
+  test("a channel stopped after the hand-over, twice, keeps the broadcast open", async () => {
+    const people = await twoMembers();
+    const id = await approved();
+    await stage.handOverAll();
+    settings.mailStopped = true;
+    await stage.sendQueuedMails();
+    await minutes(2);
+    expect(await received(...people)).toEqual([ONLY_IN_APP, ONLY_IN_APP]);
+    expect((await detail(id)).state).toBe(BroadcastState.sending);
+
+    // The second mail is dropped in the queue as well: its key is taken, a third needs a new one.
+    settings.mailStopped = false;
+    await stage.handOverAll();
+    settings.mailStopped = true;
+    await stage.sendQueuedMails();
+    await minutes(1);
+    expect(await received(...people)).toEqual([ONLY_IN_APP, ONLY_IN_APP]);
+    settings.mailStopped = false;
+    await minutes(5);
+    await expectDoneWithOneEach(id, ...people);
+  });
+});
+
+test("an urgent delivery runs before a hand-over that was queued first", async () => {
+  const queueNamePrefix = testRunQueueNamePrefix("kumiko-test-broadcast-priority");
+  const { redisUrl, redis } = stack.redis;
+  const { host, port, db } = redis.options;
+  // No consumer lane: the jobs stay in the queue, in the order a worker would take them.
+  const runner = createJobRunner({
+    registry: stack.registry,
+    context: {},
+    redisUrl,
+    queueNamePrefix,
+    getActiveTenantIds: async () => [BERGER],
+  });
+  const queue = new Queue(`${queueNamePrefix}-worker`, { connection: { host, port, db } });
+  queue.on("error", () => {});
+  try {
+    await runner.dispatch(BROADCAST_HAND_OVER_JOB, {});
+    const mail = { tenantId: BERGER, channelName: "email" };
+    await runner.dispatch(DeliveryJobs.send, mail, { priority: 3 });
+    expect((await queue.getPrioritized()).map((job) => job.name)).toEqual([
+      expect.stringContaining(DeliveryJobs.send),
+      expect.stringContaining(BROADCAST_HAND_OVER_JOB),
+    ]);
+  } finally {
+    await queue.obliterate({ force: true });
+    await queue.close();
+    await runner.stop();
+  }
 });

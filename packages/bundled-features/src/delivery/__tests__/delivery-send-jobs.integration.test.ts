@@ -78,7 +78,7 @@ const probeChannel = defineFeature("probe-channel", (r) => {
     },
     send: async (_address: string, message: ChannelMessage, ctx: ChannelContext) => {
       record("send", message, ctx);
-      return { status: "sent" };
+      return { status: "sent" as const };
     },
   });
 });

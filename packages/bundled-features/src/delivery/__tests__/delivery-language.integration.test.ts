@@ -96,7 +96,7 @@ const mailChannel = defineFeature("mail-probe", (r) => {
     }),
     send: async (_address: string, message: ChannelMessage) => {
       mails.push(message);
-      return { status: "sent" };
+      return { status: "sent" as const };
     },
   });
 });
@@ -112,7 +112,7 @@ const routeChannel = defineFeature("route-capture", (r) => {
     addressKind: "connection-name",
     send: async (_address: string, message: ChannelMessage) => {
       routed.push(message);
-      return { status: "sent" };
+      return { status: "sent" as const };
     },
   });
 });

@@ -167,7 +167,7 @@ describe("the sender test", () => {
         },
         send: async (address: string) => {
           sentTo.push(address);
-          return { status: "sent" };
+          return { status: "sent" as const };
         },
       });
     });
