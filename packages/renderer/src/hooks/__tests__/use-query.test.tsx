@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { queryContract } from "@cosmicdrift/kumiko-types/handler-contract";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import {
   PageVisibilityProvider,
@@ -23,7 +23,7 @@ function countingDispatcher(): { dispatcher: Dispatcher; calls: () => number } {
     calls += 1;
     return { isSuccess: true, data: { n: calls } };
   };
-  return { dispatcher: createMockDispatcher({ query: query }), calls: () => calls };
+  return { dispatcher: createMockDispatcher({ query }), calls: () => calls };
 }
 
 async function advance(ms: number): Promise<void> {
@@ -32,7 +32,34 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
+async function flush(): Promise<void> {
+  await act(async () => {});
+}
+
 const QUERY_TYPE = "f:query:x:list" as const;
+const EVERY_SECOND = { refetchIntervalMs: 1000 };
+const aborted: QueryResult = {
+  isSuccess: false,
+  error: { code: "aborted", httpStatus: 499, message: "aborted", i18nKey: "x" },
+};
+
+/** Polls `QUERY_TYPE` every second unless `options` say otherwise. */
+function renderPolling<T = { n: number }>(
+  dispatcher: Dispatcher,
+  options: Parameters<typeof useQuery>[2] = {},
+) {
+  return renderHook(() => useQuery<T>(QUERY_TYPE, {}, { ...EVERY_SECOND, ...options }), {
+    wrapper: wrapperFor(dispatcher),
+  });
+}
+
+/** Polls with the payload `{ id }`; `rerender({ id })` changes it. */
+function renderPollingById(dispatcher: Dispatcher) {
+  return renderHook(
+    ({ id }: { readonly id: number }) => useQuery(QUERY_TYPE, { id }, EVERY_SECOND),
+    { wrapper: wrapperFor(dispatcher), initialProps: { id: 1 } },
+  );
+}
 
 describe("useQuery refetchIntervalMs", () => {
   beforeEach(() => {
@@ -44,12 +71,7 @@ describe("useQuery refetchIntervalMs", () => {
 
   test("re-runs the query on every interval tick", async () => {
     const { dispatcher, calls } = countingDispatcher();
-    const { result } = renderHook(
-      () => useQuery<{ n: number }>(QUERY_TYPE, {}, { refetchIntervalMs: 1000 }),
-      {
-        wrapper: wrapperFor(dispatcher),
-      },
-    );
+    const { result } = renderPolling(dispatcher);
     await advance(0);
     expect(calls()).toBe(1);
 
@@ -62,9 +84,7 @@ describe("useQuery refetchIntervalMs", () => {
 
   test("unmount stops the ticks", async () => {
     const { dispatcher, calls } = countingDispatcher();
-    const { unmount } = renderHook(() => useQuery(QUERY_TYPE, {}, { refetchIntervalMs: 1000 }), {
-      wrapper: wrapperFor(dispatcher),
-    });
+    const { unmount } = renderPolling(dispatcher);
     await advance(1000);
     const before = calls();
     unmount();
@@ -74,9 +94,7 @@ describe("useQuery refetchIntervalMs", () => {
 
   test("enabled: false never ticks", async () => {
     const { dispatcher, calls } = countingDispatcher();
-    renderHook(() => useQuery(QUERY_TYPE, {}, { enabled: false, refetchIntervalMs: 1000 }), {
-      wrapper: wrapperFor(dispatcher),
-    });
+    renderPolling(dispatcher, { enabled: false });
     await advance(5000);
     expect(calls()).toBe(0);
   });
@@ -89,19 +107,9 @@ describe("useQuery refetchIntervalMs", () => {
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-      return opts?.signal?.aborted
-        ? {
-            isSuccess: false,
-            error: { code: "aborted", httpStatus: 499, message: "aborted", i18nKey: "x" },
-          }
-        : { isSuccess: true, data: { done: true } };
+      return opts?.signal?.aborted ? aborted : { isSuccess: true, data: { done: true } };
     };
-    const { result } = renderHook(
-      () => useQuery<{ done: boolean }>(QUERY_TYPE, {}, { refetchIntervalMs: 1000 }),
-      {
-        wrapper: wrapperFor(createMockDispatcher({ query: query })),
-      },
-    );
+    const { result } = renderPolling<{ done: boolean }>(createMockDispatcher({ query }));
     await advance(0);
     expect(calls).toBe(1);
 
@@ -118,22 +126,13 @@ describe("useQuery refetchIntervalMs", () => {
   });
 
   describe("option changes while mounted", () => {
-    function payloadRecordingDispatcher(): { dispatcher: Dispatcher; payloads: unknown[] } {
+    test("a payload change refetches and the interval keeps ticking with it, on one timer", async () => {
       const payloads: unknown[] = [];
       const query: MockQueryHandler = async (_type, payload) => {
         payloads.push(payload);
         return { isSuccess: true, data: { n: payloads.length } };
       };
-      return { dispatcher: createMockDispatcher({ query: query }), payloads };
-    }
-
-    test("a payload change refetches with the new payload and the interval keeps ticking with it, on a single timer", async () => {
-      const { dispatcher, payloads } = payloadRecordingDispatcher();
-      const { rerender } = renderHook(
-        ({ id }: { readonly id: number }) =>
-          useQuery(QUERY_TYPE, { id }, { refetchIntervalMs: 1000 }),
-        { wrapper: wrapperFor(dispatcher), initialProps: { id: 1 } },
-      );
+      const { rerender } = renderPollingById(createMockDispatcher({ query }));
       await advance(0);
       expect(payloads).toEqual([{ id: 1 }]);
 
@@ -195,18 +194,11 @@ describe("useQuery refetchIntervalMs", () => {
           await new Promise<void>((resolve) => {
             opts?.signal?.addEventListener("abort", () => resolve());
           });
-          return {
-            isSuccess: false,
-            error: { code: "aborted", httpStatus: 499, message: "aborted", i18nKey: "x" },
-          };
+          return aborted;
         }
         return { isSuccess: true, data: { done: true } };
       };
-      const { rerender } = renderHook(
-        ({ id }: { readonly id: number }) =>
-          useQuery(QUERY_TYPE, { id }, { refetchIntervalMs: 1000 }),
-        { wrapper: wrapperFor(createMockDispatcher({ query: query })), initialProps: { id: 1 } },
-      );
+      const { rerender } = renderPollingById(createMockDispatcher({ query }));
       await advance(0);
       expect(payloads).toEqual([{ id: 1 }]);
 
@@ -224,7 +216,7 @@ describe("useQuery refetchIntervalMs", () => {
     const seenLoading: boolean[] = [];
     const { result } = renderHook(
       () => {
-        const r = useQuery<{ n: number }>(QUERY_TYPE, {}, { refetchIntervalMs: 1000 });
+        const r = useQuery<{ n: number }>(QUERY_TYPE, {}, EVERY_SECOND);
         seenLoading.push(r.loading);
         return r;
       },
@@ -240,33 +232,63 @@ describe("useQuery refetchIntervalMs", () => {
     expect(result.current.data).toEqual({ n: 3 });
     expect(seenLoading.every((l) => l === false)).toBe(true);
   });
+
+  describe("page visibility", () => {
+    async function renderWithVisibility(options: Parameters<typeof useQuery>[2]) {
+      const { dispatcher, calls } = countingDispatcher();
+      const visibility = createStore<PageVisibilityState>("visible");
+      const wrapper = ({ children }: { readonly children: ReactNode }) => (
+        <DispatcherProvider dispatcher={dispatcher}>
+          <PageVisibilityProvider value={visibility}>{children}</PageVisibilityProvider>
+        </DispatcherProvider>
+      );
+      renderHook(() => useQuery(QUERY_TYPE, {}, options), { wrapper });
+      await advance(0);
+      const show = (state: PageVisibilityState) => act(async () => visibility.setState(state));
+      return { calls, show };
+    }
+
+    test("ticks are skipped while the page is hidden", async () => {
+      const { calls, show } = await renderWithVisibility(EVERY_SECOND);
+      expect(calls()).toBe(1);
+
+      await show("hidden");
+      await advance(3000);
+      expect(calls()).toBe(1);
+    });
+
+    test("returning to the page fetches once, then polling continues", async () => {
+      const { calls, show } = await renderWithVisibility(EVERY_SECOND);
+      await show("hidden");
+      await advance(3000);
+
+      await show("visible");
+      expect(calls()).toBe(2);
+      await advance(1000);
+      expect(calls()).toBe(3);
+    });
+
+    test("a hook without refetchIntervalMs does not fetch when the page becomes visible", async () => {
+      const { calls, show } = await renderWithVisibility({});
+      await show("hidden");
+      await show("visible");
+      expect(calls()).toBe(1);
+    });
+  });
 });
 
-type PendingCall = {
-  readonly payload: unknown;
-  readonly signal: AbortSignal | undefined;
-  readonly settle: (result: QueryResult) => void;
-};
-
-function deferredDispatcher(): {
-  dispatcher: Dispatcher;
-  pending: PendingCall[];
-  inFlight: () => number;
-  maxInFlight: () => number;
-  started: () => number;
-} {
-  const pending: PendingCall[] = [];
+function deferredDispatcher() {
+  const pending: { payload: unknown; settle: (result: QueryResult) => void }[] = [];
   let inFlight = 0;
   let maxInFlight = 0;
   let started = 0;
-  const query: MockQueryHandler = (_type, payload, opts) => {
+  const query: MockQueryHandler = (_type, payload) => {
     started += 1;
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
     return new Promise<QueryResult>((resolve) => {
       pending.push({
         payload,
-        signal: opts?.signal,
         settle: (result) => {
           inFlight -= 1;
           resolve(result);
@@ -275,11 +297,25 @@ function deferredDispatcher(): {
     });
   };
   return {
-    dispatcher: createMockDispatcher({ query: query }),
+    dispatcher: createMockDispatcher({ query }),
     pending,
     inFlight: () => inFlight,
     maxInFlight: () => maxInFlight,
     started: () => started,
+  };
+}
+
+type Deferred = ReturnType<typeof deferredDispatcher>;
+
+async function mount(fake: Deferred, ui: ReactElement) {
+  const view = render(ui, { wrapper: wrapperFor(fake.dispatcher) });
+  await flush();
+  return {
+    ...view,
+    update: async (next: ReactElement) => {
+      view.rerender(next);
+      await flush();
+    },
   };
 }
 
@@ -294,33 +330,25 @@ function Waiting({ onRefetch }: { readonly onRefetch: (refetch: () => Promise<vo
   return null;
 }
 
-function Probes({
-  ids,
-  concurrency,
-}: {
-  readonly ids: readonly number[];
-  readonly concurrency: number;
-}) {
-  return (
-    <>
-      {ids.map((id) => (
-        <Probe key={id} id={id} concurrency={concurrency} />
-      ))}
-    </>
-  );
-}
-
-async function settleNext(fake: ReturnType<typeof deferredDispatcher>): Promise<void> {
-  const call = fake.pending.shift();
-  if (call === undefined) throw new Error("no pending query to settle");
-  await act(async () => {
-    call.settle({ isSuccess: true, data: call.payload });
-  });
-}
-
 function Free({ id }: { readonly id: number }) {
   useQuery(QUERY_TYPE, { id });
   return null;
+}
+
+const probes = (ids: readonly number[], concurrency: number) => (
+  <>
+    {ids.map((id) => (
+      <Probe key={id} id={id} concurrency={concurrency} />
+    ))}
+  </>
+);
+
+async function settleNext(fake: Deferred, result?: QueryResult): Promise<void> {
+  const call = fake.pending.shift();
+  if (call === undefined) throw new Error("no pending query to settle");
+  await act(async () => {
+    call.settle(result ?? { isSuccess: true, data: call.payload });
+  });
 }
 
 describe("useQuery concurrency", () => {
@@ -328,12 +356,7 @@ describe("useQuery concurrency", () => {
 
   test("35 hooks with concurrency 4 never run more than 4 queries at once", async () => {
     const fake = deferredDispatcher();
-    const view = render(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
-        <Probes ids={ids} concurrency={4} />
-      </DispatcherProvider>,
-    );
-    await act(async () => {});
+    const view = await mount(fake, probes(ids, 4));
     expect(fake.inFlight()).toBe(4);
 
     while (fake.pending.length > 0) {
@@ -347,34 +370,24 @@ describe("useQuery concurrency", () => {
 
   test("without the option all queries start at once", async () => {
     const fake = deferredDispatcher();
-    render(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
+    await mount(
+      fake,
+      <div>
         {ids.map((id) => (
           <Free key={id} id={id} />
         ))}
-      </DispatcherProvider>,
+      </div>,
     );
-    await act(async () => {});
     expect(fake.inFlight()).toBe(35);
   });
 
   test("unmounting a waiting hook takes no slot and blocks nobody", async () => {
     const fake = deferredDispatcher();
-    const view = render(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
-        <Probes ids={[0, 1, 2]} concurrency={2} />
-      </DispatcherProvider>,
-    );
-    await act(async () => {});
+    const view = await mount(fake, probes([0, 1, 2], 2));
     expect(fake.inFlight()).toBe(2);
 
     // Hook 2 is waiting; unmount it, then free one slot.
-    view.rerender(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
-        <Probes ids={[0, 1]} concurrency={2} />
-      </DispatcherProvider>,
-    );
-    await act(async () => {});
+    await view.update(probes([0, 1], 2));
     expect(fake.started()).toBe(2);
 
     await settleNext(fake);
@@ -382,32 +395,19 @@ describe("useQuery concurrency", () => {
     expect(fake.inFlight()).toBe(1);
 
     // A hook mounted afterwards gets the freed slot immediately.
-    view.rerender(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
-        <Probes ids={[0, 1, 3]} concurrency={2} />
-      </DispatcherProvider>,
-    );
-    await act(async () => {});
+    await view.update(probes([0, 1, 3], 2));
     expect(fake.started()).toBe(3);
     expect(fake.inFlight()).toBe(2);
   });
 
   test("a failing request frees its slot for the next waiter", async () => {
     const fake = deferredDispatcher();
-    const view = render(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
-        <Probes ids={[0, 1]} concurrency={1} />
-      </DispatcherProvider>,
-    );
-    await act(async () => {});
+    const view = await mount(fake, probes([0, 1], 1));
     expect(fake.started()).toBe(1);
 
-    const failing = fake.pending.shift();
-    await act(async () => {
-      failing?.settle({
-        isSuccess: false,
-        error: { code: "boom", httpStatus: 500, i18nKey: "boom", message: "boom" },
-      });
+    await settleNext(fake, {
+      isSuccess: false,
+      error: { code: "boom", httpStatus: 500, i18nKey: "boom", message: "boom" },
     });
     expect(fake.started()).toBe(2);
     expect(fake.inFlight()).toBe(1);
@@ -415,20 +415,18 @@ describe("useQuery concurrency", () => {
     expect(view.getByTestId("probe-1").textContent).toBe("1");
   });
 
-  test("a waiting hook whose payload changes leaves the queue and queues again with the new payload", async () => {
+  test("a waiting hook whose payload changes queues again with the new payload", async () => {
     const fake = deferredDispatcher();
     const tree = (waitingId: number) => (
-      <DispatcherProvider dispatcher={fake.dispatcher}>
+      <>
         <Probe key="running" id={0} concurrency={1} />
         <Probe key="waiting" id={waitingId} concurrency={1} />
-      </DispatcherProvider>
+      </>
     );
-    const view = render(tree(1));
-    await act(async () => {});
+    const view = await mount(fake, tree(1));
     expect(fake.started()).toBe(1);
 
-    view.rerender(tree(2));
-    await act(async () => {});
+    await view.update(tree(2));
     expect(fake.started()).toBe(1);
 
     await settleNext(fake);
@@ -443,13 +441,13 @@ describe("useQuery concurrency", () => {
   test("refetch() of a waiting hook does not take a second queue position or a slot", async () => {
     const fake = deferredDispatcher();
     let refetchWaiting: () => Promise<void> = async () => {};
-    render(
-      <DispatcherProvider dispatcher={fake.dispatcher}>
+    await mount(
+      fake,
+      <>
         <Probe id={0} concurrency={1} />
         <Waiting onRefetch={(refetch) => (refetchWaiting = refetch)} />
-      </DispatcherProvider>,
+      </>,
     );
-    await act(async () => {});
     expect(fake.started()).toBe(1);
 
     await act(async () => {
@@ -464,61 +462,6 @@ describe("useQuery concurrency", () => {
     expect(fake.started()).toBe(2);
     expect(fake.inFlight()).toBe(0);
     expect(fake.maxInFlight()).toBe(1);
-  });
-});
-
-describe("useQuery polling and page visibility", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-  });
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  function visibilityWrapper(dispatcher: Dispatcher) {
-    const visibility = createStore<PageVisibilityState>("visible");
-    const wrapper = ({ children }: { readonly children: ReactNode }) => (
-      <DispatcherProvider dispatcher={dispatcher}>
-        <PageVisibilityProvider value={visibility}>{children}</PageVisibilityProvider>
-      </DispatcherProvider>
-    );
-    return { visibility, wrapper };
-  }
-
-  test("ticks are skipped while the page is hidden", async () => {
-    const { dispatcher, calls } = countingDispatcher();
-    const { visibility, wrapper } = visibilityWrapper(dispatcher);
-    renderHook(() => useQuery(QUERY_TYPE, {}, { refetchIntervalMs: 1000 }), { wrapper });
-    await advance(0);
-    expect(calls()).toBe(1);
-
-    act(() => visibility.setState("hidden"));
-    await advance(3000);
-    expect(calls()).toBe(1);
-  });
-
-  test("returning to the page fetches once, then polling continues", async () => {
-    const { dispatcher, calls } = countingDispatcher();
-    const { visibility, wrapper } = visibilityWrapper(dispatcher);
-    renderHook(() => useQuery(QUERY_TYPE, {}, { refetchIntervalMs: 1000 }), { wrapper });
-    await advance(0);
-    act(() => visibility.setState("hidden"));
-    await advance(3000);
-
-    await act(async () => visibility.setState("visible"));
-    expect(calls()).toBe(2);
-    await advance(1000);
-    expect(calls()).toBe(3);
-  });
-
-  test("a hook without refetchIntervalMs does not fetch when the page becomes visible", async () => {
-    const { dispatcher, calls } = countingDispatcher();
-    const { visibility, wrapper } = visibilityWrapper(dispatcher);
-    renderHook(() => useQuery(QUERY_TYPE, {}), { wrapper });
-    await advance(0);
-    act(() => visibility.setState("hidden"));
-    await act(async () => visibility.setState("visible"));
-    expect(calls()).toBe(1);
   });
 });
 

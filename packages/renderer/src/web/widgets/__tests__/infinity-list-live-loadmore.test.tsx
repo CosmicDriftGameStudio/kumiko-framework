@@ -39,6 +39,68 @@ async function flushPromises(): Promise<void> {
   await act(async () => {});
 }
 
+const MESSAGE_EVENT: LiveEvent = {
+  type: "message",
+  data: { aggregateType: "message", eventType: "updated", createdAt: "2026-02-03T04:05:06Z" },
+};
+
+/** Renders a live list whose queries stay pending until the test resolves them. */
+async function renderLiveList(search?: string) {
+  const calls: Array<{ resolve: (res: QueryResult) => void; search: unknown }> = [];
+  const dispatcher = createMockDispatcher({
+    query: (_type: string, payload: unknown) =>
+      new Promise<QueryResult>((resolve) => {
+        calls.push({ resolve, search: isRecord(payload) ? payload["search"] : undefined });
+      }),
+  });
+  let emit: ((event: LiveEvent) => void) | undefined;
+  const liveEvents: LiveEventSubscriber = (_entity, listener) => {
+    emit = listener;
+    return () => {};
+  };
+  const listFor = (term: string | undefined) => (
+    <DispatcherProvider dispatcher={dispatcher}>
+      <LiveEventsProvider value={liveEvents}>
+        <InfinityList<Page, Row>
+          query={QUERY}
+          {...(term !== undefined && { payload: { search: term } })}
+          rows={(data) => data.rows}
+          nextCursor={(data) => data.nextCursor}
+          rowId={(row) => row.id}
+          renderRow={(row) => <span>{row.subject}</span>}
+          testId="inbox"
+          live={true}
+        />
+      </LiveEventsProvider>
+    </DispatcherProvider>
+  );
+  const view = render(listFor(search));
+  await flushPromises();
+  const searches = () => calls.map((call) => call.search);
+  const rerender = async (term: string) => {
+    view.rerender(listFor(term));
+    await flushPromises();
+  };
+  return { calls, searches, rerender, emit: () => act(() => emit?.(MESSAGE_EVENT)) };
+}
+
+async function resolveWith(
+  call: { resolve: (res: QueryResult) => void } | undefined,
+  id: string,
+  subject: string,
+  nextCursor: string | null = null,
+): Promise<void> {
+  call?.resolve(success([{ id, subject }], nextCursor));
+  await flushPromises();
+}
+
+async function passDebounce(): Promise<void> {
+  act(() => {
+    jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
+  });
+  await flushPromises();
+}
+
 describe("InfinityList: live refresh racing a load-more", () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -49,67 +111,25 @@ describe("InfinityList: live refresh racing a load-more", () => {
   });
 
   test("a page-1 change whose refresh is superseded by a load-more shows up without another event", async () => {
-    const resolvers: Array<(res: QueryResult) => void> = [];
-    const dispatcher = createMockDispatcher({
-      query: () =>
-        new Promise<QueryResult>((resolve) => {
-          resolvers.push(resolve);
-        }),
-    });
-    let emit: ((event: LiveEvent) => void) | undefined;
-    const liveEvents: LiveEventSubscriber = (_entity, listener) => {
-      emit = listener;
-      return () => {};
-    };
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <LiveEventsProvider value={liveEvents}>
-          <InfinityList<Page, Row>
-            query={QUERY}
-            rows={(data) => data.rows}
-            nextCursor={(data) => data.nextCursor}
-            rowId={(row) => row.id}
-            renderRow={(row) => <span>{row.subject}</span>}
-            testId="inbox"
-            live={true}
-          />
-        </LiveEventsProvider>
-      </DispatcherProvider>,
-    );
-    await flushPromises();
-    resolvers[0]?.(success([{ id: "m1", subject: "Mail (ungelesen)" }], "c1"));
-    await flushPromises();
+    const { calls, emit } = await renderLiveList();
+    await resolveWith(calls[0], "m1", "Mail (ungelesen)", "c1");
     screen.getByText("Mail (ungelesen)");
 
-    act(() =>
-      emit?.({
-        type: "message",
-        data: { aggregateType: "message", eventType: "updated", createdAt: "2026-02-03T04:05:06Z" },
-      }),
-    );
-    act(() => {
-      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
-    });
-    await flushPromises();
-    expect(resolvers).toHaveLength(2);
+    emit();
+    await passDebounce();
+    expect(calls).toHaveLength(2);
 
     act(() => {
       for (const callback of activeObservers) callback([{ isIntersecting: true }]);
     });
     await flushPromises();
-    expect(resolvers).toHaveLength(3);
+    expect(calls).toHaveLength(3);
 
-    resolvers[1]?.(success([{ id: "m1", subject: "Mail (gelesen)" }], "c1"));
-    await flushPromises();
-    resolvers[2]?.(success([{ id: "m2", subject: "Older mail" }], null));
-    await flushPromises();
-    act(() => {
-      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
-    });
-    await flushPromises();
+    await resolveWith(calls[1], "m1", "Mail (gelesen)", "c1");
+    await resolveWith(calls[2], "m2", "Older mail");
+    await passDebounce();
     // The follow-up refresh, if any, is the fourth query.
-    resolvers[3]?.(success([{ id: "m1", subject: "Mail (gelesen)" }], "c1"));
-    await flushPromises();
+    await resolveWith(calls[3], "m1", "Mail (gelesen)", "c1");
 
     screen.getByText("Older mail");
     screen.getByText("Mail (gelesen)");
@@ -117,128 +137,40 @@ describe("InfinityList: live refresh racing a load-more", () => {
   });
 
   test("a live refresh overtaken by a payload change does not re-query the old payload", async () => {
-    const calls: Array<{ resolve: (res: QueryResult) => void; search: unknown }> = [];
-    const dispatcher = createMockDispatcher({
-      query: (_type: string, payload: unknown) =>
-        new Promise<QueryResult>((resolve) => {
-          calls.push({ resolve, search: isRecord(payload) ? payload["search"] : undefined });
-        }),
-    });
-    let emit: ((event: LiveEvent) => void) | undefined;
-    const liveEvents: LiveEventSubscriber = (_entity, listener) => {
-      emit = listener;
-      return () => {};
-    };
-    const listFor = (search: string) => (
-      <DispatcherProvider dispatcher={dispatcher}>
-        <LiveEventsProvider value={liveEvents}>
-          <InfinityList<Page, Row>
-            query={QUERY}
-            payload={{ search }}
-            rows={(data) => data.rows}
-            nextCursor={(data) => data.nextCursor}
-            rowId={(row) => row.id}
-            renderRow={(row) => <span>{row.subject}</span>}
-            testId="inbox"
-            live={true}
-          />
-        </LiveEventsProvider>
-      </DispatcherProvider>
-    );
-    const view = render(listFor("old"));
-    await flushPromises();
-    calls[0]?.resolve(success([{ id: "m1", subject: "Old filter row" }], null));
-    await flushPromises();
+    const { calls, searches, rerender, emit } = await renderLiveList("old");
+    await resolveWith(calls[0], "m1", "Old filter row");
 
-    act(() =>
-      emit?.({
-        type: "message",
-        data: { aggregateType: "message", eventType: "updated", createdAt: "2026-02-03T04:05:06Z" },
-      }),
-    );
-    act(() => {
-      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
-    });
-    await flushPromises();
-    expect(calls.map((call) => call.search)).toEqual(["old", "old"]);
+    emit();
+    await passDebounce();
+    expect(searches()).toEqual(["old", "old"]);
 
-    view.rerender(listFor("new"));
-    await flushPromises();
-    calls[1]?.resolve(success([{ id: "m1", subject: "Old filter row" }], null));
-    await flushPromises();
-    act(() => {
-      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
-    });
-    await flushPromises();
+    await rerender("new");
+    await resolveWith(calls[1], "m1", "Old filter row");
+    await passDebounce();
 
-    expect(calls.map((call) => call.search)).toEqual(["old", "old", "new"]);
-    calls[2]?.resolve(success([{ id: "m2", subject: "New filter row" }], null));
-    await flushPromises();
+    expect(searches()).toEqual(["old", "old", "new"]);
+    await resolveWith(calls[2], "m2", "New filter row");
     expect(screen.queryByText("Old filter row")).toBeNull();
     screen.getByText("New filter row");
   });
 
   test("a live event of the new payload that arrives while the old payload's refresh is running is refreshed right away instead of parked behind it", async () => {
-    const calls: Array<{ resolve: (res: QueryResult) => void; search: unknown }> = [];
-    const dispatcher = createMockDispatcher({
-      query: (_type: string, payload: unknown) =>
-        new Promise<QueryResult>((resolve) => {
-          calls.push({ resolve, search: isRecord(payload) ? payload["search"] : undefined });
-        }),
-    });
-    let emit: ((event: LiveEvent) => void) | undefined;
-    const liveEvents: LiveEventSubscriber = (_entity, listener) => {
-      emit = listener;
-      return () => {};
-    };
-    const listFor = (search: string) => (
-      <DispatcherProvider dispatcher={dispatcher}>
-        <LiveEventsProvider value={liveEvents}>
-          <InfinityList<Page, Row>
-            query={QUERY}
-            payload={{ search }}
-            rows={(data) => data.rows}
-            nextCursor={(data) => data.nextCursor}
-            rowId={(row) => row.id}
-            renderRow={(row) => <span>{row.subject}</span>}
-            testId="inbox"
-            live={true}
-          />
-        </LiveEventsProvider>
-      </DispatcherProvider>
-    );
-    const messageEvent: LiveEvent = {
-      type: "message",
-      data: { aggregateType: "message", eventType: "updated", createdAt: "2026-02-03T04:05:06Z" },
-    };
-    const view = render(listFor("old"));
-    await flushPromises();
-    calls[0]?.resolve(success([{ id: "m1", subject: "Old filter row" }], null));
-    await flushPromises();
+    const { calls, searches, rerender, emit } = await renderLiveList("old");
+    await resolveWith(calls[0], "m1", "Old filter row");
 
-    act(() => emit?.(messageEvent));
-    act(() => {
-      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
-    });
-    await flushPromises();
-    view.rerender(listFor("new"));
-    await flushPromises();
-    calls[2]?.resolve(success([{ id: "m1", subject: "New filter row" }], null));
-    await flushPromises();
-    expect(calls.map((call) => call.search)).toEqual(["old", "old", "new"]);
+    emit();
+    await passDebounce();
+    await rerender("new");
+    await resolveWith(calls[2], "m1", "New filter row");
+    expect(searches()).toEqual(["old", "old", "new"]);
 
-    act(() => emit?.(messageEvent));
-    act(() => {
-      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
-    });
-    await flushPromises();
-    expect(calls.map((call) => call.search)).toEqual(["old", "old", "new", "new"]);
-    calls[1]?.resolve(success([{ id: "m1", subject: "Old filter row" }], null));
-    await flushPromises();
+    emit();
+    await passDebounce();
+    expect(searches()).toEqual(["old", "old", "new", "new"]);
+    await resolveWith(calls[1], "m1", "Old filter row");
 
     expect(screen.queryByText("Old filter row")).toBeNull();
-    calls[3]?.resolve(success([{ id: "m1", subject: "New filter row (live)" }], null));
-    await flushPromises();
+    await resolveWith(calls[3], "m1", "New filter row (live)");
     screen.getByText("New filter row (live)");
   });
 });
