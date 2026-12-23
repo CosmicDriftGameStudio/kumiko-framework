@@ -1,82 +1,112 @@
-// SQL derived fields (`related` measures) in the list query: computed in the SELECT as the
-// viewer, sortable with a keyset cursor, never cached. The fixture pins orderings that differ
-// from plain id order so a passing sort assertion can only come from the derived value.
+// SQL derived fields (`related` measures) are computed in the list SELECT as the viewer. The first
+// world pins values, order and paging, the second what a viewer must not learn through them. Every
+// expected order differs from plain id order, so only the derived value can have produced it.
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import type {
+  DerivedSqlSpec,
+  DerivedValueType,
+  EntityDefinition,
+} from "@cosmicdrift/kumiko-types/fields";
+import * as z from "zod";
+import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
   createDateField,
   createDerivedField,
   createEntity,
-  createNumberField,
+  createMoneyField,
   createTextField,
   createTimestampField,
   defineFeature,
+  type SessionUser,
 } from "../../engine/index.ts";
-import type { SessionUser } from "../../engine/types/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 import { buildEntityTable } from "../table-builder.ts";
+import { plainText, requiredText } from "./db-stage.ts";
 
-const contactEntity = createEntity({
-  name: "dsql-contact",
-  table: "dsql_contacts",
-  fields: { name: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
+type Related = Extract<DerivedSqlSpec, { kind: "related" }>;
+type Row = Readonly<Record<string, unknown>>;
+type Page = { readonly rows: readonly Row[]; readonly nextCursor: string | null; total?: number };
+
+const COUNT = { kind: "count" } as const;
+const newest = (field: string, orderBy: string, label?: true) =>
+  ({ kind: "first", field, orderBy, direction: "desc", ...(label && { label }) }) as const;
+const measured = (
+  entity: string,
+  field: string,
+  measure: Related["measure"],
+  where?: Related["where"],
+): Related => ({ kind: "related", entity, on: { field }, measure, ...(where && { where }) });
+const sortable = (valueType: DerivedValueType, sql: Related) =>
+  createDerivedField({ valueType, sortable: true, sql });
+
+const uid = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+const eur = (amount: number) => ({ amount, currency: "EUR" });
+const adminOnly = { read: { Admin: "all" } } as const;
+const adminOnlyText = createTextField({
+  personal: false,
+  reason: "test_fixture",
+  access: adminOnly,
 });
 
+// --- Values, order and paging: units with issues, leases, notes and rents ---
+
+const unitRef = { type: "reference", entity: "unit" } as const;
+const onUnit = [{ columns: ["unitId"] as const }];
+
+const contactEntity = createEntity({ name: "contact", fields: { name: requiredText } });
 const issueEntity = createEntity({
-  name: "dsql-issue",
-  table: "dsql_issues",
+  name: "issue",
   softDelete: true,
   fields: {
-    unitId: { type: "reference", entity: "dsql-unit" },
-    status: createTextField({ required: true, personal: false, reason: "test_fixture" }),
+    unitId: unitRef,
+    status: requiredText,
     openedOn: createDateField({ required: true }),
-    assigneeId: { type: "reference", entity: "dsql-contact", labelField: "name" },
+    assigneeId: {
+      type: "reference",
+      entity: "contact",
+      labelField: "name",
+      searchable: true,
+      sortable: true,
+    },
   },
-  access: { read: { Admin: "all", User: "all" } },
-  indexes: [{ columns: ["unitId"] }],
+  indexes: onUnit,
 });
+// The entity's own table is never created: its rows live in the backing table only.
+const contactBacking = { ...contactEntity, table: "contacts_elsewhere" };
+const issueBacking = { ...issueEntity, table: "issues_elsewhere" };
 
 const leaseEntity = createEntity({
-  name: "dsql-lease",
-  table: "dsql_leases",
+  name: "lease",
   fields: {
-    unitRef: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    tenantName: createTextField({ required: true, personal: false, reason: "test_fixture" }),
+    unitRef: requiredText,
+    tenantName: requiredText,
     startsOn: createDateField({ required: true }),
     endsOn: createDateField(),
   },
   indexes: [{ columns: ["unitRef"] }],
 });
-
 const noteEntity = createEntity({
-  name: "dsql-note",
-  table: "dsql_notes",
+  name: "note",
   fields: {
-    unitId: { type: "reference", entity: "dsql-unit" },
-    body: createTextField({
-      required: true,
-      personal: false,
-      reason: "test_fixture",
-      access: { read: { Admin: "all" } },
-    }),
+    unitId: unitRef,
+    body: requiredText,
     writtenAt: createTimestampField({ required: true }),
   },
-  indexes: [{ columns: ["unitId"] }],
+  indexes: onUnit,
 });
-
-// Readable by Admin only: a User must see NULL for every field measured on it.
-const adminOnlyRemarkEntity = createEntity({
-  name: "dsql-remark",
-  table: "dsql_remarks",
-  fields: { unitId: { type: "reference", entity: "dsql-unit" } },
-  access: { read: { Admin: "all" } },
-  indexes: [{ columns: ["unitId"] }],
+const rentEntity = createEntity({
+  name: "rent",
+  fields: {
+    unitId: unitRef,
+    validFrom: createDateField({ required: true }),
+    rent: createMoneyField({ required: true }),
+  },
+  indexes: onUnit,
 });
-
 const unitEntity = createEntity({
-  name: "dsql-unit",
-  table: "dsql_units",
+  name: "unit",
   fields: {
     name: createTextField({
       required: true,
@@ -84,302 +114,308 @@ const unitEntity = createEntity({
       personal: false,
       reason: "test_fixture",
     }),
-    region: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    floor: createNumberField(),
+    region: requiredText,
+    parentUnitId: unitRef,
+    storedRent: createMoneyField(),
   },
+  indexes: [{ columns: ["parentUnitId"] }],
   derivedFields: {
-    openIssues: createDerivedField({
-      valueType: "number",
-      sortable: true,
-      sql: {
-        kind: "related",
-        entity: "dsql:dsql-issue",
-        on: { field: "unitId" },
-        measure: { kind: "count" },
-        where: [{ field: "status", op: "in", value: ["open", "wip"] }],
-      },
-    }),
-    activeTenants: createDerivedField({
-      valueType: "number",
-      sortable: true,
-      sql: {
-        kind: "related",
-        entity: "dsql-lease",
-        on: { field: "unitRef" },
-        measure: { kind: "countDistinct", field: "tenantName" },
-        where: [{ activeOn: { from: "startsOn", to: "endsOn" } }],
-      },
-    }),
-    latestNote: createDerivedField({
-      valueType: "text",
-      sortable: true,
-      sql: {
-        kind: "related",
-        entity: "dsql-note",
-        on: { field: "unitId" },
-        measure: { kind: "first", field: "body", orderBy: "writtenAt", direction: "desc" },
-      },
-    }),
-    latestAssignee: createDerivedField({
-      valueType: "text",
-      sortable: true,
-      sql: {
-        kind: "related",
-        entity: "dsql-issue",
-        on: { field: "unitId" },
-        measure: {
-          kind: "first",
-          field: "assigneeId",
-          orderBy: "openedOn",
-          direction: "desc",
-          label: true,
-        },
-      },
-    }),
-    remarkCount: createDerivedField({
-      valueType: "number",
-      sortable: true,
-      sql: {
-        kind: "related",
-        entity: "dsql-remark",
-        on: { field: "unitId" },
-        measure: { kind: "count" },
-      },
-    }),
+    openIssues: sortable(
+      "number",
+      measured("dsql:issue", "unitId", COUNT, [
+        { field: "status", op: "in", value: ["open", "wip"] },
+      ]),
+    ),
+    activeTenants: sortable(
+      "number",
+      measured("lease", "unitRef", { kind: "countDistinct", field: "tenantName" }, [
+        { activeOn: { from: "startsOn", to: "endsOn" } },
+      ]),
+    ),
+    latestNote: sortable("text", measured("note", "unitId", newest("body", "writtenAt"))),
+    latestAssignee: sortable(
+      "text",
+      measured("issue", "unitId", newest("assigneeId", "openedOn", true)),
+    ),
+    currentRent: sortable("money", measured("rent", "unitId", newest("rent", "validFrom"))),
+    subUnits: sortable("number", measured("unit", "parentUnitId", COUNT)),
     unsortableCount: createDerivedField({
       valueType: "number",
+      sql: measured("issue", "unitId", COUNT),
+    }),
+  },
+});
+
+// --- Access: rooms of two teams; a member reads the own team only ---
+
+// The where-rule names the column with its table, and an alias must keep that working.
+const teamScopedRead: NonNullable<EntityDefinition["access"]> = {
+  read: {
+    Admin: "all",
+    TenantMember: {
+      kind: "where",
+      where: (user, ctx) => ({
+        sqlText: `${ctx.tableName}.team_id = $${ctx.paramStart}`,
+        params: [user.claims?.["team"] ?? null],
+      }),
+    },
+  },
+};
+const roomRef = { type: "reference", entity: "room" } as const;
+const onRoom = [{ columns: ["roomId"] as const }];
+
+const ticketEntity = createEntity({
+  name: "ticket",
+  fields: {
+    roomId: roomRef,
+    assigneeRoomId: { ...roomRef, labelField: "name" },
+    teamId: requiredText,
+    roomCode: requiredText,
+    openedOn: createDateField({ required: true }),
+    internalNote: adminOnlyText,
+  },
+  access: teamScopedRead,
+  indexes: onRoom,
+});
+const remarkEntity = createEntity({
+  name: "remark",
+  fields: { roomId: roomRef },
+  access: adminOnly,
+  indexes: onRoom,
+});
+const commentEntity = createEntity({
+  name: "comment",
+  fields: {
+    roomId: roomRef,
+    writtenOn: createDateField({ required: true }),
+    body: adminOnlyText,
+    fee: createMoneyField({ access: adminOnly }),
+  },
+  indexes: onRoom,
+});
+// These three carry no read rule themselves; only their query handlers say who reads them.
+const memoEntity = createEntity({ name: "memo", fields: { roomId: roomRef }, indexes: onRoom });
+const visitEntity = createEntity({ name: "visit", fields: { roomId: roomRef }, indexes: onRoom });
+const pulseEntity = createEntity({
+  name: "pulse",
+  fields: { roomId: roomRef, label: plainText },
+  indexes: onRoom,
+});
+const roomEntity = createEntity({
+  name: "room",
+  fields: { name: requiredText, teamId: requiredText, secretCode: adminOnlyText },
+  access: teamScopedRead,
+  derivedFields: {
+    // The label target is this very entity: its ownership rule must test the target row.
+    assigneeLabel: sortable(
+      "text",
+      measured("ticket", "roomId", newest("assigneeRoomId", "openedOn", true)),
+    ),
+    ticketCount: sortable("number", measured("ticket", "roomId", COUNT)),
+    viaSecret: createDerivedField({
+      valueType: "number",
       sql: {
         kind: "related",
-        entity: "dsql-issue",
-        on: { field: "unitId" },
-        measure: { kind: "count" },
+        entity: "ticket",
+        on: { field: "roomCode", outer: "secretCode" },
+        measure: COUNT,
       },
+    }),
+    noted: sortable(
+      "number",
+      measured("ticket", "roomId", COUNT, [{ field: "internalNote", op: "eq", value: "x" }]),
+    ),
+    remarkCount: sortable("number", measured("remark", "roomId", COUNT)),
+    latestComment: sortable("text", measured("comment", "roomId", newest("body", "writtenOn"))),
+    latestFee: sortable("money", measured("comment", "roomId", newest("fee", "writtenOn"))),
+    memoCount: sortable("number", measured("memo", "roomId", COUNT)),
+    pulseCount: sortable("number", measured("pulse", "roomId", COUNT)),
+    newestPulse: sortable("text", measured("pulse", "roomId", newest("label", "label"))),
+    visitCount: createDerivedField({
+      valueType: "number",
+      sql: measured("visit", "roomId", COUNT),
     }),
   },
 });
 
 const feature = defineFeature("dsql", (r) => {
-  const access = { roles: ["Admin", "User"] };
-  r.crud(contactEntity, { write: { access }, read: { access } });
-  r.crud(issueEntity, { write: { access }, read: { access } });
-  r.crud(leaseEntity, { write: { access }, read: { access } });
-  r.crud(noteEntity, { write: { access }, read: { access } });
-  r.crud(adminOnlyRemarkEntity, { write: { access }, read: { access } });
-  r.crud(unitEntity, { write: { access }, read: { access } });
+  const everyone = { access: { roles: ["Admin", "TenantMember"] } };
+  const onlyAdmin = { access: { roles: ["Admin"] } };
+  r.entity({ ...contactEntity, backingTable: buildEntityTable(contactBacking) });
+  r.queryHandler(defineEntityQueryHandler("contact:list", contactBacking, onlyAdmin));
+  r.entity({ ...issueEntity, backingTable: buildEntityTable(issueBacking) });
+  r.queryHandler(defineEntityQueryHandler("issue:list", issueBacking, onlyAdmin));
+  for (const entity of [
+    leaseEntity,
+    noteEntity,
+    rentEntity,
+    unitEntity,
+    ticketEntity,
+    remarkEntity,
+    commentEntity,
+    roomEntity,
+  ]) {
+    r.crud(entity, { write: everyone, read: everyone });
+  }
+  r.entity(memoEntity);
+  r.queryHandler(defineEntityQueryHandler("memo:list", memoEntity, onlyAdmin));
+  r.entity(visitEntity);
+  r.queryHandler(
+    defineEntityQueryHandler("visit:list", visitEntity, { access: { roles: ["TenantMember"] } }),
+  );
+  r.entity(pulseEntity);
+  r.queryHandler(defineEntityQueryHandler("pulse:list", pulseEntity, onlyAdmin));
+  // liveEntities returns signals, not rows: naming an entity there grants no read of it.
+  r.queryHandler({
+    name: "live-banner",
+    schema: z.object({}),
+    handler: async () => ({}),
+    access: { roles: ["TenantMember"] },
+    liveEntities: ["pulse"],
+    unfilteredResult: { reason: "answers no entity rows" },
+  });
 });
 
-const LIST = "dsql:query:dsql-unit:list";
+let today = "2026-06-15";
 const admin = TestUsers.admin;
-const otherTenant = TestUsers.otherTenant;
+const tenantId = admin.tenantId;
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  extraContext: { clock: { now: () => Temporal.Instant.from(`${today}T12:00:00Z`) } },
+}));
 
-const uid = (n: number): string =>
-  `00000000-0000-4000-8000-0000000000${n.toString().padStart(2, "0")}`;
-const U1 = uid(1);
-const U2 = uid(2);
-const U3 = uid(3);
-const U4 = uid(4);
-const U5 = uid(5);
-const U6 = uid(6);
-const ANNA = uid(21);
-const MIKE = uid(22);
-const ZOE = uid(23);
+const list = (entity: string, payload: Row = {}, user: SessionUser = admin) =>
+  stack.http.queryOk<Page>(`dsql:query:${entity}:list`, { limit: 20, ...payload }, user);
+const ids = (page: Page) => page.rows.map((row) => row["id"]);
+const valuesOf = (page: Page, field: string) => page.rows.map((row) => row[field] ?? null);
+const cellOf = async (id: string, field: string, user: SessionUser = admin) =>
+  (await list("room", {}, user)).rows.find((row) => row["id"] === id)?.[field];
+const plant = (entity: EntityDefinition & { name: string }, rows: readonly Row[]) =>
+  seedRows(
+    stack.db,
+    buildEntityTable(entity),
+    rows.map((row) => ({ tenantId, ...row })),
+    { projectionOnly: "fixture plants a projection row without its event" },
+  );
 
-type Page = {
-  readonly rows: readonly Record<string, unknown>[];
-  readonly nextCursor: string | null;
-  readonly total?: number;
-};
-
-describe("SQL derived fields (related)", () => {
-  let today = "2026-06-15";
-
-  const list = (payload: Record<string, unknown>, user: SessionUser = admin): Promise<Page> =>
-    stack.http.queryOk<Page>(LIST, payload, user);
-  const ids = (page: Page): unknown[] => page.rows.map((row) => row["id"]);
-  const valuesOf = (page: Page, field: string): unknown[] => page.rows.map((row) => row[field]);
-
-  const stack = setupTestStackForSuite(() => ({
-    features: [feature],
-    extraContext: {
-      clock: { now: () => Temporal.Instant.from(`${today}T12:00:00Z`) },
-    },
-  }));
+describe("values, order and paging", () => {
+  const [U1, U2, U3, U4, U5, U6] = [uid(1), uid(2), uid(3), uid(4), uid(5), uid(6)];
+  const [I1, I2, I3, I4, I5, I6, I7] = [11, 12, 13, 14, 15, 16, 17].map(uid);
+  const [ANNA, MIKE, ZOE] = [uid(21), uid(22), uid(23)];
 
   beforeAll(async () => {
-    const tenantId = admin.tenantId;
-    await seedRows(
-      stack.db,
-      buildEntityTable(contactEntity),
-      [
-        { id: ANNA, tenantId, name: "Anna" },
-        { id: MIKE, tenantId, name: "Mike" },
-        { id: ZOE, tenantId, name: "Zoe" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    await seedRows(
-      stack.db,
-      buildEntityTable(unitEntity),
-      [
-        { id: U1, tenantId, name: "Alpha", region: "N" },
-        { id: U2, tenantId, name: "Beta", region: "N" },
-        { id: U3, tenantId, name: "Gamma", region: "N" },
-        { id: U4, tenantId, name: "Delta", region: "N" },
-        { id: U5, tenantId, name: "Epsilon", region: "N" },
-        { id: U6, tenantId, name: "Zeta", region: "S" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    for (const [entityId, name] of [
-      [U1, "Alpha"],
-      [U2, "Beta"],
-      [U3, "Gamma"],
-      [U4, "Delta"],
-      [U5, "Epsilon"],
-      [U6, "Zeta"],
-    ] as const) {
-      await stack.search.index(tenantId, {
-        entityType: "dsql-unit",
-        entityId,
-        weight: 1,
-        fields: { name },
-      });
-    }
-    await seedRows(
-      stack.db,
-      buildEntityTable(issueEntity),
-      [
-        { tenantId, unitId: U1, status: "open", openedOn: "2026-01-01", assigneeId: MIKE },
-        { tenantId, unitId: U1, status: "wip", openedOn: "2026-02-01", assigneeId: ANNA },
-        { tenantId, unitId: U1, status: "closed", openedOn: "2025-01-01", assigneeId: null },
-        { tenantId, unitId: U2, status: "open", openedOn: "2026-03-01", assigneeId: ZOE },
-        { tenantId, unitId: U3, status: "closed", openedOn: "2025-06-01", assigneeId: null },
-        { tenantId, unitId: U4, status: "open", openedOn: "2026-04-01", assigneeId: MIKE },
-        { tenantId, unitId: U4, status: "open", openedOn: "2026-05-01", assigneeId: null },
-        // Soft-deleted and foreign-tenant children must count and label nothing.
-        {
-          tenantId,
-          unitId: U4,
-          status: "open",
-          openedOn: "2026-12-01",
-          assigneeId: ZOE,
-          isDeleted: true,
-        },
-        {
-          tenantId: otherTenant.tenantId,
-          unitId: U4,
-          status: "open",
-          openedOn: "2026-11-01",
-          assigneeId: null,
-        },
-      ].map((row) => ({ isDeleted: false, ...row })),
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    await seedRows(
-      stack.db,
-      buildEntityTable(leaseEntity),
-      [
-        { tenantId, unitRef: U1, tenantName: "A", startsOn: "2026-01-01", endsOn: null },
-        { tenantId, unitRef: U1, tenantName: "A", startsOn: "2026-03-01", endsOn: null },
-        { tenantId, unitRef: U1, tenantName: "B", startsOn: "2025-01-01", endsOn: "2025-12-31" },
-        { tenantId, unitRef: U2, tenantName: "C", startsOn: "2026-07-01", endsOn: null },
-        { tenantId, unitRef: U4, tenantName: "D", startsOn: "2026-01-01", endsOn: "2026-06-15" },
-        { tenantId, unitRef: U4, tenantName: "E", startsOn: "2026-02-01", endsOn: "2026-12-31" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    await seedRows(
-      stack.db,
-      buildEntityTable(noteEntity),
-      [
-        { tenantId, unitId: U1, body: "Alfa", writtenAt: "2026-01-01T00:00:00Z" },
-        { tenantId, unitId: U1, body: "Yankee", writtenAt: "2026-03-01T00:00:00Z" },
-        { tenantId, unitId: U2, body: "Bravo", writtenAt: "2026-02-01T00:00:00Z" },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-    await seedRows(
-      stack.db,
-      buildEntityTable(adminOnlyRemarkEntity),
-      [
-        { tenantId, unitId: U1 },
-        { tenantId, unitId: U1 },
-        { tenantId, unitId: U3 },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-  });
-
-  test("count honours the where, skips soft-deleted and foreign-tenant children", async () => {
-    const page = await list({ sort: "openIssues", sortDirection: "asc", limit: 10 });
-    const byId = new Map(page.rows.map((row) => [row["id"], row["openIssues"]]));
-
-    expect(byId.get(U1)).toBe(2);
-    expect(byId.get(U2)).toBe(1);
-    expect(byId.get(U3)).toBe(0);
-    expect(byId.get(U4)).toBe(2);
-    expect(byId.get(U5)).toBe(0);
-  });
-
-  test("sorts by the derived value in both directions, ties by id", async () => {
-    const asc = await list({
-      filter: { field: "region", op: "eq", value: "N" },
-      sort: "openIssues",
-      sortDirection: "asc",
-    });
-    expect(ids(asc)).toEqual([U3, U5, U2, U1, U4]);
-
-    const desc = await list({
-      filter: { field: "region", op: "eq", value: "N" },
-      sort: "openIssues",
-      sortDirection: "desc",
-    });
-    expect(ids(desc)).toEqual([U1, U4, U2, U3, U5]);
-  });
-
-  test("countDistinct with activeOn follows the injected clock; the text foreign key joins", async () => {
-    today = "2026-06-15";
-    const now = await list({ limit: 10 });
-    const activeNow = new Map(now.rows.map((row) => [row["id"], row["activeTenants"]]));
-    expect([activeNow.get(U1), activeNow.get(U2), activeNow.get(U3), activeNow.get(U4)]).toEqual([
-      1, 0, 0, 2,
+    await plant(contactBacking, [
+      { id: ANNA, name: "Anna" },
+      { id: MIKE, name: "Mike" },
+      { id: ZOE, name: "Zoe" },
     ]);
+    const unset = { storedRent: null, storedRentCurrency: "EUR", parentUnitId: null };
+    const units = [
+      { ...unset, id: U1, name: "Alpha", region: "N", storedRent: 120050, parentUnitId: U2 },
+      { ...unset, id: U2, name: "Beta", region: "N", storedRent: 90000, storedRentCurrency: "CHF" },
+      { ...unset, id: U3, name: "Gamma", region: "N" },
+      { ...unset, id: U4, name: "Delta", region: "N" },
+      { ...unset, id: U5, name: "Epsilon", region: "N" },
+      { ...unset, id: U6, name: "Zeta", region: "S" },
+    ];
+    await plant(unitEntity, units);
+    for (const { id: entityId, name } of units) {
+      const document = { entityType: "unit", entityId, weight: 1, fields: { name } };
+      await stack.search.index(tenantId, document);
+    }
+    const open = { status: "open", assigneeId: null, isDeleted: false };
+    await plant(issueBacking, [
+      { ...open, id: I1, unitId: U1, openedOn: "2026-01-01", assigneeId: MIKE },
+      { ...open, id: I2, unitId: U1, status: "wip", openedOn: "2026-02-01", assigneeId: ANNA },
+      { ...open, id: I3, unitId: U1, status: "closed", openedOn: "2025-01-01" },
+      { ...open, id: I4, unitId: U2, openedOn: "2026-03-01", assigneeId: ZOE },
+      { ...open, id: I5, unitId: U3, status: "closed", openedOn: "2025-06-01" },
+      { ...open, id: I6, unitId: U4, openedOn: "2026-04-01", assigneeId: MIKE },
+      { ...open, id: I7, unitId: U4, openedOn: "2026-05-01" },
+      // Soft-deleted and foreign-tenant children must count and label nothing.
+      {
+        ...open,
+        id: uid(18),
+        unitId: U4,
+        openedOn: "2026-12-01",
+        assigneeId: ZOE,
+        isDeleted: true,
+      },
+      {
+        ...open,
+        id: uid(19),
+        unitId: U4,
+        openedOn: "2026-11-01",
+        assigneeId: ZOE,
+        tenantId: TestUsers.otherTenant.tenantId,
+      },
+    ]);
+    await plant(leaseEntity, [
+      { unitRef: U1, tenantName: "A", startsOn: "2026-01-01", endsOn: null },
+      { unitRef: U1, tenantName: "A", startsOn: "2026-03-01", endsOn: null },
+      { unitRef: U1, tenantName: "B", startsOn: "2025-01-01", endsOn: "2025-12-31" },
+      { unitRef: U2, tenantName: "C", startsOn: "2026-07-01", endsOn: null },
+      { unitRef: U4, tenantName: "D", startsOn: "2026-01-01", endsOn: "2026-06-15" },
+      { unitRef: U4, tenantName: "E", startsOn: "2026-02-01", endsOn: "2026-12-31" },
+    ]);
+    await plant(noteEntity, [
+      { unitId: U1, body: "Alfa", writtenAt: "2026-01-01T00:00:00Z" },
+      { unitId: U1, body: "Yankee", writtenAt: "2026-03-01T00:00:00Z" },
+      { unitId: U2, body: "Bravo", writtenAt: "2026-02-01T00:00:00Z" },
+    ]);
+    await plant(rentEntity, [
+      // The newest entry wins, not the highest amount.
+      { unitId: U1, validFrom: "2025-01-01", rent: 999999, rentCurrency: "EUR" },
+      { unitId: U1, validFrom: "2026-01-01", rent: 120050, rentCurrency: "EUR" },
+      { unitId: U2, validFrom: "2026-02-01", rent: 90000, rentCurrency: "CHF" },
+      { unitId: U3, validFrom: "2026-03-01", rent: 50000, rentCurrency: "EUR" },
+    ]);
+  });
 
-    today = "2026-08-01";
-    const later = await list({ limit: 10 });
-    const activeLater = new Map(later.rows.map((row) => [row["id"], row["activeTenants"]]));
-    expect([
-      activeLater.get(U1),
-      activeLater.get(U2),
-      activeLater.get(U3),
-      activeLater.get(U4),
-    ]).toEqual([1, 1, 0, 1]);
+  test("every measure reads its living children of the own tenant", async () => {
+    const page = await list("unit");
+    expect(ids(page)).toEqual([U1, U2, U3, U4, U5, U6]);
+    expect(valuesOf(page, "openIssues")).toEqual([2, 1, 0, 2, 0, 0]);
+    expect(valuesOf(page, "latestNote")).toEqual(["Yankee", "Bravo", null, null, null, null]);
+    expect(valuesOf(page, "latestAssignee")).toEqual(["Anna", "Zoe", null, null, null, null]);
+    expect(valuesOf(page, "subUnits")).toEqual([0, 1, 0, 0, 0, 0]);
+  });
+
+  test("activeOn follows the injected clock, both boundary days included", async () => {
     today = "2026-06-15";
+    expect(valuesOf(await list("unit"), "activeTenants")).toEqual([1, 0, 0, 2, 0, 0]);
+    today = "2026-08-01";
+    expect(valuesOf(await list("unit"), "activeTenants")).toEqual([1, 1, 0, 1, 0, 0]);
   });
 
-  test("first picks the newest child; NULLs sort last ascending and first descending", async () => {
-    const asc = await list({ sort: "latestNote", sortDirection: "asc", limit: 10 });
-    expect(ids(asc).slice(0, 2)).toEqual([U2, U1]);
-    expect(valuesOf(asc, "latestNote").slice(0, 2)).toEqual(["Bravo", "Yankee"]);
-    expect(valuesOf(asc, "latestNote").slice(2)).toEqual([null, null, null, null]);
-
-    const desc = await list({ sort: "latestNote", sortDirection: "desc", limit: 10 });
-    expect(valuesOf(desc, "latestNote").slice(0, 4)).toEqual([null, null, null, null]);
-    expect(ids(desc).slice(4)).toEqual([U1, U2]);
+  test("money has the shape of a stored money field, and no key without a child", async () => {
+    const { rows } = await list("unit");
+    expect(rows[0]?.["currentRent"]).toEqual(eur(120050));
+    expect(rows[1]?.["currentRent"]).toEqual({ amount: 90000, currency: "CHF" });
+    expect(rows[0]?.["storedRent"]).toEqual(rows[0]?.["currentRent"]);
+    expect(rows[1]?.["storedRent"]).toEqual(rows[1]?.["currentRent"]);
+    expect(rows[3]).toMatchObject({ id: U4 });
+    for (const key of ["currentRent", "storedRent", "currentRentCurrency"]) {
+      expect(rows[3]).not.toHaveProperty(key);
+    }
   });
 
-  test("first with label yields the referenced row's label, ignoring deleted children", async () => {
-    const page = await list({ limit: 10 });
-    const byId = new Map(page.rows.map((row) => [row["id"], row["latestAssignee"]]));
-
-    expect(byId.get(U1)).toBe("Anna");
-    expect(byId.get(U2)).toBe("Zoe");
-    expect(byId.get(U3)).toBeNull();
-    expect(byId.get(U4)).toBeNull();
+  // Ties go by id; NULLs come last ascending and first descending.
+  test.each([
+    ["openIssues", "asc", [U3, U5, U6, U2, U1, U4]],
+    ["openIssues", "desc", [U1, U4, U2, U3, U5, U6]],
+    ["latestNote", "asc", [U2, U1, U3, U4, U5, U6]],
+    ["latestNote", "desc", [U3, U4, U5, U6, U1, U2]],
+    ["currentRent", "asc", [U3, U2, U1, U4, U5, U6]],
+    ["currentRent", "desc", [U4, U5, U6, U1, U2, U3]],
+    ["subUnits", "desc", [U2, U1, U3, U4, U5, U6]],
+    ["unsortableCount", "desc", [U1, U2, U3, U4, U5, U6]],
+  ])("sort by %s %s", async (sort, sortDirection, expected) => {
+    expect(ids(await list("unit", { sort, sortDirection }))).toEqual(expected);
   });
 
   test("page 2 through nextCursor keeps search, filter and the derived order exact", async () => {
-    const base = {
+    const query = {
       search: "a",
       filter: { field: "region", op: "eq", value: "N" },
       sort: "openIssues",
@@ -387,60 +423,99 @@ describe("SQL derived fields (related)", () => {
       limit: 3,
       totalCount: true,
     };
-    const page1 = await list(base);
-    expect(ids(page1)).toEqual([U3, U2, U1]);
-    expect(page1.total).toBe(4);
-    expect(page1.nextCursor).not.toBeNull();
+    const first = await list("unit", query);
+    expect(ids(first)).toEqual([U3, U2, U1]);
+    expect(first.total).toBe(4);
+    expect(first.nextCursor).toBeString();
 
-    const page2 = await list({ ...base, cursor: page1.nextCursor });
-    expect(ids(page2)).toEqual([U4]);
-    expect(page2.total).toBe(1);
+    const second = await list("unit", { ...query, cursor: first.nextCursor });
+    expect(ids(second)).toEqual([U4]);
+    expect(second.total).toBe(1);
+
+    const unfiltered = await list("unit", { limit: 2, totalCount: true });
+    expect(unfiltered).toMatchObject({ total: 6, rows: [{ id: U1 }, { id: U2 }] });
   });
 
-  test("totalCount stays correct with derived fields present", async () => {
-    const page = await list({ limit: 2, totalCount: true });
+  test("a reference to an entity with a backingTable gets label, search and sort", async () => {
+    const found = await list("issue", { search: "Zoe" });
+    expect(found.rows).toMatchObject([{ id: I4, _refs: { assigneeId: { name: "Zoe" } } }]);
+    const sorted = await list("issue", { sort: "assigneeId", sortDirection: "asc" });
+    expect(ids(sorted)).toEqual([I2, I1, I6, I4, I3, I5, I7]);
+    expect(sorted.rows[0]).toMatchObject({ _refs: { assigneeId: { name: "Anna" } } });
+  });
+});
 
-    expect(page.total).toBe(6);
-    expect(page.rows).toHaveLength(2);
+describe("what the viewer must not learn", () => {
+  const [A1, A2, B1] = [uid(1), uid(2), uid(3)];
+  const member = createTestUser({ id: 71, roles: ["TenantMember"], claims: { team: "a" } });
+
+  beforeAll(async () => {
+    await plant(roomEntity, [
+      { id: A1, name: "Alpha-1", teamId: "a", secretCode: "S1" },
+      { id: A2, name: "Alpha-2", teamId: "a", secretCode: "S2" },
+      { id: B1, name: "Secret-B", teamId: "b", secretCode: "S3" },
+    ]);
+    const ticket = { roomId: A1, roomCode: "S1", teamId: "a", internalNote: "x" };
+    await plant(ticketEntity, [
+      { ...ticket, assigneeRoomId: B1, openedOn: "2026-01-01" },
+      { ...ticket, assigneeRoomId: A2, openedOn: "2025-01-01", internalNote: "y" },
+      { ...ticket, assigneeRoomId: null, openedOn: "2025-06-01", teamId: "b" },
+    ]);
+    await plant(remarkEntity, [{ roomId: A1 }, { roomId: A1 }, { roomId: B1 }]);
+    await plant(commentEntity, [
+      { roomId: A1, writtenOn: "2026-01-01", body: "Alfa", fee: 100, feeCurrency: "EUR" },
+      { roomId: A1, writtenOn: "2026-03-01", body: "Yankee", fee: 900, feeCurrency: "EUR" },
+      { roomId: A2, writtenOn: "2026-02-01", body: "Bravo", fee: 777, feeCurrency: "EUR" },
+    ]);
+    await plant(memoEntity, [{ roomId: A1 }, { roomId: A1 }]);
+    await plant(visitEntity, [{ roomId: A1 }]);
+    await plant(pulseEntity, [
+      { roomId: A2, label: "n1" },
+      { roomId: A2, label: "n2" },
+    ]);
   });
 
-  test("a field that is not sortable keeps id order", async () => {
-    const page = await list({ sort: "unsortableCount", sortDirection: "desc", limit: 10 });
-
-    expect(ids(page)).toEqual([U1, U2, U3, U4, U5, U6]);
+  test("ownership rules hold for the counted children and for the label target", async () => {
+    expect(await cellOf(A1, "ticketCount", member)).toBe(2);
+    expect(await cellOf(A1, "ticketCount")).toBe(3);
+    // The room the newest ticket points at belongs to team b.
+    expect(await cellOf(A1, "assigneeLabel", member)).toBeNull();
+    expect(await cellOf(A1, "assigneeLabel")).toBe("Secret-B");
   });
 
-  describe("access", () => {
-    test("a role without read access to the child entity gets NULL and id order", async () => {
-      const asUser = await list(
-        { sort: "remarkCount", sortDirection: "desc", limit: 10 },
-        TestUsers.user,
-      );
-      expect(valuesOf(asUser, "remarkCount")).toEqual([null, null, null, null, null, null]);
-      expect(ids(asUser)).toEqual([U1, U2, U3, U4, U5, U6]);
+  // The member asks first: the admin must not be served the member's cached NULLs afterwards.
+  test.each([
+    ["a where field it may not read", "noted", [A2, B1, A1], [0, 0, 2]],
+    ["an entity whose read rule leaves it out", "remarkCount", [A2, B1, A1], [0, 1, 2]],
+    ["a measured field", "latestComment", [A2, A1, B1], ["Bravo", "Yankee", null]],
+    ["a measured money field", "latestFee", [A2, A1, B1], [eur(777), eur(900), null]],
+    ["an entity without a query handler for it", "memoCount", [A2, B1, A1], [0, 0, 2]],
+    ["a count named in liveEntities only", "pulseCount", [A1, B1, A2], [0, 0, 2]],
+    ["a value named in liveEntities only", "newestPulse", [A2, A1, B1], ["n2", null, null]],
+  ])("%s: neither value nor order", async (_case, sort, adminOrder, adminValues) => {
+    for (const sortDirection of ["asc", "desc"]) {
+      const asMember = await list("room", { sort, sortDirection }, member);
+      expect(ids(asMember)).toEqual([A1, A2]);
+      expect(valuesOf(asMember, sort)).toEqual([null, null]);
+    }
+    const asAdmin = await list("room", { sort, sortDirection: "asc" });
+    expect(ids(asAdmin)).toEqual(adminOrder);
+    expect(valuesOf(asAdmin, sort)).toEqual(adminValues);
+  });
 
-      const asAdmin = await list({ sort: "remarkCount", sortDirection: "desc", limit: 10 });
-      expect(valuesOf(asAdmin, "remarkCount").slice(0, 2)).toEqual([2, 1]);
-      expect(ids(asAdmin).slice(0, 2)).toEqual([U1, U3]);
-    });
+  test("an unreadable money field and join column leave nothing on the row", async () => {
+    const asMember = await list("room", {}, member);
+    expect(asMember.rows).toHaveLength(2);
+    for (const row of asMember.rows) expect(row).not.toHaveProperty("latestFee");
+    expect(await cellOf(A1, "viaSecret", member)).toBeNull();
+    expect(await cellOf(A1, "viaSecret")).toBe(3);
+  });
 
-    test("a role without read access to the measured field gets NULL and id order", async () => {
-      const asUser = await list(
-        { sort: "latestNote", sortDirection: "asc", limit: 10 },
-        TestUsers.user,
-      );
-      expect(valuesOf(asUser, "latestNote")).toEqual([null, null, null, null, null, null]);
-      expect(ids(asUser)).toEqual([U1, U2, U3, U4, U5, U6]);
+  test("an own query handler for the related entity gives the member the value", async () => {
+    expect(await cellOf(A1, "visitCount", member)).toBe(1);
+  });
 
-      const asAdmin = await list({ sort: "latestNote", sortDirection: "asc", limit: 10 });
-      expect(ids(asAdmin).slice(0, 2)).toEqual([U2, U1]);
-    });
-
-    test("a viewer with access is not served another viewer's cached NULLs", async () => {
-      await list({ limit: 10 }, TestUsers.user);
-      const asAdmin = await list({ limit: 10 });
-
-      expect(asAdmin.rows.find((row) => row["id"] === U1)?.["latestNote"]).toBe("Yankee");
-    });
+  test.each(["doesNotExist", "viaSecret"])("sort by %s keeps id order", async (sort) => {
+    expect(ids(await list("room", { sort, sortDirection: "desc" }))).toEqual([A1, A2, B1]);
   });
 });

@@ -1,49 +1,29 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createTestDb, type TestDb } from "@cosmicdrift/kumiko-testing/stack";
+// The database clock as handlers read it: the transaction start, as precise as events.created_at.
+
+import { expect, test } from "bun:test";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { queryDatabaseNow, readDatabaseNow } from "../queries/database-now.ts";
 import { executeRawQueryRead } from "../queries/raw-sql.ts";
-import { asRawClient, transaction } from "../query.ts";
-import { createTenantDb } from "../tenant-db.ts";
+import { transaction } from "../query.ts";
+import { dbStage, tenantDbOf } from "./db-stage.ts";
 
-let testDb: TestDb;
+const stage = dbStage();
 
-beforeAll(async () => {
-  testDb = await createTestDb();
+test("returns the database time as a Date", async () => {
+  const before = Date.now();
+  const now = await readDatabaseNow(tenantDbOf(stage.db, TestUsers.admin));
+  expect(now).toBeInstanceOf(Date);
+  expect(Math.abs(now.getTime() - before)).toBeLessThan(5_000);
 });
 
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-describe("readDatabaseNow", () => {
-  test("returns the database time as a Date", async () => {
-    const before = Date.now();
-    const now = await readDatabaseNow(
-      createTenantDb({ db: testDb.db, tenantId: TestUsers.admin.tenantId }),
-    );
-    expect(now).toBeInstanceOf(Date);
-    expect(Math.abs(now.getTime() - before)).toBeLessThan(5_000);
-  });
-
-  test("is the transaction start: two reads in one transaction agree", async () => {
-    const [first, second] = await transaction(testDb.db, async (tx) => {
-      const db = createTenantDb({ db: tx, tenantId: TestUsers.admin.tenantId });
-      const earlier = await readDatabaseNow(db);
-      await asRawClient(tx).unsafe("SELECT pg_sleep(0.05)");
-      return [earlier, await readDatabaseNow(db)];
-    });
-    expect(first?.getTime()).toBe(second?.getTime());
-  });
-
-  test("equals now() rounded to the millisecond precision of events.created_at", async () => {
-    const [ours, rounded] = await transaction(testDb.db, async (tx) => {
-      const [row] = await executeRawQueryRead<{ rounded: Date }>(
-        tx,
-        "SELECT now()::timestamptz(3) AS rounded",
-      );
-      return [await queryDatabaseNow(tx), row?.rounded];
-    });
-    expect(ours.getTime()).toBe(rounded?.getTime() ?? Number.NaN);
+test("is the transaction start: later reads agree with it and with now() in ms", async () => {
+  await transaction(stage.unscopedDb, async (tx) => {
+    const db = tenantDbOf(tx, TestUsers.admin);
+    const first = await readDatabaseNow(db);
+    await executeRawQueryRead(tx, "SELECT pg_sleep(0.05)");
+    expect(await readDatabaseNow(db)).toEqual(first);
+    expect(await queryDatabaseNow(tx)).toEqual(first);
+    const now = "SELECT now()::timestamptz(3) AS rounded";
+    expect(await executeRawQueryRead<{ rounded: Date }>(tx, now)).toEqual([{ rounded: first }]);
   });
 });

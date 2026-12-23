@@ -90,8 +90,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/framework\/src\/db\/__tests__\/assert-no-unreachable-live-rows\.integration\.test\.ts$/,
   // Primitive db tests of the write lock, inserts, codecs and migrations below the executor.
   /^packages\/framework\/src\/db\/__tests__\/executor-managed-write-lock\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/multi-row-insert\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/number-field-fractional\.integration\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/query\/write-brand\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/schema-migration\.integration\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/source-shadow-create\.integration\.test\.ts$/,
